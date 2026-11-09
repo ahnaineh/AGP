@@ -1,0 +1,67 @@
+{
+  "contract_version": "0.1",
+  "request_id": "req_1",
+  "status": "supported",
+  "findings": [
+    {
+      "text": "The recorded agreement is Monday November 9, conditional on payment tests passing.",
+      "evidence_ids": [
+        "ev_1"
+      ],
+      "qualification": "This example has one supporting excerpt; a production current-state answer must check relevant later sources."
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "ev_1",
+      "ref": {
+        "kind": "source",
+        "id": "s_monday",
+        "revision": 1
+      },
+      "source_kind": "transcript",
+      "quote": "Monday November 9, only if the payment tests pass.",
+      "recorded_at": "2026-11-04T10:05:00Z",
+      "speaker": "Sarah",
+      "attribution": "user_confirmed",
+      "primary_support": []
+    }
+  ],
+  "scope": {
+    "meeting_ids": [
+      "m2",
+      "m3"
+    ]
+  },
+  "freshness": {
+    "source_commit": 18,
+    "notebook_commit": 17,
+    "lexical_commit": 18,
+    "vector_commit": 16,
+    "pending_source_count": 0,
+    "invalidated_page_count": 0
+  },
+  "coverage": {
+    "class": "partial",
+    "unit": null,
+    "limitations": [
+      "Vector index lags; current source text was read directly."
+    ]
+  },
+  "searched": [
+    "Read current plan and relevant source turns."
+  ],
+  "gaps": [],
+  "stop_reason": "sufficient_evidence",
+  "usage": {
+    "model_calls": 2,
+    "tool_calls": 4,
+    "input_tokens": 1800,
+    "output_tokens": 420,
+    "elapsed_ms": 2400,
+    "cost_amount": null,
+    "cost_currency": null,
+    "cost_basis": "unknown"
+  },
+  "errors": []
+}

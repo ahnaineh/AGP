@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "const": "0.1"
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "provenance": {
+      "type": "string",
+      "enum": [
+        "source_grounded",
+        "explicit_user_statement",
+        "explicit_user_correction",
+        "derived_hypothesis"
+      ]
+    },
+    "source_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/SourceRef"
+      }
+    },
+    "scope": {
+      "$ref": "common.schema.json#/$defs/Scope"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contract_version",
+    "instruction",
+    "provenance",
+    "idempotency_key"
+  ],
+  "additionalProperties": false
+}

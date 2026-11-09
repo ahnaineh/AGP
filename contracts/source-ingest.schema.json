@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "const": "0.1"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "transcript",
+        "user_message",
+        "imported_document"
+      ]
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ingested_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "meeting_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "speaker_label": {
+      "type": "string"
+    },
+    "speaker_person_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attribution": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "suggested",
+        "user_confirmed",
+        "provider_attributed",
+        "not_applicable"
+      ]
+    },
+    "start_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "end_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "finalized": {
+      "type": "boolean"
+    },
+    "replaces": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/SourceRef"
+      }
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "contract_version",
+    "event_id",
+    "source_id",
+    "revision",
+    "kind",
+    "content",
+    "recorded_at",
+    "ingested_at",
+    "finalized"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,11 @@
+{
+  "contract_version": "0.1",
+  "query": "What is the latest agreed release date and what conditions apply?",
+  "scope": {
+    "meeting_ids": [
+      "m2",
+      "m3"
+    ]
+  },
+  "min_commit_revision": 17
+}

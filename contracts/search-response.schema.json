@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract_version": {
+      "const": "0.1"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "supported",
+        "partial",
+        "not_found",
+        "uncertain",
+        "cancelled",
+        "failed"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "qualification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "evidence_ids",
+          "qualification"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/Evidence"
+      }
+    },
+    "scope": {
+      "$ref": "common.schema.json#/$defs/Scope"
+    },
+    "freshness": {
+      "$ref": "common.schema.json#/$defs/Freshness"
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": "string",
+          "enum": [
+            "partial",
+            "scoped_exact",
+            "not_established"
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "class",
+        "unit",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
+    "searched": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stop_reason": {
+      "type": "string",
+      "enum": [
+        "sufficient_evidence",
+        "no_new_evidence",
+        "budget_exhausted",
+        "deadline",
+        "cancelled",
+        "policy_block",
+        "provider_error",
+        "storage_error"
+      ]
+    },
+    "usage": {
+      "$ref": "common.schema.json#/$defs/Usage"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/Error"
+      }
+    }
+  },
+  "required": [
+    "contract_version",
+    "request_id",
+    "status",
+    "findings",
+    "evidence",
+    "scope",
+    "freshness",
+    "coverage",
+    "searched",
+    "gaps",
+    "stop_reason",
+    "usage",
+    "errors"
+  ],
+  "additionalProperties": false
+}

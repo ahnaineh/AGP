@@ -1,0 +1,150 @@
+{
+  "fixture_version": "0.1",
+  "status": "Declarative test specifications; runner implementation required.",
+  "cases": [
+    {
+      "id": "R01",
+      "name": "Duplicate update",
+      "setup": "Commit operation K.",
+      "action": "Replay same K and request hash.",
+      "expected": [
+        "Same receipt; no second page revision."
+      ]
+    },
+    {
+      "id": "R02",
+      "name": "Idempotency conflict",
+      "setup": "Commit K.",
+      "action": "Replay K with different instruction.",
+      "expected": [
+        "idempotency_conflict; no mutation."
+      ]
+    },
+    {
+      "id": "R03",
+      "name": "Concurrent writers",
+      "setup": "Two proposals read page revision 4.",
+      "action": "Commit A then B.",
+      "expected": [
+        "A succeeds; B conflicts and must replan."
+      ]
+    },
+    {
+      "id": "R04",
+      "name": "Correction during synthesis",
+      "setup": "Agent reads source revision 1.",
+      "action": "Commit revision 2 before agent commit.",
+      "expected": [
+        "Old proposal rejected or replanned; stale conclusion not current."
+      ]
+    },
+    {
+      "id": "R05",
+      "name": "Deletion during search",
+      "setup": "Agent reads a source.",
+      "action": "Delete source before response release.",
+      "expected": [
+        "Affected content withheld; limitations reported."
+      ]
+    },
+    {
+      "id": "R06",
+      "name": "Deletion during update",
+      "setup": "Agent reads a source.",
+      "action": "Delete source before update commit.",
+      "expected": [
+        "No resurrection through new page revision."
+      ]
+    },
+    {
+      "id": "R07",
+      "name": "Crash after commit",
+      "setup": "Commit changes and receipt.",
+      "action": "Lose response and restart; retry same key.",
+      "expected": [
+        "Original receipt recovered; no duplicate."
+      ]
+    },
+    {
+      "id": "R08",
+      "name": "Index lag",
+      "setup": "Commit update while vector worker paused.",
+      "action": "Search with min_commit_revision.",
+      "expected": [
+        "Authoritative fallback or explicit partial lag; no silent stale answer."
+      ]
+    },
+    {
+      "id": "R09",
+      "name": "Local policy",
+      "setup": "All stages local-only.",
+      "action": "Local provider unavailable.",
+      "expected": [
+        "No remote call; explicit blocked/unavailable status."
+      ]
+    },
+    {
+      "id": "R10",
+      "name": "Shared budget",
+      "setup": "Main assistant has partly used root budget.",
+      "action": "Make multiple child memory calls.",
+      "expected": [
+        "Children cannot reset budget; stop with partial findings."
+      ]
+    },
+    {
+      "id": "R11",
+      "name": "Provider timeout",
+      "setup": "Provider request dispatched.",
+      "action": "Timeout without usage response.",
+      "expected": [
+        "Unknown charge retained; bounded retries; no false zero-cost assertion."
+      ]
+    },
+    {
+      "id": "R12",
+      "name": "Page split",
+      "setup": "Other pages link to block B.",
+      "action": "Promote B into new page.",
+      "expected": [
+        "Navigation redirect works; pinned evidence keeps original revision if retained."
+      ]
+    },
+    {
+      "id": "R13",
+      "name": "Action revision",
+      "setup": "User approves suggestion revision 2.",
+      "action": "Meeting changes suggestion to revision 3 before execution.",
+      "expected": [
+        "Revision-2 approval cannot execute revision 3."
+      ]
+    },
+    {
+      "id": "R14",
+      "name": "No-new-input drift",
+      "setup": "Synthesize fixed corpus once.",
+      "action": "Run several further synthesis rounds.",
+      "expected": [
+        "No invented facts; evidence support remains valid; report growth."
+      ]
+    },
+    {
+      "id": "R15",
+      "name": "Unknown identities",
+      "setup": "Two people share a name.",
+      "action": "Search or update about ambiguous name.",
+      "expected": [
+        "Do not merge without evidence; preserve ambiguity."
+      ]
+    },
+    {
+      "id": "R16",
+      "name": "Delete and restore",
+      "setup": "Create backup then delete source.",
+      "action": "Restore backup.",
+      "expected": [
+        "Deletion manifest applied before making restored content eligible."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "contract_version": "0.1",
+  "operation_id": "op_unsupported",
+  "status": "needs_context",
+  "commit_revision": null,
+  "changes": [],
+  "summary": "No verified user statement or source supports the requested deadline change.",
+  "evidence": [],
+  "unresolved": [
+    "Which discussion or explicit user report supports the change?"
+  ],
+  "visibility": {
+    "authoritative_readable": false,
+    "commit_revision": null,
+    "lexical_state": "current",
+    "vector_state": "current"
+  },
+  "queued_job_ids": [],
+  "usage": {
+    "model_calls": 2,
+    "tool_calls": 4,
+    "input_tokens": 1800,
+    "output_tokens": 420,
+    "elapsed_ms": 2400,
+    "cost_amount": null,
+    "cost_currency": null,
+    "cost_basis": "unknown"
+  },
+  "errors": []
+}

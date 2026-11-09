@@ -1,0 +1,47 @@
+{
+  "contract_version": "0.1",
+  "request_id": "req_2",
+  "status": "partial",
+  "findings": [],
+  "evidence": [],
+  "scope": {},
+  "freshness": {
+    "source_commit": 18,
+    "notebook_commit": 17,
+    "lexical_commit": 18,
+    "vector_commit": 16,
+    "pending_source_count": 0,
+    "invalidated_page_count": 0
+  },
+  "coverage": {
+    "class": "not_established",
+    "unit": null,
+    "limitations": [
+      "Investigation stopped before all candidate meetings were read."
+    ]
+  },
+  "searched": [
+    "Found candidate topic pages."
+  ],
+  "gaps": [
+    "Whether the later meeting changed the agreement."
+  ],
+  "stop_reason": "budget_exhausted",
+  "usage": {
+    "model_calls": 2,
+    "tool_calls": 4,
+    "input_tokens": 1800,
+    "output_tokens": 420,
+    "elapsed_ms": 2400,
+    "cost_amount": null,
+    "cost_currency": null,
+    "cost_basis": "unknown"
+  },
+  "errors": [
+    {
+      "code": "budget_exhausted",
+      "message": "Shared request budget exhausted.",
+      "retryable": false
+    }
+  ]
+}

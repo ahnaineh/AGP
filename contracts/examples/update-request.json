@@ -1,0 +1,18 @@
+{
+  "contract_version": "0.1",
+  "instruction": "Integrate the Monday agreement and preserve its payment-test condition and earlier Friday history.",
+  "provenance": "source_grounded",
+  "source_refs": [
+    {
+      "kind": "source",
+      "id": "s_monday",
+      "revision": 1
+    }
+  ],
+  "scope": {
+    "meeting_ids": [
+      "m2"
+    ]
+  },
+  "idempotency_key": "op_launch_m2_r1"
+}

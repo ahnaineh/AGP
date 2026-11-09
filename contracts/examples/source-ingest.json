@@ -1,0 +1,17 @@
+{
+  "contract_version": "0.1",
+  "event_id": "ingest_m2_1",
+  "source_id": "s_monday",
+  "revision": 1,
+  "kind": "transcript",
+  "content": "Monday November 9, only if the payment tests pass.",
+  "recorded_at": "2026-11-04T10:05:00Z",
+  "ingested_at": "2026-11-04T10:05:01Z",
+  "meeting_id": "m2",
+  "speaker_label": "S1",
+  "speaker_person_id": "person_sarah",
+  "attribution": "user_confirmed",
+  "start_ms": 300000,
+  "end_ms": 307000,
+  "finalized": true
+}

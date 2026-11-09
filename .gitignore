@@ -1,0 +1,25 @@
+# Private runtime and evaluation data
+.env
+.env.*
+!.env.example
+secrets/
+private/
+data/
+recordings/
+artifacts/
+eval/runs/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.wav
+*.mp3
+*.m4a
+*.flac
+# Local tooling
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+Thumbs.db

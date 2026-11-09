@@ -1,0 +1,52 @@
+{
+  "contract_version": "0.1",
+  "operation_id": "op_launch_m2_r1",
+  "status": "committed",
+  "commit_revision": 19,
+  "changes": [
+    {
+      "page_id": "p_launch",
+      "from_revision": 2,
+      "to_revision": 3,
+      "operation": "revised"
+    }
+  ],
+  "summary": "Updated current plan and retained earlier Friday history.",
+  "evidence": [
+    {
+      "evidence_id": "ev_1",
+      "ref": {
+        "kind": "source",
+        "id": "s_monday",
+        "revision": 1
+      },
+      "source_kind": "transcript",
+      "quote": "Monday November 9, only if the payment tests pass.",
+      "recorded_at": "2026-11-04T10:05:00Z",
+      "speaker": "Sarah",
+      "attribution": "user_confirmed",
+      "primary_support": []
+    }
+  ],
+  "unresolved": [],
+  "visibility": {
+    "authoritative_readable": true,
+    "commit_revision": 19,
+    "lexical_state": "current",
+    "vector_state": "pending"
+  },
+  "queued_job_ids": [
+    "index_19"
+  ],
+  "usage": {
+    "model_calls": 2,
+    "tool_calls": 4,
+    "input_tokens": 1800,
+    "output_tokens": 420,
+    "elapsed_ms": 2400,
+    "cost_amount": null,
+    "cost_currency": null,
+    "cost_basis": "unknown"
+  },
+  "errors": []
+}
