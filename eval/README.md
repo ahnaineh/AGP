@@ -1,11 +1,11 @@
 # Isolated memory evaluation pack
 
-This directory contains **specification fixtures**, not an implemented runner or measured benchmark. All people, dialogue, and projects in the seed history are synthetic.
+This directory contains **specification fixtures**, not an implemented runner or measured benchmark. All people, dialogue, and projects in the seed history are synthetic. This pack covers the memory subsystem; wider evaluation boundaries are in the [application evaluation plan](../docs/evaluation.md).
 
 - [Launch history](fixtures/launch-history.json): source events, ordered steps, and checkpoint questions with expected propositions/evidence.
 - [Baseline experiment profile](configs/baseline.json): proposed reproducible run settings and comparison variants.
 - [Operational cases](fixtures/operational-cases.json): 16 declarative reliability, policy, and lifecycle scenarios for the future runner.
-- [Evaluation specification](../docs/13-evaluation.md): harness interfaces, metrics, data splits, acceptance gates, and optimization method.
+- [Evaluation specification](../docs/subsystems/memory/evaluation.md): harness interfaces, metrics, data splits, acceptance gates, and optimization method.
 
 The runner to implement must replay steps in order into an empty store, enforce source visibility at each checkpoint, run configured maintenance only when instructed, execute checkpoint questions, and compare findings/evidence with gold expectations. Gold fields are for the scorer only and must not be placed in agent prompts, searchable memory, or provider context.
 

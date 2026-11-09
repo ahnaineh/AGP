@@ -1,29 +1,5 @@
-# Research sources and disclosure boundaries
+# Moved: Research sources and disclosure boundaries
 
-Reviewed 2026-11-09. External product capabilities and package APIs can change. Links establish published capabilities, not measured suitability for this project.
+This document is now maintained at [Research sources and disclosure boundaries](research.md). The application documentation starts at [AGP overview](../README.md).
 
-## Memory research
-
-- [OpenAI: Dreaming — Better memory for a more helpful ChatGPT](https://openai.com/index/chatgpt-memory-dreaming/), June 4, 2026. Publicly describes background synthesis and temporal relevance. It does not disclose a reproducible internal schema, one-text versus multi-page storage, scheduling algorithm, or proof that a personal-context search tool is implemented as a subagent.
-- [Anthropic: The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory), November 6, 2026. Discusses notes, source transcripts, maintained representations including wikis, and background correction. The experiments include benefits and failure cases; they do not prove that the same representation will work for this application's meetings or chosen models.
-- [Google Research: The sleep framework](https://research.google/blog/the-sleep-framework-a-new-way-for-llms-to-retain-knowledge-in-continual-learning/). Describes continual learning involving model parameters and training. That is distinct from this application's external notebook/retrieval design; no model-weight training is planned here.
-
-## User-provided report
-
-The conversation included *Persistent AI Memory Systems: A technical reference on memory, retrieval and tools*, version 1.1, dated October 11, 2026. Its distinctions between source history, synthesized context, query-time retrieval, temporal state, and provenance informed the discussion. Its tool inventory is a reported session observation, not independently verified evidence of current product internals. Its hosted multi-tenant sample implementation is not adopted wholesale.
-
-The original report and private conversation exports are deliberately not committed. The present specifications are derived design decisions written for this project. They must not be presented as an implementation of OpenAI's proprietary architecture.
-
-## Technology sources
-
-See the [technology memo](12-technology-options.md) for linked official documentation covering SQLite/FTS5/WAL, sqlite-vec, Pydantic, Pydantic AI, LangGraph, Ollama, and pytest. Packages and versions remain unselected. No benchmark claims or relative performance rankings are asserted.
-
-## Evidence labels used in this project
-
-- **Agreed:** explicitly accepted conversational design direction.
-- **Proposed:** an engineering specification or default to test.
-- **Published:** directly supported by an external primary source.
-- **Observed:** backed by an actual project run/artifact, with configuration and limitations.
-- **Unknown:** not established; do not fill it in with plausible architecture.
-
-There are currently no observed memory-engine performance results. Documentation and fixture validation are the only completed verification in this baseline.
+This forwarding page preserves previously shared links; it is not a separate specification.

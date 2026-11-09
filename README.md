@@ -1,39 +1,41 @@
-# AGP — meeting memory design
+# AGP — personal meeting assistant
 
-**AGP is a repository placeholder, not the product name.** This repository currently contains specifications and synthetic evaluation material, not an implemented application.
+**AGP is a private repository placeholder, not the product name.** The application will capture online or in-person meetings, transcribe them, maintain useful understanding over time, and answer questions with traceable evidence. Future capabilities include evolving live insights and authorized actions in other applications.
 
-The intended product is a personal, context-aware desktop meeting assistant. Its memory should develop a useful understanding of conversations over time, preserve the ability to inspect original evidence, and support local or selected API models. This documentation completes an initial **memory-system design baseline**, not the research or architecture of the entire application.
+This repository contains **application design documentation and draft memory artifacts**. It does not yet contain an implemented application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
 
 ## Start here
 
-1. [Scope and product requirements](docs/01-scope-and-requirements.md)
-2. [Decisions and unresolved questions](docs/02-decisions.md)
-3. [Architecture and component boundaries](docs/03-architecture.md)
-4. [Data and narrative-memory model](docs/04-data-model.md)
-5. [Synthesis and maintenance](docs/05-synthesis.md)
-6. [Retrieval and context assembly](docs/06-retrieval.md)
-7. [Tool and service contracts](docs/07-contracts.md)
-8. [Agent instruction specifications](docs/08-agent-instructions.md)
-9. [Consistency, jobs, and operations](docs/09-runtime.md)
-10. [Live meeting insights and action boundary](docs/10-live-insights.md)
-11. [Privacy, processing policy, and deletion](docs/11-data-policy.md)
-12. [Technology selection and package research](docs/12-technology-options.md)
-13. [Independent evaluation and optimization](docs/13-evaluation.md)
-14. [Implementation milestones and acceptance](docs/14-implementation-plan.md)
-15. [Research sources and disclosure boundaries](docs/15-research.md)
-16. [Documentation review and handoff](docs/16-review-and-handoff.md)
-17. [Worked narrative-memory example](docs/17-worked-memory-example.md)
+1. [Product overview and scope](docs/product/overview.md)
+2. [Whole-application architecture](docs/architecture.md)
+3. [Agreed decisions and open questions](docs/decisions.md)
+4. [Implementation roadmap](docs/roadmap.md)
+5. [Technology review and selected direction](docs/technology.md)
+6. [Review status and implementation handoff](docs/review-and-handoff.md)
 
-## Machine-readable design artifacts
+## Application subsystems
 
-- [Contract schemas](contracts/README.md): JSON Schema definitions for the two memory tools and source ingestion.
-- [Contract examples](contracts/examples/): valid request and response examples, including partial results and update receipts.
-- [Evaluation pack](eval/README.md): synthetic event history, expected behavior, and experiment configuration.
+- [Capture and meeting sessions](docs/subsystems/capture/README.md): online/in-person recording and meeting detection; research outline.
+- [Transcription and speakers](docs/subsystems/transcription/README.md): timestamped transcript revisions and diarization; research outline.
+- [Chat and context management](docs/subsystems/chat/context-and-compaction.md): main assistant, working context, history and compaction; design draft.
+- [Memory](docs/subsystems/memory/README.md): evidence-linked notebook, iterative retrieval, updates and background synthesis; detailed design draft.
+- [Live insights and actions](docs/subsystems/insights/live-insights.md): evolving suggestions, contradictions and external-action boundaries; design draft.
 
-## Status and interpretation
+## Shared platform
 
-Baseline: **2026-11-09 / contract version 0.1**. Normative words such as MUST describe intended implementation behavior; they do not claim that behavior exists yet. Frameworks, packages, model IDs, numerical tuning values, and performance targets remain proposals until explicitly selected or measured. Architectural agreements are distinguished from proposed engineering defaults in the [decision register](docs/02-decisions.md).
+- [Models, providers and on-device inference](docs/platform/models-and-providers.md)
+- [Embedding model and index lifecycle](docs/platform/embedding-index.md)
+- [Desktop storage and process lifecycle](docs/platform/storage-and-lifecycle.md)
+- [Data ownership, processing policy and deletion](docs/platform/data-policy.md)
+- [Application and subsystem evaluation](docs/evaluation.md)
+- [Research sources and evidence limits](docs/research.md)
 
-No real meeting audio, private conversation exports, credentials, or original user-uploaded reports belong in this repository. All included test content is synthetic. No paid model evaluation has been run.
+## Selected direction and document status
 
-The next implementation step is a transcript-first, independently evaluable memory engine. Recording, diarization, desktop capture, meeting detection, Flutter UX, and production integrations are separate research tracks.
+Flutter desktop UI; pure Dart application logic; Drift/SQLite for local structured storage; Genkit Dart **core** for the model/tool runtime. Provider independence and same-machine inference remain requirements. Start with one local embedding model per memory library behind a replaceable interface; its identity and runtime are not yet selected.
+
+Only entries marked **Agreed** in the decision register are accepted decisions. Detailed contracts, JSON schemas, prompts, test scenarios, thresholds and migration algorithms remain proposals unless explicitly accepted. MUST/SHOULD in a draft express proposed implementation requirements, not approval or evidence that behavior exists. Selecting Genkit does not approve its beta Agents API or all existing draft contracts.
+
+[Memory contract schemas](contracts/README.md) and [synthetic evaluation fixtures](eval/README.md) are draft implementation aids, not application-wide API contracts or executed acceptance tests. They remain unchanged by the application documentation restructuring.
+
+No private meeting data, uploaded reports or credentials belong in Git. No paid model evaluation has been run. Selected dependency tests were run separately during framework research; they are not tests of an AGP implementation. Earlier numbered document paths remain forwarding pages for shared-link compatibility; the links above point to the maintained documents.
