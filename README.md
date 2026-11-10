@@ -2,7 +2,9 @@
 
 **AGP is a private repository placeholder, not the product name.** The application will capture online or in-person meetings, transcribe them, maintain useful understanding over time, and answer questions with traceable evidence. Future capabilities include evolving live insights and authorized actions in other applications.
 
-This repository contains **application design documentation and draft memory artifacts**. It does not yet contain an implemented application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
+This repository contains **application design documentation, draft memory artifacts, and a first pure Dart memory storage foundation**. It does not yet contain the complete desktop application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
+
+The implemented [memory package](packages/agp_memory/README.md) provides source revisions, evidence-linked notebook commits and durable job state. The [run gateway and replay harness](docs/subsystems/memory/runs-and-replay.md) add host-owned provenance and isolated retrieval evaluation. See the [demo results](docs/demos/memory-runs-and-replay.md) and [storage checkpoint](docs/subsystems/memory/durable-foundation.md).
 
 ## Start here
 

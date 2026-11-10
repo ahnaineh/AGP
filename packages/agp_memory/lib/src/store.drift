@@ -1,0 +1,74 @@
+CREATE TABLE store_meta (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  sequence INTEGER NOT NULL DEFAULT 0 CHECK (sequence >= 0),
+  policy_version INTEGER NOT NULL DEFAULT 1 CHECK (policy_version > 0)
+);
+CREATE TABLE meeting_records (
+  id TEXT NOT NULL PRIMARY KEY,
+  payload TEXT NOT NULL
+);
+CREATE TABLE source_heads (
+  id TEXT NOT NULL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  meeting_id TEXT REFERENCES meeting_records(id),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  generation INTEGER NOT NULL CHECK (generation > 0),
+  state TEXT NOT NULL CHECK (state IN ('active','excluded','deleted'))
+);
+CREATE TABLE source_versions (
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  payload TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  content TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  accepted_at INTEGER NOT NULL,
+  commit_sequence INTEGER NOT NULL,
+  PRIMARY KEY (source_id, revision)
+);
+CREATE TABLE page_heads (
+  id TEXT NOT NULL PRIMARY KEY,
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  parent_id TEXT REFERENCES page_heads(id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE page_versions (
+  page_id TEXT NOT NULL REFERENCES page_heads(id),
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  payload TEXT,
+  health TEXT NOT NULL CHECK (health IN ('supported','stale','sourceRemoved')),
+  commit_sequence INTEGER NOT NULL,
+  PRIMARY KEY (page_id, revision)
+);
+CREATE TABLE source_dependencies (
+  page_id TEXT NOT NULL,
+  page_revision INTEGER NOT NULL,
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  source_revision INTEGER NOT NULL,
+  PRIMARY KEY(page_id, page_revision, source_id, source_revision),
+  FOREIGN KEY(page_id,page_revision) REFERENCES page_versions(page_id,revision)
+);
+CREATE INDEX dependencies_by_source ON source_dependencies(source_id);
+CREATE TABLE operation_receipts (
+  operation_id TEXT NOT NULL PRIMARY KEY,
+  request_hash TEXT NOT NULL,
+  receipt TEXT NOT NULL
+);
+CREATE TABLE outbox_jobs (
+  id TEXT NOT NULL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  target_revision INTEGER NOT NULL,
+  commit_sequence INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','leased','succeeded','cancelled')),
+  lease_token INTEGER NOT NULL DEFAULT 0,
+  lease_until INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX jobs_by_status ON outbox_jobs(status,commit_sequence);
+CREATE TABLE lifecycle_events (
+  operation_id TEXT NOT NULL PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  generation INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  commit_sequence INTEGER NOT NULL
+);

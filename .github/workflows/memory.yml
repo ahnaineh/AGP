@@ -1,0 +1,33 @@
+name: Memory foundation
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: packages/agp_memory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.13.5'
+      - run: dart pub get --enforce-lockfile
+      - run: dart run build_runner build
+      - run: dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v1.json
+      - run: git diff --exit-code -- lib/src/database.g.dart drift_schemas/
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart test --reporter expanded
+      - run: dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/replay-${{ runner.os }}.json --engine-revision ${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memory-replay-${{ runner.os }}
+          path: eval/runs/replay-${{ runner.os }}.json
+          if-no-files-found: error

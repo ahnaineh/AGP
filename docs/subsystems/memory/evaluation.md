@@ -2,6 +2,8 @@
 
 Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
+The [run/replay checkpoint](runs-and-replay.md) implements ordered source/lifecycle replay, guarded query adapters and deterministic retrieval metrics. Background synthesis, semantic grading and the broader scenarios below remain future work.
+
 ## Purpose and boundary
 
 The memory engine is a standalone research target. It must be evaluable without Flutter, capture, ASR, diarization, calendar accounts, Slack, Notion, or a production backend. Inputs are timestamped source events and explicit user messages; outputs are memory-tool results, notebook revisions, job receipts, suggestions, and traces.
