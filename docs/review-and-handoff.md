@@ -58,7 +58,7 @@ This pass does not rerun semantic model evaluations, validate an AGP runtime, or
 
 ## First implementation handoff
 
-Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Continue from the implemented [memory foundation](subsystems/memory/durable-foundation.md). Its internal contracts do not implicitly approve the public draft schemas. Host-owned read/context tracking and isolated retrieval replay now exist. The controlled Genkit Memory-agent runtime now exists; next integrate explicit API/same-machine adapters and the main-assistant delegation loop, then measure synthesis with semantic grading.
+Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Continue from the implemented [memory foundation](subsystems/memory/durable-foundation.md). Its internal contracts do not implicitly approve the public draft schemas. Host-owned read/context tracking and isolated retrieval replay now exist. The controlled Genkit Memory-agent runtime now exists; the [main-assistant delegation layer](platform/assistant-delegation.md) now exists as well. Next integrate explicit API/same-machine adapters, then measure synthesis with semantic grading.
 
 At OpenAI integration, follow the [Responses decision](platform/models-and-providers.md), including upstream availability and adapter fallback. Before real recordings, resolve retention, processing policy, encryption/backup and capture permissions. Choose models and budgets for real model evaluations. Capture, transcription, complete chat UX, packaging and integrations still need their own research and acceptance evidence.
 
@@ -95,3 +95,13 @@ The [runtime](platform/agent-execution.md) injects a registered Genkit model and
 Local Linux verification: 55 memory tests and 34 runtime tests pass; strict analysis, formatting and enforced lockfiles pass. A bundled native executable completes both search and notebook update and verifies the committed page. The [demo](demos/memory-agent-runtime.md) records the observed counters and receipt. New Linux/Windows CI covers the runtime package. No database migration, original contract JSON change, semantic quality score, real API inference or same-machine model execution is claimed.
 
 Independent Sol review reproduced two batch-ordering bugs. Both were fixed before publication: proposals cannot use evidence/page reads from the same model response, and the entire request batch is validated before any tool executes. Regression tests verify no page/receipt is created for blind proposals or a later unknown tool, duplicate call ID or malformed input; valid batched reads still authorize a subsequent-turn commit. All 226 local Markdown links resolve.
+
+## Main-assistant delegation checkpoint — 2026-11-10
+
+PR #2 was merged at `2481b05`; continuation uses `feat/assistant-memory-delegation`. The [delegation boundary](platform/assistant-delegation.md) now connects an injected main model to repeated controlled Memory-agent calls. Each child owns a fresh MemoryRun; all main/child work shares one host budget. Tool batches validate before dispatch, final citations are limited to delivered child evidence, and commits remain visible through receipts even if later work stops.
+
+A deliberate conservative limitation remains: an own committed update invalidates the main snapshot and returns `stale_context_retry` with its receipt. The host can start a fresh read-only request; it must not replay the update. The [native demo](demos/assistant-delegation.md) demonstrates this boundary explicitly rather than reporting the stopped request as a successful answer.
+
+Locally verified: 57 agent tests, strict analysis, formatting, enforced lockfile and native Linux build/demo. Main/child usage is ordered per invocation, and concurrent invocations sharing a budget retain independent counts. No real provider inference, semantic quality evaluation, chat persistence/compaction or background synthesis is included. The original contract/fixture JSON and database schema are unchanged.
+
+Independent Sol review found no actionable blockers. Both suites passed (57 agent and 55 memory tests), all 238 local Markdown links resolve, and the diff passes whitespace checks.

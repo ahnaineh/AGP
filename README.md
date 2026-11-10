@@ -12,7 +12,7 @@ The goal is to capture meetings, transcribe them, maintain evidence-linked memor
 - Atomic, evidence-linked updates with conflict detection and exclusion/deletion propagation.
 - Host-owned context tracking, bounded memory runs and guarded result release.
 - A controlled Genkit Memory-agent loop with source/notebook search, evidence reads and validated page updates.
-- Shared call budgets, bounded context, cancellation and retained commit receipts.
+- Main-assistant delegation through repeated memory calls, with shared call budgets, bounded context, cancellation and retained commit receipts.
 - An isolated replay runner for measuring retrieval against synthetic meeting histories.
 
 The desktop UI, meeting capture, transcription and model-driven synthesis are still under development. The current replay baseline measures retrieval references; it does not establish semantic answer quality. See the [agent demo](docs/demos/memory-agent-runtime.md), [replay demo](docs/demos/memory-runs-and-replay.md) and [implementation handoff](docs/review-and-handoff.md).
@@ -46,9 +46,10 @@ dart pub get --enforce-lockfile
 dart analyze --fatal-infos
 dart test
 dart run example/scripted_demo.dart
+dart run example/delegation_demo.dart
 ```
 
-The demo registers a scripted model with Genkit and verifies tool calls and a real notebook commit. It needs no keys or inference service. Real API/local inference, semantic quality evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
+The demos register scripted models with Genkit and verify tool calls and real notebook commits. See the [delegation demo](docs/demos/assistant-delegation.md), including the explicit fresh-request boundary after an update. They need no keys or inference service. Real API/local inference, semantic quality evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
 
 ## Repository layout
 

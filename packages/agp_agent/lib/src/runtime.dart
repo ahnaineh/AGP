@@ -5,6 +5,8 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
+part 'assistant.dart';
+
 /// Synthetic means a scripted test model, never evidence of local inference.
 enum ModelLocality { sameMachine, remote, synthetic }
 
@@ -64,6 +66,7 @@ class TurnUsage {
               for (final e in usage.toJson().entries)
                 if (e.key != 'custom') e.key: e.value,
             });
+  TurnUsage._(this.turn, this.reported);
   final int turn;
   final Map<String, Object?>? reported;
   Map<String, Object?> toJson() => {'turn': turn, 'reported': reported};
@@ -373,6 +376,7 @@ class MemoryAgent<C> {
             accept(await run.readSource(ref.sourceId, revision: ref.revision));
           }
           check();
+          reserveTool();
           await run.finish();
           check();
           return outcome(answer: MemoryAnswer(text, evidence));
