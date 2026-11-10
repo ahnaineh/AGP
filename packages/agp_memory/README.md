@@ -2,7 +2,7 @@
 
 Pure Dart library shared by the eventual Flutter host and isolated evaluation tools. It implements durable source revisions and evidence-linked notebook commits in Drift/SQLite. It contains no model calls and requires no API keys.
 
-This is the first implementation block, not a complete Memory agent or evaluation harness. The [implementation checkpoint](../../docs/subsystems/memory/durable-foundation.md) records guarantees, host obligations and remaining work. Existing top-level JSON schemas remain design drafts; this package's typed API is an internal implementation contract.
+The package now also provides guarded `MemoryRun` context tracking and an isolated retrieval replay runner. It is not a complete Memory agent or semantic evaluation system. The [implementation checkpoint](../../docs/subsystems/memory/durable-foundation.md) records guarantees, host obligations and remaining work. Existing top-level JSON schemas remain design drafts; this package's typed API is an internal implementation contract.
 
 ## Run checks
 
@@ -62,3 +62,13 @@ try {
 Use `MemoryStore.inMemory(clock: ...)` for deterministic tests. Disk databases run through Drift's background native executor. A host should own one store per library; concurrent connections are protected by SQLite transactions and optimistic revisions.
 
 `findSources` is a bounded substring lookup over current eligible source text, ordered by event time. It is an inspection primitive, not the eventual hybrid retrieval implementation. `claimJob`, `finishJob` and lease-bearing commits persist work state; they do not launch a scheduler or generate summaries.
+
+## Guarded runs and isolated evaluation
+
+Use `MemoryRun.start(store, runId: ...)` for host-owned context tracking. Reads accumulate provenance; `commit(operationId: ..., pages: ...)` supplies optimistic fences automatically, and `finish()` gates final release. See the [run contract](../../docs/subsystems/memory/runs-and-replay.md) for budgets, cancellation and consistency boundaries.
+
+```sh
+dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/launch-replay.json --engine-revision YOUR_COMMIT_SHA
+```
+
+Use a fresh output path. This executes the fixture's ordered source/lifecycle/checkpoint steps against a fresh isolated store. It measures the included literal retrieval baseline; synthesis/update steps are explicitly unsupported and semantic quality remains ungraded. Reports contain metadata and source references, not source or answer prose. Exit 0 means execution completed with limitations, not that every gold assertion passed. See the [observed demo](../../docs/demos/memory-runs-and-replay.md).

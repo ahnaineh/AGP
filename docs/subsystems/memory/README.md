@@ -6,7 +6,7 @@ The high-level experience is agreed. Detailed algorithms, wire schemas, prompts 
 
 ## Implementation status
 
-The [durable foundation checkpoint](durable-foundation.md) records the implemented pure Dart source/notebook store, its internal contracts and tested boundaries. The two semantic tools, agent runtime, synthesis and full evaluation runner remain to be built.
+The [durable foundation checkpoint](durable-foundation.md) records the implemented pure Dart source/notebook store, its internal contracts and tested boundaries. The [guarded run and replay checkpoint](runs-and-replay.md) adds context tracking and isolated literal-retrieval scoring. The two semantic tools, model execution, synthesis and semantic grading remain to be built.
 
 ## Detailed design
 

@@ -6,7 +6,7 @@ Application documentation is organized around the full personal meeting assistan
 
 Selected direction: Flutter/Dart, Drift/SQLite, Genkit core, provider independence, same-machine local inference, and one replaceable local embedding default. Model changes use the agreed warning and index-continuity approach. Concrete models/runtimes and detailed implementation contracts remain open.
 
-A [pure Dart durable memory foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, dependency invalidation, lifecycle fences, durable jobs and source-only fixture import. Its dependency lockfile, generated Drift code and schema version 1 are committed. Agent execution, semantic replay/scoring, capture integration and measured memory quality are not implemented. Framework research results below remain separate from AGP runtime tests.
+A [pure Dart durable memory foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, dependency invalidation, lifecycle fences, durable jobs and source-only fixture import. Its dependency lockfile, generated Drift code and schema version 1 are committed. The [run/replay checkpoint](subsystems/memory/runs-and-replay.md) now adds host context tracking and isolated retrieval scoring. Model execution, semantic grading, capture integration and measured synthesis quality are not implemented. Framework research results below remain separate from AGP runtime tests.
 
 The repository is private and AGP remains a placeholder name. No private report, real meeting data or credentials were added. Existing JSON schemas/examples and synthetic fixtures retain their original contents and paths; they are proposals, not implicitly accepted contracts/tests. Earlier numbered Markdown paths now forward to the maintained documents.
 
@@ -58,7 +58,7 @@ This pass does not rerun semantic model evaluations, validate an AGP runtime, or
 
 ## First implementation handoff
 
-Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Continue from the implemented [memory foundation](subsystems/memory/durable-foundation.md). Its internal contracts do not implicitly approve the public draft schemas. Next add host-owned read/context tracking and isolated semantic replay, then integrate the selected model runtime and a same-machine model.
+Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Continue from the implemented [memory foundation](subsystems/memory/durable-foundation.md). Its internal contracts do not implicitly approve the public draft schemas. Host-owned read/context tracking and isolated retrieval replay now exist. Next integrate the selected model runtime and a same-machine model, then add budgeted synthesis and semantic grading.
 
 At OpenAI integration, follow the [Responses decision](platform/models-and-providers.md), including upstream availability and adapter fallback. Before real recordings, resolve retention, processing policy, encryption/backup and capture permissions. Choose models and budgets for real model evaluations. Capture, transcription, complete chat UX, packaging and integrations still need their own research and acceptance evidence.
 
@@ -79,3 +79,9 @@ Verified locally on Linux x64 with Dart 3.13.5:
 Independent code reviews identified and led to fixes for unavailable-page rebuilding and lease/target binding. Regression tests cover both deletion and exclusion rebuilds, transitive provenance, competing connections and expiration during commit validation.
 
 CI is configured for Linux and Windows; the local results above do not establish Windows execution or packaged Flutter behavior. No semantic memory-quality benchmark, real-provider integration, secure erasure, backup restoration or power-loss test has been run. Existing design-fixture gold answers are not counted as passing tests.
+
+## Guarded runs and retrieval replay verification
+
+The next checkpoint adds automatic context/read tracking, source and page provenance, atomic sequence fencing, read-only evaluation runs, call budgets, cooperative cancellation and bounded adapter execution. It keeps current-head fences separate from exact historical originals consumed by an inference.
+
+Locally verified on Linux with Dart 3.13.5: all 48 tests pass, strict analysis is clean, and database schema version 1 remains unchanged. The new tests cover release races, negative reads, cancellation during commit, read-only enforcement, historical provenance, fixture/scorer separation, invalid scoped citations, deadlines and export overwrite protection. The [demo](demos/memory-runs-and-replay.md) records the native CLI result; CI uploads synthetic per-OS replay artifacts. These results do not establish semantic answer correctness or implemented synthesis.
