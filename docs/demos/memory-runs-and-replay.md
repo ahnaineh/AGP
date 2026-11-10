@@ -1,6 +1,6 @@
 # Memory runs and replay: observed demo
 
-Recorded on Linux x64 with Dart 3.13.5. Engine commit: `afb47068de199155b29df255831fd70c39e093a4`. Inputs are the existing synthetic launch-history fixture; no model API or private meeting data was used.
+Recorded on Linux x64 with Dart 3.13.5. Engine commit: `175fe54ea543dd4d81fd6cb9b9c19727c48a95fd`. Inputs are the existing synthetic launch-history fixture; no model API or private meeting data was used.
 
 ## Reproduce
 
@@ -8,10 +8,10 @@ From `packages/agp_memory`, build the native CLI and run against a fresh output 
 
 ```sh
 dart build cli
-build/cli/linux_x64/bundle/bin/agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/launch-afb4706.json --engine-revision afb47068de199155b29df255831fd70c39e093a4
+build/cli/linux_x64/bundle/bin/agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/launch-175fe54.json --engine-revision 175fe54ea543dd4d81fd6cb9b9c19727c48a95fd
 ```
 
-The recorded run used the same bundle built into `/tmp/agp-runs-build`; its command was launched from the repository root. Paths in the stdout below reflect that working directory. On Windows use the bundle's executable for that platform. `dart run agp_memory replay ...` is also available; its launcher may prepend build-hook messages.
+The recorded run used the same bundle built into `/tmp/agp-runs-build-final`; its command was launched from the repository root. Paths in the stdout below reflect that working directory. On Windows use the bundle's executable for that platform. `dart run agp_memory replay ...` is also available; its launcher may prepend build-hook messages.
 
 Observed application stdout:
 
@@ -22,7 +22,7 @@ Observed application stdout:
   "questions_failed": 0,
   "unsupported_steps": 9,
   "semantic_status": "ungraded",
-  "report": "eval/runs/launch-afb4706.json"
+  "report": "eval/runs/launch-175fe54.json"
 }
 ```
 
@@ -79,7 +79,7 @@ Selected scorer output, read directly from the generated report:
 
 ## Context and lifecycle guards
 
-`dart test --reporter expanded` completed with **48 passing tests**; `dart analyze --fatal-infos` reported no issues. The tests exercise the actual Drift/SQLite services, including:
+`dart test --reporter expanded` completed with **50 passing tests**; `dart analyze --fatal-infos` reported no issues. The tests exercise the actual Drift/SQLite services, including:
 
 - A correction arriving during a source read blocks result release.
 - New evidence after an empty search invalidates the old negative result.
@@ -93,3 +93,5 @@ Selected scorer output, read directly from the generated report:
 Generation matches the existing version-1 schema; no database migration is introduced. These are deterministic service/evaluation checks, not evidence that a model can correctly synthesize or answer the meetings.
 
 Full synthetic reports are generated under ignored `eval/runs/`. CI uploads equivalent per-OS reports as `memory-replay-Linux` and `memory-replay-Windows` artifacts. The [checkpoint contract](../subsystems/memory/runs-and-replay.md) describes remaining limitations and the next model-integration boundary.
+
+A final Sol medium review identified future-declaration scope contamination and duplicate gold-member weighting. Both were fixed with regression tests before this recorded run. No claim is made that review proves the absence of all defects.
