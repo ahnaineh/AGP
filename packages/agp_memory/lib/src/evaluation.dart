@@ -38,6 +38,7 @@ class ReplayFixture {
     }
     final sources = <String, SourceInput>{};
     final revisions = <String>{};
+    final declaredIdentities = <String, SourceInput>{};
     for (final raw in data['sources'] as List) {
       final source = SourceInput.fromJson(_object(raw));
       if (sources.containsKey(source.eventId) ||
@@ -47,6 +48,13 @@ class ReplayFixture {
       if (source.meetingId != null && !meetings.contains(source.meetingId)) {
         throw FormatException('Unknown meeting');
       }
+      final declared = declaredIdentities[source.sourceId];
+      if (declared != null &&
+          (declared.kind != source.kind ||
+              declared.meetingId != source.meetingId)) {
+        throw FormatException('Conflicting source identity declarations');
+      }
+      declaredIdentities[source.sourceId] = source;
       sources[source.eventId] = source;
     }
     final checkpoints = <String, Set<String>>{};
@@ -163,8 +171,12 @@ class ReplayFixture {
         if ((group as List).isEmpty) {
           throw FormatException('Empty evidence group');
         }
+        final members = <(String, int)>{};
         for (final rawRef in group) {
           final ref = SourceRef.fromJson(_object(rawRef));
+          if (!members.add((ref.sourceId, ref.revision))) {
+            throw FormatException('Duplicate gold evidence member');
+          }
           if (!frontier.contains('${ref.sourceId}:${ref.revision}')) {
             throw FormatException('Gold evidence unavailable at checkpoint');
           }
@@ -250,9 +262,7 @@ class ReplayRunner {
         for (final raw in data['sources'] as List)
           _object(raw)['event_id']: SourceInput.fromJson(_object(raw)),
       };
-      final sourceMeetings = {
-        for (final source in sources.values) source.sourceId: source.meetingId,
-      };
+      final sourceMeetings = <String, String?>{};
       final meetings = {
         for (final raw in data['meetings'] as List)
           _object(raw)['id']: Meeting.fromJson(_object(raw)),
@@ -273,6 +283,7 @@ class ReplayRunner {
               }
               receipt['commit'] = (await store.ingest(source)).toJson();
               heads[source.sourceId] = source.revision;
+              sourceMeetings[source.sourceId] = source.meetingId;
             case 'delete':
             case 'exclude':
               final id = step['source_id'] as String;
@@ -290,6 +301,7 @@ class ReplayRunner {
                             ))
                       .toJson();
               heads.remove(id);
+              sourceMeetings.remove(id);
             case 'advance_clock':
               clock = parseTimestamp(step['to']);
             case 'background':

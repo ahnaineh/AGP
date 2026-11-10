@@ -107,6 +107,49 @@ void main() {
       }
     },
   );
+  test(
+    'unused conflicting declarations cannot alter checkpoint scoring',
+    () async {
+      final data = fixture();
+      (data['questions'] as List).single['scope'] = {
+        'meeting_ids': ['m1'],
+      };
+      final runner = ReplayRunner(
+        adapterId: 'observed',
+        adapter: (_, _, run) async {
+          await run.readSource('s_friday_agreed');
+          return ReplayAnswer(
+            citations: [SourceRef(sourceId: 's_friday_agreed', revision: 1)],
+          );
+        },
+      );
+      final result = await runner.run(ReplayFixture.parse(jsonEncode(data)));
+      expect((result.json['questions'] as List).single['citation_validity'], 1);
+      final unused =
+          Map<String, dynamic>.from((data['sources'] as List)[1] as Map)
+            ..['event_id'] = 'unused-conflict'
+            ..['revision'] = 2
+            ..['reason'] = 'Unused correction'
+            ..['meeting_id'] = 'm2';
+      (data['sources'] as List).add(unused);
+      expect(
+        () => ReplayFixture.parse(jsonEncode(data)),
+        throwsFormatException,
+      );
+    },
+  );
+  test('duplicate gold members cannot weight evidence recall', () {
+    final data = fixture();
+    final gold = (data['questions'] as List).single['gold'] as Map;
+    gold['acceptable_evidence_groups'] = [
+      [
+        {'kind': 'source', 'id': 's_friday_agreed', 'revision': 1},
+        {'kind': 'source', 'id': 's_friday_agreed', 'revision': 1},
+        {'kind': 'source', 'id': 's_friday', 'revision': 1},
+      ],
+    ];
+    expect(() => ReplayFixture.parse(jsonEncode(data)), throwsFormatException);
+  });
   test('fixture copies cannot alter replay; unavailable IDs cannot return', () {
     final data = fixture();
     final parsed = ReplayFixture.parse(jsonEncode(data));
