@@ -292,6 +292,45 @@ class MemoryStore {
     return results;
   });
 
+  /// Bounded literal search over current page titles, headings and prose.
+  /// Metadata, links and unavailable pages are not searchable content.
+  Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) =>
+      _db.transaction(() async {
+        if (text.trim().isEmpty || limit < 1 || limit > 100) {
+          _fail(
+            'invalid_request',
+            'Nonempty text and a limit from 1 to 100 required',
+          );
+        }
+        final rows = await _rows(
+          r'''
+SELECT v.page_id FROM page_versions v
+JOIN page_heads h ON h.id=v.page_id AND h.revision=v.revision
+WHERE v.payload IS NOT NULL
+AND NOT EXISTS (
+  SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id
+  WHERE d.page_id=v.page_id AND d.page_revision=v.revision AND s.state != 'active'
+)
+AND (
+  instr(lower(json_extract(v.payload,'$.title')),lower(?)) > 0
+  OR EXISTS (
+    SELECT 1 FROM json_each(v.payload,'$.blocks') b
+    WHERE instr(lower(json_extract(b.value,'$.heading')),lower(?)) > 0
+       OR instr(lower(json_extract(b.value,'$.body')),lower(?)) > 0
+  )
+)
+ORDER BY v.page_id LIMIT ?
+''',
+          [text, text, text, limit],
+        );
+        final results = <PageSnapshot>[];
+        for (final row in rows) {
+          final page = await readPage(row.read<String>('page_id'));
+          if (page?.page != null) results.add(page!);
+        }
+        return List.unmodifiable(results);
+      });
+
   Future<PageSnapshot?> readPage(
     String id, {
     int? revision,

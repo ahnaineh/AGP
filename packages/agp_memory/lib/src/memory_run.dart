@@ -158,6 +158,23 @@ class MemoryRun {
         }),
       );
 
+  Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) => _call(
+    'find_pages',
+    () => _observe(() async {
+      final pages = await _store.findPages(text, limit: limit);
+      for (final page in pages) {
+        _pages[page.pageId] = page.revision;
+        for (final read in await _store.pageReadSet(
+          page.pageId,
+          revision: page.revision,
+        )) {
+          _sources[read.sourceId] = read;
+        }
+      }
+      return pages;
+    }),
+  );
+
   Future<PageSnapshot?> readPage(String id, {int? revision}) => _call(
     'read_page',
     () => _observe(() async {
