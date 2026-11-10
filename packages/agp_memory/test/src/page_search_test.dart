@@ -8,6 +8,18 @@ void main() {
   tearDown(() => store.close());
 
   test(
+    'nonterminal checkpoint observes policy without reading hidden evidence',
+    () async {
+      await store.ingest(f.source());
+      final run = await MemoryRun.start(store, runId: 'fence');
+      await run.checkpoint();
+      expect(run.hasReadSource(SourceRef(sourceId: 's', revision: 1)), isFalse);
+      expect(run.callsUsed, 1);
+      await store.setPolicyVersion(1, 2);
+      await expectLater(run.checkpoint(), f.fails('policy_denied'));
+    },
+  );
+  test(
     'page search uses current prose and filters unavailable pages before limit',
     () async {
       await store.ingest(f.source());

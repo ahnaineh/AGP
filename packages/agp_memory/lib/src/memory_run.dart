@@ -121,6 +121,10 @@ class MemoryRun {
     }
   }
 
+  /// Nonterminal host fence before dispatching context to a model. Charged to
+  /// this run's call budget without adding unrelated evidence to its ledger.
+  Future<void> checkpoint() => _call('checkpoint', () async {});
+
   Future<SourceSnapshot?> readSource(String id, {int? revision}) => _call(
     'read_source',
     () => _observe(() async {
