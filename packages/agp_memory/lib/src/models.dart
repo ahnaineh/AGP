@@ -1,3 +1,5 @@
+import 'timestamps.dart';
+
 // Immutable internal contracts for durable memory. No storage dependencies.
 enum SourceKind { transcript, userMessage, importedDocument }
 
@@ -37,35 +39,6 @@ Map<String, dynamic> _map(Object? value) =>
     Map<String, dynamic>.from(value as Map);
 List<T> _list<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
     (value as List? ?? []).map((v) => parse(_map(v))).toList();
-
-// Require an explicit offset and reject calendar overflow instead of allowing
-// DateTime.parse to silently normalize an impossible date into another month.
-DateTime _timestamp(Object? value) {
-  if (value is! String) throw FormatException('Expected timestamp string');
-  final match = RegExp(
-    r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$',
-  ).firstMatch(value);
-  if (match == null) {
-    throw FormatException('Expected timestamp with UTC offset');
-  }
-  final year = int.parse(match[1]!);
-  final month = int.parse(match[2]!);
-  final day = int.parse(match[3]!);
-  final date = DateTime.utc(year, month, day);
-  final zone = match[7]!;
-  if (date.year != year ||
-      date.month != month ||
-      date.day != day ||
-      int.parse(match[4]!) > 23 ||
-      int.parse(match[5]!) > 59 ||
-      int.parse(match[6]!) > 59 ||
-      (zone != 'Z' &&
-          (int.parse(zone.substring(1, 3)) > 23 ||
-              int.parse(zone.substring(4, 6)) > 59))) {
-    throw FormatException('Invalid timestamp components');
-  }
-  return DateTime.parse(value).toUtc();
-}
 
 class SourceRef {
   final String sourceId;
@@ -251,8 +224,8 @@ class SourceInput {
       revision: json['revision'] as int,
       kind: _enum(SourceKind.values, json['kind']),
       content: json['content'] as String,
-      recordedAt: _timestamp(json['recorded_at']),
-      ingestedAt: _timestamp(json['ingested_at']),
+      recordedAt: parseTimestamp(json['recorded_at']),
+      ingestedAt: parseTimestamp(json['ingested_at']),
       finalized: json['finalized'] as bool,
       meetingId: json['meeting_id'] as String?,
       speakerLabel: json['speaker_label'] as String?,
@@ -321,7 +294,7 @@ class Meeting {
     return Meeting(
       id: json['id'] as String,
       title: json['title'] as String,
-      startedAt: _timestamp(json['started_at']),
+      startedAt: parseTimestamp(json['started_at']),
       timezone: json['timezone'] as String,
     );
   }
@@ -530,7 +503,7 @@ class JobLease {
       kind: json['kind'] as String,
       targetId: json['target_id'] as String,
       targetRevision: json['target_revision'] as int,
-      expiresAt: _timestamp(json['expires_at']),
+      expiresAt: parseTimestamp(json['expires_at']),
     );
   }
 }
@@ -543,6 +516,9 @@ class ChangeSet {
   final List<PageDraft> pages;
   final int policyVersion;
   final JobLease? lease;
+  final int? expectedSequence;
+  final List<SourceRef> observedSourceRefs;
+  final Map<String, List<int>> pinnedPageRevisions;
   ChangeSet({
     required this.operationId,
     required this.runId,
@@ -551,12 +527,33 @@ class ChangeSet {
     required List<PageDraft> pages,
     this.policyVersion = 1,
     this.lease,
-  }) : expectedPageRevisions = Map.unmodifiable(expectedPageRevisions),
+    this.expectedSequence,
+    List<SourceRef> observedSourceRefs = const [],
+    Map<String, List<int>> pinnedPageRevisions = const {},
+  }) : observedSourceRefs = List.unmodifiable(observedSourceRefs),
+       pinnedPageRevisions = Map.unmodifiable(
+         pinnedPageRevisions.map(
+           (k, v) => MapEntry(k, List<int>.unmodifiable(v)),
+         ),
+       ),
+       expectedPageRevisions = Map.unmodifiable(expectedPageRevisions),
        sourceReads = List.unmodifiable(sourceReads),
        pages = List.unmodifiable(pages) {
     _id(operationId, 'operationId');
     _id(runId, 'runId');
     _positive(policyVersion, 'policyVersion');
+    if (expectedSequence != null && expectedSequence! < 0) {
+      throw ArgumentError('Expected sequence must be nonnegative');
+    }
+    for (final entry in this.pinnedPageRevisions.entries) {
+      _id(entry.key, 'pageId');
+      if (entry.value.isEmpty) {
+        throw ArgumentError('Pinned revisions must not be empty');
+      }
+      for (final revision in entry.value) {
+        _positive(revision, 'pinnedRevision');
+      }
+    }
     if (pages.isEmpty) throw ArgumentError('ChangeSet requires pages');
     for (final entry in expectedPageRevisions.entries) {
       _id(entry.key, 'pageId');
@@ -575,6 +572,13 @@ class ChangeSet {
     'source_reads': sourceReads.map((v) => v.toJson()).toList(),
     'pages': pages.map((v) => v.toJson()).toList(),
     'policy_version': policyVersion,
+    if (expectedSequence != null) 'expected_sequence': expectedSequence,
+    if (observedSourceRefs.isNotEmpty)
+      'observed_source_refs': observedSourceRefs
+          .map((ref) => ref.toJson())
+          .toList(),
+    if (pinnedPageRevisions.isNotEmpty)
+      'pinned_page_revisions': pinnedPageRevisions,
     if (lease != null) 'lease': lease?.toJson(),
   };
   factory ChangeSet.fromJson(Map<String, dynamic> json) {
@@ -587,6 +591,14 @@ class ChangeSet {
       sourceReads: _list(json['source_reads'], SourceRead.fromJson),
       pages: _list(json['pages'], PageDraft.fromJson),
       policyVersion: (json['policy_version'] as int?) ?? 1,
+      expectedSequence: json['expected_sequence'] as int?,
+      observedSourceRefs: _list(
+        json['observed_source_refs'],
+        SourceRef.fromJson,
+      ),
+      pinnedPageRevisions: (json['pinned_page_revisions'] as Map? ?? {}).map(
+        (k, v) => MapEntry(k as String, List<int>.from(v as List)),
+      ),
       lease: json['lease'] == null
           ? null
           : JobLease.fromJson(_map(json['lease'])),

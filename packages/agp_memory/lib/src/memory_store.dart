@@ -24,6 +24,25 @@ class MemoryStore {
   final MemoryDatabase _db;
   final DateTime Function() _clock;
 
+  /// Atomically observe content and its fences. This host API deliberately uses
+  /// a store-wide fence: any semantic mutation invalidates an active run.
+  Future<RunObservation<T>> observeRun<T>(
+    Future<T> Function() read, {
+    int? expectedSequence,
+    int? expectedPolicy,
+  }) => _db.transaction(() async {
+    final meta = await _meta();
+    final seq = meta.read<int>('sequence');
+    final policy = meta.read<int>('policy_version');
+    if (expectedPolicy != null && expectedPolicy != policy) {
+      _fail('policy_denied', 'Processing policy changed');
+    }
+    if (expectedSequence != null && expectedSequence != seq) {
+      _fail('context_conflict', 'Run context changed');
+    }
+    return RunObservation(await read(), seq, policy);
+  });
+
   Future<void> close() => _db.close();
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
   Future<int> get policyVersion async =>
@@ -360,6 +379,10 @@ class MemoryStore {
     };
     final replay = await _replay(change.operationId, request);
     if (replay != null) return replay;
+    if (change.expectedSequence != null &&
+        change.expectedSequence != await sequence) {
+      _fail('context_conflict', 'Run context changed');
+    }
     if (change.policyVersion != await policyVersion) {
       _fail('policy_denied', 'Processing policy changed');
     }
@@ -415,12 +438,37 @@ class MemoryStore {
     final inherited = <(String, int)>{
       for (final read in change.sourceReads) (read.sourceId, read.revision),
     };
-    for (final entry in change.expectedPageRevisions.entries) {
-      if (entry.value == 0) continue;
-      final version = (await _rows(
+    for (final ref in change.observedSourceRefs) {
+      if (!sourceReads.containsKey(ref.sourceId)) {
+        _fail('invalid_request', 'Observed originals require a head fence');
+      }
+      if ((await _rows(
+        'SELECT 1 FROM source_versions WHERE source_id=? AND revision=?',
+        [ref.sourceId, ref.revision],
+      )).isEmpty) {
+        _fail(
+          'source_unavailable',
+          'Observed original revision is unavailable',
+        );
+      }
+      inherited.add((ref.sourceId, ref.revision));
+    }
+    final contextPages = <(String, int)>{
+      for (final entry in change.expectedPageRevisions.entries)
+        if (entry.value > 0) (entry.key, entry.value),
+      for (final entry in change.pinnedPageRevisions.entries)
+        for (final revision in entry.value) (entry.key, revision),
+    };
+    for (final contextPage in contextPages) {
+      final entry = MapEntry(contextPage.$1, contextPage.$2);
+      final versions = await _rows(
         'SELECT payload FROM page_versions WHERE page_id=? AND revision=?',
         [entry.key, entry.value],
-      )).single;
+      );
+      if (versions.isEmpty) {
+        _fail('source_unavailable', 'Context page revision is unavailable');
+      }
+      final version = versions.single;
       final blocked = await _rows(
         'SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=? AND s.state != \'active\' LIMIT 1',
         [entry.key, entry.value],
@@ -825,3 +873,10 @@ Object? _canonical(Object? value) {
 String _encode(Object value) => jsonEncode(_canonical(value));
 String _hash(Object value) =>
     sha256.convert(utf8.encode(_encode(value))).toString();
+
+class RunObservation<T> {
+  final T value;
+  final int sequence;
+  final int policyVersion;
+  RunObservation(this.value, this.sequence, this.policyVersion);
+}

@@ -11,6 +11,8 @@ const _usage = '''agp_memory <command> --database PATH [options]
   source --id ID [--revision N]  Read a source snapshot.
   page --id ID [--revision N]    Read a page snapshot.
   jobs                          Inspect durable jobs.
+  replay --fixture PATH --output PATH [--engine-revision SHA]
+                                Run isolated literal retrieval evaluation. No database argument.
   --help                        Show this help as JSON.
 Import replays array order and does not execute gold steps or benchmarks.''';
 
@@ -42,6 +44,14 @@ Future<int> runCli(
     }
     parser.addCommand(command, child);
   }
+  parser.addCommand(
+    'replay',
+    ArgParser()
+      ..addFlag('help', abbr: 'h', negatable: false)
+      ..addOption('fixture', mandatory: true)
+      ..addOption('output', mandatory: true)
+      ..addOption('engine-revision', defaultsTo: 'unknown'),
+  );
   late ArgResults options;
   int? revision;
   try {
@@ -55,7 +65,8 @@ Future<int> runCli(
     }
     options = parsed.command!;
     if (options.rest.isNotEmpty) throw FormatException('Unexpected arguments.');
-    if (options.option('database')!.trim().isEmpty) {
+    if (options.name != 'replay' &&
+        options.option('database')!.trim().isEmpty) {
       throw FormatException('Database path must not be empty.');
     }
     if (options.name == 'source' || options.name == 'page') {
@@ -73,6 +84,10 @@ Future<int> runCli(
       ..writeln(e.message)
       ..writeln(_usage);
     return 64;
+  }
+
+  if (options.name == 'replay') {
+    return _replay(options, output, error);
   }
 
   // Materialize and validate the complete request before a database is opened.
@@ -168,3 +183,63 @@ Map<String, dynamic> _object(Object? value) {
 
 Future<Map<String, dynamic>> _readObject(String path) async =>
     _object(jsonDecode(await File(path).readAsString()));
+
+Future<int> _replay(ArgResults options, IOSink output, IOSink error) async {
+  late ReplayFixture fixture;
+  final outputPath = options.option('output')!;
+  if (outputPath.trim().isEmpty) {
+    error.writeln('Output path must not be empty.');
+    return 64;
+  }
+  try {
+    fixture = ReplayFixture.parse(
+      await File(options.option('fixture')!).readAsString(),
+    );
+  } on FileSystemException {
+    error.writeln('Unable to read replay fixture.');
+    return 70;
+  } catch (_) {
+    error.writeln('Malformed replay fixture.');
+    return 65;
+  }
+  try {
+    // Never overwrite the input fixture or a previous run artifact.
+    final destination = File(outputPath);
+    await destination.parent.create(recursive: true);
+    await destination.create(exclusive: true);
+    final result =
+        await ReplayRunner(
+          adapter: lexicalReplayAdapter,
+          adapterId: 'literal-token-v1',
+        ).run(
+          fixture,
+          config: {'max_calls': 100},
+          engineRevision: options.option('engine-revision')!,
+        );
+    await result.export(destination);
+    final report = result.toJson();
+    final questions = report['questions'] as List;
+    final steps = report['steps'] as List;
+    final failures = report['failures'] as List;
+    output.writeln(
+      jsonEncode({
+        'status': failures.isEmpty ? 'completed_with_limitations' : 'failed',
+        'questions_completed': questions
+            .where((q) => (q as Map)['status'] == 'completed')
+            .length,
+        'questions_failed': questions
+            .where((q) => (q as Map)['status'] == 'failed')
+            .length,
+        'unsupported_steps': steps
+            .where((s) => (s as Map)['status'] == 'unsupported')
+            .length,
+        'semantic_status': 'ungraded',
+        'report': destination.path,
+      }),
+    );
+    return failures.isEmpty ? 0 : 1;
+  } catch (_) {
+    error.writeln('Replay failed or output path already exists.');
+    return 70;
+  }
+}
