@@ -11,9 +11,11 @@ The goal is to capture meetings, transcribe them, maintain evidence-linked memor
 - Durable source revisions and narrative notebook pages in Drift/SQLite.
 - Atomic, evidence-linked updates with conflict detection and exclusion/deletion propagation.
 - Host-owned context tracking, bounded memory runs and guarded result release.
+- A controlled Genkit Memory-agent loop with source/notebook search, evidence reads and validated page updates.
+- Shared call budgets, bounded context, cancellation and retained commit receipts.
 - An isolated replay runner for measuring retrieval against synthetic meeting histories.
 
-The desktop UI, meeting capture, transcription and model-driven synthesis are still under development. The current replay baseline measures retrieval references; it does not establish semantic answer quality. See the [observed demo](docs/demos/memory-runs-and-replay.md) and [implementation handoff](docs/review-and-handoff.md).
+The desktop UI, meeting capture, transcription and model-driven synthesis are still under development. The current replay baseline measures retrieval references; it does not establish semantic answer quality. See the [agent demo](docs/demos/memory-agent-runtime.md), [replay demo](docs/demos/memory-runs-and-replay.md) and [implementation handoff](docs/review-and-handoff.md).
 
 ## Run the memory core
 
@@ -34,9 +36,24 @@ dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --o
 
 Use a new output path for each run. The report distinguishes execution failures, retrieval scores, unsupported synthesis steps and ungraded semantic quality. For native CLI builds and source imports, see the [package guide](packages/agp_memory/README.md).
 
+## Run the agent runtime
+
+From the repository root:
+
+```sh
+cd packages/agp_agent
+dart pub get --enforce-lockfile
+dart analyze --fatal-infos
+dart test
+dart run example/scripted_demo.dart
+```
+
+The demo registers a scripted model with Genkit and verifies tool calls and a real notebook commit. It needs no keys or inference service. Real API/local inference, semantic quality evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
+
 ## Repository layout
 
 - `packages/agp_memory/` — durable memory services, guarded runs, replay runner and tests.
+- `packages/agp_agent/` — Genkit execution, controlled memory tools and scripted runtime demo.
 - `docs/` — product plans, architecture, decisions, subsystem designs and observed demos.
 - `contracts/` — draft wire schemas and examples; not automatically approved public APIs.
 - `eval/` — synthetic fixtures and proposed experiment profiles; generated reports go in ignored `eval/runs/`.

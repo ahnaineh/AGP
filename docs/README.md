@@ -4,9 +4,9 @@
 
 **AGP is a private repository placeholder, not the product name.** The application will capture online or in-person meetings, transcribe them, maintain useful understanding over time, and answer questions with traceable evidence. Future capabilities include evolving live insights and authorized actions in other applications.
 
-This repository contains **application design documentation, draft memory artifacts, and a first pure Dart memory storage foundation**. It does not yet contain the complete desktop application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
+This repository contains **application design documentation, draft memory artifacts, a pure Dart memory foundation and a controlled agent runtime**. It does not yet contain the complete desktop application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
 
-The implemented [memory package](../packages/agp_memory/README.md) provides source revisions, evidence-linked notebook commits and durable job state. The [run gateway and replay harness](subsystems/memory/runs-and-replay.md) add host-owned provenance and isolated retrieval evaluation. See the [demo results](demos/memory-runs-and-replay.md) and [storage checkpoint](subsystems/memory/durable-foundation.md).
+The implemented [memory package](../packages/agp_memory/README.md) provides source revisions, evidence-linked notebook commits and durable job state. The [run gateway and replay harness](subsystems/memory/runs-and-replay.md) add host-owned provenance and isolated retrieval evaluation. The [agent runtime](platform/agent-execution.md) connects Genkit core to controlled memory investigation and updates. See the [agent demo](demos/memory-agent-runtime.md), [replay demo](demos/memory-runs-and-replay.md) and [storage checkpoint](subsystems/memory/durable-foundation.md).
 
 ## Start here
 
@@ -27,6 +27,7 @@ The implemented [memory package](../packages/agp_memory/README.md) provides sour
 
 ## Shared platform
 
+- [Memory-agent execution boundary](platform/agent-execution.md)
 - [Models, providers and on-device inference](platform/models-and-providers.md)
 - [Embedding model and index lifecycle](platform/embedding-index.md)
 - [Desktop storage and process lifecycle](platform/storage-and-lifecycle.md)
@@ -42,4 +43,4 @@ Only entries marked **Agreed** in the decision register are accepted decisions. 
 
 [Memory contract schemas](../contracts/README.md) and [synthetic evaluation fixtures](../eval/README.md) are draft implementation aids, not application-wide API contracts or executed acceptance tests. They remain unchanged by the application documentation restructuring.
 
-No private meeting data, uploaded reports or credentials belong in Git. No paid model evaluation has been run. Selected dependency tests were run separately during framework research; they are not tests of an AGP implementation. Earlier numbered document paths remain forwarding pages for shared-link compatibility; the links above point to the maintained documents.
+No private meeting data, uploaded reports or credentials belong in Git. No paid model evaluation has been run. Framework research tests remain separate from the implemented [memory core](../packages/agp_memory/README.md) and [agent runtime](../packages/agp_agent/README.md); their observed checks are recorded in the [handoff](review-and-handoff.md). Earlier numbered document paths remain forwarding pages for shared-link compatibility; the links above point to the maintained documents.
