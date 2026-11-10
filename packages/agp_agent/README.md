@@ -102,3 +102,74 @@ page → host commit → answer, then reads back the page to verify it. Printed 
 contains mode, IDs, revisions, receipts, usage and call/context counts; it contains
 no quality score. Fixed usage values are supplied by the synthetic model, not
 measurements of a real inference engine. No keys or paid inference are involved.
+
+## Main assistant delegation
+
+`AssistantAgent<C, M>` receives `ai`, a registered main `model` and trusted
+`capabilities`, plus an existing `MemoryAgent<M>`. Its `run` requires `query`,
+`MemoryStore`, a host `DelegationIdentity` callback, explicit `allowUpdates`,
+`allowedLocalities` and the shared `RequestBudget`. Optional cancellation,
+deadline, `maxContextCharacters` (default 32000) and
+`maxChildResultCharacters` (default 8000) bound the invocation. The callback
+receives a zero-based child invocation index and returns fresh `DelegationIds`
+containing run and operation IDs; reserve unique IDs across host requests.
+The main runtime creates a fresh read-only search or writable update MemoryRun
+per child and owns its lifecycle. Child run limits use MemoryRun's default 100
+calls; the shared budget is the overall bound.
+
+Semantic delegation names `memory.search` and `memory.update` map to the
+provider-valid wire names **`memory_search`** and **`memory_update`**. Both accept
+exactly `{"query":"nonempty task"}`. The update wire tool is advertised only when
+explicitly permitted. The host validates the **entire** batch (names, unique
+correlation IDs across turns, inputs and permissions) before any child starts.
+A later malformed request or unauthorized update prevents all children in that
+batch. Children expose only their existing `agp_*` tools, so they cannot recurse.
+Do not replace registered tools or mutate registries during execution.
+
+The main model receives only successful child `text`, exact `evidence` and
+`receipts`, bounded as serialized UTF-16 characters without truncation. It never
+receives the child's hidden history or full retrieval trace. A failed child
+terminates the parent with `child_<failure>`; it cannot become a successful tool
+result. Receipts are copied immediately on child return, before any subsequent
+cancellation, freshness, context or result-size check. The parent awaits child
+execution, including host commits, instead of racing it and losing receipts.
+Only model waits race cancellation. Late provider responses cannot dispatch tools.
+
+`AssistantOutcome` provides a typed `AssistantAnswer`, stable failure code,
+receipts, usage and counts. The final wire JSON remains
+`{"text":"reply","evidence":[{"id":"source","revision":1}]}`.
+Unlike MemoryAgent, ordinary conversational replies may use empty evidence.
+This does not verify claims in uncited prose. Invented references still fail.
+Citations must exactly match a reference (including its historical flag) delivered
+by a **successful child in this invocation**. Current heads and exact active
+revisions are checked again, followed by an atomic snapshot release fence,
+including for uncited replies. No provenance survives into another invocation.
+
+The complete main history is pinned to the store sequence and policy observed
+at entry. Charged snapshot fences run before every main model dispatch, before
+and after child work, after main generation, and at final release. **Any semantic
+store/policy mutation invalidates all accumulated main prose and evidence**.
+This includes our own child commit: it returns `stale_context_retry`, preserves
+its receipt, and never sends the old accumulated context to another model.
+There is no automatic rebuild, retry or write replay. The host may explicitly
+start a fresh read-only invocation after inspecting receipts. An update that
+chooses not to commit can continue normally. A child detecting mutation first
+may instead return a `child_context_conflict` or `child_policy_denied` failure.
+
+Main model turns and every delegation, run creation, snapshot fence and final
+citation read consume the **same** shared budget used by child model/tool calls.
+MemoryAgent's final `finish()` now also consumes a shared tool reservation.
+Assistant usage is ordered across main and child turns, with turn numbers
+relative to this invocation's own model calls (including children); unknown usage stays null.
+Peak context is the maximum admitted main/child serialized context size, not
+simultaneous memory use. Child-result caps and context caps are **characters,
+not tokens**. Oversized results fail rather than silently dropping evidence.
+
+There is no chat persistence, compaction, autonomous recovery, real provider
+integration, embedding search or semantic entailment verification in this layer.
+All locality and instrumentation responsibilities above still apply.
+
+Run `dart run example/delegation_demo.dart` for repeated real scripted Genkit
+search delegation, a real notebook update with retained receipt and conservative
+retry outcome, then a fresh read-only final answer and stored-page verification.
+Stdout is metadata only; no synthetic semantic scores or network inference.
