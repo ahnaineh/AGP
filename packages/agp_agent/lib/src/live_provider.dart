@@ -1,0 +1,585 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:genkit/genkit.dart';
+import 'package:http/http.dart' as http;
+
+import 'runtime.dart';
+
+enum LiveProvider { openai, gemini }
+
+/// Explicit host-supplied credential. Never reads environment or key files.
+class ProviderCredential {
+  ProviderCredential(this.provider, String value) : _value = value {
+    if (value.trim().isEmpty || value.contains(RegExp(r'[\r\n]'))) {
+      throw const AgentFailure('provider_credential');
+    }
+  }
+  final LiveProvider provider;
+  final String _value;
+  @override
+  String toString() => 'ProviderCredential(redacted)';
+}
+
+/// Fixed profiles only. Rates are conservative reservation rates, not invoices.
+/// Gemini deliberately uses the same high reservation profile pending host
+/// verification of its price. No reservation is ever released, even on success.
+class ProviderLimits {
+  const ProviderLimits({
+    this.maxRequests = 8,
+    this.maxOutputTokens = 2048,
+    this.maxBodyBytes = 60000,
+    this.maxInputTokens = 84576,
+    this.timeout = const Duration(seconds: 90),
+  });
+  final int maxRequests, maxOutputTokens, maxBodyBytes, maxInputTokens;
+  final Duration timeout;
+}
+
+/// Append-only metadata ledger. Exclusive creation prevents accidental reuse.
+/// Admission is synchronously flushed before HTTP; failures retain reservations.
+class RequestJournal {
+  RequestJournal.create(String path) {
+    final file = File(path)..createSync(exclusive: true);
+    _file = file.openSync(mode: FileMode.append);
+  }
+  late final RandomAccessFile _file;
+  bool _closed = false;
+  void _append(Map<String, Object?> event) {
+    if (_closed) throw const AgentFailure('journal_closed');
+    try {
+      _file.writeStringSync('${jsonEncode(event)}\n');
+      _file.flushSync();
+    } catch (_) {
+      throw const AgentFailure('journal_write');
+    }
+  }
+
+  void close() {
+    if (!_closed) {
+      _closed = true;
+      _file.closeSync();
+    }
+  }
+}
+
+/// One instance shared by main and child models/scenarios enforces the HTTP cap.
+/// Owned default clients are closed per request on timeout/cancellation. Injected
+/// clients receive AbortableRequest; their transport must honor abortTrigger.
+/// No retry middleware or redirects are permitted. No ambient secret discovery.
+class LiveModelRegistration {
+  LiveModelRegistration({
+    required Genkit ai,
+    required this.provider,
+    required ProviderCredential credential,
+    required this.journal,
+    String? modelName,
+    Uri? endpoint,
+    this.limits = const ProviderLimits(),
+    http.Client? client,
+  }) : _credential = credential,
+       _client = client {
+    modelId =
+        modelName ??
+        (provider == LiveProvider.openai
+            ? 'gpt-6.1-terra'
+            : 'gemini-3.8-flash');
+    final expected = provider == LiveProvider.openai
+        ? 'gpt-6.1-terra'
+        : 'gemini-3.8-flash';
+    _endpoint = Uri.parse(
+      provider == LiveProvider.openai
+          ? 'https://api.openai.com/v1/responses'
+          : 'https://generativelanguage.googleapis.com/v1beta/models/$expected:generateContent',
+    );
+    if (credential.provider != provider ||
+        modelId != expected ||
+        (endpoint != null && endpoint != _endpoint)) {
+      throw const AgentFailure('provider_configuration');
+    }
+    if (limits.maxRequests < 1 ||
+        limits.maxOutputTokens < 1 ||
+        limits.maxOutputTokens > 2048 ||
+        limits.maxBodyBytes < 1 ||
+        limits.maxBodyBytes > 60000 ||
+        limits.maxInputTokens < 1 ||
+        limits.timeout <= Duration.zero) {
+      throw const AgentFailure('provider_limits');
+    }
+    model = ai.defineModel(
+      name: 'agp_live/${provider.name}/$modelId',
+      fn: (request, ctx) => generate(request, cancel: ctx.cancel),
+    );
+    capabilities = ModelCapabilities(
+      modelName: model.name,
+      locality: ModelLocality.remote,
+      toolCalling: true,
+      maxContextCharacters: 32000,
+      transportCancellation: client == null,
+    );
+  }
+  final LiveProvider provider;
+  final ProviderCredential _credential;
+  final RequestJournal journal;
+  final ProviderLimits limits;
+  final http.Client? _client;
+  late final Uri _endpoint;
+  late final String modelId;
+  late final ModelRef<dynamic> model;
+  late final ModelCapabilities capabilities;
+  final _issuedContinuations = <String>{};
+  int _attempts = 0;
+  int get attemptedRequests => _attempts;
+  double _reserved = 0;
+  double get reservedDollars => _reserved;
+
+  Future<ModelResponse> generate(
+    ModelRequest request, {
+    CancellationToken? cancel,
+  }) async {
+    if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+    if (request.config?.isNotEmpty == true ||
+        request.docs?.isNotEmpty == true ||
+        request.output != null ||
+        request.toolChoice != null) {
+      throw const AgentFailure('provider_unsupported_request');
+    }
+    late final List<int> bytes;
+    try {
+      bytes = utf8.encode(
+        jsonEncode(
+          provider == LiveProvider.openai
+              ? _openaiBody(request)
+              : _geminiBody(request),
+        ),
+      );
+    } on AgentFailure {
+      rethrow;
+    } catch (_) {
+      throw const AgentFailure('provider_request_protocol');
+    }
+    // UTF-8 bytes upper-bound text tokenization; 8192 extra tokens reserve
+    // framing/tool overhead. Also reserve every prior request's full output
+    // allowance for opaque reasoning, independent of ciphertext size. All
+    // histories must originate from this shared registration; imported opaque
+    // context is outside this reservation profile. Never report this as usage.
+    final inputBound = bytes.length + 8192 + _attempts * limits.maxOutputTokens;
+    if (bytes.length > limits.maxBodyBytes ||
+        inputBound > limits.maxInputTokens) {
+      throw const AgentFailure('provider_input_budget');
+    }
+    if (_attempts >= limits.maxRequests) {
+      throw const AgentFailure('provider_request_budget');
+    }
+    final reservation =
+        (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
+    final attempt = ++_attempts;
+    _reserved += reservation;
+    journal._append({
+      'event': 'admission',
+      'attempt': attempt,
+      'provider': provider.name,
+      'model': modelId,
+      'reservation_input_usd_per_million': 2.5,
+      'reservation_output_usd_per_million': 7.5,
+      'rate_basis': provider == LiveProvider.openai
+          ? 'host_supplied_terra_conservative'
+          : 'gemini_rate_unverified_host_must_validate',
+      'body_bytes': bytes.length,
+      'input_token_bound': inputBound,
+      'max_output_tokens': limits.maxOutputTokens,
+      'reservation_usd': reservation,
+      'reserved_total_usd': _reserved,
+      'charge': 'reserved_unknown',
+    });
+    final client = _client ?? http.Client();
+    final aborted = Completer<void>();
+    final stopped = Completer<http.Response>();
+    String? stopCode;
+    void stop(String code) {
+      stopCode ??= code;
+      if (!aborted.isCompleted) aborted.complete();
+      if (_client == null) client.close();
+      if (!stopped.isCompleted) stopped.completeError(AgentFailure(code));
+    }
+
+    final unlink = cancel?.onCancel(() => stop('cancelled'));
+    final timer = Timer(limits.timeout, () => stop('provider_timeout'));
+    try {
+      final wire =
+          http.AbortableRequest('POST', _endpoint, abortTrigger: aborted.future)
+            ..followRedirects = false
+            ..headers['content-type'] = 'application/json'
+            ..headers[provider == LiveProvider.openai
+                ? 'authorization'
+                : 'x-goog-api-key'] = provider == LiveProvider.openai
+                ? 'Bearer ${_credential._value}'
+                : _credential._value
+            ..bodyBytes = bytes;
+      if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+      final response = await Future.any([
+        client.send(wire).then(http.Response.fromStream),
+        stopped.future,
+      ]);
+      if (response.statusCode != 200) {
+        journal._append({
+          'event': 'http_error',
+          'attempt': attempt,
+          'http_status': response.statusCode,
+        });
+        throw AgentFailure(switch (response.statusCode) {
+          401 || 403 => 'provider_auth',
+          429 => 'provider_rate_limit',
+          _ => 'provider_http',
+        });
+      }
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final observedUsage = _observedUsage(data);
+      if (observedUsage != null) {
+        journal._append({
+          'event': 'usage_observed',
+          'attempt': attempt,
+          'usage': observedUsage.toJson(),
+        });
+      }
+      final result = provider == LiveProvider.openai
+          ? _openaiResponse(data)
+          : _geminiResponse(data);
+      if (result.message != null) {
+        _issuedContinuations.add(jsonEncode(result.message!.toJson()));
+      }
+      journal._append({
+        'event': 'outcome',
+        'attempt': attempt,
+        'status': 'received',
+        'finish': result.finishReason.value,
+        'usage': result.usage?.toJson(),
+        'charge': 'reservation_retained',
+      });
+      return result;
+    } catch (e) {
+      final code =
+          stopCode ??
+          (e is AgentFailure ? e.code : 'provider_protocol_or_transport');
+      journal._append({
+        'event': 'outcome',
+        'attempt': attempt,
+        'status': code,
+        'charge': 'reserved_unknown',
+      });
+      throw AgentFailure(code);
+    } finally {
+      timer.cancel();
+      unlink?.call();
+      if (_client == null) client.close();
+    }
+  }
+
+  // Capture normalized observed usage even if output validation subsequently
+  // fails. Never write arbitrary provider keys or values to the journal.
+  GenerationUsage? _observedUsage(Map<String, dynamic> d) {
+    final raw = d[provider == LiveProvider.openai ? 'usage' : 'usageMetadata'];
+    if (raw == null) return null;
+    if (raw is! Map) throw const AgentFailure('provider_usage');
+    if (provider == LiveProvider.openai) {
+      return GenerationUsage(
+        inputTokens: _count(raw['input_tokens']),
+        outputTokens: _count(raw['output_tokens']),
+        totalTokens: _count(raw['total_tokens']),
+        thoughtsTokens: _count(
+          (raw['output_tokens_details'] as Map?)?['reasoning_tokens'],
+        ),
+      );
+    }
+    final visible = _count(raw['candidatesTokenCount']);
+    final thoughts = _count(raw['thoughtsTokenCount']);
+    return GenerationUsage(
+      inputTokens: _count(raw['promptTokenCount']),
+      outputTokens: visible == null ? null : visible + (thoughts ?? 0),
+      totalTokens: _count(raw['totalTokenCount']),
+      thoughtsTokens: thoughts,
+      cachedContentTokens: _count(raw['cachedContentTokenCount']),
+    );
+  }
+
+  String get _contextKey => 'agp_${provider.name}_continuation';
+  List<dynamic>? _opaque(Message m) {
+    final metadata = m.metadata;
+    if (metadata == null || metadata.isEmpty) return null;
+    if (m.role != Role.model ||
+        metadata.length != 1 ||
+        !metadata.containsKey(_contextKey)) {
+      throw const AgentFailure('provider_context_mismatch');
+    }
+    if (!_issuedContinuations.contains(jsonEncode(m.toJson()))) {
+      throw const AgentFailure('provider_context_mismatch');
+    }
+    final envelope = metadata[_contextKey] as Map;
+    if (envelope['model'] != modelId) {
+      throw const AgentFailure('provider_context_mismatch');
+    }
+    return envelope['items'] as List;
+  }
+
+  Map<String, dynamic> _metadata(List<dynamic> items) => {
+    _contextKey: {'model': modelId, 'items': items},
+  };
+  void _plain(Part p) {
+    if (p.metadata?.isNotEmpty == true) {
+      throw const AgentFailure('provider_unsupported_part');
+    }
+  }
+
+  Map<String, dynamic> _openaiBody(ModelRequest r) {
+    final input = <dynamic>[];
+    for (final m in r.messages) {
+      final opaque = _opaque(m);
+      if (opaque != null) {
+        input.addAll(opaque);
+        continue;
+      }
+      for (final p in m.content) {
+        _plain(p);
+        if (p.isText && [Role.system, Role.user, Role.model].contains(m.role)) {
+          input.add({
+            'role': m.role == Role.model ? 'assistant' : m.role.value,
+            'content': p.text,
+          });
+        } else if (p.isToolResponse && m.role == Role.tool) {
+          final t = p.toolResponse!;
+          input.add({
+            'type': 'function_call_output',
+            'call_id': t.ref,
+            'output': jsonEncode(t.output),
+          });
+        } else {
+          throw const AgentFailure('provider_unsupported_part');
+        }
+      }
+    }
+    return {
+      'model': modelId,
+      'store': false,
+      'service_tier': 'default',
+      'reasoning': {'effort': 'low'},
+      'include': ['reasoning.encrypted_content'],
+      'input': input,
+      'max_output_tokens': limits.maxOutputTokens,
+      'tools': [
+        for (final t in r.tools ?? <ToolDefinition>[])
+          {
+            'type': 'function',
+            'name': t.name,
+            'description': t.description,
+            'parameters': t.inputSchema,
+            'strict': false,
+          },
+      ],
+    };
+  }
+
+  Map<String, dynamic> _geminiBody(ModelRequest r) {
+    final contents = <dynamic>[], system = <dynamic>[];
+    final callIds = <String, String?>{};
+    for (final m in r.messages) {
+      final opaque = _opaque(m);
+      final parts = <dynamic>[];
+      if (opaque != null) {
+        parts.addAll(opaque);
+        final calls = opaque
+            .where((p) => (p as Map)['functionCall'] != null)
+            .toList();
+        final requests = m.toolRequests;
+        if (calls.length != requests.length) {
+          throw const AgentFailure('provider_context_mismatch');
+        }
+        for (var i = 0; i < calls.length; i++) {
+          callIds[requests[i].ref!] =
+              (calls[i]['functionCall'] as Map)['id'] as String?;
+        }
+      } else {
+        for (final p in m.content) {
+          _plain(p);
+          if (p.isText && m.role != Role.tool) {
+            parts.add({'text': p.text});
+          } else if (p.isToolResponse && m.role == Role.tool) {
+            final t = p.toolResponse!;
+            parts.add({
+              'functionResponse': {
+                'name': t.name,
+                if (callIds[t.ref] != null) 'id': callIds[t.ref],
+                'response': {'output': t.output},
+              },
+            });
+          } else {
+            throw const AgentFailure('provider_unsupported_part');
+          }
+        }
+      }
+      if (m.role == Role.system) {
+        system.addAll(parts);
+      } else {
+        contents.add({
+          'role': m.role == Role.model ? 'model' : 'user',
+          'parts': parts,
+        });
+      }
+    }
+    return {
+      'contents': contents,
+      if (system.isNotEmpty) 'systemInstruction': {'parts': system},
+      'generationConfig': {
+        'maxOutputTokens': limits.maxOutputTokens,
+        'candidateCount': 1,
+      },
+      if (r.tools?.isNotEmpty == true)
+        'tools': [
+          {
+            'functionDeclarations': [
+              for (final t in r.tools!)
+                {
+                  'name': t.name,
+                  'description': t.description,
+                  'parametersJsonSchema': t.inputSchema,
+                },
+            ],
+          },
+        ],
+    };
+  }
+
+  ModelResponse _openaiResponse(Map<String, dynamic> d) {
+    final status = d['status'];
+    final finish = status == 'completed'
+        ? FinishReason.stop
+        : status == 'incomplete' &&
+              (d['incomplete_details'] as Map?)?['reason'] ==
+                  'max_output_tokens'
+        ? FinishReason.length
+        : throw const AgentFailure('provider_status');
+    if (d['error'] != null || d['model'] != modelId) {
+      throw const AgentFailure('provider_status');
+    }
+    final items = d['output'] as List;
+    final parts = <Part>[];
+    for (final raw in items) {
+      final item = raw as Map<String, dynamic>;
+      switch (item['type']) {
+        case 'reasoning':
+          if (item['encrypted_content'] is! String ||
+              (item['encrypted_content'] as String).isEmpty) {
+            throw const AgentFailure('provider_missing_continuation');
+          }
+        case 'function_call':
+          if (item['status'] != 'completed') {
+            throw const AgentFailure('provider_status');
+          }
+          parts.add(
+            ToolRequestPart(
+              toolRequest: ToolRequest(
+                name: item['name'] as String,
+                ref: item['call_id'] as String,
+                input: jsonDecode(item['arguments'] as String),
+              ),
+            ),
+          );
+        case 'message':
+          if (item['role'] != 'assistant' ||
+              (item['status'] != 'completed' &&
+                  !(finish == FinishReason.length &&
+                      item['status'] == 'incomplete'))) {
+            throw const AgentFailure('provider_status');
+          }
+          for (final c in item['content'] as List) {
+            if (c['type'] != 'output_text') {
+              throw const AgentFailure('provider_unsupported_part');
+            }
+            parts.add(TextPart(text: c['text'] as String));
+          }
+        default:
+          throw const AgentFailure('provider_unsupported_part');
+      }
+    }
+    return ModelResponse(
+      finishReason: finish,
+      message: Message(
+        role: Role.model,
+        content: parts,
+        metadata: _metadata(items),
+      ),
+      usage: _observedUsage(d),
+    );
+  }
+
+  ModelResponse _geminiResponse(Map<String, dynamic> d) {
+    final feedback = d['promptFeedback'] as Map?;
+    if (feedback?['blockReason'] != null || d['error'] != null) {
+      throw const AgentFailure('provider_status');
+    }
+    final candidates = d['candidates'] as List;
+    if (candidates.length != 1) throw const AgentFailure('provider_status');
+    final c = candidates.single as Map;
+    final finish = switch (c['finishReason']) {
+      'STOP' => FinishReason.stop,
+      'MAX_TOKENS' => FinishReason.length,
+      _ => throw const AgentFailure('provider_status'),
+    };
+    final content = c['content'] as Map;
+    if (content['role'] != 'model') throw const AgentFailure('provider_status');
+    final raw = content['parts'] as List;
+    final parts = <Part>[];
+    for (var i = 0; i < raw.length; i++) {
+      final p = raw[i] as Map;
+      if (p.keys.any(
+        (k) => ![
+          'text',
+          'thought',
+          'thoughtSignature',
+          'functionCall',
+        ].contains(k),
+      )) {
+        throw const AgentFailure('provider_unsupported_part');
+      }
+      if (p['thoughtSignature'] != null && p['thoughtSignature'] is! String) {
+        throw const AgentFailure('provider_protocol');
+      }
+      if (p['thought'] == true && p['text'] is String) {
+        continue;
+      }
+      if (p['text'] is String && p['functionCall'] == null) {
+        parts.add(TextPart(text: p['text'] as String));
+      } else if (p['functionCall'] is Map && p['text'] == null) {
+        final f = p['functionCall'] as Map;
+        parts.add(
+          ToolRequestPart(
+            toolRequest: ToolRequest(
+              name: f['name'] as String,
+              ref: f['id'] as String? ?? 'gemini-${rCounter++}-$i',
+              input: f['args'] as Map<String, dynamic>,
+            ),
+          ),
+        );
+      } else {
+        throw const AgentFailure('provider_unsupported_part');
+      }
+    }
+    return ModelResponse(
+      finishReason: finish,
+      message: Message(
+        role: Role.model,
+        content: parts,
+        metadata: _metadata(raw),
+      ),
+      usage: _observedUsage(d),
+    );
+  }
+
+  int rCounter = 0;
+}
+
+int? _count(Object? value) {
+  if (value == null) return null;
+  if (value is! int || value < 0) throw const AgentFailure('provider_usage');
+  return value;
+}

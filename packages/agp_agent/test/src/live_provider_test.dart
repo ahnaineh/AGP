@@ -1,0 +1,714 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp_agent/agp_agent.dart';
+import 'package:genkit/genkit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:test/test.dart';
+
+import '../../example/live_provider_demo.dart' show executeScenario;
+
+Map<String, dynamic> openai(
+  List<Object?> items, {
+  String status = 'completed',
+}) => {
+  'model': 'gpt-6.1-terra',
+  'status': status,
+  'output': items,
+  if (status == 'incomplete')
+    'incomplete_details': {'reason': 'max_output_tokens'},
+  'usage': {
+    'input_tokens': 20,
+    'output_tokens': 14,
+    'total_tokens': 34,
+    'output_tokens_details': {'reasoning_tokens': 9},
+  },
+};
+Map<String, Object?> call(String name, Object? args, String id) => {
+  'type': 'function_call',
+  'status': 'completed',
+  'name': name,
+  'call_id': id,
+  'arguments': jsonEncode(args),
+};
+Map<String, Object?> message(String text) => {
+  'type': 'message',
+  'role': 'assistant',
+  'status': 'completed',
+  'content': [
+    {'type': 'output_text', 'text': text},
+  ],
+};
+const reasoning = {
+  'type': 'reasoning',
+  'id': 'rs_1',
+  'summary': <Object?>[],
+  'encrypted_content': 'OPAQUE-PRIVATE',
+};
+const finalText =
+    '{"text":"The launch is Friday.","evidence":[{"id":"source-1","revision":1}]}';
+
+void main() {
+  late Directory dir;
+  late RequestJournal journal;
+  late Genkit ai;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('agp-provider-');
+    journal = RequestJournal.create('${dir.path}/journal');
+    ai = Genkit(isDevEnv: false, promptDir: null);
+  });
+  tearDown(() async {
+    journal.close();
+    await ai.shutdown();
+    dir.deleteSync(recursive: true);
+  });
+  LiveModelRegistration register(
+    http.Client client, {
+    LiveProvider provider = LiveProvider.openai,
+    ProviderLimits limits = const ProviderLimits(),
+  }) => LiveModelRegistration(
+    ai: ai,
+    provider: provider,
+    credential: ProviderCredential(provider, 'TEST-SECRET'),
+    journal: journal,
+    client: client,
+    limits: limits,
+  );
+
+  test(
+    'Responses tool roundtrip retains encrypted reasoning and call IDs; usage not double counted',
+    () async {
+      var n = 0;
+      final registration = register(
+        MockClient((request) async {
+          expect(request.url.toString(), 'https://api.openai.com/v1/responses');
+          expect(request.headers['authorization'], 'Bearer TEST-SECRET');
+          final body = jsonDecode(request.body) as Map;
+          expect(body['store'], false);
+          expect(body['max_output_tokens'], 2048);
+          expect(body['service_tier'], 'default');
+          expect(body['reasoning'], {'effort': 'low'});
+          expect(body['include'], ['reasoning.encrypted_content']);
+          if (n++ == 0) {
+            return http.Response(
+              jsonEncode(
+                openai([
+                  reasoning,
+                  call('read', {'id': 'a'}, 'call-1'),
+                ]),
+              ),
+              200,
+            );
+          }
+          final input = body['input'] as List;
+          expect(input[1], reasoning);
+          expect(input.last, {
+            'type': 'function_call_output',
+            'call_id': 'call-1',
+            'output': '{"found":true}',
+          });
+          return http.Response(jsonEncode(openai([message('done')])), 200);
+        }),
+      );
+      final first = await registration.generate(
+        ModelRequest(
+          messages: [
+            Message(
+              role: Role.user,
+              content: [TextPart(text: 'hello')],
+            ),
+          ],
+        ),
+      );
+      expect(first.usage!.outputTokens, 14);
+      expect(first.usage!.thoughtsTokens, 9);
+      expect(first.usage!.totalTokens, 34);
+      final second = await registration.generate(
+        ModelRequest(
+          messages: [
+            Message(
+              role: Role.user,
+              content: [TextPart(text: 'hello')],
+            ),
+            first.message!,
+            Message(
+              role: Role.tool,
+              content: [
+                ToolResponsePart(
+                  toolResponse: ToolResponse(
+                    name: 'read',
+                    ref: 'call-1',
+                    output: {'found': true},
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(second.message!.text, 'done');
+      final log = File('${dir.path}/journal').readAsStringSync();
+      expect(log, isNot(contains('TEST-SECRET')));
+      expect(log, isNot(contains('OPAQUE-PRIVATE')));
+      expect(log, isNot(contains('hello')));
+      expect(registration.attemptedRequests, 2);
+    },
+  );
+
+  test(
+    'Gemini signature, native call ID and thought-inclusive usage survive continuation',
+    () async {
+      var n = 0;
+      final signed = {
+        'functionCall': {
+          'name': 'read',
+          'args': {'id': 'a'},
+          'id': 'native-1',
+        },
+        'thoughtSignature': 'SIGNED-OPAQUE',
+      };
+      final registration = register(
+        MockClient((request) async {
+          expect(request.url.host, 'generativelanguage.googleapis.com');
+          expect(request.url.query, isEmpty);
+          expect(request.headers['x-goog-api-key'], 'TEST-SECRET');
+          final body = jsonDecode(request.body) as Map;
+          if (n++ > 0) {
+            expect(body['contents'][1]['parts'], [signed]);
+            expect(
+              body['contents'][2]['parts'][0]['functionResponse']['id'],
+              'native-1',
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'candidates': [
+                {
+                  'finishReason': 'STOP',
+                  'content': {
+                    'role': 'model',
+                    'parts': n == 1
+                        ? [signed]
+                        : [
+                            {'text': 'done'},
+                          ],
+                  },
+                },
+              ],
+              'usageMetadata': {
+                'promptTokenCount': 20,
+                'candidatesTokenCount': 5,
+                'thoughtsTokenCount': 9,
+                'totalTokenCount': 34,
+              },
+            }),
+            200,
+          );
+        }),
+        provider: LiveProvider.gemini,
+      );
+      final user = Message(
+        role: Role.user,
+        content: [TextPart(text: 'hello')],
+      );
+      final first = await registration.generate(ModelRequest(messages: [user]));
+      expect(first.usage!.outputTokens, 14);
+      expect(first.usage!.totalTokens, 34);
+      await registration.generate(
+        ModelRequest(
+          messages: [
+            user,
+            first.message!,
+            Message(
+              role: Role.tool,
+              content: [
+                ToolResponsePart(
+                  toolResponse: ToolResponse(
+                    name: 'read',
+                    ref: 'native-1',
+                    output: null,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      expect(
+        File('${dir.path}/journal').readAsStringSync(),
+        isNot(contains('SIGNED-OPAQUE')),
+      );
+    },
+  );
+
+  for (final entry in {
+    401: 'provider_auth',
+    403: 'provider_auth',
+    429: 'provider_rate_limit',
+    500: 'provider_http',
+    302: 'provider_http',
+  }.entries) {
+    test(
+      'HTTP ${entry.key} sanitized, no retries, unknown reservation retained',
+      () async {
+        var n = 0;
+        final registration = register(
+          MockClient((r) async {
+            n++;
+            final log = File('${dir.path}/journal').readAsStringSync();
+            expect(log, contains('admission'));
+            expect(log, contains('reserved_unknown'));
+            return http.Response(
+              'TEST-SECRET raw private provider body',
+              entry.key,
+            );
+          }),
+        );
+        await expectLater(
+          registration.generate(ModelRequest(messages: [])),
+          throwsA(
+            isA<AgentFailure>().having((e) => e.code, 'code', entry.value),
+          ),
+        );
+        expect(n, 1);
+        expect(registration.reservedDollars, greaterThan(0));
+        final log = File('${dir.path}/journal').readAsStringSync();
+        expect(log, isNot(contains('TEST-SECRET')));
+        expect(log, isNot(contains('private')));
+      },
+    );
+  }
+
+  test('request and byte limits reject before further dispatch', () async {
+    var n = 0;
+    final registration = register(
+      MockClient((r) async {
+        n++;
+        return http.Response(jsonEncode(openai([message('done')])), 200);
+      }),
+      limits: const ProviderLimits(maxRequests: 1),
+    );
+    await registration.generate(ModelRequest(messages: []));
+    await expectLater(
+      registration.generate(ModelRequest(messages: [])),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'provider_request_budget',
+        ),
+      ),
+    );
+    expect(n, 1);
+    await expectLater(
+      registration.generate(
+        ModelRequest(
+          messages: [
+            Message(
+              role: Role.user,
+              content: [TextPart(text: 'x' * 60000)],
+            ),
+          ],
+        ),
+      ),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'provider_input_budget',
+        ),
+      ),
+    );
+    expect(n, 1);
+  });
+
+  test(
+    'length is distinct from stop; abnormal status and parts fail closed',
+    () async {
+      final registration = register(
+        MockClient(
+          (r) async => http.Response(
+            jsonEncode(openai([message('partial')], status: 'incomplete')),
+            200,
+          ),
+        ),
+      );
+      expect(
+        (await registration.generate(ModelRequest(messages: []))).finishReason,
+        FinishReason.length,
+      );
+    },
+  );
+  test(
+    'timeout aborts injected cooperative request and retains charge',
+    () async {
+      final client = _AbortingClient();
+      final registration = register(
+        client,
+        limits: const ProviderLimits(timeout: Duration(milliseconds: 10)),
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having((e) => e.code, 'code', 'provider_timeout'),
+        ),
+      );
+      await client.aborted.future;
+      expect(registration.reservedDollars, greaterThan(0));
+    },
+  );
+  test('cancellation prevents subsequent requests', () async {
+    final controller = CancellationController();
+    final client = _AbortingClient();
+    final registration = register(client);
+    final pending = registration.generate(
+      ModelRequest(messages: []),
+      cancel: controller.token,
+    );
+    controller.cancel();
+    await expectLater(
+      pending,
+      throwsA(isA<AgentFailure>().having((e) => e.code, 'code', 'cancelled')),
+    );
+    await client.aborted.future;
+    await expectLater(
+      registration.generate(
+        ModelRequest(messages: []),
+        cancel: controller.token,
+      ),
+      throwsA(isA<AgentFailure>()),
+    );
+    expect(registration.attemptedRequests, 1);
+  });
+  test('exclusive journal and mismatched provider/model/endpoint rejected', () {
+    expect(
+      () => RequestJournal.create('${dir.path}/journal'),
+      throwsA(isA<FileSystemException>()),
+    );
+    for (final model in ['gpt-other', 'gemini-3.8-flash']) {
+      expect(
+        () => LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.openai,
+          credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+          journal: journal,
+          modelName: model,
+        ),
+        throwsA(isA<AgentFailure>()),
+      );
+    }
+    expect(
+      () => LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.gemini, 'TEST-SECRET'),
+        journal: journal,
+      ),
+      throwsA(isA<AgentFailure>()),
+    );
+    expect(
+      () => LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+        journal: journal,
+        endpoint: Uri.parse('https://example.org'),
+      ),
+      throwsA(isA<AgentFailure>()),
+    );
+  });
+
+  test(
+    'input estimate ceiling rejects before admission; config cannot bypass caps',
+    () async {
+      var calls = 0;
+      final registration = register(
+        MockClient((r) async {
+          calls++;
+          return http.Response('{}', 200);
+        }),
+        limits: const ProviderLimits(maxInputTokens: 1),
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_input_budget',
+          ),
+        ),
+      );
+      await expectLater(
+        registration.generate(
+          ModelRequest(messages: [], config: {'maxOutputTokens': 999999}),
+        ),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_unsupported_request',
+          ),
+        ),
+      );
+      expect(calls, 0);
+      expect(registration.attemptedRequests, 0);
+      expect(File('${dir.path}/journal').readAsStringSync(), isEmpty);
+    },
+  );
+
+  for (final kind in ['status', 'part', 'model']) {
+    test(
+      'OpenAI unsupported $kind fails closed and journals observed usage',
+      () async {
+        final data = openai([message('private')]);
+        if (kind == 'status') data['status'] = 'failed';
+        if (kind == 'part') {
+          data['output'] = [
+            {'type': 'computer_call'},
+          ];
+        }
+        if (kind == 'model') data['model'] = 'gpt-other';
+        final registration = register(
+          MockClient((r) async => http.Response(jsonEncode(data), 200)),
+        );
+        await expectLater(
+          registration.generate(ModelRequest(messages: [])),
+          throwsA(isA<AgentFailure>()),
+        );
+        final log = File('${dir.path}/journal').readAsStringSync();
+        expect(log, contains('usage_observed'));
+        expect(log, contains('thoughtsTokens'));
+        expect(log, isNot(contains('private')));
+        expect(log, contains('reserved_unknown'));
+      },
+    );
+  }
+
+  for (final blocked in [false, true]) {
+    test(
+      'Gemini prompt feedback rejects only blocking reason: $blocked',
+      () async {
+        final registration = register(
+          MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'promptFeedback': {
+                  'safetyRatings': [
+                    {
+                      'category': 'HARM_CATEGORY_HARASSMENT',
+                      'probability': 'NEGLIGIBLE',
+                      'blocked': false,
+                    },
+                  ],
+                  if (blocked) 'blockReason': 'SAFETY',
+                },
+                'candidates': [
+                  {
+                    'finishReason': 'STOP',
+                    'content': {
+                      'role': 'model',
+                      'parts': [
+                        {'text': 'hello'},
+                      ],
+                    },
+                  },
+                ],
+              }),
+              200,
+            ),
+          ),
+          provider: LiveProvider.gemini,
+        );
+        final pending = registration.generate(ModelRequest(messages: []));
+        if (blocked) {
+          await expectLater(pending, throwsA(isA<AgentFailure>()));
+        } else {
+          expect((await pending).message!.text, 'hello');
+        }
+      },
+    );
+  }
+
+  for (final reason in ['MAX_TOKENS', 'SAFETY']) {
+    test('Gemini $reason cannot become a normal stop', () async {
+      final registration = register(
+        MockClient(
+          (r) async => http.Response(
+            jsonEncode({
+              'candidates': [
+                {
+                  'finishReason': reason,
+                  'content': {
+                    'role': 'model',
+                    'parts': [
+                      {'text': 'partial'},
+                    ],
+                  },
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+        provider: LiveProvider.gemini,
+      );
+      final pending = registration.generate(ModelRequest(messages: []));
+      if (reason == 'MAX_TOKENS') {
+        expect((await pending).finishReason, FinishReason.length);
+      } else {
+        await expectLater(pending, throwsA(isA<AgentFailure>()));
+      }
+    });
+  }
+
+  test(
+    'cross-provider opaque metadata is rejected without admission',
+    () async {
+      final registration = register(
+        MockClient((r) async => throw StateError('must not send')),
+      );
+      await expectLater(
+        registration.generate(
+          ModelRequest(
+            messages: [
+              Message(
+                role: Role.model,
+                content: [TextPart(text: 'text')],
+                metadata: {
+                  'agp_gemini_continuation': {
+                    'model': 'gemini-3.8-flash',
+                    'items': <Object?>[],
+                  },
+                },
+              ),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_context_mismatch',
+          ),
+        ),
+      );
+      expect(registration.attemptedRequests, 0);
+    },
+  );
+
+  for (final provider in LiveProvider.values) {
+    for (final mode in ['search', 'update', 'assistant']) {
+      test(
+        'offline runner ${provider.name} $mode through real Genkit main and child loops',
+        () async {
+          var turn = 0;
+          final registration = register(
+            MockClient((r) async {
+              final body = jsonDecode(r.body) as Map;
+              final tools = provider == LiveProvider.openai
+                  ? body['tools'] as List
+                  : body['tools'][0]['functionDeclarations'] as List;
+              final main = tools.any((t) => t['name'] == 'memory_search');
+              final results = provider == LiveProvider.openai
+                  ? (body['input'] as List)
+                        .where((v) => v['type'] == 'function_call_output')
+                        .toList()
+                  : (body['contents'] as List)
+                        .expand((c) => c['parts'] as List)
+                        .where((p) => p['functionResponse'] != null)
+                        .toList();
+              final output = <Object?>[reasoning];
+              if (main) {
+                output.add(
+                  results.isEmpty
+                      ? call('memory_search', {
+                          'query': 'When is launch? Read original source.',
+                        }, 'call-${turn++}')
+                      : message(finalText),
+                );
+              } else {
+                final index = results.length;
+                output.add(switch (index) {
+                  0 => call('agp_read_source', {
+                    'id': 'source-1',
+                    'revision': 1,
+                  }, 'call-${turn++}'),
+                  1 when mode == 'update' => call('agp_read_page', {
+                    'id': 'launch',
+                  }, 'call-${turn++}'),
+                  2 when mode == 'update' => call('agp_propose_pages', {
+                    'pages': [
+                      {
+                        'id': 'launch',
+                        'title': 'Launch',
+                        'reason': 'record timing',
+                        'blocks': [
+                          {
+                            'id': 'timing',
+                            'heading': 'Timing',
+                            'body': 'The launch is Friday.',
+                            'evidence': [
+                              {'id': 'source-1', 'revision': 1},
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  }, 'call-${turn++}'),
+                  _ => message(finalText),
+                });
+              }
+              if (provider == LiveProvider.gemini) {
+                final parts = output
+                    .where((v) => (v as Map)['type'] != 'reasoning')
+                    .map((v) {
+                      final item = v as Map;
+                      return item['type'] == 'function_call'
+                          ? {
+                              'functionCall': {
+                                'name': item['name'],
+                                'id': item['call_id'],
+                                'args': jsonDecode(item['arguments'] as String),
+                              },
+                              'thoughtSignature': 'opaque-signature',
+                            }
+                          : {'text': item['content'][0]['text']};
+                    })
+                    .toList();
+                return http.Response(
+                  jsonEncode({
+                    'candidates': [
+                      {
+                        'finishReason': 'STOP',
+                        'content': {'role': 'model', 'parts': parts},
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode(openai(output)), 200);
+            }),
+            provider: provider,
+          );
+          final result = await executeScenario(ai, registration, mode);
+          expect(result['passed'], true, reason: jsonEncode(result));
+          expect(registration.attemptedRequests, mode == 'search' ? 2 : 4);
+        },
+      );
+    }
+  }
+}
+
+class _AbortingClient extends http.BaseClient {
+  final aborted = Completer<void>();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    await (request as http.Abortable).abortTrigger;
+    aborted.complete();
+    throw http.RequestAbortedException();
+  }
+}

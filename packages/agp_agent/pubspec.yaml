@@ -8,6 +8,7 @@ dependencies:
   agp_memory:
     path: ../agp_memory
   genkit: 1.0.1
+  http: ^1.6.0
   schemantic: ^1.0.0
 dev_dependencies:
   lints: ^6.0.0
