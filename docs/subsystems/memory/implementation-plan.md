@@ -1,8 +1,8 @@
 # Implementation milestones and acceptance
 
-Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+Status: **detailed memory-subsystem roadmap; individual implementation status is recorded separately, and unreviewed contracts/tests remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
-This document specifies future work. Documentation validation does not establish runtime correctness. No product implementation or paid model calls are part of this documentation delivery.
+This document specifies the broader milestones. The [durable foundation checkpoint](durable-foundation.md) now implements part of M1 and a source-only import utility; it does not complete M1–M7. Documentation validation and runtime tests remain separate. No paid model calls have been run.
 
 ## M0 — design baseline and selection
 

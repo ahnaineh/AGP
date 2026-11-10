@@ -6,7 +6,7 @@ Application documentation is organized around the full personal meeting assistan
 
 Selected direction: Flutter/Dart, Drift/SQLite, Genkit core, provider independence, same-machine local inference, and one replaceable local embedding default. Model changes use the agreed warning and index-continuity approach. Concrete models/runtimes and detailed implementation contracts remain open.
 
-There is no AGP runtime, database migration, transcript runner, capture integration or measured memory-quality result yet. Framework research exercised published dependency tests separately; those are not AGP acceptance tests. Exact package versions have not been pinned in this repository.
+A [pure Dart durable memory foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, dependency invalidation, lifecycle fences, durable jobs and source-only fixture import. Its dependency lockfile, generated Drift code and schema version 1 are committed. Agent execution, semantic replay/scoring, capture integration and measured memory quality are not implemented. Framework research results below remain separate from AGP runtime tests.
 
 The repository is private and AGP remains a placeholder name. No private report, real meeting data or credentials were added. Existing JSON schemas/examples and synthetic fixtures retain their original contents and paths; they are proposals, not implicitly accepted contracts/tests. Earlier numbered Markdown paths now forward to the maintained documents.
 
@@ -38,7 +38,7 @@ Initial baseline verification on 2026-11-09 (counts below precede the later Dart
 
 The installed generic schema validator initially lacked its optional date-time format checker. The malformed-timestamp test caught this. Validation was repeated with an explicit date-time checker and passed; future CI must assert format enforcement with negative cases rather than assuming `format` annotations are enforced automatically.
 
-The 16 operational scenarios are declarative future tests, not executed runtime tests. No agent, storage engine, synthesis loop, integration, or model benchmark has been implemented or verified by these checks.
+The original 16 operational scenarios are declarative future tests, not executed runtime tests. Those documentation checks do not verify storage or agent behavior; the later implementation checkpoint records its own runtime evidence.
 
 ## Framework review evidence
 
@@ -58,6 +58,24 @@ This pass does not rerun semantic model evaluations, validate an AGP runtime, or
 
 ## First implementation handoff
 
-Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Review the minimum memory/chat contracts for the first checkpoint before implementing them. Start with a pure Dart transcript replay and fake providers; integrate a selected same-machine model early.
+Read the [product overview](product/overview.md), [application architecture](architecture.md), [decision register](decisions.md), [roadmap](roadmap.md), and [memory subsystem index](subsystems/memory/README.md). Continue from the implemented [memory foundation](subsystems/memory/durable-foundation.md). Its internal contracts do not implicitly approve the public draft schemas. Next add host-owned read/context tracking and isolated semantic replay, then integrate the selected model runtime and a same-machine model.
 
 At OpenAI integration, follow the [Responses decision](platform/models-and-providers.md), including upstream availability and adapter fallback. Before real recordings, resolve retention, processing policy, encryption/backup and capture permissions. Choose models and budgets for real model evaluations. Capture, transcription, complete chat UX, packaging and integrations still need their own research and acceptance evidence.
+
+## Durable memory foundation verification — 2026-11-10
+
+Implemented the [durable checkpoint](subsystems/memory/durable-foundation.md) on `feat/durable-memory-foundation`, with the [package guide](../packages/agp_memory/README.md) as the executable entry point.
+
+Verified locally on Linux x64 with Dart 3.13.5:
+
+- Dependency resolution with `--enforce-lockfile`, Drift generation and formatting checks pass.
+- `dart analyze --fatal-infos` reports no issues; all 22 runtime tests pass.
+- The schema exported from the database matches the committed version-1 snapshot.
+- `dart build cli` produces a native Linux bundle. Import, source read, page commit, retry and reopened page read pass through that executable with JSON-only stdout. SQLite build hooks require this bundler rather than `dart compile exe`.
+- The existing 12-event source fixture imports successfully. Repeating it against the same database leaves the sequence at 12; separate CLI processes can read both revisions of the corrected source.
+- All 188 local Markdown links in the main index, maintained docs and package guide resolve; original contract/evaluation JSON artifacts remain byte-for-byte unchanged.
+- `git diff --check` passes.
+
+Independent code reviews identified and led to fixes for unavailable-page rebuilding and lease/target binding. Regression tests cover both deletion and exclusion rebuilds, transitive provenance, competing connections and expiration during commit validation.
+
+CI is configured for Linux and Windows; the local results above do not establish Windows execution or packaged Flutter behavior. No semantic memory-quality benchmark, real-provider integration, secure erasure, backup restoration or power-loss test has been run. Existing design-fixture gold answers are not counted as passing tests.

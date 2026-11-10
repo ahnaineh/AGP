@@ -8,7 +8,7 @@ Review the draft memory tool/data contracts, chat/run event boundaries and conte
 
 ## 2. Build an isolated memory checkpoint
 
-Implement a pure Dart transcript-first core with Drift, fake providers, lexical/direct retrieval and a replay runner. Establish source revisions and evidence-linked notebook changes before model-generated synthesis. Follow the [memory milestones](subsystems/memory/implementation-plan.md), reviewing their proposed acceptance cases as implementation is scoped. UI and audio are not prerequisites.
+The [durable foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, provenance/lifecycle fences, jobs and a source-only importer in pure Dart with Drift. Complete the isolated checkpoint with execution/read-set tracking and semantic replay; no model provider is connected yet. Establish source revisions and evidence-linked notebook changes before model-generated synthesis. Follow the [memory milestones](subsystems/memory/implementation-plan.md), reviewing their proposed acceptance cases as implementation is scoped. UI and audio are not prerequisites.
 
 ## 3. Integrate agent execution and local embeddings
 
@@ -32,4 +32,4 @@ Establish retention, encryption, backup/restore and deletion behavior; implement
 
 ## Immediate next deliverable
 
-A concrete implementation proposal for the first pure Dart memory checkpoint: minimal reviewed contracts, module boundaries, selected local runtime/model candidates and meaningful acceptance evidence. No paid evaluation or broad production API is authorized solely by this roadmap. The existing [review handoff](review-and-handoff.md) records what has actually been verified.
+Build the execution gateway and isolated replay/evaluation runner on the committed memory foundation. Capture context/read sets automatically, expose controlled agent tools and record per-run traces before connecting synthesis. Select and validate local/API runtime candidates at that integration boundary. No paid evaluation or broad production API is authorized solely by this roadmap. The existing [review handoff](review-and-handoff.md) records what has actually been verified.

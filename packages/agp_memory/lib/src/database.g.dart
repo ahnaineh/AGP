@@ -1,0 +1,6898 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'database.dart';
+
+// ignore_for_file: type=lint
+class StoreMeta extends Table with TableInfo<StoreMeta, StoreMetaData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  StoreMeta(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL PRIMARY KEY CHECK (id = 1)',
+  );
+  static const VerificationMeta _sequenceMeta = const VerificationMeta(
+    'sequence',
+  );
+  late final GeneratedColumn<int> sequence = GeneratedColumn<int>(
+    'sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0 CHECK (sequence >= 0)',
+    defaultValue: const CustomExpression('0'),
+  );
+  static const VerificationMeta _policyVersionMeta = const VerificationMeta(
+    'policyVersion',
+  );
+  late final GeneratedColumn<int> policyVersion = GeneratedColumn<int>(
+    'policy_version',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 1 CHECK (policy_version > 0)',
+    defaultValue: const CustomExpression('1'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, sequence, policyVersion];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'store_meta';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StoreMetaData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('sequence')) {
+      context.handle(
+        _sequenceMeta,
+        sequence.isAcceptableOrUnknown(data['sequence']!, _sequenceMeta),
+      );
+    }
+    if (data.containsKey('policy_version')) {
+      context.handle(
+        _policyVersionMeta,
+        policyVersion.isAcceptableOrUnknown(
+          data['policy_version']!,
+          _policyVersionMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StoreMetaData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StoreMetaData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      sequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sequence'],
+      )!,
+      policyVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}policy_version'],
+      )!,
+    );
+  }
+
+  @override
+  StoreMeta createAlias(String alias) {
+    return StoreMeta(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class StoreMetaData extends DataClass implements Insertable<StoreMetaData> {
+  final int id;
+  final int sequence;
+  final int policyVersion;
+  const StoreMetaData({
+    required this.id,
+    required this.sequence,
+    required this.policyVersion,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['sequence'] = Variable<int>(sequence);
+    map['policy_version'] = Variable<int>(policyVersion);
+    return map;
+  }
+
+  StoreMetaCompanion toCompanion(bool nullToAbsent) {
+    return StoreMetaCompanion(
+      id: Value(id),
+      sequence: Value(sequence),
+      policyVersion: Value(policyVersion),
+    );
+  }
+
+  factory StoreMetaData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StoreMetaData(
+      id: serializer.fromJson<int>(json['id']),
+      sequence: serializer.fromJson<int>(json['sequence']),
+      policyVersion: serializer.fromJson<int>(json['policy_version']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'sequence': serializer.toJson<int>(sequence),
+      'policy_version': serializer.toJson<int>(policyVersion),
+    };
+  }
+
+  StoreMetaData copyWith({int? id, int? sequence, int? policyVersion}) =>
+      StoreMetaData(
+        id: id ?? this.id,
+        sequence: sequence ?? this.sequence,
+        policyVersion: policyVersion ?? this.policyVersion,
+      );
+  StoreMetaData copyWithCompanion(StoreMetaCompanion data) {
+    return StoreMetaData(
+      id: data.id.present ? data.id.value : this.id,
+      sequence: data.sequence.present ? data.sequence.value : this.sequence,
+      policyVersion: data.policyVersion.present
+          ? data.policyVersion.value
+          : this.policyVersion,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StoreMetaData(')
+          ..write('id: $id, ')
+          ..write('sequence: $sequence, ')
+          ..write('policyVersion: $policyVersion')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, sequence, policyVersion);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StoreMetaData &&
+          other.id == this.id &&
+          other.sequence == this.sequence &&
+          other.policyVersion == this.policyVersion);
+}
+
+class StoreMetaCompanion extends UpdateCompanion<StoreMetaData> {
+  final Value<int> id;
+  final Value<int> sequence;
+  final Value<int> policyVersion;
+  const StoreMetaCompanion({
+    this.id = const Value.absent(),
+    this.sequence = const Value.absent(),
+    this.policyVersion = const Value.absent(),
+  });
+  StoreMetaCompanion.insert({
+    this.id = const Value.absent(),
+    this.sequence = const Value.absent(),
+    this.policyVersion = const Value.absent(),
+  });
+  static Insertable<StoreMetaData> custom({
+    Expression<int>? id,
+    Expression<int>? sequence,
+    Expression<int>? policyVersion,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sequence != null) 'sequence': sequence,
+      if (policyVersion != null) 'policy_version': policyVersion,
+    });
+  }
+
+  StoreMetaCompanion copyWith({
+    Value<int>? id,
+    Value<int>? sequence,
+    Value<int>? policyVersion,
+  }) {
+    return StoreMetaCompanion(
+      id: id ?? this.id,
+      sequence: sequence ?? this.sequence,
+      policyVersion: policyVersion ?? this.policyVersion,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (sequence.present) {
+      map['sequence'] = Variable<int>(sequence.value);
+    }
+    if (policyVersion.present) {
+      map['policy_version'] = Variable<int>(policyVersion.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StoreMetaCompanion(')
+          ..write('id: $id, ')
+          ..write('sequence: $sequence, ')
+          ..write('policyVersion: $policyVersion')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class MeetingRecords extends Table
+    with TableInfo<MeetingRecords, MeetingRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  MeetingRecords(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, payload];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'meeting_records';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MeetingRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MeetingRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MeetingRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+    );
+  }
+
+  @override
+  MeetingRecords createAlias(String alias) {
+    return MeetingRecords(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class MeetingRecord extends DataClass implements Insertable<MeetingRecord> {
+  final String id;
+  final String payload;
+  const MeetingRecord({required this.id, required this.payload});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['payload'] = Variable<String>(payload);
+    return map;
+  }
+
+  MeetingRecordsCompanion toCompanion(bool nullToAbsent) {
+    return MeetingRecordsCompanion(id: Value(id), payload: Value(payload));
+  }
+
+  factory MeetingRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MeetingRecord(
+      id: serializer.fromJson<String>(json['id']),
+      payload: serializer.fromJson<String>(json['payload']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'payload': serializer.toJson<String>(payload),
+    };
+  }
+
+  MeetingRecord copyWith({String? id, String? payload}) =>
+      MeetingRecord(id: id ?? this.id, payload: payload ?? this.payload);
+  MeetingRecord copyWithCompanion(MeetingRecordsCompanion data) {
+    return MeetingRecord(
+      id: data.id.present ? data.id.value : this.id,
+      payload: data.payload.present ? data.payload.value : this.payload,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MeetingRecord(')
+          ..write('id: $id, ')
+          ..write('payload: $payload')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, payload);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MeetingRecord &&
+          other.id == this.id &&
+          other.payload == this.payload);
+}
+
+class MeetingRecordsCompanion extends UpdateCompanion<MeetingRecord> {
+  final Value<String> id;
+  final Value<String> payload;
+  final Value<int> rowid;
+  const MeetingRecordsCompanion({
+    this.id = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MeetingRecordsCompanion.insert({
+    required String id,
+    required String payload,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       payload = Value(payload);
+  static Insertable<MeetingRecord> custom({
+    Expression<String>? id,
+    Expression<String>? payload,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (payload != null) 'payload': payload,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MeetingRecordsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? payload,
+    Value<int>? rowid,
+  }) {
+    return MeetingRecordsCompanion(
+      id: id ?? this.id,
+      payload: payload ?? this.payload,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MeetingRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('payload: $payload, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class SourceHeads extends Table with TableInfo<SourceHeads, SourceHead> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SourceHeads(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _meetingIdMeta = const VerificationMeta(
+    'meetingId',
+  );
+  late final GeneratedColumn<String> meetingId = GeneratedColumn<String>(
+    'meeting_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'REFERENCES meeting_records(id)',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (revision > 0)',
+  );
+  static const VerificationMeta _generationMeta = const VerificationMeta(
+    'generation',
+  );
+  late final GeneratedColumn<int> generation = GeneratedColumn<int>(
+    'generation',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (generation > 0)',
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL CHECK (state IN (\'active\', \'excluded\', \'deleted\'))',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    meetingId,
+    revision,
+    generation,
+    state,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'source_heads';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SourceHead> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('meeting_id')) {
+      context.handle(
+        _meetingIdMeta,
+        meetingId.isAcceptableOrUnknown(data['meeting_id']!, _meetingIdMeta),
+      );
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('generation')) {
+      context.handle(
+        _generationMeta,
+        generation.isAcceptableOrUnknown(data['generation']!, _generationMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_generationMeta);
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SourceHead map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SourceHead(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      meetingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}meeting_id'],
+      ),
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      generation: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}generation'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+    );
+  }
+
+  @override
+  SourceHeads createAlias(String alias) {
+    return SourceHeads(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SourceHead extends DataClass implements Insertable<SourceHead> {
+  final String id;
+  final String kind;
+  final String? meetingId;
+  final int revision;
+  final int generation;
+  final String state;
+  const SourceHead({
+    required this.id,
+    required this.kind,
+    this.meetingId,
+    required this.revision,
+    required this.generation,
+    required this.state,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || meetingId != null) {
+      map['meeting_id'] = Variable<String>(meetingId);
+    }
+    map['revision'] = Variable<int>(revision);
+    map['generation'] = Variable<int>(generation);
+    map['state'] = Variable<String>(state);
+    return map;
+  }
+
+  SourceHeadsCompanion toCompanion(bool nullToAbsent) {
+    return SourceHeadsCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      meetingId: meetingId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(meetingId),
+      revision: Value(revision),
+      generation: Value(generation),
+      state: Value(state),
+    );
+  }
+
+  factory SourceHead.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SourceHead(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      meetingId: serializer.fromJson<String?>(json['meeting_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      generation: serializer.fromJson<int>(json['generation']),
+      state: serializer.fromJson<String>(json['state']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'meeting_id': serializer.toJson<String?>(meetingId),
+      'revision': serializer.toJson<int>(revision),
+      'generation': serializer.toJson<int>(generation),
+      'state': serializer.toJson<String>(state),
+    };
+  }
+
+  SourceHead copyWith({
+    String? id,
+    String? kind,
+    Value<String?> meetingId = const Value.absent(),
+    int? revision,
+    int? generation,
+    String? state,
+  }) => SourceHead(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    meetingId: meetingId.present ? meetingId.value : this.meetingId,
+    revision: revision ?? this.revision,
+    generation: generation ?? this.generation,
+    state: state ?? this.state,
+  );
+  SourceHead copyWithCompanion(SourceHeadsCompanion data) {
+    return SourceHead(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      meetingId: data.meetingId.present ? data.meetingId.value : this.meetingId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      generation: data.generation.present
+          ? data.generation.value
+          : this.generation,
+      state: data.state.present ? data.state.value : this.state,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceHead(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('meetingId: $meetingId, ')
+          ..write('revision: $revision, ')
+          ..write('generation: $generation, ')
+          ..write('state: $state')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, kind, meetingId, revision, generation, state);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SourceHead &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.meetingId == this.meetingId &&
+          other.revision == this.revision &&
+          other.generation == this.generation &&
+          other.state == this.state);
+}
+
+class SourceHeadsCompanion extends UpdateCompanion<SourceHead> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String?> meetingId;
+  final Value<int> revision;
+  final Value<int> generation;
+  final Value<String> state;
+  final Value<int> rowid;
+  const SourceHeadsCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.meetingId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.generation = const Value.absent(),
+    this.state = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SourceHeadsCompanion.insert({
+    required String id,
+    required String kind,
+    this.meetingId = const Value.absent(),
+    required int revision,
+    required int generation,
+    required String state,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       revision = Value(revision),
+       generation = Value(generation),
+       state = Value(state);
+  static Insertable<SourceHead> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? meetingId,
+    Expression<int>? revision,
+    Expression<int>? generation,
+    Expression<String>? state,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (meetingId != null) 'meeting_id': meetingId,
+      if (revision != null) 'revision': revision,
+      if (generation != null) 'generation': generation,
+      if (state != null) 'state': state,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SourceHeadsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String?>? meetingId,
+    Value<int>? revision,
+    Value<int>? generation,
+    Value<String>? state,
+    Value<int>? rowid,
+  }) {
+    return SourceHeadsCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      meetingId: meetingId ?? this.meetingId,
+      revision: revision ?? this.revision,
+      generation: generation ?? this.generation,
+      state: state ?? this.state,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (meetingId.present) {
+      map['meeting_id'] = Variable<String>(meetingId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (generation.present) {
+      map['generation'] = Variable<int>(generation.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceHeadsCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('meetingId: $meetingId, ')
+          ..write('revision: $revision, ')
+          ..write('generation: $generation, ')
+          ..write('state: $state, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class SourceVersions extends Table
+    with TableInfo<SourceVersions, SourceVersion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SourceVersions(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (revision > 0)',
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _payloadHashMeta = const VerificationMeta(
+    'payloadHash',
+  );
+  late final GeneratedColumn<String> payloadHash = GeneratedColumn<String>(
+    'payload_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _recordedAtMeta = const VerificationMeta(
+    'recordedAt',
+  );
+  late final GeneratedColumn<int> recordedAt = GeneratedColumn<int>(
+    'recorded_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _acceptedAtMeta = const VerificationMeta(
+    'acceptedAt',
+  );
+  late final GeneratedColumn<int> acceptedAt = GeneratedColumn<int>(
+    'accepted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _commitSequenceMeta = const VerificationMeta(
+    'commitSequence',
+  );
+  late final GeneratedColumn<int> commitSequence = GeneratedColumn<int>(
+    'commit_sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    sourceId,
+    revision,
+    payload,
+    payloadHash,
+    content,
+    recordedAt,
+    acceptedAt,
+    commitSequence,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'source_versions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SourceVersion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('payload_hash')) {
+      context.handle(
+        _payloadHashMeta,
+        payloadHash.isAcceptableOrUnknown(
+          data['payload_hash']!,
+          _payloadHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadHashMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('recorded_at')) {
+      context.handle(
+        _recordedAtMeta,
+        recordedAt.isAcceptableOrUnknown(data['recorded_at']!, _recordedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_recordedAtMeta);
+    }
+    if (data.containsKey('accepted_at')) {
+      context.handle(
+        _acceptedAtMeta,
+        acceptedAt.isAcceptableOrUnknown(data['accepted_at']!, _acceptedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_acceptedAtMeta);
+    }
+    if (data.containsKey('commit_sequence')) {
+      context.handle(
+        _commitSequenceMeta,
+        commitSequence.isAcceptableOrUnknown(
+          data['commit_sequence']!,
+          _commitSequenceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_commitSequenceMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sourceId, revision};
+  @override
+  SourceVersion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SourceVersion(
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      payloadHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_hash'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      recordedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}recorded_at'],
+      )!,
+      acceptedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}accepted_at'],
+      )!,
+      commitSequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}commit_sequence'],
+      )!,
+    );
+  }
+
+  @override
+  SourceVersions createAlias(String alias) {
+    return SourceVersions(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(source_id, revision)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SourceVersion extends DataClass implements Insertable<SourceVersion> {
+  final String sourceId;
+  final int revision;
+  final String payload;
+  final String payloadHash;
+  final String content;
+  final int recordedAt;
+  final int acceptedAt;
+  final int commitSequence;
+  const SourceVersion({
+    required this.sourceId,
+    required this.revision,
+    required this.payload,
+    required this.payloadHash,
+    required this.content,
+    required this.recordedAt,
+    required this.acceptedAt,
+    required this.commitSequence,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source_id'] = Variable<String>(sourceId);
+    map['revision'] = Variable<int>(revision);
+    map['payload'] = Variable<String>(payload);
+    map['payload_hash'] = Variable<String>(payloadHash);
+    map['content'] = Variable<String>(content);
+    map['recorded_at'] = Variable<int>(recordedAt);
+    map['accepted_at'] = Variable<int>(acceptedAt);
+    map['commit_sequence'] = Variable<int>(commitSequence);
+    return map;
+  }
+
+  SourceVersionsCompanion toCompanion(bool nullToAbsent) {
+    return SourceVersionsCompanion(
+      sourceId: Value(sourceId),
+      revision: Value(revision),
+      payload: Value(payload),
+      payloadHash: Value(payloadHash),
+      content: Value(content),
+      recordedAt: Value(recordedAt),
+      acceptedAt: Value(acceptedAt),
+      commitSequence: Value(commitSequence),
+    );
+  }
+
+  factory SourceVersion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SourceVersion(
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      payload: serializer.fromJson<String>(json['payload']),
+      payloadHash: serializer.fromJson<String>(json['payload_hash']),
+      content: serializer.fromJson<String>(json['content']),
+      recordedAt: serializer.fromJson<int>(json['recorded_at']),
+      acceptedAt: serializer.fromJson<int>(json['accepted_at']),
+      commitSequence: serializer.fromJson<int>(json['commit_sequence']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'source_id': serializer.toJson<String>(sourceId),
+      'revision': serializer.toJson<int>(revision),
+      'payload': serializer.toJson<String>(payload),
+      'payload_hash': serializer.toJson<String>(payloadHash),
+      'content': serializer.toJson<String>(content),
+      'recorded_at': serializer.toJson<int>(recordedAt),
+      'accepted_at': serializer.toJson<int>(acceptedAt),
+      'commit_sequence': serializer.toJson<int>(commitSequence),
+    };
+  }
+
+  SourceVersion copyWith({
+    String? sourceId,
+    int? revision,
+    String? payload,
+    String? payloadHash,
+    String? content,
+    int? recordedAt,
+    int? acceptedAt,
+    int? commitSequence,
+  }) => SourceVersion(
+    sourceId: sourceId ?? this.sourceId,
+    revision: revision ?? this.revision,
+    payload: payload ?? this.payload,
+    payloadHash: payloadHash ?? this.payloadHash,
+    content: content ?? this.content,
+    recordedAt: recordedAt ?? this.recordedAt,
+    acceptedAt: acceptedAt ?? this.acceptedAt,
+    commitSequence: commitSequence ?? this.commitSequence,
+  );
+  SourceVersion copyWithCompanion(SourceVersionsCompanion data) {
+    return SourceVersion(
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      payloadHash: data.payloadHash.present
+          ? data.payloadHash.value
+          : this.payloadHash,
+      content: data.content.present ? data.content.value : this.content,
+      recordedAt: data.recordedAt.present
+          ? data.recordedAt.value
+          : this.recordedAt,
+      acceptedAt: data.acceptedAt.present
+          ? data.acceptedAt.value
+          : this.acceptedAt,
+      commitSequence: data.commitSequence.present
+          ? data.commitSequence.value
+          : this.commitSequence,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceVersion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('payload: $payload, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('content: $content, ')
+          ..write('recordedAt: $recordedAt, ')
+          ..write('acceptedAt: $acceptedAt, ')
+          ..write('commitSequence: $commitSequence')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    sourceId,
+    revision,
+    payload,
+    payloadHash,
+    content,
+    recordedAt,
+    acceptedAt,
+    commitSequence,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SourceVersion &&
+          other.sourceId == this.sourceId &&
+          other.revision == this.revision &&
+          other.payload == this.payload &&
+          other.payloadHash == this.payloadHash &&
+          other.content == this.content &&
+          other.recordedAt == this.recordedAt &&
+          other.acceptedAt == this.acceptedAt &&
+          other.commitSequence == this.commitSequence);
+}
+
+class SourceVersionsCompanion extends UpdateCompanion<SourceVersion> {
+  final Value<String> sourceId;
+  final Value<int> revision;
+  final Value<String> payload;
+  final Value<String> payloadHash;
+  final Value<String> content;
+  final Value<int> recordedAt;
+  final Value<int> acceptedAt;
+  final Value<int> commitSequence;
+  final Value<int> rowid;
+  const SourceVersionsCompanion({
+    this.sourceId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.payloadHash = const Value.absent(),
+    this.content = const Value.absent(),
+    this.recordedAt = const Value.absent(),
+    this.acceptedAt = const Value.absent(),
+    this.commitSequence = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SourceVersionsCompanion.insert({
+    required String sourceId,
+    required int revision,
+    required String payload,
+    required String payloadHash,
+    required String content,
+    required int recordedAt,
+    required int acceptedAt,
+    required int commitSequence,
+    this.rowid = const Value.absent(),
+  }) : sourceId = Value(sourceId),
+       revision = Value(revision),
+       payload = Value(payload),
+       payloadHash = Value(payloadHash),
+       content = Value(content),
+       recordedAt = Value(recordedAt),
+       acceptedAt = Value(acceptedAt),
+       commitSequence = Value(commitSequence);
+  static Insertable<SourceVersion> custom({
+    Expression<String>? sourceId,
+    Expression<int>? revision,
+    Expression<String>? payload,
+    Expression<String>? payloadHash,
+    Expression<String>? content,
+    Expression<int>? recordedAt,
+    Expression<int>? acceptedAt,
+    Expression<int>? commitSequence,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceId != null) 'source_id': sourceId,
+      if (revision != null) 'revision': revision,
+      if (payload != null) 'payload': payload,
+      if (payloadHash != null) 'payload_hash': payloadHash,
+      if (content != null) 'content': content,
+      if (recordedAt != null) 'recorded_at': recordedAt,
+      if (acceptedAt != null) 'accepted_at': acceptedAt,
+      if (commitSequence != null) 'commit_sequence': commitSequence,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SourceVersionsCompanion copyWith({
+    Value<String>? sourceId,
+    Value<int>? revision,
+    Value<String>? payload,
+    Value<String>? payloadHash,
+    Value<String>? content,
+    Value<int>? recordedAt,
+    Value<int>? acceptedAt,
+    Value<int>? commitSequence,
+    Value<int>? rowid,
+  }) {
+    return SourceVersionsCompanion(
+      sourceId: sourceId ?? this.sourceId,
+      revision: revision ?? this.revision,
+      payload: payload ?? this.payload,
+      payloadHash: payloadHash ?? this.payloadHash,
+      content: content ?? this.content,
+      recordedAt: recordedAt ?? this.recordedAt,
+      acceptedAt: acceptedAt ?? this.acceptedAt,
+      commitSequence: commitSequence ?? this.commitSequence,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (payloadHash.present) {
+      map['payload_hash'] = Variable<String>(payloadHash.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (recordedAt.present) {
+      map['recorded_at'] = Variable<int>(recordedAt.value);
+    }
+    if (acceptedAt.present) {
+      map['accepted_at'] = Variable<int>(acceptedAt.value);
+    }
+    if (commitSequence.present) {
+      map['commit_sequence'] = Variable<int>(commitSequence.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceVersionsCompanion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('payload: $payload, ')
+          ..write('payloadHash: $payloadHash, ')
+          ..write('content: $content, ')
+          ..write('recordedAt: $recordedAt, ')
+          ..write('acceptedAt: $acceptedAt, ')
+          ..write('commitSequence: $commitSequence, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class PageHeads extends Table with TableInfo<PageHeads, PageHead> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  PageHeads(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (revision > 0)',
+  );
+  static const VerificationMeta _parentIdMeta = const VerificationMeta(
+    'parentId',
+  );
+  late final GeneratedColumn<String> parentId = GeneratedColumn<String>(
+    'parent_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'REFERENCES page_heads(id)DEFERRABLE INITIALLY DEFERRED',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, revision, parentId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'page_heads';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PageHead> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('parent_id')) {
+      context.handle(
+        _parentIdMeta,
+        parentId.isAcceptableOrUnknown(data['parent_id']!, _parentIdMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PageHead map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PageHead(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      parentId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_id'],
+      ),
+    );
+  }
+
+  @override
+  PageHeads createAlias(String alias) {
+    return PageHeads(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class PageHead extends DataClass implements Insertable<PageHead> {
+  final String id;
+  final int revision;
+  final String? parentId;
+  const PageHead({required this.id, required this.revision, this.parentId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['revision'] = Variable<int>(revision);
+    if (!nullToAbsent || parentId != null) {
+      map['parent_id'] = Variable<String>(parentId);
+    }
+    return map;
+  }
+
+  PageHeadsCompanion toCompanion(bool nullToAbsent) {
+    return PageHeadsCompanion(
+      id: Value(id),
+      revision: Value(revision),
+      parentId: parentId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentId),
+    );
+  }
+
+  factory PageHead.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PageHead(
+      id: serializer.fromJson<String>(json['id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      parentId: serializer.fromJson<String?>(json['parent_id']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'revision': serializer.toJson<int>(revision),
+      'parent_id': serializer.toJson<String?>(parentId),
+    };
+  }
+
+  PageHead copyWith({
+    String? id,
+    int? revision,
+    Value<String?> parentId = const Value.absent(),
+  }) => PageHead(
+    id: id ?? this.id,
+    revision: revision ?? this.revision,
+    parentId: parentId.present ? parentId.value : this.parentId,
+  );
+  PageHead copyWithCompanion(PageHeadsCompanion data) {
+    return PageHead(
+      id: data.id.present ? data.id.value : this.id,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      parentId: data.parentId.present ? data.parentId.value : this.parentId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PageHead(')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('parentId: $parentId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, revision, parentId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PageHead &&
+          other.id == this.id &&
+          other.revision == this.revision &&
+          other.parentId == this.parentId);
+}
+
+class PageHeadsCompanion extends UpdateCompanion<PageHead> {
+  final Value<String> id;
+  final Value<int> revision;
+  final Value<String?> parentId;
+  final Value<int> rowid;
+  const PageHeadsCompanion({
+    this.id = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.parentId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PageHeadsCompanion.insert({
+    required String id,
+    required int revision,
+    this.parentId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       revision = Value(revision);
+  static Insertable<PageHead> custom({
+    Expression<String>? id,
+    Expression<int>? revision,
+    Expression<String>? parentId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (revision != null) 'revision': revision,
+      if (parentId != null) 'parent_id': parentId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PageHeadsCompanion copyWith({
+    Value<String>? id,
+    Value<int>? revision,
+    Value<String?>? parentId,
+    Value<int>? rowid,
+  }) {
+    return PageHeadsCompanion(
+      id: id ?? this.id,
+      revision: revision ?? this.revision,
+      parentId: parentId ?? this.parentId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (parentId.present) {
+      map['parent_id'] = Variable<String>(parentId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PageHeadsCompanion(')
+          ..write('id: $id, ')
+          ..write('revision: $revision, ')
+          ..write('parentId: $parentId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class PageVersions extends Table with TableInfo<PageVersions, PageVersion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  PageVersions(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _pageIdMeta = const VerificationMeta('pageId');
+  late final GeneratedColumn<String> pageId = GeneratedColumn<String>(
+    'page_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES page_heads(id)',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (revision > 0)',
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _healthMeta = const VerificationMeta('health');
+  late final GeneratedColumn<String> health = GeneratedColumn<String>(
+    'health',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL CHECK (health IN (\'supported\', \'stale\', \'sourceRemoved\'))',
+  );
+  static const VerificationMeta _commitSequenceMeta = const VerificationMeta(
+    'commitSequence',
+  );
+  late final GeneratedColumn<int> commitSequence = GeneratedColumn<int>(
+    'commit_sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    pageId,
+    revision,
+    payload,
+    health,
+    commitSequence,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'page_versions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PageVersion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('page_id')) {
+      context.handle(
+        _pageIdMeta,
+        pageId.isAcceptableOrUnknown(data['page_id']!, _pageIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pageIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    }
+    if (data.containsKey('health')) {
+      context.handle(
+        _healthMeta,
+        health.isAcceptableOrUnknown(data['health']!, _healthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_healthMeta);
+    }
+    if (data.containsKey('commit_sequence')) {
+      context.handle(
+        _commitSequenceMeta,
+        commitSequence.isAcceptableOrUnknown(
+          data['commit_sequence']!,
+          _commitSequenceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_commitSequenceMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {pageId, revision};
+  @override
+  PageVersion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PageVersion(
+      pageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}page_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      ),
+      health: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}health'],
+      )!,
+      commitSequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}commit_sequence'],
+      )!,
+    );
+  }
+
+  @override
+  PageVersions createAlias(String alias) {
+    return PageVersions(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(page_id, revision)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class PageVersion extends DataClass implements Insertable<PageVersion> {
+  final String pageId;
+  final int revision;
+  final String? payload;
+  final String health;
+  final int commitSequence;
+  const PageVersion({
+    required this.pageId,
+    required this.revision,
+    this.payload,
+    required this.health,
+    required this.commitSequence,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['page_id'] = Variable<String>(pageId);
+    map['revision'] = Variable<int>(revision);
+    if (!nullToAbsent || payload != null) {
+      map['payload'] = Variable<String>(payload);
+    }
+    map['health'] = Variable<String>(health);
+    map['commit_sequence'] = Variable<int>(commitSequence);
+    return map;
+  }
+
+  PageVersionsCompanion toCompanion(bool nullToAbsent) {
+    return PageVersionsCompanion(
+      pageId: Value(pageId),
+      revision: Value(revision),
+      payload: payload == null && nullToAbsent
+          ? const Value.absent()
+          : Value(payload),
+      health: Value(health),
+      commitSequence: Value(commitSequence),
+    );
+  }
+
+  factory PageVersion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PageVersion(
+      pageId: serializer.fromJson<String>(json['page_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      payload: serializer.fromJson<String?>(json['payload']),
+      health: serializer.fromJson<String>(json['health']),
+      commitSequence: serializer.fromJson<int>(json['commit_sequence']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'page_id': serializer.toJson<String>(pageId),
+      'revision': serializer.toJson<int>(revision),
+      'payload': serializer.toJson<String?>(payload),
+      'health': serializer.toJson<String>(health),
+      'commit_sequence': serializer.toJson<int>(commitSequence),
+    };
+  }
+
+  PageVersion copyWith({
+    String? pageId,
+    int? revision,
+    Value<String?> payload = const Value.absent(),
+    String? health,
+    int? commitSequence,
+  }) => PageVersion(
+    pageId: pageId ?? this.pageId,
+    revision: revision ?? this.revision,
+    payload: payload.present ? payload.value : this.payload,
+    health: health ?? this.health,
+    commitSequence: commitSequence ?? this.commitSequence,
+  );
+  PageVersion copyWithCompanion(PageVersionsCompanion data) {
+    return PageVersion(
+      pageId: data.pageId.present ? data.pageId.value : this.pageId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      health: data.health.present ? data.health.value : this.health,
+      commitSequence: data.commitSequence.present
+          ? data.commitSequence.value
+          : this.commitSequence,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PageVersion(')
+          ..write('pageId: $pageId, ')
+          ..write('revision: $revision, ')
+          ..write('payload: $payload, ')
+          ..write('health: $health, ')
+          ..write('commitSequence: $commitSequence')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(pageId, revision, payload, health, commitSequence);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PageVersion &&
+          other.pageId == this.pageId &&
+          other.revision == this.revision &&
+          other.payload == this.payload &&
+          other.health == this.health &&
+          other.commitSequence == this.commitSequence);
+}
+
+class PageVersionsCompanion extends UpdateCompanion<PageVersion> {
+  final Value<String> pageId;
+  final Value<int> revision;
+  final Value<String?> payload;
+  final Value<String> health;
+  final Value<int> commitSequence;
+  final Value<int> rowid;
+  const PageVersionsCompanion({
+    this.pageId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.health = const Value.absent(),
+    this.commitSequence = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PageVersionsCompanion.insert({
+    required String pageId,
+    required int revision,
+    this.payload = const Value.absent(),
+    required String health,
+    required int commitSequence,
+    this.rowid = const Value.absent(),
+  }) : pageId = Value(pageId),
+       revision = Value(revision),
+       health = Value(health),
+       commitSequence = Value(commitSequence);
+  static Insertable<PageVersion> custom({
+    Expression<String>? pageId,
+    Expression<int>? revision,
+    Expression<String>? payload,
+    Expression<String>? health,
+    Expression<int>? commitSequence,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (pageId != null) 'page_id': pageId,
+      if (revision != null) 'revision': revision,
+      if (payload != null) 'payload': payload,
+      if (health != null) 'health': health,
+      if (commitSequence != null) 'commit_sequence': commitSequence,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PageVersionsCompanion copyWith({
+    Value<String>? pageId,
+    Value<int>? revision,
+    Value<String?>? payload,
+    Value<String>? health,
+    Value<int>? commitSequence,
+    Value<int>? rowid,
+  }) {
+    return PageVersionsCompanion(
+      pageId: pageId ?? this.pageId,
+      revision: revision ?? this.revision,
+      payload: payload ?? this.payload,
+      health: health ?? this.health,
+      commitSequence: commitSequence ?? this.commitSequence,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (pageId.present) {
+      map['page_id'] = Variable<String>(pageId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (health.present) {
+      map['health'] = Variable<String>(health.value);
+    }
+    if (commitSequence.present) {
+      map['commit_sequence'] = Variable<int>(commitSequence.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PageVersionsCompanion(')
+          ..write('pageId: $pageId, ')
+          ..write('revision: $revision, ')
+          ..write('payload: $payload, ')
+          ..write('health: $health, ')
+          ..write('commitSequence: $commitSequence, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class SourceDependencies extends Table
+    with TableInfo<SourceDependencies, SourceDependency> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SourceDependencies(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _pageIdMeta = const VerificationMeta('pageId');
+  late final GeneratedColumn<String> pageId = GeneratedColumn<String>(
+    'page_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _pageRevisionMeta = const VerificationMeta(
+    'pageRevision',
+  );
+  late final GeneratedColumn<int> pageRevision = GeneratedColumn<int>(
+    'page_revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
+  );
+  static const VerificationMeta _sourceRevisionMeta = const VerificationMeta(
+    'sourceRevision',
+  );
+  late final GeneratedColumn<int> sourceRevision = GeneratedColumn<int>(
+    'source_revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    pageId,
+    pageRevision,
+    sourceId,
+    sourceRevision,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'source_dependencies';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SourceDependency> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('page_id')) {
+      context.handle(
+        _pageIdMeta,
+        pageId.isAcceptableOrUnknown(data['page_id']!, _pageIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pageIdMeta);
+    }
+    if (data.containsKey('page_revision')) {
+      context.handle(
+        _pageRevisionMeta,
+        pageRevision.isAcceptableOrUnknown(
+          data['page_revision']!,
+          _pageRevisionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_pageRevisionMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('source_revision')) {
+      context.handle(
+        _sourceRevisionMeta,
+        sourceRevision.isAcceptableOrUnknown(
+          data['source_revision']!,
+          _sourceRevisionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceRevisionMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {
+    pageId,
+    pageRevision,
+    sourceId,
+    sourceRevision,
+  };
+  @override
+  SourceDependency map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SourceDependency(
+      pageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}page_id'],
+      )!,
+      pageRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}page_revision'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      sourceRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}source_revision'],
+      )!,
+    );
+  }
+
+  @override
+  SourceDependencies createAlias(String alias) {
+    return SourceDependencies(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(page_id, page_revision, source_id, source_revision)',
+    'FOREIGN KEY(page_id, page_revision)REFERENCES page_versions(page_id, revision)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SourceDependency extends DataClass
+    implements Insertable<SourceDependency> {
+  final String pageId;
+  final int pageRevision;
+  final String sourceId;
+  final int sourceRevision;
+  const SourceDependency({
+    required this.pageId,
+    required this.pageRevision,
+    required this.sourceId,
+    required this.sourceRevision,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['page_id'] = Variable<String>(pageId);
+    map['page_revision'] = Variable<int>(pageRevision);
+    map['source_id'] = Variable<String>(sourceId);
+    map['source_revision'] = Variable<int>(sourceRevision);
+    return map;
+  }
+
+  SourceDependenciesCompanion toCompanion(bool nullToAbsent) {
+    return SourceDependenciesCompanion(
+      pageId: Value(pageId),
+      pageRevision: Value(pageRevision),
+      sourceId: Value(sourceId),
+      sourceRevision: Value(sourceRevision),
+    );
+  }
+
+  factory SourceDependency.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SourceDependency(
+      pageId: serializer.fromJson<String>(json['page_id']),
+      pageRevision: serializer.fromJson<int>(json['page_revision']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      sourceRevision: serializer.fromJson<int>(json['source_revision']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'page_id': serializer.toJson<String>(pageId),
+      'page_revision': serializer.toJson<int>(pageRevision),
+      'source_id': serializer.toJson<String>(sourceId),
+      'source_revision': serializer.toJson<int>(sourceRevision),
+    };
+  }
+
+  SourceDependency copyWith({
+    String? pageId,
+    int? pageRevision,
+    String? sourceId,
+    int? sourceRevision,
+  }) => SourceDependency(
+    pageId: pageId ?? this.pageId,
+    pageRevision: pageRevision ?? this.pageRevision,
+    sourceId: sourceId ?? this.sourceId,
+    sourceRevision: sourceRevision ?? this.sourceRevision,
+  );
+  SourceDependency copyWithCompanion(SourceDependenciesCompanion data) {
+    return SourceDependency(
+      pageId: data.pageId.present ? data.pageId.value : this.pageId,
+      pageRevision: data.pageRevision.present
+          ? data.pageRevision.value
+          : this.pageRevision,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      sourceRevision: data.sourceRevision.present
+          ? data.sourceRevision.value
+          : this.sourceRevision,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceDependency(')
+          ..write('pageId: $pageId, ')
+          ..write('pageRevision: $pageRevision, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(pageId, pageRevision, sourceId, sourceRevision);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SourceDependency &&
+          other.pageId == this.pageId &&
+          other.pageRevision == this.pageRevision &&
+          other.sourceId == this.sourceId &&
+          other.sourceRevision == this.sourceRevision);
+}
+
+class SourceDependenciesCompanion extends UpdateCompanion<SourceDependency> {
+  final Value<String> pageId;
+  final Value<int> pageRevision;
+  final Value<String> sourceId;
+  final Value<int> sourceRevision;
+  final Value<int> rowid;
+  const SourceDependenciesCompanion({
+    this.pageId = const Value.absent(),
+    this.pageRevision = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.sourceRevision = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SourceDependenciesCompanion.insert({
+    required String pageId,
+    required int pageRevision,
+    required String sourceId,
+    required int sourceRevision,
+    this.rowid = const Value.absent(),
+  }) : pageId = Value(pageId),
+       pageRevision = Value(pageRevision),
+       sourceId = Value(sourceId),
+       sourceRevision = Value(sourceRevision);
+  static Insertable<SourceDependency> custom({
+    Expression<String>? pageId,
+    Expression<int>? pageRevision,
+    Expression<String>? sourceId,
+    Expression<int>? sourceRevision,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (pageId != null) 'page_id': pageId,
+      if (pageRevision != null) 'page_revision': pageRevision,
+      if (sourceId != null) 'source_id': sourceId,
+      if (sourceRevision != null) 'source_revision': sourceRevision,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SourceDependenciesCompanion copyWith({
+    Value<String>? pageId,
+    Value<int>? pageRevision,
+    Value<String>? sourceId,
+    Value<int>? sourceRevision,
+    Value<int>? rowid,
+  }) {
+    return SourceDependenciesCompanion(
+      pageId: pageId ?? this.pageId,
+      pageRevision: pageRevision ?? this.pageRevision,
+      sourceId: sourceId ?? this.sourceId,
+      sourceRevision: sourceRevision ?? this.sourceRevision,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (pageId.present) {
+      map['page_id'] = Variable<String>(pageId.value);
+    }
+    if (pageRevision.present) {
+      map['page_revision'] = Variable<int>(pageRevision.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (sourceRevision.present) {
+      map['source_revision'] = Variable<int>(sourceRevision.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceDependenciesCompanion(')
+          ..write('pageId: $pageId, ')
+          ..write('pageRevision: $pageRevision, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class OperationReceipts extends Table
+    with TableInfo<OperationReceipts, OperationReceipt> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  OperationReceipts(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _operationIdMeta = const VerificationMeta(
+    'operationId',
+  );
+  late final GeneratedColumn<String> operationId = GeneratedColumn<String>(
+    'operation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _requestHashMeta = const VerificationMeta(
+    'requestHash',
+  );
+  late final GeneratedColumn<String> requestHash = GeneratedColumn<String>(
+    'request_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _receiptMeta = const VerificationMeta(
+    'receipt',
+  );
+  late final GeneratedColumn<String> receipt = GeneratedColumn<String>(
+    'receipt',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [operationId, requestHash, receipt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'operation_receipts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OperationReceipt> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('operation_id')) {
+      context.handle(
+        _operationIdMeta,
+        operationId.isAcceptableOrUnknown(
+          data['operation_id']!,
+          _operationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_operationIdMeta);
+    }
+    if (data.containsKey('request_hash')) {
+      context.handle(
+        _requestHashMeta,
+        requestHash.isAcceptableOrUnknown(
+          data['request_hash']!,
+          _requestHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_requestHashMeta);
+    }
+    if (data.containsKey('receipt')) {
+      context.handle(
+        _receiptMeta,
+        receipt.isAcceptableOrUnknown(data['receipt']!, _receiptMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_receiptMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {operationId};
+  @override
+  OperationReceipt map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OperationReceipt(
+      operationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation_id'],
+      )!,
+      requestHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}request_hash'],
+      )!,
+      receipt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}receipt'],
+      )!,
+    );
+  }
+
+  @override
+  OperationReceipts createAlias(String alias) {
+    return OperationReceipts(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class OperationReceipt extends DataClass
+    implements Insertable<OperationReceipt> {
+  final String operationId;
+  final String requestHash;
+  final String receipt;
+  const OperationReceipt({
+    required this.operationId,
+    required this.requestHash,
+    required this.receipt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['operation_id'] = Variable<String>(operationId);
+    map['request_hash'] = Variable<String>(requestHash);
+    map['receipt'] = Variable<String>(receipt);
+    return map;
+  }
+
+  OperationReceiptsCompanion toCompanion(bool nullToAbsent) {
+    return OperationReceiptsCompanion(
+      operationId: Value(operationId),
+      requestHash: Value(requestHash),
+      receipt: Value(receipt),
+    );
+  }
+
+  factory OperationReceipt.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OperationReceipt(
+      operationId: serializer.fromJson<String>(json['operation_id']),
+      requestHash: serializer.fromJson<String>(json['request_hash']),
+      receipt: serializer.fromJson<String>(json['receipt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'operation_id': serializer.toJson<String>(operationId),
+      'request_hash': serializer.toJson<String>(requestHash),
+      'receipt': serializer.toJson<String>(receipt),
+    };
+  }
+
+  OperationReceipt copyWith({
+    String? operationId,
+    String? requestHash,
+    String? receipt,
+  }) => OperationReceipt(
+    operationId: operationId ?? this.operationId,
+    requestHash: requestHash ?? this.requestHash,
+    receipt: receipt ?? this.receipt,
+  );
+  OperationReceipt copyWithCompanion(OperationReceiptsCompanion data) {
+    return OperationReceipt(
+      operationId: data.operationId.present
+          ? data.operationId.value
+          : this.operationId,
+      requestHash: data.requestHash.present
+          ? data.requestHash.value
+          : this.requestHash,
+      receipt: data.receipt.present ? data.receipt.value : this.receipt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OperationReceipt(')
+          ..write('operationId: $operationId, ')
+          ..write('requestHash: $requestHash, ')
+          ..write('receipt: $receipt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(operationId, requestHash, receipt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OperationReceipt &&
+          other.operationId == this.operationId &&
+          other.requestHash == this.requestHash &&
+          other.receipt == this.receipt);
+}
+
+class OperationReceiptsCompanion extends UpdateCompanion<OperationReceipt> {
+  final Value<String> operationId;
+  final Value<String> requestHash;
+  final Value<String> receipt;
+  final Value<int> rowid;
+  const OperationReceiptsCompanion({
+    this.operationId = const Value.absent(),
+    this.requestHash = const Value.absent(),
+    this.receipt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OperationReceiptsCompanion.insert({
+    required String operationId,
+    required String requestHash,
+    required String receipt,
+    this.rowid = const Value.absent(),
+  }) : operationId = Value(operationId),
+       requestHash = Value(requestHash),
+       receipt = Value(receipt);
+  static Insertable<OperationReceipt> custom({
+    Expression<String>? operationId,
+    Expression<String>? requestHash,
+    Expression<String>? receipt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (operationId != null) 'operation_id': operationId,
+      if (requestHash != null) 'request_hash': requestHash,
+      if (receipt != null) 'receipt': receipt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OperationReceiptsCompanion copyWith({
+    Value<String>? operationId,
+    Value<String>? requestHash,
+    Value<String>? receipt,
+    Value<int>? rowid,
+  }) {
+    return OperationReceiptsCompanion(
+      operationId: operationId ?? this.operationId,
+      requestHash: requestHash ?? this.requestHash,
+      receipt: receipt ?? this.receipt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (operationId.present) {
+      map['operation_id'] = Variable<String>(operationId.value);
+    }
+    if (requestHash.present) {
+      map['request_hash'] = Variable<String>(requestHash.value);
+    }
+    if (receipt.present) {
+      map['receipt'] = Variable<String>(receipt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OperationReceiptsCompanion(')
+          ..write('operationId: $operationId, ')
+          ..write('requestHash: $requestHash, ')
+          ..write('receipt: $receipt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class OutboxJobs extends Table with TableInfo<OutboxJobs, OutboxJob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  OutboxJobs(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _targetIdMeta = const VerificationMeta(
+    'targetId',
+  );
+  late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
+    'target_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _targetRevisionMeta = const VerificationMeta(
+    'targetRevision',
+  );
+  late final GeneratedColumn<int> targetRevision = GeneratedColumn<int>(
+    'target_revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _commitSequenceMeta = const VerificationMeta(
+    'commitSequence',
+  );
+  late final GeneratedColumn<int> commitSequence = GeneratedColumn<int>(
+    'commit_sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NOT NULL DEFAULT \'pending\' CHECK (status IN (\'pending\', \'leased\', \'succeeded\', \'cancelled\'))',
+    defaultValue: const CustomExpression('\'pending\''),
+  );
+  static const VerificationMeta _leaseTokenMeta = const VerificationMeta(
+    'leaseToken',
+  );
+  late final GeneratedColumn<int> leaseToken = GeneratedColumn<int>(
+    'lease_token',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
+  static const VerificationMeta _leaseUntilMeta = const VerificationMeta(
+    'leaseUntil',
+  );
+  late final GeneratedColumn<int> leaseUntil = GeneratedColumn<int>(
+    'lease_until',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _attemptsMeta = const VerificationMeta(
+    'attempts',
+  );
+  late final GeneratedColumn<int> attempts = GeneratedColumn<int>(
+    'attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    targetId,
+    targetRevision,
+    commitSequence,
+    status,
+    leaseToken,
+    leaseUntil,
+    attempts,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'outbox_jobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OutboxJob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('target_id')) {
+      context.handle(
+        _targetIdMeta,
+        targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetIdMeta);
+    }
+    if (data.containsKey('target_revision')) {
+      context.handle(
+        _targetRevisionMeta,
+        targetRevision.isAcceptableOrUnknown(
+          data['target_revision']!,
+          _targetRevisionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_targetRevisionMeta);
+    }
+    if (data.containsKey('commit_sequence')) {
+      context.handle(
+        _commitSequenceMeta,
+        commitSequence.isAcceptableOrUnknown(
+          data['commit_sequence']!,
+          _commitSequenceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_commitSequenceMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('lease_token')) {
+      context.handle(
+        _leaseTokenMeta,
+        leaseToken.isAcceptableOrUnknown(data['lease_token']!, _leaseTokenMeta),
+      );
+    }
+    if (data.containsKey('lease_until')) {
+      context.handle(
+        _leaseUntilMeta,
+        leaseUntil.isAcceptableOrUnknown(data['lease_until']!, _leaseUntilMeta),
+      );
+    }
+    if (data.containsKey('attempts')) {
+      context.handle(
+        _attemptsMeta,
+        attempts.isAcceptableOrUnknown(data['attempts']!, _attemptsMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OutboxJob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OutboxJob(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      targetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_id'],
+      )!,
+      targetRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}target_revision'],
+      )!,
+      commitSequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}commit_sequence'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      leaseToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lease_token'],
+      )!,
+      leaseUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lease_until'],
+      ),
+      attempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempts'],
+      )!,
+    );
+  }
+
+  @override
+  OutboxJobs createAlias(String alias) {
+    return OutboxJobs(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class OutboxJob extends DataClass implements Insertable<OutboxJob> {
+  final String id;
+  final String kind;
+  final String targetId;
+  final int targetRevision;
+  final int commitSequence;
+  final String status;
+  final int leaseToken;
+  final int? leaseUntil;
+  final int attempts;
+  const OutboxJob({
+    required this.id,
+    required this.kind,
+    required this.targetId,
+    required this.targetRevision,
+    required this.commitSequence,
+    required this.status,
+    required this.leaseToken,
+    this.leaseUntil,
+    required this.attempts,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['target_id'] = Variable<String>(targetId);
+    map['target_revision'] = Variable<int>(targetRevision);
+    map['commit_sequence'] = Variable<int>(commitSequence);
+    map['status'] = Variable<String>(status);
+    map['lease_token'] = Variable<int>(leaseToken);
+    if (!nullToAbsent || leaseUntil != null) {
+      map['lease_until'] = Variable<int>(leaseUntil);
+    }
+    map['attempts'] = Variable<int>(attempts);
+    return map;
+  }
+
+  OutboxJobsCompanion toCompanion(bool nullToAbsent) {
+    return OutboxJobsCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      targetId: Value(targetId),
+      targetRevision: Value(targetRevision),
+      commitSequence: Value(commitSequence),
+      status: Value(status),
+      leaseToken: Value(leaseToken),
+      leaseUntil: leaseUntil == null && nullToAbsent
+          ? const Value.absent()
+          : Value(leaseUntil),
+      attempts: Value(attempts),
+    );
+  }
+
+  factory OutboxJob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OutboxJob(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      targetId: serializer.fromJson<String>(json['target_id']),
+      targetRevision: serializer.fromJson<int>(json['target_revision']),
+      commitSequence: serializer.fromJson<int>(json['commit_sequence']),
+      status: serializer.fromJson<String>(json['status']),
+      leaseToken: serializer.fromJson<int>(json['lease_token']),
+      leaseUntil: serializer.fromJson<int?>(json['lease_until']),
+      attempts: serializer.fromJson<int>(json['attempts']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'target_id': serializer.toJson<String>(targetId),
+      'target_revision': serializer.toJson<int>(targetRevision),
+      'commit_sequence': serializer.toJson<int>(commitSequence),
+      'status': serializer.toJson<String>(status),
+      'lease_token': serializer.toJson<int>(leaseToken),
+      'lease_until': serializer.toJson<int?>(leaseUntil),
+      'attempts': serializer.toJson<int>(attempts),
+    };
+  }
+
+  OutboxJob copyWith({
+    String? id,
+    String? kind,
+    String? targetId,
+    int? targetRevision,
+    int? commitSequence,
+    String? status,
+    int? leaseToken,
+    Value<int?> leaseUntil = const Value.absent(),
+    int? attempts,
+  }) => OutboxJob(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    targetId: targetId ?? this.targetId,
+    targetRevision: targetRevision ?? this.targetRevision,
+    commitSequence: commitSequence ?? this.commitSequence,
+    status: status ?? this.status,
+    leaseToken: leaseToken ?? this.leaseToken,
+    leaseUntil: leaseUntil.present ? leaseUntil.value : this.leaseUntil,
+    attempts: attempts ?? this.attempts,
+  );
+  OutboxJob copyWithCompanion(OutboxJobsCompanion data) {
+    return OutboxJob(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      targetId: data.targetId.present ? data.targetId.value : this.targetId,
+      targetRevision: data.targetRevision.present
+          ? data.targetRevision.value
+          : this.targetRevision,
+      commitSequence: data.commitSequence.present
+          ? data.commitSequence.value
+          : this.commitSequence,
+      status: data.status.present ? data.status.value : this.status,
+      leaseToken: data.leaseToken.present
+          ? data.leaseToken.value
+          : this.leaseToken,
+      leaseUntil: data.leaseUntil.present
+          ? data.leaseUntil.value
+          : this.leaseUntil,
+      attempts: data.attempts.present ? data.attempts.value : this.attempts,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutboxJob(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('targetId: $targetId, ')
+          ..write('targetRevision: $targetRevision, ')
+          ..write('commitSequence: $commitSequence, ')
+          ..write('status: $status, ')
+          ..write('leaseToken: $leaseToken, ')
+          ..write('leaseUntil: $leaseUntil, ')
+          ..write('attempts: $attempts')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    targetId,
+    targetRevision,
+    commitSequence,
+    status,
+    leaseToken,
+    leaseUntil,
+    attempts,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OutboxJob &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.targetId == this.targetId &&
+          other.targetRevision == this.targetRevision &&
+          other.commitSequence == this.commitSequence &&
+          other.status == this.status &&
+          other.leaseToken == this.leaseToken &&
+          other.leaseUntil == this.leaseUntil &&
+          other.attempts == this.attempts);
+}
+
+class OutboxJobsCompanion extends UpdateCompanion<OutboxJob> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String> targetId;
+  final Value<int> targetRevision;
+  final Value<int> commitSequence;
+  final Value<String> status;
+  final Value<int> leaseToken;
+  final Value<int?> leaseUntil;
+  final Value<int> attempts;
+  final Value<int> rowid;
+  const OutboxJobsCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.targetId = const Value.absent(),
+    this.targetRevision = const Value.absent(),
+    this.commitSequence = const Value.absent(),
+    this.status = const Value.absent(),
+    this.leaseToken = const Value.absent(),
+    this.leaseUntil = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OutboxJobsCompanion.insert({
+    required String id,
+    required String kind,
+    required String targetId,
+    required int targetRevision,
+    required int commitSequence,
+    this.status = const Value.absent(),
+    this.leaseToken = const Value.absent(),
+    this.leaseUntil = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       targetId = Value(targetId),
+       targetRevision = Value(targetRevision),
+       commitSequence = Value(commitSequence);
+  static Insertable<OutboxJob> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? targetId,
+    Expression<int>? targetRevision,
+    Expression<int>? commitSequence,
+    Expression<String>? status,
+    Expression<int>? leaseToken,
+    Expression<int>? leaseUntil,
+    Expression<int>? attempts,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (targetId != null) 'target_id': targetId,
+      if (targetRevision != null) 'target_revision': targetRevision,
+      if (commitSequence != null) 'commit_sequence': commitSequence,
+      if (status != null) 'status': status,
+      if (leaseToken != null) 'lease_token': leaseToken,
+      if (leaseUntil != null) 'lease_until': leaseUntil,
+      if (attempts != null) 'attempts': attempts,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OutboxJobsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String>? targetId,
+    Value<int>? targetRevision,
+    Value<int>? commitSequence,
+    Value<String>? status,
+    Value<int>? leaseToken,
+    Value<int?>? leaseUntil,
+    Value<int>? attempts,
+    Value<int>? rowid,
+  }) {
+    return OutboxJobsCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      targetId: targetId ?? this.targetId,
+      targetRevision: targetRevision ?? this.targetRevision,
+      commitSequence: commitSequence ?? this.commitSequence,
+      status: status ?? this.status,
+      leaseToken: leaseToken ?? this.leaseToken,
+      leaseUntil: leaseUntil ?? this.leaseUntil,
+      attempts: attempts ?? this.attempts,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (targetId.present) {
+      map['target_id'] = Variable<String>(targetId.value);
+    }
+    if (targetRevision.present) {
+      map['target_revision'] = Variable<int>(targetRevision.value);
+    }
+    if (commitSequence.present) {
+      map['commit_sequence'] = Variable<int>(commitSequence.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (leaseToken.present) {
+      map['lease_token'] = Variable<int>(leaseToken.value);
+    }
+    if (leaseUntil.present) {
+      map['lease_until'] = Variable<int>(leaseUntil.value);
+    }
+    if (attempts.present) {
+      map['attempts'] = Variable<int>(attempts.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutboxJobsCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('targetId: $targetId, ')
+          ..write('targetRevision: $targetRevision, ')
+          ..write('commitSequence: $commitSequence, ')
+          ..write('status: $status, ')
+          ..write('leaseToken: $leaseToken, ')
+          ..write('leaseUntil: $leaseUntil, ')
+          ..write('attempts: $attempts, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class LifecycleEvents extends Table
+    with TableInfo<LifecycleEvents, LifecycleEvent> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  LifecycleEvents(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _operationIdMeta = const VerificationMeta(
+    'operationId',
+  );
+  late final GeneratedColumn<String> operationId = GeneratedColumn<String>(
+    'operation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
+  );
+  static const VerificationMeta _generationMeta = const VerificationMeta(
+    'generation',
+  );
+  late final GeneratedColumn<int> generation = GeneratedColumn<int>(
+    'generation',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _commitSequenceMeta = const VerificationMeta(
+    'commitSequence',
+  );
+  late final GeneratedColumn<int> commitSequence = GeneratedColumn<int>(
+    'commit_sequence',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    operationId,
+    sourceId,
+    generation,
+    state,
+    commitSequence,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'lifecycle_events';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LifecycleEvent> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('operation_id')) {
+      context.handle(
+        _operationIdMeta,
+        operationId.isAcceptableOrUnknown(
+          data['operation_id']!,
+          _operationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_operationIdMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('generation')) {
+      context.handle(
+        _generationMeta,
+        generation.isAcceptableOrUnknown(data['generation']!, _generationMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_generationMeta);
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    if (data.containsKey('commit_sequence')) {
+      context.handle(
+        _commitSequenceMeta,
+        commitSequence.isAcceptableOrUnknown(
+          data['commit_sequence']!,
+          _commitSequenceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_commitSequenceMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {operationId};
+  @override
+  LifecycleEvent map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LifecycleEvent(
+      operationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}operation_id'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      generation: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}generation'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      commitSequence: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}commit_sequence'],
+      )!,
+    );
+  }
+
+  @override
+  LifecycleEvents createAlias(String alias) {
+    return LifecycleEvents(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class LifecycleEvent extends DataClass implements Insertable<LifecycleEvent> {
+  final String operationId;
+  final String sourceId;
+  final int generation;
+  final String state;
+  final int commitSequence;
+  const LifecycleEvent({
+    required this.operationId,
+    required this.sourceId,
+    required this.generation,
+    required this.state,
+    required this.commitSequence,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['operation_id'] = Variable<String>(operationId);
+    map['source_id'] = Variable<String>(sourceId);
+    map['generation'] = Variable<int>(generation);
+    map['state'] = Variable<String>(state);
+    map['commit_sequence'] = Variable<int>(commitSequence);
+    return map;
+  }
+
+  LifecycleEventsCompanion toCompanion(bool nullToAbsent) {
+    return LifecycleEventsCompanion(
+      operationId: Value(operationId),
+      sourceId: Value(sourceId),
+      generation: Value(generation),
+      state: Value(state),
+      commitSequence: Value(commitSequence),
+    );
+  }
+
+  factory LifecycleEvent.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LifecycleEvent(
+      operationId: serializer.fromJson<String>(json['operation_id']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      generation: serializer.fromJson<int>(json['generation']),
+      state: serializer.fromJson<String>(json['state']),
+      commitSequence: serializer.fromJson<int>(json['commit_sequence']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'operation_id': serializer.toJson<String>(operationId),
+      'source_id': serializer.toJson<String>(sourceId),
+      'generation': serializer.toJson<int>(generation),
+      'state': serializer.toJson<String>(state),
+      'commit_sequence': serializer.toJson<int>(commitSequence),
+    };
+  }
+
+  LifecycleEvent copyWith({
+    String? operationId,
+    String? sourceId,
+    int? generation,
+    String? state,
+    int? commitSequence,
+  }) => LifecycleEvent(
+    operationId: operationId ?? this.operationId,
+    sourceId: sourceId ?? this.sourceId,
+    generation: generation ?? this.generation,
+    state: state ?? this.state,
+    commitSequence: commitSequence ?? this.commitSequence,
+  );
+  LifecycleEvent copyWithCompanion(LifecycleEventsCompanion data) {
+    return LifecycleEvent(
+      operationId: data.operationId.present
+          ? data.operationId.value
+          : this.operationId,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      generation: data.generation.present
+          ? data.generation.value
+          : this.generation,
+      state: data.state.present ? data.state.value : this.state,
+      commitSequence: data.commitSequence.present
+          ? data.commitSequence.value
+          : this.commitSequence,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LifecycleEvent(')
+          ..write('operationId: $operationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('generation: $generation, ')
+          ..write('state: $state, ')
+          ..write('commitSequence: $commitSequence')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(operationId, sourceId, generation, state, commitSequence);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LifecycleEvent &&
+          other.operationId == this.operationId &&
+          other.sourceId == this.sourceId &&
+          other.generation == this.generation &&
+          other.state == this.state &&
+          other.commitSequence == this.commitSequence);
+}
+
+class LifecycleEventsCompanion extends UpdateCompanion<LifecycleEvent> {
+  final Value<String> operationId;
+  final Value<String> sourceId;
+  final Value<int> generation;
+  final Value<String> state;
+  final Value<int> commitSequence;
+  final Value<int> rowid;
+  const LifecycleEventsCompanion({
+    this.operationId = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.generation = const Value.absent(),
+    this.state = const Value.absent(),
+    this.commitSequence = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LifecycleEventsCompanion.insert({
+    required String operationId,
+    required String sourceId,
+    required int generation,
+    required String state,
+    required int commitSequence,
+    this.rowid = const Value.absent(),
+  }) : operationId = Value(operationId),
+       sourceId = Value(sourceId),
+       generation = Value(generation),
+       state = Value(state),
+       commitSequence = Value(commitSequence);
+  static Insertable<LifecycleEvent> custom({
+    Expression<String>? operationId,
+    Expression<String>? sourceId,
+    Expression<int>? generation,
+    Expression<String>? state,
+    Expression<int>? commitSequence,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (operationId != null) 'operation_id': operationId,
+      if (sourceId != null) 'source_id': sourceId,
+      if (generation != null) 'generation': generation,
+      if (state != null) 'state': state,
+      if (commitSequence != null) 'commit_sequence': commitSequence,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LifecycleEventsCompanion copyWith({
+    Value<String>? operationId,
+    Value<String>? sourceId,
+    Value<int>? generation,
+    Value<String>? state,
+    Value<int>? commitSequence,
+    Value<int>? rowid,
+  }) {
+    return LifecycleEventsCompanion(
+      operationId: operationId ?? this.operationId,
+      sourceId: sourceId ?? this.sourceId,
+      generation: generation ?? this.generation,
+      state: state ?? this.state,
+      commitSequence: commitSequence ?? this.commitSequence,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (operationId.present) {
+      map['operation_id'] = Variable<String>(operationId.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (generation.present) {
+      map['generation'] = Variable<int>(generation.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (commitSequence.present) {
+      map['commit_sequence'] = Variable<int>(commitSequence.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LifecycleEventsCompanion(')
+          ..write('operationId: $operationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('generation: $generation, ')
+          ..write('state: $state, ')
+          ..write('commitSequence: $commitSequence, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+abstract class _$MemoryDatabase extends GeneratedDatabase {
+  _$MemoryDatabase(QueryExecutor e) : super(e);
+  $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
+  late final StoreMeta storeMeta = StoreMeta(this);
+  late final MeetingRecords meetingRecords = MeetingRecords(this);
+  late final SourceHeads sourceHeads = SourceHeads(this);
+  late final SourceVersions sourceVersions = SourceVersions(this);
+  late final PageHeads pageHeads = PageHeads(this);
+  late final PageVersions pageVersions = PageVersions(this);
+  late final SourceDependencies sourceDependencies = SourceDependencies(this);
+  late final Index dependenciesBySource = Index(
+    'dependencies_by_source',
+    'CREATE INDEX dependencies_by_source ON source_dependencies (source_id)',
+  );
+  late final OperationReceipts operationReceipts = OperationReceipts(this);
+  late final OutboxJobs outboxJobs = OutboxJobs(this);
+  late final Index jobsByStatus = Index(
+    'jobs_by_status',
+    'CREATE INDEX jobs_by_status ON outbox_jobs (status, commit_sequence)',
+  );
+  late final LifecycleEvents lifecycleEvents = LifecycleEvents(this);
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables =>
+      allSchemaEntities.whereType<TableInfo<Table, Object?>>();
+  @override
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    storeMeta,
+    meetingRecords,
+    sourceHeads,
+    sourceVersions,
+    pageHeads,
+    pageVersions,
+    sourceDependencies,
+    dependenciesBySource,
+    operationReceipts,
+    outboxJobs,
+    jobsByStatus,
+    lifecycleEvents,
+  ];
+}
+
+typedef $StoreMetaCreateCompanionBuilder =
+    StoreMetaCompanion Function({
+      Value<int> id,
+      Value<int> sequence,
+      Value<int> policyVersion,
+    });
+typedef $StoreMetaUpdateCompanionBuilder =
+    StoreMetaCompanion Function({
+      Value<int> id,
+      Value<int> sequence,
+      Value<int> policyVersion,
+    });
+
+class $StoreMetaFilterComposer extends Composer<_$MemoryDatabase, StoreMeta> {
+  $StoreMetaFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sequence => $composableBuilder(
+    column: $table.sequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get policyVersion => $composableBuilder(
+    column: $table.policyVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $StoreMetaOrderingComposer extends Composer<_$MemoryDatabase, StoreMeta> {
+  $StoreMetaOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sequence => $composableBuilder(
+    column: $table.sequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get policyVersion => $composableBuilder(
+    column: $table.policyVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $StoreMetaAnnotationComposer
+    extends Composer<_$MemoryDatabase, StoreMeta> {
+  $StoreMetaAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get sequence =>
+      $composableBuilder(column: $table.sequence, builder: (column) => column);
+
+  GeneratedColumn<int> get policyVersion => $composableBuilder(
+    column: $table.policyVersion,
+    builder: (column) => column,
+  );
+}
+
+class $StoreMetaTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          StoreMeta,
+          StoreMetaData,
+          $StoreMetaFilterComposer,
+          $StoreMetaOrderingComposer,
+          $StoreMetaAnnotationComposer,
+          $StoreMetaCreateCompanionBuilder,
+          $StoreMetaUpdateCompanionBuilder,
+          (
+            StoreMetaData,
+            BaseReferences<_$MemoryDatabase, StoreMeta, StoreMetaData>,
+          ),
+          StoreMetaData,
+          PrefetchHooks Function()
+        > {
+  $StoreMetaTableManager(_$MemoryDatabase db, StoreMeta table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $StoreMetaFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $StoreMetaOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $StoreMetaAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> sequence = const Value.absent(),
+                Value<int> policyVersion = const Value.absent(),
+              }) => StoreMetaCompanion(
+                id: id,
+                sequence: sequence,
+                policyVersion: policyVersion,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> sequence = const Value.absent(),
+                Value<int> policyVersion = const Value.absent(),
+              }) => StoreMetaCompanion.insert(
+                id: id,
+                sequence: sequence,
+                policyVersion: policyVersion,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<StoreMeta, StoreMetaData>(table),
+                  BaseReferences<_$MemoryDatabase, StoreMeta, StoreMetaData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $StoreMetaProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      StoreMeta,
+      StoreMetaData,
+      $StoreMetaFilterComposer,
+      $StoreMetaOrderingComposer,
+      $StoreMetaAnnotationComposer,
+      $StoreMetaCreateCompanionBuilder,
+      $StoreMetaUpdateCompanionBuilder,
+      (
+        StoreMetaData,
+        BaseReferences<_$MemoryDatabase, StoreMeta, StoreMetaData>,
+      ),
+      StoreMetaData,
+      PrefetchHooks Function()
+    >;
+typedef $MeetingRecordsCreateCompanionBuilder =
+    MeetingRecordsCompanion Function({
+      required String id,
+      required String payload,
+      Value<int> rowid,
+    });
+typedef $MeetingRecordsUpdateCompanionBuilder =
+    MeetingRecordsCompanion Function({
+      Value<String> id,
+      Value<String> payload,
+      Value<int> rowid,
+    });
+
+final class $MeetingRecordsReferences
+    extends BaseReferences<_$MemoryDatabase, MeetingRecords, MeetingRecord> {
+  $MeetingRecordsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<SourceHeads, List<SourceHead>>
+  _sourceHeadsRefsTable(_$MemoryDatabase db) => MultiTypedResultKey.fromTable(
+    db.sourceHeads,
+    aliasName: 'meeting_records__id__source_heads__meeting_id',
+  );
+
+  $SourceHeadsProcessedTableManager get sourceHeadsRefs {
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.meetingId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_sourceHeadsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $MeetingRecordsFilterComposer
+    extends Composer<_$MemoryDatabase, MeetingRecords> {
+  $MeetingRecordsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> sourceHeadsRefs(
+    Expression<bool> Function($SourceHeadsFilterComposer f) f,
+  ) {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.meetingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $MeetingRecordsOrderingComposer
+    extends Composer<_$MemoryDatabase, MeetingRecords> {
+  $MeetingRecordsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $MeetingRecordsAnnotationComposer
+    extends Composer<_$MemoryDatabase, MeetingRecords> {
+  $MeetingRecordsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  Expression<T> sourceHeadsRefs<T extends Object>(
+    Expression<T> Function($SourceHeadsAnnotationComposer a) f,
+  ) {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.meetingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $MeetingRecordsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          MeetingRecords,
+          MeetingRecord,
+          $MeetingRecordsFilterComposer,
+          $MeetingRecordsOrderingComposer,
+          $MeetingRecordsAnnotationComposer,
+          $MeetingRecordsCreateCompanionBuilder,
+          $MeetingRecordsUpdateCompanionBuilder,
+          (MeetingRecord, $MeetingRecordsReferences),
+          MeetingRecord,
+          PrefetchHooks Function({bool sourceHeadsRefs})
+        > {
+  $MeetingRecordsTableManager(_$MemoryDatabase db, MeetingRecords table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $MeetingRecordsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $MeetingRecordsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $MeetingRecordsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MeetingRecordsCompanion(
+                id: id,
+                payload: payload,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String payload,
+                Value<int> rowid = const Value.absent(),
+              }) => MeetingRecordsCompanion.insert(
+                id: id,
+                payload: payload,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<MeetingRecords, MeetingRecord>(table),
+                  $MeetingRecordsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sourceHeadsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (sourceHeadsRefs) db.sourceHeads],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (sourceHeadsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      MeetingRecord,
+                      MeetingRecords,
+                      SourceHead,
+                      SourceHeads
+                    >(
+                      currentTable: table,
+                      referencedTable: $MeetingRecordsReferences
+                          ._sourceHeadsRefsTable(db),
+                      managerFromTypedResult: (p0) => $MeetingRecordsReferences(
+                        db,
+                        table,
+                        p0,
+                      ).sourceHeadsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'meeting_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $MeetingRecordsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      MeetingRecords,
+      MeetingRecord,
+      $MeetingRecordsFilterComposer,
+      $MeetingRecordsOrderingComposer,
+      $MeetingRecordsAnnotationComposer,
+      $MeetingRecordsCreateCompanionBuilder,
+      $MeetingRecordsUpdateCompanionBuilder,
+      (MeetingRecord, $MeetingRecordsReferences),
+      MeetingRecord,
+      PrefetchHooks Function({bool sourceHeadsRefs})
+    >;
+typedef $SourceHeadsCreateCompanionBuilder =
+    SourceHeadsCompanion Function({
+      required String id,
+      required String kind,
+      Value<String?> meetingId,
+      required int revision,
+      required int generation,
+      required String state,
+      Value<int> rowid,
+    });
+typedef $SourceHeadsUpdateCompanionBuilder =
+    SourceHeadsCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String?> meetingId,
+      Value<int> revision,
+      Value<int> generation,
+      Value<String> state,
+      Value<int> rowid,
+    });
+
+final class $SourceHeadsReferences
+    extends BaseReferences<_$MemoryDatabase, SourceHeads, SourceHead> {
+  $SourceHeadsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MeetingRecords _meetingIdTable(_$MemoryDatabase db) => db
+      .meetingRecords
+      .createAlias('source_heads__meeting_id__meeting_records__id');
+
+  $MeetingRecordsProcessedTableManager? get meetingId {
+    final $_column = $_itemColumn<String>('meeting_id');
+    if ($_column == null) return null;
+    final manager = $MeetingRecordsTableManager(
+      $_db,
+      $_db.meetingRecords,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_meetingIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<SourceVersions, List<SourceVersion>>
+  _sourceVersionsRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.sourceVersions,
+        aliasName: 'source_heads__id__source_versions__source_id',
+      );
+
+  $SourceVersionsProcessedTableManager get sourceVersionsRefs {
+    final manager = $SourceVersionsTableManager(
+      $_db,
+      $_db.sourceVersions,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_sourceVersionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<SourceDependencies, List<SourceDependency>>
+  _sourceDependenciesRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.sourceDependencies,
+        aliasName: 'source_heads__id__source_dependencies__source_id',
+      );
+
+  $SourceDependenciesProcessedTableManager get sourceDependenciesRefs {
+    final manager = $SourceDependenciesTableManager(
+      $_db,
+      $_db.sourceDependencies,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sourceDependenciesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<LifecycleEvents, List<LifecycleEvent>>
+  _lifecycleEventsRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.lifecycleEvents,
+        aliasName: 'source_heads__id__lifecycle_events__source_id',
+      );
+
+  $LifecycleEventsProcessedTableManager get lifecycleEventsRefs {
+    final manager = $LifecycleEventsTableManager(
+      $_db,
+      $_db.lifecycleEvents,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _lifecycleEventsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $SourceHeadsFilterComposer
+    extends Composer<_$MemoryDatabase, SourceHeads> {
+  $SourceHeadsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $MeetingRecordsFilterComposer get meetingId {
+    final $MeetingRecordsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsFilterComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> sourceVersionsRefs(
+    Expression<bool> Function($SourceVersionsFilterComposer f) f,
+  ) {
+    final $SourceVersionsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceVersions,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceVersionsFilterComposer(
+            $db: $db,
+            $table: $db.sourceVersions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> sourceDependenciesRefs(
+    Expression<bool> Function($SourceDependenciesFilterComposer f) f,
+  ) {
+    final $SourceDependenciesFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceDependencies,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceDependenciesFilterComposer(
+            $db: $db,
+            $table: $db.sourceDependencies,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> lifecycleEventsRefs(
+    Expression<bool> Function($LifecycleEventsFilterComposer f) f,
+  ) {
+    final $LifecycleEventsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lifecycleEvents,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $LifecycleEventsFilterComposer(
+            $db: $db,
+            $table: $db.lifecycleEvents,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $SourceHeadsOrderingComposer
+    extends Composer<_$MemoryDatabase, SourceHeads> {
+  $SourceHeadsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $MeetingRecordsOrderingComposer get meetingId {
+    final $MeetingRecordsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsOrderingComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceHeadsAnnotationComposer
+    extends Composer<_$MemoryDatabase, SourceHeads> {
+  $SourceHeadsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  $MeetingRecordsAnnotationComposer get meetingId {
+    final $MeetingRecordsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsAnnotationComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> sourceVersionsRefs<T extends Object>(
+    Expression<T> Function($SourceVersionsAnnotationComposer a) f,
+  ) {
+    final $SourceVersionsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceVersions,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceVersionsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceVersions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> sourceDependenciesRefs<T extends Object>(
+    Expression<T> Function($SourceDependenciesAnnotationComposer a) f,
+  ) {
+    final $SourceDependenciesAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sourceDependencies,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceDependenciesAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceDependencies,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> lifecycleEventsRefs<T extends Object>(
+    Expression<T> Function($LifecycleEventsAnnotationComposer a) f,
+  ) {
+    final $LifecycleEventsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.lifecycleEvents,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $LifecycleEventsAnnotationComposer(
+            $db: $db,
+            $table: $db.lifecycleEvents,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $SourceHeadsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SourceHeads,
+          SourceHead,
+          $SourceHeadsFilterComposer,
+          $SourceHeadsOrderingComposer,
+          $SourceHeadsAnnotationComposer,
+          $SourceHeadsCreateCompanionBuilder,
+          $SourceHeadsUpdateCompanionBuilder,
+          (SourceHead, $SourceHeadsReferences),
+          SourceHead,
+          PrefetchHooks Function({
+            bool meetingId,
+            bool sourceVersionsRefs,
+            bool sourceDependenciesRefs,
+            bool lifecycleEventsRefs,
+          })
+        > {
+  $SourceHeadsTableManager(_$MemoryDatabase db, SourceHeads table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SourceHeadsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SourceHeadsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SourceHeadsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> meetingId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> generation = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SourceHeadsCompanion(
+                id: id,
+                kind: kind,
+                meetingId: meetingId,
+                revision: revision,
+                generation: generation,
+                state: state,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                Value<String?> meetingId = const Value.absent(),
+                required int revision,
+                required int generation,
+                required String state,
+                Value<int> rowid = const Value.absent(),
+              }) => SourceHeadsCompanion.insert(
+                id: id,
+                kind: kind,
+                meetingId: meetingId,
+                revision: revision,
+                generation: generation,
+                state: state,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SourceHeads, SourceHead>(table),
+                  $SourceHeadsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({
+                meetingId = false,
+                sourceVersionsRefs = false,
+                sourceDependenciesRefs = false,
+                lifecycleEventsRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (sourceVersionsRefs) db.sourceVersions,
+                    if (sourceDependenciesRefs) db.sourceDependencies,
+                    if (lifecycleEventsRefs) db.lifecycleEvents,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (meetingId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.meetingId,
+                                    referencedTable: $SourceHeadsReferences
+                                        ._meetingIdTable(db),
+                                    referencedColumn: $SourceHeadsReferences
+                                        ._meetingIdTable(db)
+                                        .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (sourceVersionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SourceHead,
+                          SourceHeads,
+                          SourceVersion,
+                          SourceVersions
+                        >(
+                          currentTable: table,
+                          referencedTable: $SourceHeadsReferences
+                              ._sourceVersionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $SourceHeadsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sourceVersionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'source_id',
+                          typedResults: items,
+                        ),
+                      if (sourceDependenciesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SourceHead,
+                          SourceHeads,
+                          SourceDependency,
+                          SourceDependencies
+                        >(
+                          currentTable: table,
+                          referencedTable: $SourceHeadsReferences
+                              ._sourceDependenciesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $SourceHeadsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sourceDependenciesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'source_id',
+                          typedResults: items,
+                        ),
+                      if (lifecycleEventsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SourceHead,
+                          SourceHeads,
+                          LifecycleEvent,
+                          LifecycleEvents
+                        >(
+                          currentTable: table,
+                          referencedTable: $SourceHeadsReferences
+                              ._lifecycleEventsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $SourceHeadsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).lifecycleEventsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'source_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $SourceHeadsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SourceHeads,
+      SourceHead,
+      $SourceHeadsFilterComposer,
+      $SourceHeadsOrderingComposer,
+      $SourceHeadsAnnotationComposer,
+      $SourceHeadsCreateCompanionBuilder,
+      $SourceHeadsUpdateCompanionBuilder,
+      (SourceHead, $SourceHeadsReferences),
+      SourceHead,
+      PrefetchHooks Function({
+        bool meetingId,
+        bool sourceVersionsRefs,
+        bool sourceDependenciesRefs,
+        bool lifecycleEventsRefs,
+      })
+    >;
+typedef $SourceVersionsCreateCompanionBuilder =
+    SourceVersionsCompanion Function({
+      required String sourceId,
+      required int revision,
+      required String payload,
+      required String payloadHash,
+      required String content,
+      required int recordedAt,
+      required int acceptedAt,
+      required int commitSequence,
+      Value<int> rowid,
+    });
+typedef $SourceVersionsUpdateCompanionBuilder =
+    SourceVersionsCompanion Function({
+      Value<String> sourceId,
+      Value<int> revision,
+      Value<String> payload,
+      Value<String> payloadHash,
+      Value<String> content,
+      Value<int> recordedAt,
+      Value<int> acceptedAt,
+      Value<int> commitSequence,
+      Value<int> rowid,
+    });
+
+final class $SourceVersionsReferences
+    extends BaseReferences<_$MemoryDatabase, SourceVersions, SourceVersion> {
+  $SourceVersionsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
+      .createAlias('source_versions__source_id__source_heads__id');
+
+  $SourceHeadsProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $SourceVersionsFilterComposer
+    extends Composer<_$MemoryDatabase, SourceVersions> {
+  $SourceVersionsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get recordedAt => $composableBuilder(
+    column: $table.recordedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get acceptedAt => $composableBuilder(
+    column: $table.acceptedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $SourceHeadsFilterComposer get sourceId {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceVersionsOrderingComposer
+    extends Composer<_$MemoryDatabase, SourceVersions> {
+  $SourceVersionsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get recordedAt => $composableBuilder(
+    column: $table.recordedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get acceptedAt => $composableBuilder(
+    column: $table.acceptedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $SourceHeadsOrderingComposer get sourceId {
+    final $SourceHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceVersionsAnnotationComposer
+    extends Composer<_$MemoryDatabase, SourceVersions> {
+  $SourceVersionsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadHash => $composableBuilder(
+    column: $table.payloadHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<int> get recordedAt => $composableBuilder(
+    column: $table.recordedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get acceptedAt => $composableBuilder(
+    column: $table.acceptedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => column,
+  );
+
+  $SourceHeadsAnnotationComposer get sourceId {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceVersionsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SourceVersions,
+          SourceVersion,
+          $SourceVersionsFilterComposer,
+          $SourceVersionsOrderingComposer,
+          $SourceVersionsAnnotationComposer,
+          $SourceVersionsCreateCompanionBuilder,
+          $SourceVersionsUpdateCompanionBuilder,
+          (SourceVersion, $SourceVersionsReferences),
+          SourceVersion,
+          PrefetchHooks Function({bool sourceId})
+        > {
+  $SourceVersionsTableManager(_$MemoryDatabase db, SourceVersions table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SourceVersionsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SourceVersionsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SourceVersionsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sourceId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<String> payloadHash = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<int> recordedAt = const Value.absent(),
+                Value<int> acceptedAt = const Value.absent(),
+                Value<int> commitSequence = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SourceVersionsCompanion(
+                sourceId: sourceId,
+                revision: revision,
+                payload: payload,
+                payloadHash: payloadHash,
+                content: content,
+                recordedAt: recordedAt,
+                acceptedAt: acceptedAt,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sourceId,
+                required int revision,
+                required String payload,
+                required String payloadHash,
+                required String content,
+                required int recordedAt,
+                required int acceptedAt,
+                required int commitSequence,
+                Value<int> rowid = const Value.absent(),
+              }) => SourceVersionsCompanion.insert(
+                sourceId: sourceId,
+                revision: revision,
+                payload: payload,
+                payloadHash: payloadHash,
+                content: content,
+                recordedAt: recordedAt,
+                acceptedAt: acceptedAt,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SourceVersions, SourceVersion>(table),
+                  $SourceVersionsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sourceId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sourceId,
+                                referencedTable: $SourceVersionsReferences
+                                    ._sourceIdTable(db),
+                                referencedColumn: $SourceVersionsReferences
+                                    ._sourceIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $SourceVersionsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SourceVersions,
+      SourceVersion,
+      $SourceVersionsFilterComposer,
+      $SourceVersionsOrderingComposer,
+      $SourceVersionsAnnotationComposer,
+      $SourceVersionsCreateCompanionBuilder,
+      $SourceVersionsUpdateCompanionBuilder,
+      (SourceVersion, $SourceVersionsReferences),
+      SourceVersion,
+      PrefetchHooks Function({bool sourceId})
+    >;
+typedef $PageHeadsCreateCompanionBuilder =
+    PageHeadsCompanion Function({
+      required String id,
+      required int revision,
+      Value<String?> parentId,
+      Value<int> rowid,
+    });
+typedef $PageHeadsUpdateCompanionBuilder =
+    PageHeadsCompanion Function({
+      Value<String> id,
+      Value<int> revision,
+      Value<String?> parentId,
+      Value<int> rowid,
+    });
+
+final class $PageHeadsReferences
+    extends BaseReferences<_$MemoryDatabase, PageHeads, PageHead> {
+  $PageHeadsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static PageHeads _parentIdTable(_$MemoryDatabase db) =>
+      db.pageHeads.createAlias('page_heads__parent_id__page_heads__id');
+
+  $PageHeadsProcessedTableManager? get parentId {
+    final $_column = $_itemColumn<String>('parent_id');
+    if ($_column == null) return null;
+    final manager = $PageHeadsTableManager(
+      $_db,
+      $_db.pageHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_parentIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<PageVersions, List<PageVersion>>
+  _pageVersionsRefsTable(_$MemoryDatabase db) => MultiTypedResultKey.fromTable(
+    db.pageVersions,
+    aliasName: 'page_heads__id__page_versions__page_id',
+  );
+
+  $PageVersionsProcessedTableManager get pageVersionsRefs {
+    final manager = $PageVersionsTableManager(
+      $_db,
+      $_db.pageVersions,
+    ).filter((f) => f.pageId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_pageVersionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $PageHeadsFilterComposer extends Composer<_$MemoryDatabase, PageHeads> {
+  $PageHeadsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $PageHeadsFilterComposer get parentId {
+    final $PageHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.parentId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsFilterComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> pageVersionsRefs(
+    Expression<bool> Function($PageVersionsFilterComposer f) f,
+  ) {
+    final $PageVersionsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pageVersions,
+      getReferencedColumn: (t) => t.pageId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageVersionsFilterComposer(
+            $db: $db,
+            $table: $db.pageVersions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $PageHeadsOrderingComposer extends Composer<_$MemoryDatabase, PageHeads> {
+  $PageHeadsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $PageHeadsOrderingComposer get parentId {
+    final $PageHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.parentId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $PageHeadsAnnotationComposer
+    extends Composer<_$MemoryDatabase, PageHeads> {
+  $PageHeadsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  $PageHeadsAnnotationComposer get parentId {
+    final $PageHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.parentId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> pageVersionsRefs<T extends Object>(
+    Expression<T> Function($PageVersionsAnnotationComposer a) f,
+  ) {
+    final $PageVersionsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pageVersions,
+      getReferencedColumn: (t) => t.pageId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageVersionsAnnotationComposer(
+            $db: $db,
+            $table: $db.pageVersions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $PageHeadsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          PageHeads,
+          PageHead,
+          $PageHeadsFilterComposer,
+          $PageHeadsOrderingComposer,
+          $PageHeadsAnnotationComposer,
+          $PageHeadsCreateCompanionBuilder,
+          $PageHeadsUpdateCompanionBuilder,
+          (PageHead, $PageHeadsReferences),
+          PageHead,
+          PrefetchHooks Function({bool parentId, bool pageVersionsRefs})
+        > {
+  $PageHeadsTableManager(_$MemoryDatabase db, PageHeads table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $PageHeadsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $PageHeadsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $PageHeadsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<String?> parentId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PageHeadsCompanion(
+                id: id,
+                revision: revision,
+                parentId: parentId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int revision,
+                Value<String?> parentId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PageHeadsCompanion.insert(
+                id: id,
+                revision: revision,
+                parentId: parentId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<PageHeads, PageHead>(table),
+                  $PageHeadsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({parentId = false, pageVersionsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (pageVersionsRefs) db.pageVersions,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (parentId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.parentId,
+                                    referencedTable: $PageHeadsReferences
+                                        ._parentIdTable(db),
+                                    referencedColumn: $PageHeadsReferences
+                                        ._parentIdTable(db)
+                                        .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (pageVersionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          PageHead,
+                          PageHeads,
+                          PageVersion,
+                          PageVersions
+                        >(
+                          currentTable: table,
+                          referencedTable: $PageHeadsReferences
+                              ._pageVersionsRefsTable(db),
+                          managerFromTypedResult: (p0) => $PageHeadsReferences(
+                            db,
+                            table,
+                            p0,
+                          ).pageVersionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'page_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $PageHeadsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      PageHeads,
+      PageHead,
+      $PageHeadsFilterComposer,
+      $PageHeadsOrderingComposer,
+      $PageHeadsAnnotationComposer,
+      $PageHeadsCreateCompanionBuilder,
+      $PageHeadsUpdateCompanionBuilder,
+      (PageHead, $PageHeadsReferences),
+      PageHead,
+      PrefetchHooks Function({bool parentId, bool pageVersionsRefs})
+    >;
+typedef $PageVersionsCreateCompanionBuilder =
+    PageVersionsCompanion Function({
+      required String pageId,
+      required int revision,
+      Value<String?> payload,
+      required String health,
+      required int commitSequence,
+      Value<int> rowid,
+    });
+typedef $PageVersionsUpdateCompanionBuilder =
+    PageVersionsCompanion Function({
+      Value<String> pageId,
+      Value<int> revision,
+      Value<String?> payload,
+      Value<String> health,
+      Value<int> commitSequence,
+      Value<int> rowid,
+    });
+
+final class $PageVersionsReferences
+    extends BaseReferences<_$MemoryDatabase, PageVersions, PageVersion> {
+  $PageVersionsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static PageHeads _pageIdTable(_$MemoryDatabase db) =>
+      db.pageHeads.createAlias('page_versions__page_id__page_heads__id');
+
+  $PageHeadsProcessedTableManager get pageId {
+    final $_column = $_itemColumn<String>('page_id')!;
+
+    final manager = $PageHeadsTableManager(
+      $_db,
+      $_db.pageHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_pageIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $PageVersionsFilterComposer
+    extends Composer<_$MemoryDatabase, PageVersions> {
+  $PageVersionsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get health => $composableBuilder(
+    column: $table.health,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $PageHeadsFilterComposer get pageId {
+    final $PageHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pageId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsFilterComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $PageVersionsOrderingComposer
+    extends Composer<_$MemoryDatabase, PageVersions> {
+  $PageVersionsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get health => $composableBuilder(
+    column: $table.health,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $PageHeadsOrderingComposer get pageId {
+    final $PageHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pageId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $PageVersionsAnnotationComposer
+    extends Composer<_$MemoryDatabase, PageVersions> {
+  $PageVersionsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<String> get health =>
+      $composableBuilder(column: $table.health, builder: (column) => column);
+
+  GeneratedColumn<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => column,
+  );
+
+  $PageHeadsAnnotationComposer get pageId {
+    final $PageHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pageId,
+      referencedTable: $db.pageHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $PageHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.pageHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $PageVersionsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          PageVersions,
+          PageVersion,
+          $PageVersionsFilterComposer,
+          $PageVersionsOrderingComposer,
+          $PageVersionsAnnotationComposer,
+          $PageVersionsCreateCompanionBuilder,
+          $PageVersionsUpdateCompanionBuilder,
+          (PageVersion, $PageVersionsReferences),
+          PageVersion,
+          PrefetchHooks Function({bool pageId})
+        > {
+  $PageVersionsTableManager(_$MemoryDatabase db, PageVersions table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $PageVersionsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $PageVersionsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $PageVersionsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> pageId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<String?> payload = const Value.absent(),
+                Value<String> health = const Value.absent(),
+                Value<int> commitSequence = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PageVersionsCompanion(
+                pageId: pageId,
+                revision: revision,
+                payload: payload,
+                health: health,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String pageId,
+                required int revision,
+                Value<String?> payload = const Value.absent(),
+                required String health,
+                required int commitSequence,
+                Value<int> rowid = const Value.absent(),
+              }) => PageVersionsCompanion.insert(
+                pageId: pageId,
+                revision: revision,
+                payload: payload,
+                health: health,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<PageVersions, PageVersion>(table),
+                  $PageVersionsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({pageId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (pageId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.pageId,
+                                referencedTable: $PageVersionsReferences
+                                    ._pageIdTable(db),
+                                referencedColumn: $PageVersionsReferences
+                                    ._pageIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $PageVersionsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      PageVersions,
+      PageVersion,
+      $PageVersionsFilterComposer,
+      $PageVersionsOrderingComposer,
+      $PageVersionsAnnotationComposer,
+      $PageVersionsCreateCompanionBuilder,
+      $PageVersionsUpdateCompanionBuilder,
+      (PageVersion, $PageVersionsReferences),
+      PageVersion,
+      PrefetchHooks Function({bool pageId})
+    >;
+typedef $SourceDependenciesCreateCompanionBuilder =
+    SourceDependenciesCompanion Function({
+      required String pageId,
+      required int pageRevision,
+      required String sourceId,
+      required int sourceRevision,
+      Value<int> rowid,
+    });
+typedef $SourceDependenciesUpdateCompanionBuilder =
+    SourceDependenciesCompanion Function({
+      Value<String> pageId,
+      Value<int> pageRevision,
+      Value<String> sourceId,
+      Value<int> sourceRevision,
+      Value<int> rowid,
+    });
+
+final class $SourceDependenciesReferences
+    extends
+        BaseReferences<_$MemoryDatabase, SourceDependencies, SourceDependency> {
+  $SourceDependenciesReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
+      .createAlias('source_dependencies__source_id__source_heads__id');
+
+  $SourceHeadsProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $SourceDependenciesFilterComposer
+    extends Composer<_$MemoryDatabase, SourceDependencies> {
+  $SourceDependenciesFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pageRevision => $composableBuilder(
+    column: $table.pageRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $SourceHeadsFilterComposer get sourceId {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceDependenciesOrderingComposer
+    extends Composer<_$MemoryDatabase, SourceDependencies> {
+  $SourceDependenciesOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pageRevision => $composableBuilder(
+    column: $table.pageRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $SourceHeadsOrderingComposer get sourceId {
+    final $SourceHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceDependenciesAnnotationComposer
+    extends Composer<_$MemoryDatabase, SourceDependencies> {
+  $SourceDependenciesAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get pageId =>
+      $composableBuilder(column: $table.pageId, builder: (column) => column);
+
+  GeneratedColumn<int> get pageRevision => $composableBuilder(
+    column: $table.pageRevision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => column,
+  );
+
+  $SourceHeadsAnnotationComposer get sourceId {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SourceDependenciesTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SourceDependencies,
+          SourceDependency,
+          $SourceDependenciesFilterComposer,
+          $SourceDependenciesOrderingComposer,
+          $SourceDependenciesAnnotationComposer,
+          $SourceDependenciesCreateCompanionBuilder,
+          $SourceDependenciesUpdateCompanionBuilder,
+          (SourceDependency, $SourceDependenciesReferences),
+          SourceDependency,
+          PrefetchHooks Function({bool sourceId})
+        > {
+  $SourceDependenciesTableManager(_$MemoryDatabase db, SourceDependencies table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SourceDependenciesFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SourceDependenciesOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SourceDependenciesAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> pageId = const Value.absent(),
+                Value<int> pageRevision = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> sourceRevision = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SourceDependenciesCompanion(
+                pageId: pageId,
+                pageRevision: pageRevision,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String pageId,
+                required int pageRevision,
+                required String sourceId,
+                required int sourceRevision,
+                Value<int> rowid = const Value.absent(),
+              }) => SourceDependenciesCompanion.insert(
+                pageId: pageId,
+                pageRevision: pageRevision,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SourceDependencies, SourceDependency>(table),
+                  $SourceDependenciesReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sourceId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sourceId,
+                                referencedTable: $SourceDependenciesReferences
+                                    ._sourceIdTable(db),
+                                referencedColumn: $SourceDependenciesReferences
+                                    ._sourceIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $SourceDependenciesProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SourceDependencies,
+      SourceDependency,
+      $SourceDependenciesFilterComposer,
+      $SourceDependenciesOrderingComposer,
+      $SourceDependenciesAnnotationComposer,
+      $SourceDependenciesCreateCompanionBuilder,
+      $SourceDependenciesUpdateCompanionBuilder,
+      (SourceDependency, $SourceDependenciesReferences),
+      SourceDependency,
+      PrefetchHooks Function({bool sourceId})
+    >;
+typedef $OperationReceiptsCreateCompanionBuilder =
+    OperationReceiptsCompanion Function({
+      required String operationId,
+      required String requestHash,
+      required String receipt,
+      Value<int> rowid,
+    });
+typedef $OperationReceiptsUpdateCompanionBuilder =
+    OperationReceiptsCompanion Function({
+      Value<String> operationId,
+      Value<String> requestHash,
+      Value<String> receipt,
+      Value<int> rowid,
+    });
+
+class $OperationReceiptsFilterComposer
+    extends Composer<_$MemoryDatabase, OperationReceipts> {
+  $OperationReceiptsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get requestHash => $composableBuilder(
+    column: $table.requestHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receipt => $composableBuilder(
+    column: $table.receipt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $OperationReceiptsOrderingComposer
+    extends Composer<_$MemoryDatabase, OperationReceipts> {
+  $OperationReceiptsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get requestHash => $composableBuilder(
+    column: $table.requestHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receipt => $composableBuilder(
+    column: $table.receipt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $OperationReceiptsAnnotationComposer
+    extends Composer<_$MemoryDatabase, OperationReceipts> {
+  $OperationReceiptsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get requestHash => $composableBuilder(
+    column: $table.requestHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get receipt =>
+      $composableBuilder(column: $table.receipt, builder: (column) => column);
+}
+
+class $OperationReceiptsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          OperationReceipts,
+          OperationReceipt,
+          $OperationReceiptsFilterComposer,
+          $OperationReceiptsOrderingComposer,
+          $OperationReceiptsAnnotationComposer,
+          $OperationReceiptsCreateCompanionBuilder,
+          $OperationReceiptsUpdateCompanionBuilder,
+          (
+            OperationReceipt,
+            BaseReferences<
+              _$MemoryDatabase,
+              OperationReceipts,
+              OperationReceipt
+            >,
+          ),
+          OperationReceipt,
+          PrefetchHooks Function()
+        > {
+  $OperationReceiptsTableManager(_$MemoryDatabase db, OperationReceipts table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $OperationReceiptsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $OperationReceiptsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $OperationReceiptsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> operationId = const Value.absent(),
+                Value<String> requestHash = const Value.absent(),
+                Value<String> receipt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OperationReceiptsCompanion(
+                operationId: operationId,
+                requestHash: requestHash,
+                receipt: receipt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String operationId,
+                required String requestHash,
+                required String receipt,
+                Value<int> rowid = const Value.absent(),
+              }) => OperationReceiptsCompanion.insert(
+                operationId: operationId,
+                requestHash: requestHash,
+                receipt: receipt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<OperationReceipts, OperationReceipt>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    OperationReceipts,
+                    OperationReceipt
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $OperationReceiptsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      OperationReceipts,
+      OperationReceipt,
+      $OperationReceiptsFilterComposer,
+      $OperationReceiptsOrderingComposer,
+      $OperationReceiptsAnnotationComposer,
+      $OperationReceiptsCreateCompanionBuilder,
+      $OperationReceiptsUpdateCompanionBuilder,
+      (
+        OperationReceipt,
+        BaseReferences<_$MemoryDatabase, OperationReceipts, OperationReceipt>,
+      ),
+      OperationReceipt,
+      PrefetchHooks Function()
+    >;
+typedef $OutboxJobsCreateCompanionBuilder =
+    OutboxJobsCompanion Function({
+      required String id,
+      required String kind,
+      required String targetId,
+      required int targetRevision,
+      required int commitSequence,
+      Value<String> status,
+      Value<int> leaseToken,
+      Value<int?> leaseUntil,
+      Value<int> attempts,
+      Value<int> rowid,
+    });
+typedef $OutboxJobsUpdateCompanionBuilder =
+    OutboxJobsCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String> targetId,
+      Value<int> targetRevision,
+      Value<int> commitSequence,
+      Value<String> status,
+      Value<int> leaseToken,
+      Value<int?> leaseUntil,
+      Value<int> attempts,
+      Value<int> rowid,
+    });
+
+class $OutboxJobsFilterComposer extends Composer<_$MemoryDatabase, OutboxJobs> {
+  $OutboxJobsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get targetRevision => $composableBuilder(
+    column: $table.targetRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get leaseToken => $composableBuilder(
+    column: $table.leaseToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get leaseUntil => $composableBuilder(
+    column: $table.leaseUntil,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $OutboxJobsOrderingComposer
+    extends Composer<_$MemoryDatabase, OutboxJobs> {
+  $OutboxJobsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get targetRevision => $composableBuilder(
+    column: $table.targetRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get leaseToken => $composableBuilder(
+    column: $table.leaseToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get leaseUntil => $composableBuilder(
+    column: $table.leaseUntil,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $OutboxJobsAnnotationComposer
+    extends Composer<_$MemoryDatabase, OutboxJobs> {
+  $OutboxJobsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get targetId =>
+      $composableBuilder(column: $table.targetId, builder: (column) => column);
+
+  GeneratedColumn<int> get targetRevision => $composableBuilder(
+    column: $table.targetRevision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get leaseToken => $composableBuilder(
+    column: $table.leaseToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get leaseUntil => $composableBuilder(
+    column: $table.leaseUntil,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => column);
+}
+
+class $OutboxJobsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          OutboxJobs,
+          OutboxJob,
+          $OutboxJobsFilterComposer,
+          $OutboxJobsOrderingComposer,
+          $OutboxJobsAnnotationComposer,
+          $OutboxJobsCreateCompanionBuilder,
+          $OutboxJobsUpdateCompanionBuilder,
+          (OutboxJob, BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>),
+          OutboxJob,
+          PrefetchHooks Function()
+        > {
+  $OutboxJobsTableManager(_$MemoryDatabase db, OutboxJobs table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $OutboxJobsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $OutboxJobsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $OutboxJobsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> targetId = const Value.absent(),
+                Value<int> targetRevision = const Value.absent(),
+                Value<int> commitSequence = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> leaseToken = const Value.absent(),
+                Value<int?> leaseUntil = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutboxJobsCompanion(
+                id: id,
+                kind: kind,
+                targetId: targetId,
+                targetRevision: targetRevision,
+                commitSequence: commitSequence,
+                status: status,
+                leaseToken: leaseToken,
+                leaseUntil: leaseUntil,
+                attempts: attempts,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                required String targetId,
+                required int targetRevision,
+                required int commitSequence,
+                Value<String> status = const Value.absent(),
+                Value<int> leaseToken = const Value.absent(),
+                Value<int?> leaseUntil = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutboxJobsCompanion.insert(
+                id: id,
+                kind: kind,
+                targetId: targetId,
+                targetRevision: targetRevision,
+                commitSequence: commitSequence,
+                status: status,
+                leaseToken: leaseToken,
+                leaseUntil: leaseUntil,
+                attempts: attempts,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<OutboxJobs, OutboxJob>(table),
+                  BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $OutboxJobsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      OutboxJobs,
+      OutboxJob,
+      $OutboxJobsFilterComposer,
+      $OutboxJobsOrderingComposer,
+      $OutboxJobsAnnotationComposer,
+      $OutboxJobsCreateCompanionBuilder,
+      $OutboxJobsUpdateCompanionBuilder,
+      (OutboxJob, BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>),
+      OutboxJob,
+      PrefetchHooks Function()
+    >;
+typedef $LifecycleEventsCreateCompanionBuilder =
+    LifecycleEventsCompanion Function({
+      required String operationId,
+      required String sourceId,
+      required int generation,
+      required String state,
+      required int commitSequence,
+      Value<int> rowid,
+    });
+typedef $LifecycleEventsUpdateCompanionBuilder =
+    LifecycleEventsCompanion Function({
+      Value<String> operationId,
+      Value<String> sourceId,
+      Value<int> generation,
+      Value<String> state,
+      Value<int> commitSequence,
+      Value<int> rowid,
+    });
+
+final class $LifecycleEventsReferences
+    extends BaseReferences<_$MemoryDatabase, LifecycleEvents, LifecycleEvent> {
+  $LifecycleEventsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
+      .createAlias('lifecycle_events__source_id__source_heads__id');
+
+  $SourceHeadsProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $LifecycleEventsFilterComposer
+    extends Composer<_$MemoryDatabase, LifecycleEvents> {
+  $LifecycleEventsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $SourceHeadsFilterComposer get sourceId {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $LifecycleEventsOrderingComposer
+    extends Composer<_$MemoryDatabase, LifecycleEvents> {
+  $LifecycleEventsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $SourceHeadsOrderingComposer get sourceId {
+    final $SourceHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $LifecycleEventsAnnotationComposer
+    extends Composer<_$MemoryDatabase, LifecycleEvents> {
+  $LifecycleEventsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get operationId => $composableBuilder(
+    column: $table.operationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get generation => $composableBuilder(
+    column: $table.generation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  GeneratedColumn<int> get commitSequence => $composableBuilder(
+    column: $table.commitSequence,
+    builder: (column) => column,
+  );
+
+  $SourceHeadsAnnotationComposer get sourceId {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $LifecycleEventsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          LifecycleEvents,
+          LifecycleEvent,
+          $LifecycleEventsFilterComposer,
+          $LifecycleEventsOrderingComposer,
+          $LifecycleEventsAnnotationComposer,
+          $LifecycleEventsCreateCompanionBuilder,
+          $LifecycleEventsUpdateCompanionBuilder,
+          (LifecycleEvent, $LifecycleEventsReferences),
+          LifecycleEvent,
+          PrefetchHooks Function({bool sourceId})
+        > {
+  $LifecycleEventsTableManager(_$MemoryDatabase db, LifecycleEvents table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $LifecycleEventsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $LifecycleEventsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $LifecycleEventsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> operationId = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> generation = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<int> commitSequence = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LifecycleEventsCompanion(
+                operationId: operationId,
+                sourceId: sourceId,
+                generation: generation,
+                state: state,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String operationId,
+                required String sourceId,
+                required int generation,
+                required String state,
+                required int commitSequence,
+                Value<int> rowid = const Value.absent(),
+              }) => LifecycleEventsCompanion.insert(
+                operationId: operationId,
+                sourceId: sourceId,
+                generation: generation,
+                state: state,
+                commitSequence: commitSequence,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<LifecycleEvents, LifecycleEvent>(table),
+                  $LifecycleEventsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sourceId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sourceId,
+                                referencedTable: $LifecycleEventsReferences
+                                    ._sourceIdTable(db),
+                                referencedColumn: $LifecycleEventsReferences
+                                    ._sourceIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $LifecycleEventsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      LifecycleEvents,
+      LifecycleEvent,
+      $LifecycleEventsFilterComposer,
+      $LifecycleEventsOrderingComposer,
+      $LifecycleEventsAnnotationComposer,
+      $LifecycleEventsCreateCompanionBuilder,
+      $LifecycleEventsUpdateCompanionBuilder,
+      (LifecycleEvent, $LifecycleEventsReferences),
+      LifecycleEvent,
+      PrefetchHooks Function({bool sourceId})
+    >;
+
+class $MemoryDatabaseManager {
+  final _$MemoryDatabase _db;
+  $MemoryDatabaseManager(this._db);
+  $StoreMetaTableManager get storeMeta =>
+      $StoreMetaTableManager(_db, _db.storeMeta);
+  $MeetingRecordsTableManager get meetingRecords =>
+      $MeetingRecordsTableManager(_db, _db.meetingRecords);
+  $SourceHeadsTableManager get sourceHeads =>
+      $SourceHeadsTableManager(_db, _db.sourceHeads);
+  $SourceVersionsTableManager get sourceVersions =>
+      $SourceVersionsTableManager(_db, _db.sourceVersions);
+  $PageHeadsTableManager get pageHeads =>
+      $PageHeadsTableManager(_db, _db.pageHeads);
+  $PageVersionsTableManager get pageVersions =>
+      $PageVersionsTableManager(_db, _db.pageVersions);
+  $SourceDependenciesTableManager get sourceDependencies =>
+      $SourceDependenciesTableManager(_db, _db.sourceDependencies);
+  $OperationReceiptsTableManager get operationReceipts =>
+      $OperationReceiptsTableManager(_db, _db.operationReceipts);
+  $OutboxJobsTableManager get outboxJobs =>
+      $OutboxJobsTableManager(_db, _db.outboxJobs);
+  $LifecycleEventsTableManager get lifecycleEvents =>
+      $LifecycleEventsTableManager(_db, _db.lifecycleEvents);
+}

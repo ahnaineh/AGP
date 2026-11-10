@@ -4,6 +4,10 @@ Memory develops an evidence-linked understanding of meetings for the wider [appl
 
 The high-level experience is agreed. Detailed algorithms, wire schemas, prompts and test cases remain proposed implementation specifications. Prior wording such as MUST does not override that status.
 
+## Implementation status
+
+The [durable foundation checkpoint](durable-foundation.md) records the implemented pure Dart source/notebook store, its internal contracts and tested boundaries. The two semantic tools, agent runtime, synthesis and full evaluation runner remain to be built.
+
 ## Detailed design
 
 1. [Memory requirements](requirements.md)

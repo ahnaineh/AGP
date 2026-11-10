@@ -23,3 +23,9 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 Thumbs.db
+# Dart tooling and local build products
+.dart_tool/
+build/
+coverage/
+*.sqlite-wal
+*.sqlite-shm
