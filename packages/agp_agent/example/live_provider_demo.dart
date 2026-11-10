@@ -169,4 +169,10 @@ Future<void> main(List<String> args) async {
     journal.close();
     await ai.shutdown();
   }
+  // This isolated CLI owns no background work once host transactions, stores,
+  // journal and instrumentation are closed. A cancelled transport can leave
+  // provider-side work or runtime handles pending: its charge stays unknown.
+  // End the process after durable results and stdout, rather than hanging.
+  await stdout.flush();
+  exit(exitCode);
 }
