@@ -150,6 +150,87 @@ void main() {
     ];
     expect(() => ReplayFixture.parse(jsonEncode(data)), throwsFormatException);
   });
+  test(
+    'excluded sources can be purged without reentering the eligible frontier',
+    () async {
+      final data = fixture();
+      data['steps'] = [
+        {'action': 'ingest', 'event_id': 'ingest_s_friday_r1'},
+        {'action': 'checkpoint', 'id': 'active'},
+        {'action': 'exclude', 'source_id': 's_friday'},
+        {'action': 'checkpoint', 'id': 'excluded'},
+        {
+          'action': 'delete',
+          'source_id': 's_friday',
+          'purge': 'source_and_dependent_content',
+        },
+        {'action': 'checkpoint', 'id': 'deleted'},
+      ];
+      data['questions'] = [
+        for (final phase in ['active', 'excluded', 'deleted'])
+          {
+            'id': phase,
+            'checkpoint': phase,
+            'query': 'Read the source',
+            'scope': <String, Object?>{},
+            'gold': {
+              'required_propositions': <String>[],
+              'forbidden_claims': <String>[],
+              'acceptable_evidence_groups': <Object?>[],
+            },
+          },
+      ];
+      var calls = 0;
+      final report = await ReplayRunner(
+        adapterId: 'lifecycle-check',
+        adapter: (_, _, run) async {
+          final original = await run.readSource('s_friday');
+          final matches = await run.findSources('Friday');
+          if (calls++ == 0) {
+            expect(original, isNotNull);
+            expect(matches, hasLength(1));
+          } else {
+            expect(original, isNull);
+            expect(matches, isEmpty);
+          }
+          return ReplayAnswer();
+        },
+      ).run(ReplayFixture.parse(jsonEncode(data)));
+      expect(calls, 3);
+      expect(report.json['failures'], isEmpty);
+      final steps = (report.json['steps'] as List).cast<Map<String, dynamic>>();
+      expect(
+        steps
+            .where((s) => s.containsKey('commit'))
+            .map((s) => s['commit']['sequence']),
+        [1, 2, 3],
+      );
+      expect(steps[2]['commit']['kind'], 'excluded');
+      expect(steps[4]['commit']['kind'], 'deleted');
+      expect(steps[3]['visible_frontier'], isEmpty);
+      expect(steps[5]['visible_frontier'], isEmpty);
+    },
+  );
+  test(
+    'lifecycle still rejects declared sources that have never been ingested',
+    () {
+      for (final action in ['exclude', 'delete']) {
+        final data = fixture();
+        data['questions'] = <Object?>[];
+        data['steps'] = [
+          {
+            'action': action,
+            'source_id': 's_friday',
+            if (action == 'delete') 'purge': 'source_and_dependent_content',
+          },
+        ];
+        expect(
+          () => ReplayFixture.parse(jsonEncode(data)),
+          throwsFormatException,
+        );
+      }
+    },
+  );
   test('fixture copies cannot alter replay; unavailable IDs cannot return', () {
     final data = fixture();
     final parsed = ReplayFixture.parse(jsonEncode(data));

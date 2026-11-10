@@ -110,8 +110,10 @@ class ReplayFixture {
         case 'delete':
         case 'exclude':
           final id = _string(step['source_id']);
-          if (!visible.containsKey(id)) {
-            throw FormatException('Lifecycle source not visible');
+          // Eligibility and existence differ: excluded sources remain known
+          // and can later be purged. Repeated lifecycle calls are store no-ops.
+          if (!identities.containsKey(id)) {
+            throw FormatException('Lifecycle source has not been ingested');
           }
           if (action == 'delete' &&
               step['purge'] != 'source_and_dependent_content') {

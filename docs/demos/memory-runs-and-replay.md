@@ -95,3 +95,15 @@ Generation matches the existing version-1 schema; no database migration is intro
 Full synthetic reports are generated under ignored `eval/runs/`. CI uploads equivalent per-OS reports as `memory-replay-Linux` and `memory-replay-Windows` artifacts. The [checkpoint contract](../subsystems/memory/runs-and-replay.md) describes remaining limitations and the next model-integration boundary.
 
 A final Sol medium review identified future-declaration scope contamination and duplicate gold-member weighting. Both were fixed with regression tests before this recorded run. No claim is made that review proves the absence of all defects.
+
+## Review follow-up: exclusion followed by purge
+
+The replay regression `excluded sources can be purged without reentering the eligible frontier` executes `ingest → checkpoint → exclude → checkpoint → delete → checkpoint` against the real store. Observed receipts advance through sequences 1, 2 and 3; the latter two are `excluded` and `deleted`. Both lookup and search return no source after exclusion and after deletion, and both checkpoint frontiers remain empty. A separate validation case confirms that merely declaring a source does not permit lifecycle operations before ingestion.
+
+Reproduce from `packages/agp_memory`:
+
+```sh
+dart test test/src/evaluation_boundary_test.dart --plain-name "excluded sources can be purged without reentering the eligible frontier"
+```
+
+After this review fix, all **52 tests pass locally** and strict analysis is clean. The earlier native seed-run measurements above retain their recorded engine commit; this added lifecycle case is regression evidence for the follow-up change.
