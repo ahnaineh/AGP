@@ -27,6 +27,7 @@ The implemented [memory package](../packages/agp_memory/README.md) provides sour
 
 ## Shared platform
 
+- [Main assistant and Memory-agent delegation](platform/assistant-delegation.md)
 - [Memory-agent execution boundary](platform/agent-execution.md)
 - [Models, providers and on-device inference](platform/models-and-providers.md)
 - [Embedding model and index lifecycle](platform/embedding-index.md)
