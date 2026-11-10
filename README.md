@@ -49,7 +49,7 @@ dart run example/scripted_demo.dart
 dart run example/delegation_demo.dart
 ```
 
-The demos register scripted models with Genkit and verify tool calls and real notebook commits. See the [delegation demo](docs/demos/assistant-delegation.md), including the explicit fresh-request boundary after an update. They need no keys or inference service. Real API/local inference, semantic quality evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
+The demos register scripted models with Genkit and verify tool calls and real notebook commits. See the [delegation demo](docs/demos/assistant-delegation.md), including the explicit fresh-request boundary after an update. They need no keys or inference service. OpenAI search, updates and delegation have passed [live compatibility checks](docs/demos/live-providers.md). Gemini live calls returned HTTP 503; same-machine inference, semantic evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
 
 ## Repository layout
 

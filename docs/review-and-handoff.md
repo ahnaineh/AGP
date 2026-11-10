@@ -105,3 +105,11 @@ A deliberate conservative limitation remains: an own committed update invalidate
 Locally verified: 57 agent tests, strict analysis, formatting, enforced lockfile and native Linux build/demo. Main/child usage is ordered per invocation, and concurrent invocations sharing a budget retain independent counts. No real provider inference, semantic quality evaluation, chat persistence/compaction or background synthesis is included. The original contract/fixture JSON and database schema are unchanged.
 
 Independent Sol review found no actionable blockers. Both suites passed (57 agent and 55 memory tests), all 238 local Markdown links resolve, and the diff passes whitespace checks.
+
+## Real-provider compatibility checkpoint — 2026-11-10
+
+PR #3 merged at `e3fd37c`; work continued on `feat/live-provider-integration`. Narrow OpenAI Responses and Gemini adapters preserve provider-specific continuation, enforce request/input/output bounds, and flush admission journals before dispatch. Profiles and credentials remain explicit; there are no retries or fallbacks. See the [contract](platform/live-providers.md) and [complete live results](demos/live-providers.md).
+
+OpenAI live search, notebook update and native nested delegation passed. One earlier nested run cancelled with unknown final-request usage and required outer process termination; the CLI exit correction and successful recheck are recorded separately. Gemini model access was verified, but both live requests returned HTTP 503, so real Gemini execution remains unverified. All attempts remain in the budget ledger: 20 OpenAI requests with $1.1236825 retained reservation, below the authorized $5; this is not actual billing. No paid Gemini fallback occurred.
+
+Offline verification: 84 agent tests and 55 memory tests pass, strict analysis/formatting/lockfiles pass, and native CLI build/help succeeds. Independent review's prompt-feedback issue was fixed with regressions. This checkpoint does not establish semantic memory quality, local inference, persistent chat/compaction or synthesis. Original contract/fixture JSON and database schema remain unchanged.

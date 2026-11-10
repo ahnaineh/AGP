@@ -29,6 +29,7 @@ The implemented [memory package](../packages/agp_memory/README.md) provides sour
 
 - [Main assistant and Memory-agent delegation](platform/assistant-delegation.md)
 - [Memory-agent execution boundary](platform/agent-execution.md)
+- [Live provider integration and test limits](platform/live-providers.md)
 - [Models, providers and on-device inference](platform/models-and-providers.md)
 - [Embedding model and index lifecycle](platform/embedding-index.md)
 - [Desktop storage and process lifecycle](platform/storage-and-lifecycle.md)

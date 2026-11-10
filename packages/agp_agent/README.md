@@ -173,3 +173,56 @@ Run `dart run example/delegation_demo.dart` for repeated real scripted Genkit
 search delegation, a real notebook update with retained receipt and conservative
 retry outcome, then a fresh read-only final answer and stored-page verification.
 Stdout is metadata only; no synthetic semantic scores or network inference.
+
+## Fixed live-provider profiles
+
+`LiveModelRegistration` registers OpenAI `gpt-6.1-terra` through Responses or
+Gemini `gemini-3.8-flash` through GenerateContent. The host injects a
+`ProviderCredential`, `RequestJournal`, optional test `http.Client`, and limits.
+Both profiles declare remote locality; there is no fallback or ambient credential
+lookup in the registration. Endpoints and model IDs are allowlisted. OpenAI uses
+`store:false`, Standard service treatment and low reasoning effort for this
+bounded compatibility profile. Other profiles require their own capability and
+pricing verification.
+
+The adapters preserve complete provider-issued continuation items in model-message
+metadata: encrypted OpenAI reasoning and Gemini thought signatures/correlation.
+They reject substituted or cross-provider continuations and unsupported protocol
+parts. This is not portable chat history; switching provider requires a fresh
+invocation. Only normalized usage and stable status codes enter the journal;
+credentials, source text, opaque continuation and provider error bodies do not.
+
+Each registration shares its HTTP request cap across the main/child agents.
+Defaults are eight requests, 2,048 output tokens, 60,000 serialized request bytes,
+an estimated input ceiling of 84,576 tokens and a 90-second transport timeout.
+Byte-based admission includes protocol and prior-output allowances; it is a
+conservative estimate, not provider token counting. The scenario also has a
+90-second overall deadline. A synchronously flushed admission precedes each HTTP
+request. Unknown/failed requests retain their reservations; no automatic retry or
+redirect is allowed. Owned HTTP clients close on cancellation/timeout; injected
+clients must honor the supplied abort trigger.
+
+Reservation rates are $2.50/M input and $7.50/M output, conservatively above the
+selected OpenAI Standard rates at verification time. Gemini uses the same numeric
+reservation estimate but labels pricing unverified; it is not a Gemini invoice.
+The per-run ceiling is $1.8144. **The CLI does not implement an account-wide or
+cross-process spending cap:** the host must admit each run against the aggregate
+budget and retain prior/unknown reservations. A fresh output path is not a fresh
+spending authorization. See the [first-batch policy](../../docs/platform/live-providers.md).
+
+With the selected key already injected into the process environment, run:
+
+```sh
+dart run example/live_provider_demo.dart --provider openai --mode search --output /absolute/fresh/result.json
+```
+
+Use `--provider gemini` for Google, and `--mode update` or `--mode assistant` for
+the other scenarios. Only this CLI reads `OPENAI_API_KEY` or `GEMINI_API_KEY`.
+The output and its `.journal.jsonl` sibling must be new files. The runner reports
+host-verified citations/commits, per-attempt usage and retained reservations;
+it does not grade semantic quality. Failed transport details are in the journal;
+Genkit may surface the enclosing agent result as `model_protocol`.
+
+CI uses injected offline HTTP fixtures and runs `--help`; it makes no live model
+calls. The [live results](../../docs/demos/live-providers.md) distinguish observed
+successes from provider failures and unknown billing.
