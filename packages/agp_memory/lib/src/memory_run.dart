@@ -121,6 +121,10 @@ class MemoryRun {
     }
   }
 
+  /// Nonterminal host fence before dispatching context to a model. Charged to
+  /// this run's call budget without adding unrelated evidence to its ledger.
+  Future<void> checkpoint() => _call('checkpoint', () async {});
+
   Future<SourceSnapshot?> readSource(String id, {int? revision}) => _call(
     'read_source',
     () => _observe(() async {
@@ -157,6 +161,23 @@ class MemoryRun {
           return List<SourceSnapshot>.unmodifiable(results);
         }),
       );
+
+  Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) => _call(
+    'find_pages',
+    () => _observe(() async {
+      final pages = await _store.findPages(text, limit: limit);
+      for (final page in pages) {
+        _pages[page.pageId] = page.revision;
+        for (final read in await _store.pageReadSet(
+          page.pageId,
+          revision: page.revision,
+        )) {
+          _sources[read.sourceId] = read;
+        }
+      }
+      return pages;
+    }),
+  );
 
   Future<PageSnapshot?> readPage(String id, {int? revision}) => _call(
     'read_page',

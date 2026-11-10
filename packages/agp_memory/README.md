@@ -61,7 +61,7 @@ try {
 
 Use `MemoryStore.inMemory(clock: ...)` for deterministic tests. Disk databases run through Drift's background native executor. A host should own one store per library; concurrent connections are protected by SQLite transactions and optimistic revisions.
 
-`findSources` is a bounded substring lookup over current eligible source text, ordered by event time. It is an inspection primitive, not the eventual hybrid retrieval implementation. `claimJob`, `finishJob` and lease-bearing commits persist work state; they do not launch a scheduler or generate summaries.
+`findSources` is a bounded substring lookup over current eligible source text, ordered by event time. `findPages` searches current eligible notebook titles, headings and prose, ordered by page ID; historical snapshots and metadata are not search hits. Both are available through `MemoryRun`, where returned context acquires provenance and version fences. It is an inspection primitive, not the eventual hybrid retrieval implementation. `claimJob`, `finishJob` and lease-bearing commits persist work state; they do not launch a scheduler or generate summaries.
 
 ## Guarded runs and isolated evaluation
 

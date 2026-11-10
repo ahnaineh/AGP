@@ -8,11 +8,11 @@ Review the draft memory tool/data contracts, chat/run event boundaries and conte
 
 ## 2. Build an isolated memory checkpoint
 
-The [durable foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, provenance/lifecycle fences, jobs and a source-only importer in pure Dart with Drift. Complete the isolated checkpoint with execution/read-set tracking and semantic replay; no model provider is connected yet. Establish source revisions and evidence-linked notebook changes before model-generated synthesis. Follow the [memory milestones](subsystems/memory/implementation-plan.md), reviewing their proposed acceptance cases as implementation is scoped. UI and audio are not prerequisites.
+The [durable foundation](subsystems/memory/durable-foundation.md) now implements source revisions, notebook commits, provenance/lifecycle fences, jobs and a source-only importer in pure Dart with Drift. Execution/read-set tracking and isolated retrieval replay now exist. Semantic replay remains open; no real model provider is connected yet. Establish source revisions and evidence-linked notebook changes before model-generated synthesis. Follow the [memory milestones](subsystems/memory/implementation-plan.md), reviewing their proposed acceptance cases as implementation is scoped. UI and audio are not prerequisites.
 
 ## 3. Integrate agent execution and local embeddings
 
-Connect Genkit core to application-owned tools, context hooks, cancellation and budgets. Demonstrate main-agent and Memory-agent iteration. Integrate one chosen API model and one same-machine model early. Add the local embedding default and a versioned index boundary; validate retrieval independently of synthesis. Implement Responses support through upstream or a narrow adapter when enabling a model/feature that requires it.
+The [Memory-agent runtime](platform/agent-execution.md) now connects Genkit core to controlled tools, context bounds, cancellation and budgets using registered scripted models. Demonstrate main-agent and Memory-agent iteration. Integrate one chosen API model and one same-machine model early. Add the local embedding default and a versioned index boundary; validate retrieval independently of synthesis. Implement Responses support through upstream or a narrow adapter when enabling a model/feature that requires it.
 
 ## 4. Add chat history and context management
 
@@ -32,4 +32,4 @@ Establish retention, encryption, backup/restore and deletion behavior; implement
 
 ## Immediate next deliverable
 
-The [run gateway and retrieval replay harness](subsystems/memory/runs-and-replay.md) now capture context/read sets, gate commits/releases and report deterministic retrieval metrics. Next connect Genkit adapters and controlled tools, implement synthesis/update execution through the same commit boundary, and add separate semantic grading. Select and validate local/API runtime candidates at that integration boundary. No paid evaluation or broad production API is authorized solely by this roadmap. The existing [review handoff](review-and-handoff.md) records what has actually been verified.
+The [run gateway and retrieval replay harness](subsystems/memory/runs-and-replay.md) now capture context/read sets, gate commits/releases and report deterministic retrieval metrics. The [controlled Memory-agent runtime](platform/agent-execution.md) now executes iterative searches and validated notebook updates through that boundary. Next connect explicit API and same-machine provider adapters, exercise the main-assistant delegation loop, and add semantic replay/grading before background synthesis. Select and validate local/API runtime candidates at that integration boundary. No paid evaluation or broad production API is authorized solely by this roadmap. The existing [review handoff](review-and-handoff.md) records what has actually been verified.
