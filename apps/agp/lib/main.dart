@@ -341,11 +341,11 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         const SizedBox(height: 8),
         const Text(
-          'Each question starts a fresh investigation across the archive. History is saved; cross-turn context is not connected yet.',
+          'Ask a new question or follow up on a recent turn. Each investigation checks the archive for current evidence.',
         ),
         const SizedBox(height: 8),
         const Text(
-          'Sending a question may share transcript evidence with the selected provider and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
+          'Sending may share recent chat history and relevant transcript evidence with the selected provider and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
         ),
         const Divider(height: 24),
         Expanded(
@@ -444,7 +444,7 @@ class _DesktopShellState extends State<DesktopShell>
           maxLines: 5,
           maxLength: 4000,
           decoration: const InputDecoration(
-            labelText: 'Ask an independent question',
+            labelText: 'Ask a question or follow up',
             hintText: 'What did we decide about…?',
           ),
         ),

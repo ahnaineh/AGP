@@ -188,6 +188,10 @@ final class ChatContext {
   final ChatContextAssembler _assembler;
   String get branchId => _stamp.branchId;
 
+  /// Revalidate the journal and archive before using this working context.
+  Future<void> ensureCurrent({bool Function()? isCancelled}) =>
+      _assembler.ensureCurrent(this, isCancelled: isCancelled);
+
   Map<String, Object?> toJson() => _contextJson(
     current,
     history.map((turn) => turn.toJson()),

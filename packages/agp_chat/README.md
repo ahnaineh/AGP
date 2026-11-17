@@ -201,6 +201,8 @@ durability demo on Linux.
   archive content and request journals are host-owned. This is chat database
   deletion, with no secure erasure claim for backups or filesystem snapshots.
 
-The desktop and agent still need to wire these boundaries. The synthetic
-[context demo](example/context_assembly_demo.dart) exercises the complete chat
-side of the handoff.
+Desktop Send uses these boundaries for follow-ups. It checks chat and archive
+freshness before provider dispatch and holds the archive mutation fence during
+the chat publication transaction. The synthetic
+[context demo](example/context_assembly_demo.dart) exercises the chat handoff
+without the desktop host.

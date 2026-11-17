@@ -56,6 +56,20 @@ class MemoryStore {
     return RunObservation(await read(), seq, policy);
   });
 
+  /// Hold the archive mutation fence while publishing an answer to another
+  /// store. [publish] must not perform archive mutations or provider work.
+  Future<T> withRunPublicationFence<T>(
+    Future<T> Function() publish, {
+    required int expectedSequence,
+    required int expectedPolicy,
+  }) => _write(
+    () async => (await observeRun(
+      publish,
+      expectedSequence: expectedSequence,
+      expectedPolicy: expectedPolicy,
+    )).value,
+  );
+
   Future<void> close() => _db.close();
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
   Future<int> get policyVersion async =>

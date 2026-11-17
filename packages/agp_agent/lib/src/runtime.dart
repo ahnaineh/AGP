@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
@@ -461,6 +462,7 @@ class MemoryAgent<C> {
         );
         usage.add(TurnUsage(models, response.usage));
         check();
+        if (response.cause case final AgentFailure failure) throw failure;
         if (response.finishReason != FinishReason.stop) {
           throw const AgentFailure('model_protocol');
         }
