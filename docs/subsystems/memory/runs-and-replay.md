@@ -20,6 +20,8 @@ Operations share one call budget, including `finish`. Concurrent operations on o
 
 ## Replay and scoring
 
+The [v2 acceptance checkpoint](../../evaluation-milestone-v2.md) supersedes the original metric/configuration description below: ranked retrieval lives in `ReplayAnswer.retrieved`, answer citations remain separate, recorded-time scope is validated, and reports explicitly distinguish execution, retrieval and ungraded semantic acceptance. The built-in baselines return retrieved evidence with zero answer citations.
+
 The replay fixture is parsed and validated before storage is opened. Its original bytes are hashed, and its parsed content is privately retained; callers receive defensive copies. Events become visible only when their ordered replay step runs. Corrections, deletion, exclusion and explicit clock advancement use the real store. Each replay owns a fresh in-memory SQLite database and disposes it on completion.
 
 The adapter receives only the current question, a copy of its scope and a read-only run. It receives no fixture, gold, checkpoint label or future event list. Scoring is performed separately after the run passes its release gate. Adapters are trusted injected application code; isolation here is about data passed through the interface, not prevention of arbitrary filesystem/network access by custom code.

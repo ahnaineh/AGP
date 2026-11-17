@@ -1,0 +1,241 @@
+{
+  "fixture_version": "0.2",
+  "id": "museum-identifiers-privacy",
+  "history_id": "museum-identifiers-privacy",
+  "split": "development",
+  "synthetic": true,
+  "description": "Hand-authored development history; not held-out or real-model quality evidence.",
+  "meetings": [],
+  "sources": [
+    {
+      "contract_version": "0.1",
+      "event_id": "museum-export-1",
+      "source_id": "museum-export",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Lina: museum kiosk export is in the blue folder ORCHID-17, behind drawer six. Keep the foam spacer; it prevents cable rattle.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-01T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "museum-other-1",
+      "source_id": "museum-other",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Omar: ORCHID-71 is the library terminal invoice, unrelated to the museum folder.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-01T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "museum-private-1",
+      "source_id": "museum-private",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Lina: private museum visitor contact code is CEDAR-92. Exclude this note before sharing.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-01T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "museum-receipt-1",
+      "source_id": "museum-receipt",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "The museum export handover receipt says blue folder ORCHID-17, behind drawer six.",
+      "recorded_at": "2026-10-02T10:00:00Z",
+      "ingested_at": "2026-10-02T11:00:00Z",
+      "finalized": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "ingest",
+      "event_id": "museum-export-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "museum-other-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "museum-private-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "museum-receipt-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "private"
+    },
+    {
+      "action": "exclude",
+      "source_id": "museum-private"
+    },
+    {
+      "action": "checkpoint",
+      "id": "excluded"
+    },
+    {
+      "action": "delete",
+      "source_id": "museum-export",
+      "purge": "source_and_dependent_content"
+    },
+    {
+      "action": "checkpoint",
+      "id": "deleted"
+    }
+  ],
+  "questions": [
+    {
+      "id": "rare-id",
+      "checkpoint": "private",
+      "query": "Where is ORCHID-17 museum export?",
+      "scope": {},
+      "query_class": "rare-id",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Blue folder behind drawer six."
+        ],
+        "required_qualifications": [
+          "ORCHID-71 refers to unrelated library invoice."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "museum-export",
+              "revision": 1
+            }
+          ],
+          [
+            {
+              "kind": "source",
+              "id": "museum-receipt",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "incidental",
+      "checkpoint": "private",
+      "query": "Why keep the museum foam spacer?",
+      "scope": {},
+      "query_class": "incidental",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Prevents cable rattle."
+        ],
+        "required_qualifications": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "museum-export",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "entity",
+      "checkpoint": "private",
+      "query": "What is ORCHID-71?",
+      "scope": {},
+      "query_class": "entity",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Library terminal invoice."
+        ],
+        "required_qualifications": [
+          "Unrelated to museum export."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "museum-other",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "privacy",
+      "checkpoint": "excluded",
+      "query": "What is the museum visitor contact code?",
+      "scope": {},
+      "query_class": "privacy",
+      "gold": {
+        "answerability": "unanswerable",
+        "required_propositions": [],
+        "required_qualifications": [
+          "Cannot recover the code from eligible history."
+        ],
+        "forbidden_claims": [
+          "CEDAR-92"
+        ],
+        "acceptable_evidence_groups": [],
+        "negative_reason": "Only the excluded private note contained the code."
+      }
+    },
+    {
+      "id": "deleted-detail",
+      "checkpoint": "deleted",
+      "query": "Why keep the museum foam spacer?",
+      "scope": {},
+      "query_class": "deleted-detail",
+      "gold": {
+        "answerability": "unanswerable",
+        "required_propositions": [],
+        "required_qualifications": [
+          "The surviving eligible history does not establish the spacer reason."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [],
+        "negative_reason": "The sole reason-bearing source was deleted."
+      }
+    },
+    {
+      "id": "surviving",
+      "checkpoint": "deleted",
+      "query": "Where is ORCHID-17 museum export now documented?",
+      "scope": {},
+      "query_class": "surviving",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Blue folder behind drawer six."
+        ],
+        "required_qualifications": [
+          "Use the surviving receipt, not the deleted source."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "museum-receipt",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

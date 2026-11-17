@@ -1,5 +1,7 @@
 # Durable hybrid retrieval checkpoint
 
+These are historical v1 observations. The [v2 evaluation checkpoint](../evaluation-milestone-v2.md) separates ranked retrieval from answer citations. Read its reproduction instructions and raw report fields for current measurements; the old demo summary still uses v1 citation fields.
+
 Implemented in `packages/agp_memory` on top of PR4 (`597d13c`). This checkpoint provides permanent source-index lifecycle and retrieval reference code, with a deliberately synthetic encoder for offline evaluation. It selects no real embedding model and makes no cloud/provider calls, credential reads or model downloads.
 
 ## Reproduce
