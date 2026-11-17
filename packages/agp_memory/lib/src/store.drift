@@ -97,3 +97,27 @@ CREATE TABLE embedding_active (
 );
 
 CREATE INDEX embedding_vectors_by_source ON embedding_vectors(source_id);
+
+CREATE TABLE embedding_manifests (
+  generation_id TEXT NOT NULL REFERENCES embedding_generations(id),
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  source_revision INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  manifest_hash TEXT NOT NULL,
+  chunk_count INTEGER NOT NULL CHECK(chunk_count > 0),
+  PRIMARY KEY(generation_id,source_id)
+);
+CREATE INDEX embedding_manifests_by_source ON embedding_manifests(source_id);
+CREATE TABLE embedding_chunks (
+  generation_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  start_utf16 INTEGER NOT NULL CHECK(start_utf16 >= 0),
+  end_utf16 INTEGER NOT NULL CHECK(end_utf16 >= start_utf16),
+  text_hash TEXT NOT NULL,
+  prepared_hash TEXT NOT NULL,
+  token_count INTEGER NOT NULL CHECK(token_count > 0),
+  vector TEXT,
+  PRIMARY KEY(generation_id,source_id,ordinal),
+  FOREIGN KEY(generation_id,source_id) REFERENCES embedding_manifests(generation_id,source_id) ON DELETE CASCADE
+);

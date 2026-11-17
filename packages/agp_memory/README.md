@@ -15,11 +15,11 @@ dart analyze --fatal-infos
 dart test --reporter expanded
 ```
 
-`pubspec.lock`, generated Drift code and schema version 1 are committed. After changing the database definition:
+`pubspec.lock`, generated Drift code and schema snapshots v1–v3 are committed. After changing the database definition:
 
 ```sh
 dart run build_runner build
-dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v1.json
+dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v3.json
 ```
 
 The version-1 export is the initial baseline. Once a database version ships, preserve that version's export, increment the schema version and add a tested migration. Unknown upgrades fail rather than silently discarding stored data.
@@ -75,7 +75,7 @@ Use a fresh output path. This executes the fixture's ordered source/lifecycle/ch
 
 ## Versioned embedding index and hybrid reference
 
-Use `EmbeddingProfile` and a host-owned `EmbeddingEncoder`, create a named generation, call `buildEmbeddingBatch` until current coverage is complete, then `activateEmbeddingGeneration`. Builders resume completed items; source revisions/hashes and encoder profiles fence stale results. Current-source correction, exclusion and deletion invalidate vectors transactionally across all generations. The v1→v2 schema migration retains existing records.
+Use `EmbeddingProfile` and a host-owned `EmbeddingEncoder`, create a named generation, call `buildEmbeddingBatch` until current coverage is complete, then `activateEmbeddingGeneration`. Builders resume completed items; source revisions/hashes and encoder profiles fence stale results. Current-source correction, exclusion and deletion invalidate vectors transactionally across all generations. The v1/v2→v3 schema migrations retain existing records and legacy vectors. Optional `ChunkingProfile` and `ChunkEmbeddingEncoder` add token-aware full-source manifests, resumable chunk inference budgets and bounded matching-span metadata while preserving source-level retrieval/citations. Legacy row coverage does not establish absence of truncation. See [the implemented chunk contract and limitations](../../docs/platform/embedding-index.md#implemented-checkpoint) and run `dart run example/chunk_index_demo.dart`.
 
 `MemoryRun.retrieve(query, mode: RetrievalMode.hybrid, queryVector: ...)` merges token-overlap and exact-cosine candidates and records returned originals in the same provenance ledger as literal reads. Use `finish()` before release. Read `coverage` explicitly: a missing index has null coverage; a serving index can lag new writes. `activeEmbeddingCoverage` and `embeddingProfileForGeneration` expose persisted serving identity after restart. `findSources` still preserves exact substring lookup. The Genkit agent tools retain their existing literal behavior.
 
