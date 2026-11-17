@@ -1,0 +1,8 @@
+CREATE TABLE assets (
+  identity TEXT NOT NULL PRIMARY KEY,
+  relative_path TEXT NOT NULL UNIQUE,
+  metadata TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'sealed', 'ready')),
+  frames INTEGER,
+  digest TEXT
+);

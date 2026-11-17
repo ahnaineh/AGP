@@ -1,0 +1,514 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+
+import 'database.dart';
+
+/// Failure injection boundaries; production callers normally omit this hook.
+enum MediaBoundary {
+  pending,
+  header,
+  beforeAppend,
+  append,
+  validated,
+  sealed,
+  renamed,
+  ready,
+}
+
+enum RecoveryState { ready, recovered, interrupted, missing, corrupt }
+
+/// Only interleaved signed little-endian PCM16, mono or stereo, is supported.
+final class PcmFormat {
+  PcmFormat({required this.sampleRate, required this.channels, int bits = 16}) {
+    if (bits != 16 ||
+        ![1, 2].contains(channels) ||
+        sampleRate < 8000 ||
+        sampleRate > 192000) {
+      throw ArgumentError('Requires PCM16 LE, 1/2 channels, 8000..192000 Hz');
+    }
+  }
+  final int sampleRate;
+  final int channels;
+  int get bytesPerFrame => channels * 2;
+}
+
+/// A caller-observed frame/time pair. No clock mapping is inferred.
+final class TimelineAnchor {
+  TimelineAnchor({
+    required this.frame,
+    required this.clockId,
+    required this.microseconds,
+  }) {
+    if (frame < 0 || clockId.isEmpty) throw ArgumentError('Invalid anchor');
+  }
+  final int frame;
+  final String clockId;
+  final int microseconds;
+  Map<String, Object> toJson() => {
+    'frame': frame,
+    'clockId': clockId,
+    'microseconds': microseconds,
+  };
+}
+
+/// A known discontinuity before a frame; unknown loss has a null duration.
+final class MediaGap {
+  MediaGap({
+    required this.beforeFrame,
+    required this.reason,
+    this.durationMicroseconds,
+  }) {
+    if (beforeFrame < 0 || reason.isEmpty || (durationMicroseconds ?? 0) < 0) {
+      throw ArgumentError('Invalid gap');
+    }
+  }
+  final int beforeFrame;
+  final String reason;
+  final int? durationMicroseconds;
+  Map<String, Object?> toJson() => {
+    'beforeFrame': beforeFrame,
+    'reason': reason,
+    'durationMicroseconds': durationMicroseconds,
+  };
+}
+
+/// Immutable metadata. Frames are epoch-local; gaps do not insert PCM samples.
+final class SegmentSpec {
+  SegmentSpec({
+    required this.sessionId,
+    required this.trackId,
+    required this.epochId,
+    required this.segmentId,
+    required this.relativePath,
+    required this.format,
+    required this.startFrame,
+    required this.maxFrames,
+    List<TimelineAnchor> anchors = const [],
+    List<MediaGap> gaps = const [],
+  }) : anchors = List.unmodifiable(anchors),
+       gaps = List.unmodifiable(gaps) {
+    for (final id in [sessionId, trackId, epochId, segmentId]) {
+      if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) {
+        throw ArgumentError('Invalid ID');
+      }
+    }
+    validateAssetPath(relativePath);
+    if (startFrame < 0 || maxFrames < 1 || maxFrames > 16000000) {
+      throw ArgumentError('Invalid frame bounds');
+    }
+    if (anchors.any(
+          (a) => a.frame < startFrame || a.frame > startFrame + maxFrames,
+        ) ||
+        gaps.any(
+          (g) =>
+              g.beforeFrame < startFrame ||
+              g.beforeFrame > startFrame + maxFrames,
+        )) {
+      throw ArgumentError('Timeline outside segment bounds');
+    }
+  }
+  final String sessionId, trackId, epochId, segmentId, relativePath;
+  final PcmFormat format;
+  final int startFrame, maxFrames;
+  final List<TimelineAnchor> anchors;
+  final List<MediaGap> gaps;
+  String get identity => '$sessionId/$trackId/$epochId/$segmentId';
+  Map<String, Object?> toJson() => {
+    'sessionId': sessionId,
+    'trackId': trackId,
+    'epochId': epochId,
+    'segmentId': segmentId,
+    'relativePath': relativePath,
+    'sampleRate': format.sampleRate,
+    'channels': format.channels,
+    'bits': 16,
+    'startFrame': startFrame,
+    'maxFrames': maxFrames,
+    'anchors': anchors.map((a) => a.toJson()).toList(),
+    'gaps': gaps.map((g) => g.toJson()).toList(),
+  };
+  factory SegmentSpec.fromJson(Map<String, dynamic> j) => SegmentSpec(
+    sessionId: j['sessionId'] as String,
+    trackId: j['trackId'] as String,
+    epochId: j['epochId'] as String,
+    segmentId: j['segmentId'] as String,
+    relativePath: j['relativePath'] as String,
+    format: PcmFormat(
+      sampleRate: j['sampleRate'] as int,
+      channels: j['channels'] as int,
+      bits: j['bits'] as int,
+    ),
+    startFrame: j['startFrame'] as int,
+    maxFrames: j['maxFrames'] as int,
+    anchors: (j['anchors'] as List)
+        .map(
+          (a) => TimelineAnchor(
+            frame: a['frame'] as int,
+            clockId: a['clockId'] as String,
+            microseconds: a['microseconds'] as int,
+          ),
+        )
+        .toList(),
+    gaps: (j['gaps'] as List)
+        .map(
+          (g) => MediaGap(
+            beforeFrame: g['beforeFrame'] as int,
+            reason: g['reason'] as String,
+            durationMicroseconds: g['durationMicroseconds'] as int?,
+          ),
+        )
+        .toList(),
+  );
+}
+
+void validateAssetPath(String path) {
+  final parts = p.posix.split(path);
+  if (path.contains('\\') ||
+      p.posix.isAbsolute(path) ||
+      p.windows.isAbsolute(path) ||
+      p.posix.normalize(path) != path ||
+      parts.isEmpty ||
+      parts.any(
+        (s) =>
+            RegExp(
+              r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])($|\.)',
+              caseSensitive: false,
+            ).hasMatch(s) ||
+            s.endsWith('.') ||
+            !RegExp(r'^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}$').hasMatch(s),
+      ) ||
+      p.posix.extension(path) != '.wav' ||
+      path.length > 240) {
+    throw ArgumentError('Expected safe relative .wav path');
+  }
+}
+
+final class RecoveryEntry {
+  const RecoveryEntry(
+    this.spec,
+    this.state, {
+    this.frames,
+    this.sha256,
+    this.detail,
+  });
+  final SegmentSpec spec;
+  final RecoveryState state;
+  final int? frames;
+  final String? sha256, detail;
+}
+
+/// Exclusive library owner. Call methods sequentially; close before another host opens.
+final class MediaLibrary {
+  MediaLibrary._(this.root, this._lock, this._db, this._boundary);
+  final String root;
+  final RandomAccessFile _lock;
+  final MediaDatabase _db;
+  final void Function(MediaBoundary)? _boundary;
+  static final _openRoots = <String>{};
+  final _writers = <SegmentWriter>{};
+  bool _busy = false, _closed = false;
+
+  static Future<MediaLibrary> open({
+    required Directory libraryRoot,
+    void Function(MediaBoundary)? onBoundary,
+  }) async {
+    await libraryRoot.create(recursive: true);
+    final root = await libraryRoot.resolveSymbolicLinks();
+    if (!_openRoots.add(root)) throw StateError('Library already open');
+    RandomAccessFile? lock;
+    MediaDatabase? db;
+    try {
+      for (final name in [
+        '.agp-media.lock',
+        '.agp-media.sqlite',
+        '.agp-media.sqlite-journal',
+        '.agp-media.sqlite-wal',
+        '.agp-media.sqlite-shm',
+      ]) {
+        final type = await FileSystemEntity.type(
+          p.join(root, name),
+          followLinks: false,
+        );
+        if (type != FileSystemEntityType.notFound &&
+            type != FileSystemEntityType.file) {
+          throw StateError('Unsafe catalog path');
+        }
+      }
+      lock = await File(
+        p.join(root, '.agp-media.lock'),
+      ).open(mode: FileMode.append);
+      await lock.lock(FileLock.exclusive);
+      db = MediaDatabase(
+        NativeDatabase(File(p.join(root, '.agp-media.sqlite'))),
+      );
+      await db.customSelect('SELECT 1 FROM assets LIMIT 1').get();
+      return MediaLibrary._(root, lock, db, onBoundary);
+    } catch (_) {
+      await db?.close();
+      await lock?.close();
+      _openRoots.remove(root);
+      rethrow;
+    }
+  }
+
+  Future<T> _run<T>(Future<T> Function() action) async {
+    if (_closed || _busy) {
+      throw StateError('Library closed or concurrent operation');
+    }
+    _busy = true;
+    try {
+      return await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<File> _file(String relative) async {
+    // Partial suffix is internal; validate the managed final name.
+    validateAssetPath(
+      relative.endsWith('.partial')
+          ? relative.substring(0, relative.length - 8)
+          : relative,
+    );
+    final parts = p.posix.split(relative);
+    var current = root;
+    for (var i = 0; i < parts.length; i++) {
+      current = p.join(current, parts[i]);
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link ||
+          (i < parts.length - 1 &&
+              type != FileSystemEntityType.directory &&
+              type != FileSystemEntityType.notFound)) {
+        throw StateError('Unsafe asset component');
+      }
+    }
+    return File(current);
+  }
+
+  Future<SegmentWriter> begin(SegmentSpec spec) => _run(() async {
+    final finalFile = await _file(spec.relativePath);
+    final partial = await _file('${spec.relativePath}.partial');
+    if (await finalFile.exists() || await partial.exists()) {
+      throw StateError('Asset exists');
+    }
+    // Unique identity/path reservation precedes every filesystem write.
+    await _db.customStatement(
+      'INSERT INTO assets VALUES (?, ?, ?, ?, NULL, NULL)',
+      [spec.identity, spec.relativePath, jsonEncode(spec.toJson()), 'pending'],
+    );
+    _boundary?.call(MediaBoundary.pending);
+    await partial.parent.create(recursive: true);
+    final handle = await partial.open(mode: FileMode.write);
+    final writer = SegmentWriter._(this, spec, handle);
+    _writers.add(writer);
+    try {
+      await handle.writeFrom(_header(spec.format, 0));
+      _boundary?.call(MediaBoundary.header);
+      return writer;
+    } catch (_) {
+      await writer._abort();
+      rethrow;
+    }
+  });
+
+  /// Revalidates every ready file and promotes only sealed, renamed files.
+  /// Never renames or promotes a partial; never deletes any file.
+  Future<List<RecoveryEntry>> reconcile() => _run(() async {
+    if (_writers.isNotEmpty) {
+      throw StateError('Close writers before reconciliation');
+    }
+    final result = <RecoveryEntry>[];
+    for (final row
+        in await _db
+            .customSelect('SELECT * FROM assets ORDER BY identity')
+            .get()) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+      );
+      final state = row.read<String>('state');
+      try {
+        final file = await _file(spec.relativePath);
+        final partial = await _file('${spec.relativePath}.partial');
+        if (!await file.exists()) {
+          result.add(
+            RecoveryEntry(
+              spec,
+              await partial.exists()
+                  ? RecoveryState.interrupted
+                  : RecoveryState.missing,
+            ),
+          );
+          continue;
+        }
+        if (state == 'pending' || await partial.exists()) {
+          throw const FormatException('Unsealed or conflicting asset');
+        }
+        final checked = await _inspect(file, spec);
+        if (checked.$1 != row.read<int>('frames') ||
+            checked.$2 != row.read<String>('digest')) {
+          throw const FormatException('Integrity mismatch');
+        }
+        if (state == 'sealed') {
+          await _db.customStatement(
+            "UPDATE assets SET state = 'ready' WHERE identity = ?",
+            [spec.identity],
+          );
+        }
+        result.add(
+          RecoveryEntry(
+            spec,
+            state == 'sealed' ? RecoveryState.recovered : RecoveryState.ready,
+            frames: checked.$1,
+            sha256: checked.$2,
+          ),
+        );
+      } catch (e) {
+        result.add(
+          RecoveryEntry(spec, RecoveryState.corrupt, detail: e.toString()),
+        );
+      }
+    }
+    return List.unmodifiable(result);
+  });
+
+  Future<void> close() => _run(() async {
+    for (final writer in _writers.toList()) {
+      await writer._abort();
+    }
+    await _db.close();
+    await _lock.close();
+    _openRoots.remove(root);
+    _closed = true;
+  });
+}
+
+final class SegmentWriter {
+  SegmentWriter._(this._library, this.spec, this._handle);
+  final MediaLibrary _library;
+  final SegmentSpec spec;
+  final RandomAccessFile _handle;
+  int _bytes = 0;
+  bool _done = false;
+
+  /// A chunk is at most 1 MiB, must contain whole interleaved frames.
+  Future<void> write(Uint8List pcm) => _library._run(() async {
+    if (_done) throw StateError('Writer closed');
+    try {
+      if (pcm.length > 1024 * 1024 ||
+          pcm.length % spec.format.bytesPerFrame != 0 ||
+          _bytes + pcm.length > spec.maxFrames * spec.format.bytesPerFrame) {
+        throw ArgumentError('Chunk/frame bound exceeded');
+      }
+      _library._boundary?.call(MediaBoundary.beforeAppend);
+      await _handle.writeFrom(pcm);
+      _bytes += pcm.length;
+      _library._boundary?.call(MediaBoundary.append);
+    } catch (_) {
+      await _abort();
+      rethrow;
+    }
+  });
+
+  Future<RecoveryEntry> finalize() => _library._run(() async {
+    if (_done) throw StateError('Writer closed');
+    try {
+      final frames = _bytes ~/ spec.format.bytesPerFrame;
+      if (frames == 0 ||
+          spec.anchors.any((a) => a.frame > spec.startFrame + frames) ||
+          spec.gaps.any((g) => g.beforeFrame > spec.startFrame + frames)) {
+        throw StateError('Empty segment or timeline beyond written frames');
+      }
+      await _handle.setPosition(0);
+      await _handle.writeFrom(_header(spec.format, _bytes));
+      await _handle.flush();
+      await _abort(); // close before validation and rename (also on Windows)
+      final partial = await _library._file('${spec.relativePath}.partial');
+      final checked = await _inspect(partial, spec);
+      _library._boundary?.call(MediaBoundary.validated);
+      await _library._db.customStatement(
+        "UPDATE assets SET state = 'sealed', frames = ?, digest = ? WHERE identity = ?",
+        [checked.$1, checked.$2, spec.identity],
+      );
+      _library._boundary?.call(MediaBoundary.sealed);
+      final destination = await _library._file(spec.relativePath);
+      if (await destination.exists()) {
+        throw StateError('Destination already exists');
+      }
+      await partial.rename(destination.path);
+      _library._boundary?.call(MediaBoundary.renamed);
+      await _library._db.customStatement(
+        "UPDATE assets SET state = 'ready' WHERE identity = ?",
+        [spec.identity],
+      );
+      _library._boundary?.call(MediaBoundary.ready);
+      return RecoveryEntry(
+        spec,
+        RecoveryState.ready,
+        frames: checked.$1,
+        sha256: checked.$2,
+      );
+    } catch (_) {
+      await _abort();
+      rethrow;
+    }
+  });
+
+  Future<void> abandon() => _library._run(_abort);
+  Future<void> _abort() async {
+    if (!_done) {
+      _done = true;
+      _library._writers.remove(this);
+      await _handle.close();
+    }
+  }
+}
+
+Uint8List _header(PcmFormat format, int bytes) {
+  final b = ByteData(44);
+  void tag(int at, String value) {
+    b.buffer.asUint8List().setRange(at, at + 4, ascii.encode(value));
+  }
+
+  tag(0, 'RIFF');
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  tag(36, 'data');
+  b.setUint32(4, bytes + 36, Endian.little);
+  b.setUint32(16, 16, Endian.little);
+  b.setUint16(20, 1, Endian.little);
+  b.setUint16(22, format.channels, Endian.little);
+  b.setUint32(24, format.sampleRate, Endian.little);
+  b.setUint32(28, format.sampleRate * format.bytesPerFrame, Endian.little);
+  b.setUint16(32, format.bytesPerFrame, Endian.little);
+  b.setUint16(34, 16, Endian.little);
+  b.setUint32(40, bytes, Endian.little);
+  return b.buffer.asUint8List();
+}
+
+Future<(int, String)> _inspect(File file, SegmentSpec spec) async {
+  final length = await file.length();
+  final bytes = length - 44;
+  if (bytes <= 0 ||
+      bytes > spec.maxFrames * spec.format.bytesPerFrame ||
+      bytes % spec.format.bytesPerFrame != 0) {
+    throw const FormatException('Invalid WAV frame length');
+  }
+  final handle = await file.open();
+  try {
+    final header = await handle.read(44);
+    final expected = _header(spec.format, bytes);
+    if (header.length != 44 ||
+        !List.generate(44, (i) => header[i] == expected[i]).every((v) => v)) {
+      throw const FormatException('Invalid canonical PCM WAV header');
+    }
+  } finally {
+    await handle.close();
+  }
+  final digest = await sha256.bind(file.openRead()).first;
+  return (bytes ~/ spec.format.bytesPerFrame, digest.toString());
+}

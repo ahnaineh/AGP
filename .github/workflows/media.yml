@@ -1,0 +1,29 @@
+name: Media storage and recovery
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: packages/agp_media
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.13.5'
+      - run: dart pub get --enforce-lockfile
+      - run: dart run build_runner build
+      - run: dart run drift_dev schema dump lib/src/database.dart drift_schemas/media/drift_schema_v1.json
+      - run: git diff --exit-code -- lib/src/database.g.dart drift_schemas/
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart test --reporter expanded
+      - run: dart build cli --target example/recovery_demo.dart
+      - run: dart run example/recovery_demo.dart ${{ runner.temp }}/agp-media-demo
