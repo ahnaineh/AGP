@@ -1,0 +1,7 @@
+name: agp_embedding_resolution_audit
+environment:
+  sdk: ^3.13.0
+dependencies:
+  onnxruntime_core: 0.1.0+onnxruntime-1.29.0
+  onnxruntime_binaries: 1.29.0+1
+  hf_tokenizers: 1.2.0

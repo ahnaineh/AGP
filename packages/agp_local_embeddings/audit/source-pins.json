@@ -1,0 +1,90 @@
+{
+  "audited_on": "2026-11-17",
+  "packages": [
+    {
+      "name": "onnxruntime_core",
+      "version": "0.1.0+onnxruntime-1.29.0",
+      "metadata_url": "https://pub.dev/api/packages/onnxruntime_core/versions/0.1.0+onnxruntime-1.29.0",
+      "archive_url": "https://pub.dev/api/archives/onnxruntime_core-0.1.0%2Bonnxruntime-1.29.0.tar.gz",
+      "archive_sha256": "3a81522eeed3922def968a233fa5d0dce82cd0a407c145d973367b78f5e7ff34",
+      "source_archive_verified": true
+    },
+    {
+      "name": "onnxruntime_binaries",
+      "version": "1.29.0+1",
+      "metadata_url": "https://pub.dev/api/packages/onnxruntime_binaries/versions/1.29.0+1",
+      "archive_url": "https://pub.dev/api/archives/onnxruntime_binaries-1.29.0%2B1.tar.gz",
+      "archive_sha256": "0b7c06cbda4422678bd3759b00ab4a85d6acfb03e5026d05ad6ebef76d55bc0c",
+      "source_archive_verified": true
+    },
+    {
+      "name": "onnxruntime_hook",
+      "version": "0.1.0+1",
+      "metadata_url": "https://pub.dev/api/packages/onnxruntime_hook/versions/0.1.0+1",
+      "archive_url": "https://pub.dev/api/archives/onnxruntime_hook-0.1.0%2B1.tar.gz",
+      "archive_sha256": "69410f0b11d343e8e29940678f48a279818df0951c2d7fd182d47b57c5c22c93",
+      "source_archive_verified": true
+    },
+    {
+      "name": "hf_tokenizers",
+      "version": "1.2.0",
+      "metadata_url": "https://pub.dev/api/packages/hf_tokenizers/versions/1.2.0",
+      "archive_url": "https://pub.dev/api/archives/hf_tokenizers-1.2.0.tar.gz",
+      "archive_sha256": "5dec75020be55925ed031d47f847fa0041a67894c60880ba9390c901a684746b",
+      "source_archive_verified": true
+    },
+    {
+      "name": "hf_tokenizers",
+      "version": "1.2.2",
+      "metadata_url": "https://pub.dev/api/packages/hf_tokenizers/versions/1.2.2",
+      "archive_url": "https://pub.dev/api/archives/hf_tokenizers-1.2.2.tar.gz",
+      "archive_sha256": "8b407eeaca01980c72ca5dc6ea147b30d7a0f09f00cbc71ae94afe683aebadef",
+      "source_archive_verified": true
+    }
+  ],
+  "model": {
+    "repository": "intfloat/multilingual-e5-small",
+    "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "metadata": [
+      {
+        "path": "config.json",
+        "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/config.json",
+        "sha256": "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
+        "bytes": 655,
+        "downloaded_and_hashed": true
+      },
+      {
+        "path": "tokenizer_config.json",
+        "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer_config.json",
+        "sha256": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+        "bytes": 443,
+        "downloaded_and_hashed": true
+      },
+      {
+        "path": "special_tokens_map.json",
+        "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/special_tokens_map.json",
+        "sha256": "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7",
+        "bytes": 167,
+        "downloaded_and_hashed": true
+      },
+      {
+        "path": "tokenizer.json",
+        "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json",
+        "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        "bytes": 17082730,
+        "downloaded_and_hashed": true
+      }
+    ],
+    "onnx": {
+      "path": "onnx/model.onnx",
+      "bytes": 470268510,
+      "publisher_lfs_sha256": "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665",
+      "downloaded": false,
+      "independently_verified": false,
+      "signature_verified": false
+    }
+  },
+  "native_binaries_downloaded": false,
+  "native_hooks_executed": false,
+  "native_parity_verified": false
+}
