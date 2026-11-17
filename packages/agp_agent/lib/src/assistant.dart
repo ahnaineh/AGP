@@ -73,13 +73,19 @@ class AssistantAgent<C, M> {
     final allowed = Set<ModelLocality>.of(allowedLocalities);
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
+    var deadlineExpired = false;
+    void expireDeadline() {
+      deadlineExpired = true;
+      controller.cancel();
+    }
+
     Timer? timer;
     if (deadline != null) {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        controller.cancel();
+        expireDeadline();
       } else {
-        timer = Timer(remaining, controller.cancel);
+        timer = Timer(remaining, expireDeadline);
       }
     }
     final receipts = <CommitReceipt>[];
@@ -93,7 +99,8 @@ class AssistantAgent<C, M> {
     int? pendingTurn;
     MemoryRun? childRun;
     void check() {
-      if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      if ((deadlineExpired ||
+          (deadline != null && !DateTime.now().isBefore(deadline)))) {
         throw const AgentFailure('deadline');
       }
       if (controller.token.isCancelled) throw const AgentFailure('cancelled');
@@ -360,7 +367,9 @@ class AssistantAgent<C, M> {
       if (pendingTurn != null) usage.add(TurnUsage(pendingTurn, null));
       childRun?.cancel();
       return outcome(
-        failure: deadline != null && !DateTime.now().isBefore(deadline)
+        failure:
+            (deadlineExpired ||
+                (deadline != null && !DateTime.now().isBefore(deadline)))
             ? 'deadline'
             : controller.token.isCancelled
             ? 'cancelled'
