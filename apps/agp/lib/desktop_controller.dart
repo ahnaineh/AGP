@@ -1,0 +1,442 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/foundation.dart';
+import 'package:genkit/genkit.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+
+String newId() =>
+    'd${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
+
+/// Session-only credential owner. Never serialized or discovered from the host.
+class SessionProvider {
+  SessionProvider(this.provider, this.modelId, String key)
+    : credential = ProviderCredential(provider, key) {
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$').hasMatch(modelId)) {
+      throw ArgumentError('Enter a valid provider model ID.');
+    }
+  }
+  final LiveProvider provider;
+  final String modelId;
+  final ProviderCredential credential;
+  @override
+  String toString() => 'SessionProvider(redacted)';
+}
+
+class SavedTurn {
+  SavedTurn(this.runId, this.question);
+  final String runId, question;
+  String encodedAnswer = '';
+  RunStatus status = RunStatus.queued;
+  String reason = '';
+  Map<String, dynamic>? get answer {
+    if (encodedAnswer.isEmpty) return null;
+    final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
+    if (decoded['version'] != 1 ||
+        decoded['text'] is! String ||
+        decoded['provider'] is! String ||
+        decoded['model'] is! String ||
+        decoded['modelCalls'] is! int ||
+        decoded['toolCalls'] is! int ||
+        decoded['sourceSequence'] is! int ||
+        decoded['evidence'] is! List<dynamic>) {
+      throw const FormatException('Unsupported desktop answer envelope');
+    }
+    for (final value in decoded['evidence'] as List<dynamic>) {
+      SourceRef.fromJson(value as Map<String, dynamic>);
+    }
+    return Map.unmodifiable(decoded);
+  }
+
+  String get failureDescription {
+    final code = reason.startsWith('child_') ? reason.substring(6) : reason;
+    return switch (code) {
+      'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
+      'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+      'provider_rate_limit' => 'The provider rate limit was reached. Wait before explicitly sending again.',
+      'stale_context_retry' => 'Evidence changed during this investigation. Send a new question for current evidence.',
+      'deadline' || 'provider_timeout' =>
+        'The request timed out. Provider charges may still apply.',
+      'model_budget' ||
+      'tool_budget' ||
+      'provider_request_budget' ||
+      'context_budget' ||
+      'provider_input_budget' => 'The investigation reached its request or context limit. Ask a narrower question.',
+      'provider_status' ||
+      'model_protocol' ||
+      'malformed_input_or_output' ||
+      'provider_unsupported_part' => 'The model response did not match the adapter protocol. Check model compatibility.',
+      _ => 'Investigation stopped ($reason). No automatic retry was made.',
+    };
+  }
+}
+
+/// Owns all disk/provider activity. The UI never handles database queries or
+/// transport execution. This checkpoint permits read-only investigations only.
+class DesktopController extends ChangeNotifier {
+  DesktopController._(this.directory, this.memory, this.chat, this._lock);
+  final Directory directory;
+  final MemoryStore memory;
+  final ChatStore chat;
+  final RandomAccessFile _lock;
+  late WriterToken _writer;
+  SessionProvider? configuration;
+  List<Meeting> meetings = [];
+  List<SourceSnapshot> sources = [];
+  List<SavedTurn> turns = [];
+  Meeting? selectedMeeting;
+  SourceSnapshot? selectedSource;
+  bool busy = false;
+  String? error;
+  CancellationController? _cancellation;
+  Completer<void>? _active;
+  bool _closing = false;
+  Future<void>? _closeFuture;
+  static const branch = 'desktop-main';
+
+  static Future<DesktopController> open(Directory directory) async {
+    await directory.create(recursive: true);
+    // Protect private transcripts and request metadata from other OS accounts.
+    if (Platform.isLinux) {
+      final result = await Process.run('chmod', ['700', directory.path]);
+      if (result.exitCode != 0) {
+        throw StateError('Cannot protect support directory');
+      }
+    }
+    final lock = await File(p.join(directory.path, 'desktop.lock'))
+        .open(mode: FileMode.append);
+    try {
+      await lock.lock(FileLock.exclusive);
+    } catch (_) {
+      await lock.close();
+      throw StateError('AGP is already open for this support directory.');
+    }
+    final controller = DesktopController._(
+      directory,
+      MemoryStore.open(File(p.join(directory.path, 'memory.sqlite'))),
+      ChatStore.open(File(p.join(directory.path, 'chat.sqlite'))),
+      lock,
+    );
+    try {
+      controller._writer = await controller.chat.acquireWriter(newId());
+      await controller.chat.recoverInterrupted(controller._writer);
+      final events = await controller._events();
+      if (events.isEmpty) {
+        await controller.chat.createConversation(
+          controller._writer,
+          conversationId: 'desktop',
+          branchId: branch,
+          title: 'Meeting investigations',
+        );
+      }
+      // Queued work is never retried on startup, including crash-before-start.
+      for (final event in events) {
+        if (event.data case UserSubmitted(:final runId)) {
+          if ((await controller.chat.run(runId)).status == RunStatus.queued) {
+            await controller.chat.cancel(controller._writer, runId);
+          }
+        }
+      }
+      await controller.refresh();
+      return controller;
+    } catch (_) {
+      await controller.close();
+      rethrow;
+    }
+  }
+
+  Future<List<ChatEvent>> _events() async {
+    final events = <ChatEvent>[];
+    var cursor = 0;
+    while (true) {
+      final page = await chat.replay(
+        afterSequence: cursor,
+        limit: 1000,
+        branchId: branch,
+      );
+      events.addAll(page);
+      if (page.length < 1000) break;
+      cursor = page.last.sequence;
+    }
+    return events;
+  }
+
+  Future<void> refresh() async {
+    final all = <Meeting>[];
+    while (true) {
+      final page = await memory.listMeetings(offset: all.length);
+      all.addAll(page);
+      if (page.length < 100) break;
+    }
+    meetings = all;
+    final byRun = <String, SavedTurn>{};
+    for (final event in await _events()) {
+      switch (event.data) {
+        case UserSubmitted(:final runId, :final text):
+          byRun[runId] = SavedTurn(runId, text);
+        case TextAppended(:final runId, :final text):
+          byRun[runId]?.encodedAnswer += text;
+        case RunChanged(:final runId, :final status, :final reason):
+          byRun[runId]?.status = status;
+          byRun[runId]?.reason = reason;
+        default:
+          break;
+      }
+    }
+    turns = byRun.values.toList();
+    // Fail closed at load, before UI rendering, on unsupported completed payloads.
+    for (final turn in turns) {
+      if (turn.status == RunStatus.succeeded && turn.answer == null) {
+        throw const FormatException('Completed run has no answer envelope');
+      }
+    }
+    notifyListeners();
+  }
+
+  void configure(SessionProvider? value) {
+    if (busy) return;
+    configuration = value;
+    notifyListeners();
+  }
+
+  Future<void> selectMeeting(Meeting meeting) async {
+    selectedMeeting = meeting;
+    selectedSource = null;
+    final all = <SourceSnapshot>[];
+    while (true) {
+      final page = await memory.listSources(
+        meetingId: meeting.id,
+        offset: all.length,
+      );
+      all.addAll(page);
+      if (page.length < 100) break;
+    }
+    sources = all;
+    selectedSource = sources.firstOrNull;
+    notifyListeners();
+  }
+
+  Future<void> inspectCitation(SourceRef ref) async {
+    final head = await memory.readSource(ref.sourceId);
+    final exact = await memory.readSource(ref.sourceId, revision: ref.revision);
+    if (head?.state != SourceState.active ||
+        exact?.state != SourceState.active) {
+      throw StateError('Citation source is unavailable.');
+    }
+    selectedSource = exact;
+    notifyListeners();
+  }
+
+  Future<void> importTranscript({
+    required Meeting meeting,
+    required String sourceId,
+    required int revision,
+    required String text,
+    String? reason,
+  }) async {
+    if (busy) throw StateError('Wait for the investigation to finish.');
+    if (text.trim().isEmpty || text.length > 12000) {
+      throw ArgumentError(
+        'Import 1–12,000 characters of transcript text. Split larger transcripts into explicitly named sources.',
+      );
+    }
+    final head = await memory.readSource(sourceId);
+    if (head != null && head.input.meetingId != meeting.id) {
+      throw ArgumentError('Source ID belongs to a different meeting.');
+    }
+    if (revision != (head?.input.revision ?? 0) + 1) {
+      throw ArgumentError('Use the next contiguous source revision.');
+    }
+    if (revision > 1 && (reason == null || reason.trim().isEmpty)) {
+      throw ArgumentError('A correction reason is required.');
+    }
+    await memory.ingestMeetingSource(
+      meeting,
+      SourceInput(
+        eventId: newId(),
+        sourceId: sourceId,
+        revision: revision,
+        kind: SourceKind.transcript,
+        content: text,
+        recordedAt: meeting.startedAt,
+        ingestedAt: DateTime.now().toUtc(),
+        finalized: true,
+        meetingId: meeting.id,
+        reason: reason,
+      ),
+    );
+    await refresh();
+    await selectMeeting(meeting);
+  }
+
+  Future<void> seedSynthetic() => importTranscript(
+    meeting: Meeting(
+      id: 'synthetic-planning',
+      title: 'Synthetic • Observatory planning',
+      startedAt: DateTime.utc(2026, 11, 1, 10),
+      timezone: 'UTC',
+    ),
+    sourceId: 'synthetic-planning-transcript',
+    revision: 1,
+    text:
+        'SYNTHETIC EXPLORATION FIXTURE. No real people or meeting.\n\n'
+        'Mira: The observatory open evening is Friday, November 20.\n'
+        'Jon: I will book the telescope room by Tuesday.\n'
+        'Mira: We still need to decide whether to invite the school group. '
+        'The invitation is not approved yet.\n'
+        'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
+  );
+
+  Future<void> ask(String question, {http.Client? client}) async {
+    final config = configuration;
+    if (_closing || busy || config == null) {
+      throw StateError('Configure a provider first.');
+    }
+    if (question.trim().isEmpty || question.length > 4000) {
+      throw ArgumentError('Enter a question of 1–4,000 characters.');
+    }
+    busy = true;
+    _active = Completer<void>();
+    error = null;
+    _cancellation = CancellationController();
+    notifyListeners();
+    final id = newId();
+    final ai = Genkit(isDevEnv: false, promptDir: null);
+    RequestJournal? journal;
+    var started = false;
+    try {
+      await chat.submit(
+        _writer,
+        branchId: branch,
+        expectedVersion: (await chat.branchHead(branch)).version,
+        submissionId: 'submission-$id',
+        runId: id,
+        text: question,
+      );
+      await chat.startRun(_writer, id);
+      started = true;
+      await refresh();
+      journal = RequestJournal.create(
+        p.join(directory.path, 'request-$id.jsonl'),
+      );
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: config.provider,
+        credential: config.credential,
+        modelName: config.modelId,
+        journal: journal,
+        client: client,
+        limits: const ProviderLimits(maxRequests: 8),
+      );
+      final memoryAgent = MemoryAgent(
+        ai: ai,
+        model: registration.model,
+        capabilities: registration.capabilities,
+      );
+      final result =
+          await AssistantAgent(
+            ai: ai,
+            model: registration.model,
+            capabilities: registration.capabilities,
+            memory: memoryAgent,
+          ).run(
+            query: question,
+            store: memory,
+            identities: (i) =>
+                DelegationIds(runId: '$id-child-$i', operationId: '$id-op-$i'),
+            allowUpdates: false,
+            allowedLocalities: {ModelLocality.remote},
+            budget: RequestBudget(maxModelCalls: 8, maxToolCalls: 100),
+            cancel: _cancellation!.token,
+            deadline: DateTime.now().add(const Duration(seconds: 90)),
+          );
+      if (_cancellation!.token.isCancelled) {
+        await chat.cancel(_writer, id);
+        await chat.finish(
+          _writer,
+          id,
+          RunStatus.cancelled,
+          reason: 'cancelled',
+        );
+      } else if (result.succeeded) {
+        final encoded = jsonEncode({
+          'version': 1,
+          'text': result.answer!.text,
+          'evidence': result.answer!.evidence.map((e) => e.toJson()).toList(),
+          'provider': config.provider.name,
+          'model': config.modelId,
+          'modelCalls': result.modelCalls,
+          'toolCalls': result.toolCalls,
+          'sourceSequence': await memory.sequence,
+        });
+        // Preserve complete Unicode scalar boundaries within bounded events.
+        final scalars = encoded.runes.toList();
+        for (var i = 0; i < scalars.length; i += 4000) {
+          await chat.appendText(
+            _writer,
+            id,
+            String.fromCharCodes(
+              scalars.sublist(i, min(i + 4000, scalars.length)),
+            ),
+          );
+        }
+        await chat.finish(_writer, id, RunStatus.succeeded);
+      } else {
+        await chat.finish(
+          _writer,
+          id,
+          RunStatus.failed,
+          reason: result.failure ?? 'execution_failed',
+        );
+      }
+    } catch (_) {
+      // Never expose provider bodies, headers, credentials or raw exceptions.
+      error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
+      if (started) {
+        final cancelled = _cancellation!.token.isCancelled;
+        if (cancelled) await chat.cancel(_writer, id);
+        await chat.finish(
+          _writer,
+          id,
+          cancelled ? RunStatus.cancelled : RunStatus.failed,
+          reason: cancelled ? 'cancelled' : 'host_execution_failed',
+        );
+      }
+    } finally {
+      journal?.close();
+      await ai.shutdown();
+      _cancellation = null;
+      busy = false;
+      try {
+        await refresh();
+      } finally {
+        _active?.complete();
+        _active = null;
+      }
+    }
+  }
+
+  void cancel() {
+    _cancellation?.cancel();
+  }
+
+  Future<void> close() => _closeFuture ??= _close();
+
+  Future<void> _close() async {
+    _closing = true;
+    cancel();
+    await _active?.future;
+    configuration = null;
+    await memory.close();
+    await chat.close();
+    await _lock.unlock();
+    await _lock.close();
+    dispose();
+  }
+}

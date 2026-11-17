@@ -6,6 +6,10 @@ The goal is to capture meetings, transcribe them, maintain evidence-linked memor
 
 **[Documentation](docs/README.md)** · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Decisions](docs/decisions.md)
 
+## Linux desktop checkpoint
+
+The [native desktop app](apps/agp/README.md) now supports transcript import, meeting/evidence browsing, lexical search and bounded, user-triggered OpenAI/Gemini investigations with durable answers and citations. Model IDs and keys are explicit; no live API call is made until Send. Cross-turn context, capture and synthesis remain unfinished. See [actual native evidence and acceptance](docs/demos/linux-desktop.md).
+
 ## What works today
 
 - Durable source revisions and narrative notebook pages in Drift/SQLite.

@@ -20,7 +20,7 @@ tools, provider selection defaults, network calls in tests, or fallback models.
   an active run, even when unrelated to its sources.
 - Trust locality/tool support only from a verified provider adapter. `synthetic`
   is explicitly separate from same-machine inference. This package supplies no
-  real local runtime; fixed remote chat adapters are described below. `transportCancellation`
+  real local runtime; explicitly configured remote chat adapters are described below. `transportCancellation`
   describes the adapter; it is not an abort guarantee supplied by this package.
 - Genkit must be supplied without content-exporting instrumentation or middleware
   unless explicitly authorized by host policy. Genkit core has no instrumentation
@@ -253,16 +253,15 @@ The [demo/results](../../docs/demos/hybrid-memory-agent.md) use synthetic fixed
 vectors only. They establish dispatch, fusion, provenance and failure mechanics,
 not real local inference, semantic quality or production-scale performance.
 
-## Fixed live-provider profiles
+## Explicit live-provider adapters
 
-`LiveModelRegistration` registers OpenAI `gpt-6.1-terra` through Responses or
-Gemini `gemini-3.8-flash` through GenerateContent. The host injects a
+`LiveModelRegistration` registers an explicitly supplied OpenAI model through Responses or
+Gemini model through GenerateContent. `modelName` is required; there is no model default or discovery. The host injects a
 `ProviderCredential`, `RequestJournal`, optional test `http.Client`, and limits.
 Both profiles declare remote locality; there is no fallback or ambient credential
-lookup in the registration. Endpoints and model IDs are allowlisted. OpenAI uses
-`store:false`, Standard service treatment and low reasoning effort for this
-bounded compatibility profile. Other profiles require their own capability and
-pricing verification.
+lookup in the registration. Endpoints are fixed; explicit model IDs are bounded and path-safe. OpenAI uses
+`store:false` and Standard service treatment, without forcing a model-specific reasoning effort.
+Model access, tool compatibility and pricing require separate verification.
 
 The adapters preserve complete provider-issued continuation items in model-message
 metadata: encrypted OpenAI reasoning and Gemini thought signatures/correlation.
@@ -281,10 +280,9 @@ request. Unknown/failed requests retain their reservations; no automatic retry o
 redirect is allowed. Owned HTTP clients close on cancellation/timeout; injected
 clients must honor the supplied abort trigger.
 
-Reservation rates are $2.50/M input and $7.50/M output, conservatively above the
-selected OpenAI Standard rates at verification time. Gemini uses the same numeric
-reservation estimate but labels pricing unverified; it is not a Gemini invoice.
-The per-run ceiling is $1.8144. **The CLI does not implement an account-wide or
+Legacy bookkeeping rates are $2.50/M input and $7.50/M output for either provider,
+explicitly labelled unverified rather than assumed to bound charges for arbitrary models.
+The request/token caps are enforced; the dollar estimate is not a spending limit. **The CLI does not implement an account-wide or
 cross-process spending cap:** the host must admit each run against the aggregate
 budget and retain prior/unknown reservations. A fresh output path is not a fresh
 spending authorization. See the [first-batch policy](../../docs/platform/live-providers.md).
@@ -292,7 +290,7 @@ spending authorization. See the [first-batch policy](../../docs/platform/live-pr
 With the selected key already injected into the process environment, run:
 
 ```sh
-dart run example/live_provider_demo.dart --provider openai --mode search --output /absolute/fresh/result.json
+dart run example/live_provider_demo.dart --provider openai --mode search --output /absolute/fresh/result.json --model YOUR_EXPLICIT_MODEL_ID
 ```
 
 Use `--provider gemini` for Google, and `--mode update` or `--mode assistant` for
@@ -305,3 +303,5 @@ Genkit may surface the enclosing agent result as `model_protocol`.
 CI uses injected offline HTTP fixtures and runs `--help`; it makes no live model
 calls. The [live results](../../docs/demos/live-providers.md) distinguish observed
 successes from provider failures and unknown billing.
+
+The desktop host requires explicit provider/model/key configuration. The adapter now accepts bounded model IDs, derives the fixed Gemini endpoint from that ID, and accepts OpenAI exact IDs or their dated snapshots. It does not force a model-specific reasoning effort. Existing offline fixture model strings are synthetic test identities, not recommendations or access claims. The CLI also requires `--model`. Dollar journal rates are unverified bookkeeping estimates rather than a billing cap. See the [desktop contract](../../apps/agp/README.md) and [official OpenAI documentation](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-without-stored-responses) for stateless encrypted continuation handling.

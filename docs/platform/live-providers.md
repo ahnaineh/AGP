@@ -1,5 +1,7 @@
 # Live provider integration
 
+> Current desktop integration (2026-11-17): model IDs are user-supplied and have no default. The CLI requires `--model`. Earlier model profiles and live evaluation records below are historical, not current availability, price, quality or access guarantees. The [desktop checkpoint](../../apps/agp/README.md) was verified offline only; it did not access credentials or make live calls.
+
 Implemented and locally validated on `feat/live-provider-integration`, following PR #3 (merged at `e3fd37c`). This checkpoint connects real remote models to the existing controlled Genkit main/Memory-agent execution boundary. It does not change the requirement for same-machine inference or add silent provider fallback.
 
 ## Selected profiles and authorization

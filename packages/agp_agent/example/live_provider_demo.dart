@@ -114,7 +114,7 @@ Future<Map<String, Object?>> executeScenario(
 Future<void> main(List<String> args) async {
   if (args.length == 1 && args.single == '--help') {
     stdout.writeln(
-      'dart run example/live_provider_demo.dart --provider openai|gemini --mode search|update|assistant --output UNIQUE_PATH [--model FIXED_MODEL]',
+      'dart run example/live_provider_demo.dart --provider openai|gemini --mode search|update|assistant --output UNIQUE_PATH --model EXPLICIT_MODEL_ID',
     );
     return;
   }
@@ -134,7 +134,8 @@ Future<void> main(List<String> args) async {
   };
   final mode = options['--mode'];
   if (!['search', 'update', 'assistant'].contains(mode) ||
-      options['--output']?.isNotEmpty != true) {
+      options['--output']?.isNotEmpty != true ||
+      options['--model']?.isNotEmpty != true) {
     throw const AgentFailure('cli_arguments');
   }
   final output = File(options['--output']!)..createSync(exclusive: true);
@@ -151,7 +152,7 @@ Future<void> main(List<String> args) async {
       provider: provider,
       credential: ProviderCredential(provider, key),
       journal: journal,
-      modelName: options['--model'],
+      modelName: options['--model']!,
     );
     final result = await executeScenario(ai, registration, mode!);
     output.writeAsStringSync('${jsonEncode(result)}\n', flush: true);

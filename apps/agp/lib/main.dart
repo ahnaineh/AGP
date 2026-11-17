@@ -1,0 +1,732 @@
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'desktop_controller.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final support = await getApplicationSupportDirectory();
+    final controller = await DesktopController.open(
+      Directory(p.join(support.path, 'workspace-v1')),
+    );
+    runApp(AgpApp(controller: controller));
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SelectableText(
+              'AGP could not open its local workspace.\nClose another AGP instance, or check support-directory permissions and disk space.\nExisting data was not reset.',
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AgpApp extends StatelessWidget {
+  const AgpApp({super.key, required this.controller});
+  final DesktopController controller;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'AGP • Meeting notebook',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      fontFamily: 'DejaVu Sans',
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xff285dad),
+        surface: const Color(0xfff7f9fc),
+      ),
+      inputDecorationTheme: const InputDecorationTheme(
+        border: OutlineInputBorder(),
+      ),
+    ),
+    home: DesktopShell(controller: controller),
+  );
+}
+
+class DesktopShell extends StatefulWidget {
+  const DesktopShell({super.key, required this.controller});
+  final DesktopController controller;
+  @override
+  State<DesktopShell> createState() => _DesktopShellState();
+}
+
+class _DesktopShellState extends State<DesktopShell>
+    with WidgetsBindingObserver {
+  final question = TextEditingController();
+  final search = TextEditingController();
+  List<SourceSnapshot>? hits;
+  DesktopController get c => widget.controller;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await c.close();
+    return AppExitResponse.exit;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    question.dispose();
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> act(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      final message = e is ArgumentError
+          ? e.message.toString()
+          : e is MemoryException
+          ? 'Import rejected (${e.code}). Check source revision and meeting metadata.'
+          : 'Could not complete the action. Check local data and try again.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) => Scaffold(
+      appBar: AppBar(
+        title: const Text('AGP / Meeting notebook'),
+        actions: [
+          TextButton.icon(
+            onPressed: c.busy ? null : () => providerDialog(context, c),
+            icon: const Icon(Icons.tune),
+            label: Text(
+              c.configuration == null
+                  ? 'Connect provider'
+                  : '${c.configuration!.provider.name} / ${c.configuration!.modelId}',
+            ),
+          ),
+          const SizedBox(width: 16),
+        ],
+      ),
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: SelectableText(
+          'Local workspace: ${c.directory.path}\nLexical search ready • Embeddings not configured • Capture and memory synthesis not connected',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final notebook = _notebook();
+          final chat = _chat();
+          if (constraints.maxWidth < 950) {
+            return DefaultTabController(
+              length: 2,
+              child: Column(
+                children: [
+                  const TabBar(
+                    tabs: [
+                      Tab(text: 'Meetings & evidence'),
+                      Tab(text: 'Ask AGP'),
+                    ],
+                  ),
+                  Expanded(child: TabBarView(children: [notebook, chat])),
+                ],
+              ),
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 5, child: notebook),
+              const VerticalDivider(width: 1),
+              Expanded(flex: 6, child: chat),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _notebook() => Padding(
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Meetings & evidence',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: c.busy ? null : () => importDialog(context, c),
+              icon: const Icon(Icons.add),
+              label: const Text('Import text'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: search,
+          decoration: InputDecoration(
+            labelText: 'Find exact words across transcripts',
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.search),
+              onPressed: () => act(() async {
+                final found = search.text.trim().isEmpty
+                    ? null
+                    : await c.memory.findSources(
+                        search.text.trim(),
+                        limit: 100,
+                      );
+                if (mounted) setState(() => hits = found);
+              }),
+            ),
+          ),
+          onSubmitted: (_) => act(() async {
+            final found = search.text.trim().isEmpty
+                ? null
+                : await c.memory.findSources(search.text.trim(), limit: 100);
+            if (mounted) setState(() => hits = found);
+          }),
+        ),
+        const SizedBox(height: 12),
+        if (c.meetings.isEmpty) ...[
+          const Text(
+            'Bring a meeting into your notebook. Import a UTF-8 transcript or paste text with its meeting details.',
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: c.busy ? null : () => act(c.seedSynthetic),
+            child: const Text('Add optional synthetic example'),
+          ),
+        ],
+        if (c.meetings.isNotEmpty)
+          DropdownButtonFormField<String>(
+            key: ValueKey(c.selectedMeeting?.id),
+            initialValue: c.selectedMeeting?.id,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Meeting'),
+            items: c.meetings
+                .map(
+                  (m) => DropdownMenuItem(
+                    value: m.id,
+                    child: Text(m.title, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (id) => act(() async {
+              await c.selectMeeting(c.meetings.firstWhere((m) => m.id == id));
+              setState(() => hits = null);
+            }),
+          ),
+        if (c.selectedMeeting case final meeting?)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: SelectableText(
+              '${meeting.id}\n${meeting.startedAt.toIso8601String()} • ${meeting.timezone}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (hits != null)
+          Text(
+            '${hits!.length} lexical matches (up to 100). Clear search to browse.',
+          ),
+        SizedBox(
+          height: 100,
+          child: ListView(
+            children: [
+              for (final source in hits ?? c.sources)
+                ListTile(
+                  dense: true,
+                  selected:
+                      c.selectedSource?.input.sourceId == source.input.sourceId,
+                  title: Text(
+                    '${source.input.sourceId} / revision ${source.input.revision}',
+                  ),
+                  subtitle: Text(
+                    source.input.content.replaceAll('\n', ' '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => act(
+                    () => c.inspectCitation(
+                      SourceRef(
+                        sourceId: source.input.sourceId,
+                        revision: source.input.revision,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const Divider(),
+        Expanded(
+          child: c.selectedSource == null
+              ? const Center(
+                  child: Text(
+                    'Select a transcript or open an answer citation.',
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: SelectionArea(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${c.selectedSource!.input.sourceId} / revision ${c.selectedSource!.input.revision}',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Meeting: ${c.selectedSource!.input.meetingId}\nRecorded: ${c.selectedSource!.input.recordedAt.toIso8601String()}\nSpeaker identity: unassigned',
+                        ),
+                        if (c.selectedSource!.input.reason != null)
+                          Text('Correction: ${c.selectedSource!.input.reason}'),
+                        const SizedBox(height: 16),
+                        Text(
+                          c.selectedSource!.input.content,
+                          style: const TextStyle(height: 1.6),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _chat() => Padding(
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Ask your meeting archive',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Each question starts a fresh investigation across the archive. History is saved; cross-turn context is not connected yet.',
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Only Send contacts the selected provider. Transcript evidence may be sent. Up to 8 model requests, 100 tool calls, 90 seconds; no automatic retries. Provider charges may apply.',
+        ),
+        const Divider(height: 24),
+        Expanded(
+          child: ListView(
+            children: [
+              if (c.turns.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'Import a transcript, connect a provider, then ask a specific question. For the synthetic example: “What was approved, and what is still undecided?”',
+                  ),
+                ),
+              for (final turn in c.turns)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        turn.question,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (turn.status == RunStatus.succeeded &&
+                          turn.answer != null) ...[
+                        SelectableText(
+                          turn.answer!['text'] as String,
+                          style: const TextStyle(height: 1.5),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final value
+                                in turn.answer!['evidence'] as List<dynamic>)
+                              ActionChip(
+                                label: Text(
+                                  '${(value as Map<String, dynamic>)['id']} / r${value['revision']}',
+                                ),
+                                onPressed: () => act(() async {
+                                  final ref = SourceRef.fromJson(value);
+                                  await c.inspectCitation(ref);
+                                  final head = await c.memory.readSource(
+                                    ref.sourceId,
+                                  );
+                                  if (mounted &&
+                                      head!.input.revision != ref.revision) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Historical citation: a newer source revision exists. Ask again for current evidence.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }),
+                              ),
+                          ],
+                        ),
+                        Text(
+                          '${turn.answer!['provider']} / ${turn.answer!['model']} • ${turn.answer!['modelCalls']} model calls • ${turn.answer!['toolCalls']} tool calls',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if ((turn.answer!['evidence'] as List<dynamic>).isEmpty)
+                          const Text(
+                            'No evidence citations returned. This reply is not verified meeting evidence.',
+                          ),
+                        const Text(
+                          'Saved answer: citation validity is checked when opened. Re-imported evidence may have changed.',
+                        ),
+                      ] else
+                        Text(
+                          turn.status == RunStatus.failed
+                              ? turn.failureDescription
+                              : '${turn.status.name}${turn.reason.isEmpty ? '' : ': ${turn.reason}'}',
+                          style: const TextStyle(color: Color(0xff7c3a29)),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (c.error != null)
+          Text(c.error!, style: const TextStyle(color: Colors.red)),
+        if (c.busy) const LinearProgressIndicator(),
+        const SizedBox(height: 8),
+        TextField(
+          controller: question,
+          minLines: 2,
+          maxLines: 5,
+          maxLength: 4000,
+          decoration: const InputDecoration(
+            labelText: 'Ask an independent question',
+            hintText: 'What did we decide about…?',
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (c.busy)
+              TextButton.icon(
+                onPressed: c.cancel,
+                icon: const Icon(Icons.stop),
+                label: const Text('Cancel'),
+              ),
+            FilledButton.icon(
+              onPressed: c.busy || c.configuration == null
+                  ? null
+                  : () => act(() async {
+                      final text = question.text;
+                      question.clear();
+                      await c.ask(text);
+                    }),
+              icon: const Icon(Icons.send),
+              label: const Text('Send'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> providerDialog(
+  BuildContext context,
+  DesktopController controller,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _ProviderDialog(controller: controller),
+);
+
+class _ProviderDialog extends StatefulWidget {
+  const _ProviderDialog({required this.controller});
+  final DesktopController controller;
+  @override
+  State<_ProviderDialog> createState() => _ProviderDialogState();
+}
+
+class _ProviderDialogState extends State<_ProviderDialog> {
+  late final model = TextEditingController(
+    text: widget.controller.configuration?.modelId ?? '',
+  );
+  final keyController = TextEditingController();
+  late var provider =
+      widget.controller.configuration?.provider ?? LiveProvider.openai;
+  DesktopController get controller => widget.controller;
+  String? error;
+  @override
+  void dispose() {
+    keyController.clear();
+    keyController.dispose();
+    model.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Connect a provider'),
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Remote API only. The key stays in this app session and is cleared on disconnect or exit. Nothing is read from environment variables or existing credentials. Connecting makes no model request.',
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<LiveProvider>(
+            initialValue: provider,
+            items: LiveProvider.values
+                .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
+                .toList(),
+            onChanged: (value) => provider = value!,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: model,
+            decoration: const InputDecoration(
+              labelText: 'Exact model ID from your provider',
+              helperText: 'Must support this adapter’s tool-calling protocol.',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: keyController,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'API key (session only)',
+            ),
+          ),
+          if (error != null)
+            Text(error!, style: const TextStyle(color: Colors.red)),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () {
+          controller.configure(null);
+          Navigator.pop(context);
+        },
+        child: const Text('Disconnect'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          try {
+            controller.configure(
+              SessionProvider(provider, model.text.trim(), keyController.text),
+            );
+            Navigator.pop(context);
+          } catch (_) {
+            setState(
+              () => error = 'Enter a valid model ID and nonempty API key.',
+            );
+          }
+        },
+        child: const Text('Connect for this session'),
+      ),
+    ],
+  );
+}
+
+Future<void> importDialog(BuildContext context, DesktopController controller) =>
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ImportDialog(controller: controller),
+    );
+
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog({required this.controller});
+  final DesktopController controller;
+  @override
+  State<_ImportDialog> createState() => _ImportDialogState();
+}
+
+class _ImportDialogState extends State<_ImportDialog> {
+  DesktopController get controller => widget.controller;
+  late final Map<String, TextEditingController> fields;
+  String? error;
+  bool saving = false;
+  @override
+  void initState() {
+    super.initState();
+    final meeting = controller.selectedMeeting;
+    fields = <String, TextEditingController>{
+      'Meeting ID': TextEditingController(text: meeting?.id ?? newId()),
+      'Meeting title': TextEditingController(text: meeting?.title ?? ''),
+      'Started at (ISO 8601, with Z or offset)': TextEditingController(
+        text:
+            meeting?.startedAt.toIso8601String() ??
+            DateTime.now().toUtc().toIso8601String(),
+      ),
+      'Timezone label': TextEditingController(text: meeting?.timezone ?? 'UTC'),
+      'Source ID': TextEditingController(text: newId()),
+      'Revision': TextEditingController(text: '1'),
+      'Correction reason (required for revision > 1)': TextEditingController(),
+      'Transcript text': TextEditingController(),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final field in fields.values) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving,
+    child: AlertDialog(
+      title: const Text('Import transcript text'),
+      content: SizedBox(
+        width: 640,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Supply explicit meeting and source identities. Corrections reuse the source ID and increment its revision; meeting metadata is immutable. No timestamps or speaker identities are inferred. Limit: 12,000 characters per source.',
+              ),
+              const SizedBox(height: 12),
+              for (final entry in fields.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                    controller: entry.value,
+                    enabled: !saving,
+                    minLines: entry.key == 'Transcript text' ? 6 : 1,
+                    maxLines: entry.key == 'Transcript text' ? 10 : 1,
+                    decoration: InputDecoration(labelText: entry.key),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final file = await openFile(
+                          acceptedTypeGroups: [
+                            const XTypeGroup(
+                              label: 'UTF-8 transcript',
+                              extensions: ['txt'],
+                            ),
+                          ],
+                        );
+                        if (file == null || !context.mounted) return;
+                        try {
+                          if (await file.length() > 48000) {
+                            throw const FormatException();
+                          }
+                          final text = await file.readAsString();
+                          if (text.length > 12000) {
+                            throw const FormatException();
+                          }
+                          if (!context.mounted) return;
+                          fields['Transcript text']!.text = text;
+                        } catch (_) {
+                          if (!mounted) return;
+                          setState(
+                            () => error = 'Choose UTF-8 text up to 12,000 characters / 48,000 bytes.',
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.file_open),
+                label: const Text('Read .txt file'),
+              ),
+              if (error != null)
+                Text(error!, style: const TextStyle(color: Colors.red)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: saving
+              ? null
+              : () async {
+                  setState(() {
+                    saving = true;
+                    error = null;
+                  });
+                  try {
+                    String value(String name) => fields[name]!.text.trim();
+                    final timestamp = value(
+                      'Started at (ISO 8601, with Z or offset)',
+                    );
+                    if (!RegExp(r'(Z|[+-]\d\d:\d\d)$').hasMatch(timestamp)) {
+                      throw ArgumentError('Include Z or a UTC offset.');
+                    }
+                    await controller.importTranscript(
+                      meeting: Meeting(
+                        id: value('Meeting ID'),
+                        title: value('Meeting title'),
+                        startedAt: DateTime.parse(timestamp).toUtc(),
+                        timezone: value('Timezone label'),
+                      ),
+                      sourceId: value('Source ID'),
+                      revision: int.parse(value('Revision')),
+                      text: fields['Transcript text']!.text,
+                      reason: value(
+                        'Correction reason (required for revision > 1)',
+                      ),
+                    );
+                    if (context.mounted) Navigator.pop(context);
+                  } catch (e) {
+                    if (!mounted) return;
+                    setState(() {
+                      saving = false;
+                      error = e is ArgumentError
+                          ? e.message.toString()
+                          : e is MemoryException
+                          ? 'Import rejected: ${e.code}. Check identities, revision and metadata.'
+                          : 'Import failed. Check fields and local disk.';
+                    });
+                  }
+                },
+          child: Text(saving ? 'Saving…' : 'Import'),
+        ),
+      ],
+    ),
+  );
+}

@@ -22,7 +22,7 @@ class ProviderCredential {
   String toString() => 'ProviderCredential(redacted)';
 }
 
-/// Fixed profiles only. Rates are conservative reservation rates, not invoices.
+/// Bounded request profile. Rates are bookkeeping estimates, not invoices.
 /// Gemini deliberately uses the same high reservation profile pending host
 /// verification of its price. No reservation is ever released, even on success.
 class ProviderLimits {
@@ -74,27 +74,23 @@ class LiveModelRegistration {
     required this.provider,
     required ProviderCredential credential,
     required this.journal,
-    String? modelName,
+    required String modelName,
     Uri? endpoint,
     this.limits = const ProviderLimits(),
     http.Client? client,
   }) : _credential = credential,
        _client = client {
-    modelId =
-        modelName ??
-        (provider == LiveProvider.openai
-            ? 'gpt-6.1-terra'
-            : 'gemini-3.8-flash');
-    final expected = provider == LiveProvider.openai
-        ? 'gpt-6.1-terra'
-        : 'gemini-3.8-flash';
+    modelId = modelName;
+    // Explicit IDs are data, never endpoints or paths. No model discovery.
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$').hasMatch(modelId)) {
+      throw const AgentFailure('provider_configuration');
+    }
     _endpoint = Uri.parse(
       provider == LiveProvider.openai
           ? 'https://api.openai.com/v1/responses'
-          : 'https://generativelanguage.googleapis.com/v1beta/models/$expected:generateContent',
+          : 'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent',
     );
     if (credential.provider != provider ||
-        modelId != expected ||
         (endpoint != null && endpoint != _endpoint)) {
       throw const AgentFailure('provider_configuration');
     }
@@ -183,9 +179,7 @@ class LiveModelRegistration {
       'model': modelId,
       'reservation_input_usd_per_million': 2.5,
       'reservation_output_usd_per_million': 7.5,
-      'rate_basis': provider == LiveProvider.openai
-          ? 'host_supplied_terra_conservative'
-          : 'gemini_rate_unverified_host_must_validate',
+      'rate_basis': 'unverified_bookkeeping_estimate_not_billing',
       'body_bytes': bytes.length,
       'input_token_bound': inputBound,
       'max_output_tokens': limits.maxOutputTokens,
@@ -331,6 +325,13 @@ class LiveModelRegistration {
     }
   }
 
+  bool _responseModelMatches(Object? actual) =>
+      actual is String &&
+      (actual == modelId ||
+          RegExp(
+            '^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$',
+          ).hasMatch(actual));
+
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];
     for (final m in r.messages) {
@@ -362,7 +363,6 @@ class LiveModelRegistration {
       'model': modelId,
       'store': false,
       'service_tier': 'default',
-      'reasoning': {'effort': 'low'},
       'include': ['reasoning.encrypted_content'],
       'input': input,
       'max_output_tokens': limits.maxOutputTokens,
@@ -458,7 +458,7 @@ class LiveModelRegistration {
                   'max_output_tokens'
         ? FinishReason.length
         : throw const AgentFailure('provider_status');
-    if (d['error'] != null || d['model'] != modelId) {
+    if (d['error'] != null || !_responseModelMatches(d['model'])) {
       throw const AgentFailure('provider_status');
     }
     final items = d['output'] as List;

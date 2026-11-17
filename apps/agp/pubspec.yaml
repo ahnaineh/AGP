@@ -1,0 +1,30 @@
+name: agp
+description: AGP personal meeting assistant desktop host.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ^3.13.5
+dependencies:
+  flutter:
+    sdk: flutter
+  agp_agent:
+    path: ../../packages/agp_agent
+  agp_memory:
+    path: ../../packages/agp_memory
+  agp_chat:
+    path: ../../packages/agp_chat
+  genkit: 1.0.1
+  http: ^1.6.0
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  file_selector: ^1.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+hooks:
+  user_defines:
+    sqlite3:
+      source: system
