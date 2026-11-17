@@ -47,7 +47,7 @@
       "source_id": "clinic-summary",
       "revision": 1,
       "kind": "user_message",
-      "content": "Clinic coordinator confirms: the original freezer instruction was minus fifty Celsius. Pickup was subsequently moved to Thursday.",
+      "content": "Clinic coordinator confirms: the original freezer instruction was minus fifty Celsius. Pickup was subsequently moved from Tuesday to Thursday.",
       "recorded_at": "2026-10-05T10:00:00Z",
       "ingested_at": "2026-10-05T11:00:00Z",
       "finalized": true

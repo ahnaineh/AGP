@@ -113,12 +113,22 @@
               "kind": "source",
               "id": "museum-export",
               "revision": 1
+            },
+            {
+              "kind": "source",
+              "id": "museum-other",
+              "revision": 1
             }
           ],
           [
             {
               "kind": "source",
               "id": "museum-receipt",
+              "revision": 1
+            },
+            {
+              "kind": "source",
+              "id": "museum-other",
               "revision": 1
             }
           ]

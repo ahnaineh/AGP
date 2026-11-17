@@ -618,11 +618,18 @@ class ReplayRunner {
       // Even that upper bound cannot rescue a known retrieval failure.
       final thresholdImpossible =
           total > 0 &&
-          acceptanceAt.values.any(
-            (v) =>
-                ((v['sufficient_count'] as int) + unresolved) / total <
-                minimumRate,
-          );
+          acceptanceAt.entries.any((entry) {
+            final remaining = questions
+                .where(
+                  (q) =>
+                      q['answerability'] != 'answerable' &&
+                      (q['sufficient_evidence_at'] as Map?)?[entry.key] != true,
+                )
+                .length;
+            return ((entry.value['sufficient_count'] as int) + remaining) /
+                    total <
+                minimumRate;
+          });
       final retrievalFailed =
           !executionPass || invalidEvidence || thresholdImpossible;
       final retrievalStatus = retrievalFailed

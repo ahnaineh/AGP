@@ -29,6 +29,37 @@ class FailingEncoder extends SyntheticEncoder {
 
 void main() {
   test(
+    'legacy success cannot also count as unresolved upper-bound credit',
+    () async {
+      final data = smallHistory();
+      data['fixture_version'] = '0.1';
+      final first = data['questions'][0];
+      final second = jsonDecode(jsonEncode(first)) as Map<String, dynamic>;
+      second['id'] = 'legacy-success';
+      second['gold'].remove('answerability');
+      data['questions'] = [first, second];
+      var calls = 0;
+      final report =
+          await ReplayRunner(
+            adapterId: 'mixed',
+            adapter: (_, _, run) async {
+              if (calls++ == 0) return ReplayAnswer();
+              await run.readSource('harbor-plan');
+              return ReplayAnswer(
+                retrieved: [SourceRef(sourceId: 'harbor-plan', revision: 1)],
+              );
+            },
+          ).run(
+            parse(data),
+            config: {
+              'retrieval_cutoffs': [1],
+            },
+          );
+      expect(report.json['acceptance']['retrieval'], 'failed');
+    },
+  );
+
+  test(
     'ordered retrieval preserves ranks and alternative sufficient sets',
     () async {
       final data = smallHistory();
