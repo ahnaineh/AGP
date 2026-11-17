@@ -50,3 +50,7 @@ For `answered` or `abstained`, include a nonempty `answer` string and a `citatio
   --results eval/runs/harborpulse-live-results.json \
   --output eval/runs/harborpulse-live-citation-report.json
 ```
+
+## First live replay
+
+Eight OpenAI Responses requests (gpt-4.1-mini), no retries. Each question received only its lexical passage packet. Q009 failed request validation before answering: JSON mode required the input message itself to mention JSON. The remaining seven included that instruction. Four outcomes matched the key on inspection: Q047, Q072, Q094, and the Q105 abstention. Q053 identified the clock offset but added a causal explanation beyond the reference answer. Q109 incorrectly asserted a post-January-20 outcome when the transcript ends January 20. Q110 missed two required follow-ups and included unrelated actions. These are qualitative observations on a small development set, not a benchmark accuracy estimate. This replay uses the standalone BM25 runner, not the desktop Memory agent.
