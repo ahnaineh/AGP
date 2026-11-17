@@ -13,6 +13,7 @@ class EmbeddingProfile {
     required this.preprocessing,
     required this.queryInstruction,
     required this.documentInstruction,
+    this.chunking,
   }) {
     if ([
           modelArtifact,
@@ -28,9 +29,10 @@ class EmbeddingProfile {
     }
   }
   factory EmbeddingProfile.fromJson(Map<String, dynamic> json) {
-    if (json['version'] != 1 ||
+    if (!{1, 2}.contains(json['version']) ||
         json['metric'] != 'cosine' ||
-        json['chunking'] != 'whole-source-v1') {
+        (json['version'] == 1 && json['chunking'] != 'whole-source-v1') ||
+        (json['version'] == 2 && json['chunking'] is! Map<String, dynamic>)) {
       throw FormatException('Unsupported encoding profile');
     }
     final profile = EmbeddingProfile(
@@ -43,6 +45,9 @@ class EmbeddingProfile {
       preprocessing: json['preprocessing'] as String,
       queryInstruction: json['query_instruction'] as String,
       documentInstruction: json['document_instruction'] as String,
+      chunking: json['version'] == 2
+          ? ChunkingProfile.fromJson(json['chunking'] as Map<String, dynamic>)
+          : null,
     );
     if (json.keys
         .toSet()
@@ -52,6 +57,7 @@ class EmbeddingProfile {
     }
     return profile;
   }
+  final ChunkingProfile? chunking;
   final String modelArtifact, modelRevision, runtime, quantization;
   final int dimensions;
   final String normalization,
@@ -59,7 +65,7 @@ class EmbeddingProfile {
       queryInstruction,
       documentInstruction;
   Map<String, Object> toJson() => {
-    'version': 1,
+    'version': chunking == null ? 1 : 2,
     'model_artifact': modelArtifact,
     'model_revision': modelRevision,
     'runtime': runtime,
@@ -70,7 +76,7 @@ class EmbeddingProfile {
     'preprocessing': preprocessing,
     'query_instruction': queryInstruction,
     'document_instruction': documentInstruction,
-    'chunking': 'whole-source-v1',
+    'chunking': chunking?.toJson() ?? 'whole-source-v1',
   };
   String get id => sha256.convert(utf8.encode(jsonEncode(toJson()))).toString();
 }
@@ -92,9 +98,17 @@ class IndexCoverage {
     required this.eligible,
     required this.indexed,
     required this.state,
+    this.plannedSources = 0,
+    this.plannedChunks = 0,
+    this.indexedChunks = 0,
+    this.chunkAware = false,
   });
   final String generationId, profileId, state;
   final int frontier, observedSequence, eligible, indexed;
+  final int plannedSources, plannedChunks, indexedChunks;
+  final bool chunkAware;
+  int get unplannedSources => chunkAware ? eligible - plannedSources : 0;
+  int get partialSources => chunkAware ? plannedSources - indexed : 0;
   bool get complete => indexed == eligible;
   Map<String, Object> toJson() => {
     'generation_id': generationId,
@@ -105,13 +119,24 @@ class IndexCoverage {
     'eligible': eligible,
     'indexed': indexed,
     'complete': complete,
+    'coverage_basis': chunkAware ? 'complete_chunk_manifests' : 'legacy_rows',
+    if (chunkAware) ...{
+      'planned_sources': plannedSources,
+      'unplanned_sources': unplannedSources,
+      'partial_sources': partialSources,
+      'planned_chunks': plannedChunks,
+      'indexed_chunks': indexedChunks,
+    },
   };
 }
 
 enum RetrievalMode { lexical, vector, hybrid }
 
 class RetrievalHit {
-  const RetrievalHit(this.source, this.score);
+  const RetrievalHit(this.source, this.score, {this.matchingChunks = const []});
+
+  /// At most three best chunks. Source/provenance remain full-source.
+  final List<MatchingChunk> matchingChunks;
   final SourceSnapshot source;
   final double score;
 }
@@ -192,6 +217,15 @@ extension EmbeddingIndexStore on MemoryStore {
       _fail('index_unavailable', 'Generation is not writable');
     }
     if (limit < 1 || limit > 100) throw ArgumentError('Invalid batch size');
+    if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
+      final rows = await _rows(
+        "SELECT s.id FROM source_heads s WHERE s.state='active' AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
+        [generationId, limit],
+      );
+      return [
+        for (final row in rows) (await readSource(row.read<String>('id')))!,
+      ];
+    }
     final rows = await _rows(
       "SELECT s.id FROM source_heads s LEFT JOIN embedding_vectors e ON e.generation_id=? AND e.source_id=s.id AND e.source_revision=s.revision WHERE s.state='active' AND e.source_id IS NULL ORDER BY s.id LIMIT ?",
       [generationId, limit],
@@ -233,6 +267,9 @@ extension EmbeddingIndexStore on MemoryStore {
     if (!{'staging', 'active'}.contains(generation.read<String>('state'))) {
       _fail('index_unavailable', 'Generation is not writable');
     }
+    if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
+      _fail('profile_mismatch', 'Chunk profiles require a complete manifest');
+    }
     _validateVector(generation, vector);
     final source = await readSource(sourceId);
     if (source == null ||
@@ -265,6 +302,9 @@ extension EmbeddingIndexStore on MemoryStore {
     String generationId,
   ) => _db.transaction(() async {
     final generation = await _generation(generationId);
+    if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
+      return _chunkCoverage(generationId, generation);
+    }
     final counts = (await _rows(
       "SELECT count(*) AS eligible,count(e.source_id) AS indexed FROM source_heads s LEFT JOIN embedding_vectors e ON e.source_id=s.id AND e.source_revision=s.revision AND e.generation_id=? WHERE s.state='active'",
       [generationId],
@@ -309,6 +349,7 @@ extension EmbeddingIndexStore on MemoryStore {
       [id],
     );
     await _sql('DELETE FROM embedding_vectors WHERE generation_id=?', [id]);
+    await _sql('DELETE FROM embedding_manifests WHERE generation_id=?', [id]);
   });
 
   /// Exact reference: token overlap, cosine and reciprocal-rank fusion. Filters
@@ -390,10 +431,15 @@ extension EmbeddingIndexStore on MemoryStore {
       }
     }
     final semantic = <String, double>{};
+    final matches = <String, List<MatchingChunk>>{};
     if (generation != null) {
+      final chunkAware =
+          (await embeddingProfileForGeneration(generationId!)).chunking != null;
       final vectors = await _rows(
-        "SELECT e.source_id,e.vector FROM embedding_vectors e JOIN source_heads s ON s.id=e.source_id AND s.revision=e.source_revision WHERE e.generation_id=? AND s.state='active'",
-        [generationId!],
+        chunkAware
+            ? "SELECT c.* FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision WHERE c.generation_id=? AND s.state='active' AND $_completeChunkManifest"
+            : "SELECT e.source_id,e.vector FROM embedding_vectors e JOIN source_heads s ON s.id=e.source_id AND s.revision=e.source_revision WHERE e.generation_id=? AND s.state='active'",
+        [generationId],
       );
       for (final row in vectors) {
         final id = row.read<String>('source_id');
@@ -408,7 +454,27 @@ extension EmbeddingIndexStore on MemoryStore {
           a += values[i] * values[i];
           b += queryVector.values[i] * queryVector.values[i];
         }
-        semantic[id] = dot / (math.sqrt(a) * math.sqrt(b));
+        final cosine = dot / (math.sqrt(a) * math.sqrt(b));
+        semantic[id] = math.max(
+          semantic[id] ?? double.negativeInfinity,
+          cosine,
+        );
+        if (chunkAware) {
+          final list = matches.putIfAbsent(id, () => []);
+          list.add(
+            MatchingChunk(
+              ordinal: row.read<int>('ordinal'),
+              start: row.read<int>('start_utf16'),
+              end: row.read<int>('end_utf16'),
+              score: cosine,
+            ),
+          );
+          list.sort((a, b) {
+            final score = b.score.compareTo(a.score);
+            return score == 0 ? a.ordinal.compareTo(b.ordinal) : score;
+          });
+          if (list.length > 3) list.removeLast();
+        }
       }
     }
     List<String> rank(Map<String, double> scores) =>
@@ -434,7 +500,11 @@ extension EmbeddingIndexStore on MemoryStore {
     return RetrievalResult(
       hits: [
         for (final id in rank(scores).take(limit))
-          RetrievalHit(sources[id]!, scores[id]!),
+          RetrievalHit(
+            sources[id]!,
+            scores[id]!,
+            matchingChunks: List.unmodifiable(matches[id] ?? const []),
+          ),
       ],
       coverage: coverage,
       mode: mode,

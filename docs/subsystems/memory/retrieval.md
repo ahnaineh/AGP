@@ -1,6 +1,6 @@
 # Retrieval and context assembly
 
-Status: **source-only lexical/exact-vector/fusion reference implemented; broader context assembly and semantic behavior below remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+Status: **source-level lexical/chunk-vector/fusion reference implemented; broader context assembly and semantic behavior below remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
 The [embedding checkpoint](../../platform/embedding-index.md#implemented-checkpoint) documents the implemented API, eligibility/coverage fences and limits. The [demo](../../demos/hybrid-retrieval.md) reports synthetic retrieval mechanics, with no real embedding model selected.
 

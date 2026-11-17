@@ -10,6 +10,7 @@ import 'database.dart';
 import 'models.dart';
 
 part 'embedding_index.dart';
+part 'embedding_chunks.dart';
 
 /// Transactional application service shared by desktop hosts and replay tools.
 /// Own one instance per database in a host; never expose it as a model SQL tool.
@@ -221,6 +222,9 @@ class MemoryStore {
       );
     }
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [
+      input.sourceId,
+    ]);
+    await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [
       input.sourceId,
     ]);
     await _sql('INSERT INTO source_versions VALUES (?,?,?,?,?,?,?,?)', [
@@ -734,6 +738,7 @@ ORDER BY v.page_id LIMIT ?
       id,
     ]);
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [id]);
+    await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
     await _cancelJobs(id, ['synthesize_source']);
     if (purge) {
