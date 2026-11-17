@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 
 import 'database.dart';
 import 'events.dart';
+
+part 'context.dart';
 
 final class WriterToken {
   const WriterToken._(this.owner, this.epoch, this.storeId);
@@ -23,11 +27,13 @@ final class RunRecord {
     this.branchId,
     this.status,
     this.cancelRequested,
-    this.ownerEpoch,
-  );
+    this.ownerEpoch, {
+    this.isDeleted = false,
+  });
   final String id, branchId;
   final RunStatus status;
   final bool cancelRequested;
+  final bool isDeleted;
   final int? ownerEpoch;
 }
 
@@ -199,10 +205,13 @@ final class ChatStore {
     canonicalJson(data.toJson());
     return _mutate(writer, () async {
       final prior = await _rows(
-        'SELECT id,request_text FROM runs WHERE branch_id=? AND submission_id=?',
+        'SELECT id,request_text,deleted FROM runs WHERE branch_id=? AND submission_id=?',
         [branchId, submissionId],
       );
       if (prior.isNotEmpty) {
+        if (prior.single.read<int>('deleted') != 0) {
+          throw const ChatConflict('Submission was deleted');
+        }
         if (prior.single.read<String>('request_text') != text ||
             prior.single.read<String>('id') != runId) {
           throw const ChatConflict(
@@ -239,7 +248,56 @@ final class ChatStore {
       RunStatus.values.byName(row.read<String>('status')),
       row.read<int>('cancel_requested') != 0,
       row.readNullable<int>('owner_epoch'),
+      isDeleted: row.read<int>('deleted') != 0,
     );
+  }
+
+  /// Remove a terminal turn's request, text, event payloads and tool payloads.
+  /// IDs and tool reconciliation state survive so deletion cannot permit replay.
+  /// Repeating the deletion adds no events. Cancel/finalize active work first.
+  Future<void> deleteTurn(
+    WriterToken writer, {
+    required String branchId,
+    required String runId,
+  }) {
+    checkedId(branchId);
+    checkedId(runId);
+    return _mutate(writer, () async {
+      final row = await _one(
+        'SELECT status,deleted FROM runs WHERE id=? AND branch_id=?',
+        [runId, branchId],
+      );
+      if (row.read<int>('deleted') != 0) return;
+      if (!RunStatus.values.byName(row.read<String>('status')).isTerminal) {
+        throw const ChatConflict('Only terminal turns can be deleted');
+      }
+      await _write("UPDATE runs SET request_text='',deleted=1 WHERE id=?", [
+        runId,
+      ]);
+      await _write("UPDATE operations SET input='{}' WHERE run_id=?", [runId]);
+      // Store only a digest for exact retries of receipts after deletion.
+      // Page by operation ID so deletion does not materialize all results.
+      var afterId = '';
+      while (true) {
+        final receipts = await _rows(
+          'SELECT id,result FROM operations WHERE run_id=? AND id>? AND receipt_id IS NOT NULL ORDER BY id LIMIT 64',
+          [runId, afterId],
+        );
+        if (receipts.isEmpty) break;
+        for (final receipt in receipts) {
+          afterId = receipt.read<String>('id');
+          await _write('UPDATE operations SET result=? WHERE id=?', [
+            _receiptDigest(receipt.read<String>('result')),
+            afterId,
+          ]);
+        }
+      }
+      await _write(
+        "DELETE FROM events WHERE branch_id=? AND json_extract(payload,'\$.runId')=?",
+        [branchId, runId],
+      );
+      await _append(writer, branchId, TurnDeleted(runId));
+    });
   }
 
   Future<List<RunAttempt>> attempts(String runId) async {
@@ -288,6 +346,8 @@ final class ChatStore {
   }
 
   /// Commits the answer chunks and successful terminal status together.
+  /// If supplied, [basedOn] fences the chat snapshot in the same transaction.
+  /// The host can check archive freshness in [beforeCommit].
   /// [isCancelled] must be synchronous and side-effect free. SQLite calls it
   /// at commit time, after every asynchronous publication step has finished.
   Future<void> completeText(
@@ -295,6 +355,7 @@ final class ChatStore {
     String runId,
     List<String> chunks, {
     required bool Function() isCancelled,
+    ChatContext? basedOn,
     Future<void> Function()? beforeCommit,
   }) => _db.exclusively(() async {
     var rejectedCommit = false;
@@ -304,6 +365,9 @@ final class ChatStore {
           throw const ChatConflict('Answer publication cancelled');
         }
         final current = await _running(writer, runId);
+        if (basedOn != null) {
+          await _checkPublicationContext(writer, current, basedOn);
+        }
         for (final text in chunks) {
           await _append(writer, current.branchId, TextAppended(runId, text));
         }
@@ -481,27 +545,35 @@ final class ChatStore {
           'Recover previous owner before recording receipt',
         );
       }
+      final encoded = canonicalJson(receipt.result);
+      final stored = current.isDeleted ? _receiptDigest(encoded) : encoded;
       if (operation.receiptId != null) {
         final row = await _one('SELECT result FROM operations WHERE id=?', [
           operation.id,
         ]);
         if (operation.receiptId != receipt.receiptId ||
             operation.outcome != receipt.outcome ||
-            row.read<String>('result') != canonicalJson(receipt.result)) {
+            row.read<String>('result') != stored) {
           throw const ChatConflict('Conflicting receipt');
         }
         return;
       }
       await _write(
         'UPDATE operations SET receipt_id=?,outcome=?,result=? WHERE id=?',
-        [
-          receipt.receiptId,
-          receipt.outcome.name,
-          canonicalJson(receipt.result),
-          operation.id,
-        ],
+        [receipt.receiptId, receipt.outcome.name, stored, operation.id],
       );
-      await _append(writer, current.branchId, receipt);
+      await _append(
+        writer,
+        current.branchId,
+        current.isDeleted
+            ? ToolReceiptRedacted(
+                receipt.runId,
+                receipt.operationId,
+                receipt.receiptId,
+                receipt.outcome,
+              )
+            : receipt,
+      );
     });
   }
 
@@ -652,6 +724,9 @@ final class ChatStore {
     );
   }
 }
+
+String _receiptDigest(String encoded) =>
+    sha256.convert(utf8.encode(encoded)).toString();
 
 Variable _variable(Object value) => switch (value) {
   int() => Variable<int>(value),

@@ -7,7 +7,7 @@ final class ChatDatabase extends GeneratedDatabase {
   ChatDatabase(super.executor);
   static const applicationId = 0x41475043; // AGPC
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -29,6 +29,7 @@ final class ChatDatabase extends GeneratedDatabase {
       for (final sql in _schema) {
         await customStatement(sql);
       }
+      await _addContextSchema();
       final random = Random.secure();
       final storeId = List.generate(
         16,
@@ -37,19 +38,41 @@ final class ChatDatabase extends GeneratedDatabase {
       await customStatement("INSERT INTO writer VALUES (1,0,'',?)", [storeId]);
       await customStatement('PRAGMA application_id = $applicationId');
     }),
-    onUpgrade: (_, from, to) async {
-      throw StateError('Unsupported chat schema migration $from -> $to');
-    },
-    beforeOpen: (_) async {
-      final id = await customSelect('PRAGMA application_id').getSingle();
-      if (id.read<int>('application_id') != applicationId) {
-        throw StateError('This is not an AGP chat database');
+    onUpgrade: (_, from, to) => transaction(() async {
+      await _checkIdentity();
+      if (from != 1 || to != 2) {
+        throw StateError('Unsupported chat schema migration $from -> $to');
       }
+      await _addContextSchema();
+      await customStatement('PRAGMA user_version = 2');
+    }),
+    beforeOpen: (_) async {
+      await _checkIdentity();
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA busy_timeout = 5000');
       await customStatement('PRAGMA synchronous = FULL');
+      await customStatement('PRAGMA secure_delete = ON');
     },
   );
+
+  Future<void> _checkIdentity() async {
+    final id = await customSelect('PRAGMA application_id').getSingle();
+    if (id.read<int>('application_id') != applicationId) {
+      throw StateError('This is not an AGP chat database');
+    }
+  }
+
+  Future<void> _addContextSchema() async {
+    await customStatement(
+      'ALTER TABLE runs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1))',
+    );
+    await customStatement(
+      "CREATE INDEX events_branch_submissions ON events(branch_id, sequence) WHERE type='userSubmitted'",
+    );
+    await customStatement(
+      "CREATE INDEX events_run_type_sequence ON events(branch_id, json_extract(payload,'\$.runId'), type, sequence)",
+    );
+  }
 }
 
 const _schema = [

@@ -68,6 +68,7 @@ sealed class ChatEventData {
         str('reason'),
       ),
       'textAppended' => TextAppended(str('runId'), str('text')),
+      'turnDeleted' => TurnDeleted(str('runId')),
       'toolIntended' => ToolIntended(
         str('runId'),
         str('operationId'),
@@ -86,6 +87,12 @@ sealed class ChatEventData {
         str('receiptId'),
         ReceiptOutcome.values.byName(str('outcome')),
         obj('result'),
+      ),
+      'toolReceiptRedacted' => ToolReceiptRedacted(
+        str('runId'),
+        str('operationId'),
+        str('receiptId'),
+        ReceiptOutcome.values.byName(str('outcome')),
       ),
       _ => throw FormatException('Unknown event type: $type'),
     };
@@ -145,6 +152,16 @@ final class TextAppended extends ChatEventData {
   };
 }
 
+/// A previously submitted turn was removed. Replicas should drop the turn.
+final class TurnDeleted extends ChatEventData {
+  const TurnDeleted(this.runId);
+  final String runId;
+  @override
+  String get type => 'turnDeleted';
+  @override
+  Map<String, Object?> toJson() => {'runId': checkedId(runId)};
+}
+
 final class ToolIntended extends ChatEventData {
   ToolIntended(
     this.runId,
@@ -201,6 +218,27 @@ final class ToolReceipted extends ChatEventData {
     'receiptId': checkedId(receiptId),
     'outcome': outcome.name,
     'result': result,
+  };
+}
+
+/// A receipt arrived after its turn was deleted. Its result was discarded.
+final class ToolReceiptRedacted extends ChatEventData {
+  const ToolReceiptRedacted(
+    this.runId,
+    this.operationId,
+    this.receiptId,
+    this.outcome,
+  );
+  final String runId, operationId, receiptId;
+  final ReceiptOutcome outcome;
+  @override
+  String get type => 'toolReceiptRedacted';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'operationId': checkedId(operationId),
+    'receiptId': checkedId(receiptId),
+    'outcome': outcome.name,
   };
 }
 
