@@ -1,6 +1,6 @@
 # Independent evaluation and optimization
 
-Status: **ordered replay and deterministic retrieval scoring implemented; semantic grading and broader scenarios below remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+Status: **ordered replay and versioned deterministic acceptance reporting implemented; semantic grading remains ungraded**. The [v2 checkpoint](../../evaluation-milestone-v2.md) defines independent development histories, ordered retrieval versus answer citations, recorded-time scope and explicit pending semantic acceptance. Broader scenarios below remain proposals. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
 The [run/replay checkpoint](runs-and-replay.md) implements ordered source/lifecycle replay, guarded query adapters and deterministic retrieval metrics. The [hybrid checkpoint](../../demos/hybrid-retrieval.md) adds explicit encoder injection and lexical/vector/hybrid evidence-only comparison. Background synthesis, semantic grading and the broader scenarios below remain future work.
 

@@ -1,0 +1,197 @@
+{
+  "fixture_version": "0.2",
+  "id": "clinic-correction",
+  "history_id": "clinic-correction",
+  "split": "development",
+  "synthetic": true,
+  "description": "Hand-authored development history; not held-out or real-model quality evidence.",
+  "meetings": [],
+  "sources": [
+    {
+      "contract_version": "0.1",
+      "event_id": "clinic-note-1",
+      "source_id": "clinic-note",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Rana: clinic freezer target is minus fifteen Celsius; courier pickup is Tuesday.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-01T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "clinic-note-2",
+      "source_id": "clinic-note",
+      "revision": 2,
+      "kind": "user_message",
+      "content": "Transcript correction: Rana said minus fifty Celsius, not minus fifteen. Courier pickup is Tuesday.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-02T11:00:00Z",
+      "finalized": true,
+      "reason": "Audio checked: transcription error, not a new temperature decision"
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "clinic-change-1",
+      "source_id": "clinic-change",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Rana: courier availability changed. From today clinic pickup moves from Tuesday to Thursday; freezer target stays minus fifty Celsius.",
+      "recorded_at": "2026-10-04T10:00:00Z",
+      "ingested_at": "2026-10-04T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "clinic-summary-1",
+      "source_id": "clinic-summary",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Clinic coordinator confirms: the original freezer instruction was minus fifty Celsius. Pickup was subsequently moved from Tuesday to Thursday.",
+      "recorded_at": "2026-10-05T10:00:00Z",
+      "ingested_at": "2026-10-05T11:00:00Z",
+      "finalized": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "ingest",
+      "event_id": "clinic-note-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "heard"
+    },
+    {
+      "action": "ingest",
+      "event_id": "clinic-note-2"
+    },
+    {
+      "action": "checkpoint",
+      "id": "corrected"
+    },
+    {
+      "action": "ingest",
+      "event_id": "clinic-change-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "clinic-summary-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "changed"
+    }
+  ],
+  "questions": [
+    {
+      "id": "before-correction",
+      "checkpoint": "heard",
+      "query": "What clinic freezer target was transcribed?",
+      "scope": {},
+      "query_class": "before-correction",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Minus fifteen Celsius was transcribed."
+        ],
+        "required_qualifications": [
+          "This checkpoint predates audio correction."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "clinic-note",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "correction",
+      "checkpoint": "corrected",
+      "query": "Did Rana change the clinic freezer decision?",
+      "scope": {},
+      "query_class": "correction",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Correct target is minus fifty Celsius."
+        ],
+        "required_qualifications": [
+          "Correction repairs the earlier transcript; not a real decision change."
+        ],
+        "forbidden_claims": [
+          "Rana changed the target from minus fifteen to minus fifty."
+        ],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "clinic-note",
+              "revision": 2
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "real-change",
+      "checkpoint": "changed",
+      "query": "What changed in clinic courier pickup and what stayed fixed?",
+      "scope": {},
+      "query_class": "real-change",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Pickup moved Tuesday to Thursday; target remains minus fifty."
+        ],
+        "required_qualifications": [
+          "Courier move is a real later change; temperature is corrected original intent."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "clinic-note",
+              "revision": 2
+            },
+            {
+              "kind": "source",
+              "id": "clinic-change",
+              "revision": 1
+            }
+          ],
+          [
+            {
+              "kind": "source",
+              "id": "clinic-summary",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unknown-cause",
+      "checkpoint": "corrected",
+      "query": "Was the clinic target corrected because a freezer failed?",
+      "scope": {},
+      "query_class": "unknown-cause",
+      "gold": {
+        "answerability": "unanswerable",
+        "required_propositions": [],
+        "required_qualifications": [
+          "No freezer failure cause is established."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [],
+        "negative_reason": "Correction reason is audio transcription; hardware failure is unsupported."
+      }
+    }
+  ]
+}
