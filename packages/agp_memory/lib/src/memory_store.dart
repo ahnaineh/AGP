@@ -111,6 +111,49 @@ class MemoryStore {
     ]);
   });
 
+  /// Atomically import explicit meeting metadata and its canonical source.
+  /// A rejected revision cannot leave a newly-created empty meeting behind.
+  Future<CommitReceipt> ingestMeetingSource(
+    Meeting meeting,
+    SourceInput input,
+  ) {
+    if (input.meetingId != meeting.id) {
+      throw ArgumentError('Source must belong to the supplied meeting');
+    }
+    return _db.transaction(() async {
+      await putMeeting(meeting);
+      return ingest(input);
+    });
+  }
+
+  /// Host browser API. Metadata is stored with the canonical evidence, not a
+  /// second app-owned manifest. Pagination is ordered by stable identity.
+  Future<List<Meeting>> listMeetings({int offset = 0, int limit = 100}) async {
+    if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
+    final rows = await _rows(
+      'SELECT payload FROM meeting_records ORDER BY id LIMIT ? OFFSET ?',
+      [limit, offset],
+    );
+    return rows
+        .map((r) => Meeting.fromJson(_decode(r.read<String>('payload'))))
+        .toList();
+  }
+
+  Future<List<SourceSnapshot>> listSources({
+    required String meetingId,
+    int offset = 0,
+    int limit = 100,
+  }) => _db.transaction(() async {
+    if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
+    final rows = await _rows(
+      "SELECT id FROM source_heads WHERE meeting_id=? AND state='active' ORDER BY id LIMIT ? OFFSET ?",
+      [meetingId, limit, offset],
+    );
+    return [
+      for (final row in rows) (await readSource(row.read<String>('id')))!,
+    ];
+  });
+
   Future<CommitReceipt?> inspectOperation(String id) async {
     final rows = await _rows(
       'SELECT receipt FROM operation_receipts WHERE operation_id = ?',

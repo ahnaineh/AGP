@@ -73,9 +73,49 @@ void main() {
     provider: provider,
     credential: ProviderCredential(provider, 'TEST-SECRET'),
     journal: journal,
+    modelName: provider == LiveProvider.openai
+        ? 'gpt-6.1-terra'
+        : 'gemini-3.8-flash',
     client: client,
     limits: limits,
   );
+
+  for (final validSnapshot in [true, false]) {
+    test(
+      'explicit model alias accepts only its dated snapshot: $validSnapshot',
+      () async {
+        final client = MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['model'], 'offline-openai');
+          expect(body.containsKey('reasoning'), false);
+          return http.Response(
+            jsonEncode({
+              ...openai([message('done')]),
+              'model': validSnapshot
+                  ? 'offline-openai-2026-11-01'
+                  : 'foreign-model',
+            }),
+            200,
+          );
+        });
+        final registration = LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.openai,
+          credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+          journal: journal,
+          modelName: 'offline-openai',
+          client: client,
+        );
+        final result = registration.generate(ModelRequest(messages: []));
+        if (validSnapshot) {
+          expect((await result).message!.text, 'done');
+        } else {
+          await expectLater(result, throwsA(isA<AgentFailure>()));
+        }
+        client.close();
+      },
+    );
+  }
 
   test(
     'Responses tool roundtrip retains encrypted reasoning and call IDs; usage not double counted',
@@ -89,7 +129,7 @@ void main() {
           expect(body['store'], false);
           expect(body['max_output_tokens'], 2048);
           expect(body['service_tier'], 'default');
-          expect(body['reasoning'], {'effort': 'low'});
+          expect(body.containsKey('reasoning'), false);
           expect(body['include'], ['reasoning.encrypted_content']);
           if (n++ == 0) {
             return http.Response(
@@ -382,43 +422,48 @@ void main() {
     );
     expect(registration.attemptedRequests, 1);
   });
-  test('exclusive journal and mismatched provider/model/endpoint rejected', () {
-    expect(
-      () => RequestJournal.create('${dir.path}/journal'),
-      throwsA(isA<FileSystemException>()),
-    );
-    for (final model in ['gpt-other', 'gemini-3.8-flash']) {
+  test(
+    'exclusive journal and mismatched provider, invalid model and endpoint rejected',
+    () {
+      expect(
+        () => RequestJournal.create('${dir.path}/journal'),
+        throwsA(isA<FileSystemException>()),
+      );
+      for (final model in ['../model', 'model?key=secret', '']) {
+        expect(
+          () => LiveModelRegistration(
+            ai: ai,
+            provider: LiveProvider.openai,
+            credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+            journal: journal,
+            modelName: model,
+          ),
+          throwsA(isA<AgentFailure>()),
+        );
+      }
+      expect(
+        () => LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.openai,
+          credential: ProviderCredential(LiveProvider.gemini, 'TEST-SECRET'),
+          modelName: 'offline-test',
+          journal: journal,
+        ),
+        throwsA(isA<AgentFailure>()),
+      );
       expect(
         () => LiveModelRegistration(
           ai: ai,
           provider: LiveProvider.openai,
           credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+          modelName: 'offline-test',
           journal: journal,
-          modelName: model,
+          endpoint: Uri.parse('https://example.org'),
         ),
         throwsA(isA<AgentFailure>()),
       );
-    }
-    expect(
-      () => LiveModelRegistration(
-        ai: ai,
-        provider: LiveProvider.openai,
-        credential: ProviderCredential(LiveProvider.gemini, 'TEST-SECRET'),
-        journal: journal,
-      ),
-      throwsA(isA<AgentFailure>()),
-    );
-    expect(
-      () => LiveModelRegistration(
-        ai: ai,
-        provider: LiveProvider.openai,
-        credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
-        journal: journal,
-        endpoint: Uri.parse('https://example.org'),
-      ),
-      throwsA(isA<AgentFailure>()),
-    );
-  });
+    },
+  );
 
   test(
     'input estimate ceiling rejects before admission; config cannot bypass caps',
