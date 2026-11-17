@@ -5783,6 +5783,376 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
   }
 }
 
+class SynthesisState extends Table
+    with TableInfo<SynthesisState, SynthesisStateData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SynthesisState(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _jobIdMeta = const VerificationMeta('jobId');
+  late final GeneratedColumn<String> jobId = GeneratedColumn<String>(
+    'job_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY REFERENCES outbox_jobs(id)',
+  );
+  static const VerificationMeta _outcomeMeta = const VerificationMeta(
+    'outcome',
+  );
+  late final GeneratedColumn<String> outcome = GeneratedColumn<String>(
+    'outcome',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _manifestMeta = const VerificationMeta(
+    'manifest',
+  );
+  late final GeneratedColumn<String> manifest = GeneratedColumn<String>(
+    'manifest',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _receiptMeta = const VerificationMeta(
+    'receipt',
+  );
+  late final GeneratedColumn<String> receipt = GeneratedColumn<String>(
+    'receipt',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    jobId,
+    outcome,
+    reason,
+    manifest,
+    receipt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'synthesis_state';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SynthesisStateData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('job_id')) {
+      context.handle(
+        _jobIdMeta,
+        jobId.isAcceptableOrUnknown(data['job_id']!, _jobIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_jobIdMeta);
+    }
+    if (data.containsKey('outcome')) {
+      context.handle(
+        _outcomeMeta,
+        outcome.isAcceptableOrUnknown(data['outcome']!, _outcomeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_outcomeMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    }
+    if (data.containsKey('manifest')) {
+      context.handle(
+        _manifestMeta,
+        manifest.isAcceptableOrUnknown(data['manifest']!, _manifestMeta),
+      );
+    }
+    if (data.containsKey('receipt')) {
+      context.handle(
+        _receiptMeta,
+        receipt.isAcceptableOrUnknown(data['receipt']!, _receiptMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {jobId};
+  @override
+  SynthesisStateData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SynthesisStateData(
+      jobId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}job_id'],
+      )!,
+      outcome: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}outcome'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      ),
+      manifest: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}manifest'],
+      ),
+      receipt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}receipt'],
+      ),
+    );
+  }
+
+  @override
+  SynthesisState createAlias(String alias) {
+    return SynthesisState(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SynthesisStateData extends DataClass
+    implements Insertable<SynthesisStateData> {
+  final String jobId;
+  final String outcome;
+  final String? reason;
+  final String? manifest;
+  final String? receipt;
+  const SynthesisStateData({
+    required this.jobId,
+    required this.outcome,
+    this.reason,
+    this.manifest,
+    this.receipt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['job_id'] = Variable<String>(jobId);
+    map['outcome'] = Variable<String>(outcome);
+    if (!nullToAbsent || reason != null) {
+      map['reason'] = Variable<String>(reason);
+    }
+    if (!nullToAbsent || manifest != null) {
+      map['manifest'] = Variable<String>(manifest);
+    }
+    if (!nullToAbsent || receipt != null) {
+      map['receipt'] = Variable<String>(receipt);
+    }
+    return map;
+  }
+
+  SynthesisStateCompanion toCompanion(bool nullToAbsent) {
+    return SynthesisStateCompanion(
+      jobId: Value(jobId),
+      outcome: Value(outcome),
+      reason: reason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reason),
+      manifest: manifest == null && nullToAbsent
+          ? const Value.absent()
+          : Value(manifest),
+      receipt: receipt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receipt),
+    );
+  }
+
+  factory SynthesisStateData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SynthesisStateData(
+      jobId: serializer.fromJson<String>(json['job_id']),
+      outcome: serializer.fromJson<String>(json['outcome']),
+      reason: serializer.fromJson<String?>(json['reason']),
+      manifest: serializer.fromJson<String?>(json['manifest']),
+      receipt: serializer.fromJson<String?>(json['receipt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'job_id': serializer.toJson<String>(jobId),
+      'outcome': serializer.toJson<String>(outcome),
+      'reason': serializer.toJson<String?>(reason),
+      'manifest': serializer.toJson<String?>(manifest),
+      'receipt': serializer.toJson<String?>(receipt),
+    };
+  }
+
+  SynthesisStateData copyWith({
+    String? jobId,
+    String? outcome,
+    Value<String?> reason = const Value.absent(),
+    Value<String?> manifest = const Value.absent(),
+    Value<String?> receipt = const Value.absent(),
+  }) => SynthesisStateData(
+    jobId: jobId ?? this.jobId,
+    outcome: outcome ?? this.outcome,
+    reason: reason.present ? reason.value : this.reason,
+    manifest: manifest.present ? manifest.value : this.manifest,
+    receipt: receipt.present ? receipt.value : this.receipt,
+  );
+  SynthesisStateData copyWithCompanion(SynthesisStateCompanion data) {
+    return SynthesisStateData(
+      jobId: data.jobId.present ? data.jobId.value : this.jobId,
+      outcome: data.outcome.present ? data.outcome.value : this.outcome,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      manifest: data.manifest.present ? data.manifest.value : this.manifest,
+      receipt: data.receipt.present ? data.receipt.value : this.receipt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisStateData(')
+          ..write('jobId: $jobId, ')
+          ..write('outcome: $outcome, ')
+          ..write('reason: $reason, ')
+          ..write('manifest: $manifest, ')
+          ..write('receipt: $receipt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(jobId, outcome, reason, manifest, receipt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SynthesisStateData &&
+          other.jobId == this.jobId &&
+          other.outcome == this.outcome &&
+          other.reason == this.reason &&
+          other.manifest == this.manifest &&
+          other.receipt == this.receipt);
+}
+
+class SynthesisStateCompanion extends UpdateCompanion<SynthesisStateData> {
+  final Value<String> jobId;
+  final Value<String> outcome;
+  final Value<String?> reason;
+  final Value<String?> manifest;
+  final Value<String?> receipt;
+  final Value<int> rowid;
+  const SynthesisStateCompanion({
+    this.jobId = const Value.absent(),
+    this.outcome = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.manifest = const Value.absent(),
+    this.receipt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SynthesisStateCompanion.insert({
+    required String jobId,
+    required String outcome,
+    this.reason = const Value.absent(),
+    this.manifest = const Value.absent(),
+    this.receipt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : jobId = Value(jobId),
+       outcome = Value(outcome);
+  static Insertable<SynthesisStateData> custom({
+    Expression<String>? jobId,
+    Expression<String>? outcome,
+    Expression<String>? reason,
+    Expression<String>? manifest,
+    Expression<String>? receipt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (jobId != null) 'job_id': jobId,
+      if (outcome != null) 'outcome': outcome,
+      if (reason != null) 'reason': reason,
+      if (manifest != null) 'manifest': manifest,
+      if (receipt != null) 'receipt': receipt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SynthesisStateCompanion copyWith({
+    Value<String>? jobId,
+    Value<String>? outcome,
+    Value<String?>? reason,
+    Value<String?>? manifest,
+    Value<String?>? receipt,
+    Value<int>? rowid,
+  }) {
+    return SynthesisStateCompanion(
+      jobId: jobId ?? this.jobId,
+      outcome: outcome ?? this.outcome,
+      reason: reason ?? this.reason,
+      manifest: manifest ?? this.manifest,
+      receipt: receipt ?? this.receipt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (jobId.present) {
+      map['job_id'] = Variable<String>(jobId.value);
+    }
+    if (outcome.present) {
+      map['outcome'] = Variable<String>(outcome.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (manifest.present) {
+      map['manifest'] = Variable<String>(manifest.value);
+    }
+    if (receipt.present) {
+      map['receipt'] = Variable<String>(receipt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisStateCompanion(')
+          ..write('jobId: $jobId, ')
+          ..write('outcome: $outcome, ')
+          ..write('reason: $reason, ')
+          ..write('manifest: $manifest, ')
+          ..write('receipt: $receipt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -5820,6 +6190,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     'CREATE INDEX embedding_manifests_by_source ON embedding_manifests (source_id)',
   );
   late final EmbeddingChunks embeddingChunks = EmbeddingChunks(this);
+  late final SynthesisState synthesisState = SynthesisState(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5845,6 +6216,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     embeddingManifests,
     embeddingManifestsBySource,
     embeddingChunks,
+    synthesisState,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -8666,6 +9038,30 @@ typedef $OutboxJobsUpdateCompanionBuilder =
       Value<int> rowid,
     });
 
+final class $OutboxJobsReferences
+    extends BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob> {
+  $OutboxJobsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<SynthesisState, List<SynthesisStateData>>
+  _synthesisStateRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.synthesisState,
+        aliasName: 'outbox_jobs__id__synthesis_state__job_id',
+      );
+
+  $SynthesisStateProcessedTableManager get synthesisStateRefs {
+    final manager = $SynthesisStateTableManager(
+      $_db,
+      $_db.synthesisState,
+    ).filter((f) => f.jobId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_synthesisStateRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
 class $OutboxJobsFilterComposer extends Composer<_$MemoryDatabase, OutboxJobs> {
   $OutboxJobsFilterComposer({
     required super.$db,
@@ -8718,6 +9114,31 @@ class $OutboxJobsFilterComposer extends Composer<_$MemoryDatabase, OutboxJobs> {
     column: $table.attempts,
     builder: (column) => ColumnFilters(column),
   );
+
+  Expression<bool> synthesisStateRefs(
+    Expression<bool> Function($SynthesisStateFilterComposer f) f,
+  ) {
+    final $SynthesisStateFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.synthesisState,
+      getReferencedColumn: (t) => t.jobId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SynthesisStateFilterComposer(
+            $db: $db,
+            $table: $db.synthesisState,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $OutboxJobsOrderingComposer
@@ -8818,6 +9239,31 @@ class $OutboxJobsAnnotationComposer
 
   GeneratedColumn<int> get attempts =>
       $composableBuilder(column: $table.attempts, builder: (column) => column);
+
+  Expression<T> synthesisStateRefs<T extends Object>(
+    Expression<T> Function($SynthesisStateAnnotationComposer a) f,
+  ) {
+    final $SynthesisStateAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.synthesisState,
+      getReferencedColumn: (t) => t.jobId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SynthesisStateAnnotationComposer(
+            $db: $db,
+            $table: $db.synthesisState,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $OutboxJobsTableManager
@@ -8831,9 +9277,9 @@ class $OutboxJobsTableManager
           $OutboxJobsAnnotationComposer,
           $OutboxJobsCreateCompanionBuilder,
           $OutboxJobsUpdateCompanionBuilder,
-          (OutboxJob, BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>),
+          (OutboxJob, $OutboxJobsReferences),
           OutboxJob,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool synthesisStateRefs})
         > {
   $OutboxJobsTableManager(_$MemoryDatabase db, OutboxJobs table)
     : super(
@@ -8898,15 +9344,42 @@ class $OutboxJobsTableManager
               .map(
                 (e) => (
                   e.readTable<OutboxJobs, OutboxJob>(table),
-                  BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>(
-                    db,
-                    table,
-                    e,
-                  ),
+                  $OutboxJobsReferences(db, table, e),
                 ),
               )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({synthesisStateRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (synthesisStateRefs) db.synthesisState,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (synthesisStateRefs)
+                    await $_getPrefetchedDataByColumns<
+                      OutboxJob,
+                      OutboxJobs,
+                      SynthesisStateData,
+                      SynthesisState
+                    >(
+                      currentTable: table,
+                      referencedTable: $OutboxJobsReferences
+                          ._synthesisStateRefsTable(db),
+                      managerFromTypedResult: (p0) => $OutboxJobsReferences(
+                        db,
+                        table,
+                        p0,
+                      ).synthesisStateRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'job_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
         ),
       );
 }
@@ -8921,9 +9394,9 @@ typedef $OutboxJobsProcessedTableManager =
       $OutboxJobsAnnotationComposer,
       $OutboxJobsCreateCompanionBuilder,
       $OutboxJobsUpdateCompanionBuilder,
-      (OutboxJob, BaseReferences<_$MemoryDatabase, OutboxJobs, OutboxJob>),
+      (OutboxJob, $OutboxJobsReferences),
       OutboxJob,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool synthesisStateRefs})
     >;
 typedef $LifecycleEventsCreateCompanionBuilder =
     LifecycleEventsCompanion Function({
@@ -11500,6 +11973,324 @@ typedef $EmbeddingChunksProcessedTableManager =
       EmbeddingChunk,
       PrefetchHooks Function()
     >;
+typedef $SynthesisStateCreateCompanionBuilder =
+    SynthesisStateCompanion Function({
+      required String jobId,
+      required String outcome,
+      Value<String?> reason,
+      Value<String?> manifest,
+      Value<String?> receipt,
+      Value<int> rowid,
+    });
+typedef $SynthesisStateUpdateCompanionBuilder =
+    SynthesisStateCompanion Function({
+      Value<String> jobId,
+      Value<String> outcome,
+      Value<String?> reason,
+      Value<String?> manifest,
+      Value<String?> receipt,
+      Value<int> rowid,
+    });
+
+final class $SynthesisStateReferences
+    extends
+        BaseReferences<_$MemoryDatabase, SynthesisState, SynthesisStateData> {
+  $SynthesisStateReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static OutboxJobs _jobIdTable(_$MemoryDatabase db) =>
+      db.outboxJobs.createAlias('synthesis_state__job_id__outbox_jobs__id');
+
+  $OutboxJobsProcessedTableManager get jobId {
+    final $_column = $_itemColumn<String>('job_id')!;
+
+    final manager = $OutboxJobsTableManager(
+      $_db,
+      $_db.outboxJobs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_jobIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $SynthesisStateFilterComposer
+    extends Composer<_$MemoryDatabase, SynthesisState> {
+  $SynthesisStateFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get outcome => $composableBuilder(
+    column: $table.outcome,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get manifest => $composableBuilder(
+    column: $table.manifest,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receipt => $composableBuilder(
+    column: $table.receipt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $OutboxJobsFilterComposer get jobId {
+    final $OutboxJobsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsFilterComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisStateOrderingComposer
+    extends Composer<_$MemoryDatabase, SynthesisState> {
+  $SynthesisStateOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get outcome => $composableBuilder(
+    column: $table.outcome,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get manifest => $composableBuilder(
+    column: $table.manifest,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receipt => $composableBuilder(
+    column: $table.receipt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $OutboxJobsOrderingComposer get jobId {
+    final $OutboxJobsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsOrderingComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisStateAnnotationComposer
+    extends Composer<_$MemoryDatabase, SynthesisState> {
+  $SynthesisStateAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get outcome =>
+      $composableBuilder(column: $table.outcome, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<String> get manifest =>
+      $composableBuilder(column: $table.manifest, builder: (column) => column);
+
+  GeneratedColumn<String> get receipt =>
+      $composableBuilder(column: $table.receipt, builder: (column) => column);
+
+  $OutboxJobsAnnotationComposer get jobId {
+    final $OutboxJobsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsAnnotationComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisStateTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SynthesisState,
+          SynthesisStateData,
+          $SynthesisStateFilterComposer,
+          $SynthesisStateOrderingComposer,
+          $SynthesisStateAnnotationComposer,
+          $SynthesisStateCreateCompanionBuilder,
+          $SynthesisStateUpdateCompanionBuilder,
+          (SynthesisStateData, $SynthesisStateReferences),
+          SynthesisStateData,
+          PrefetchHooks Function({bool jobId})
+        > {
+  $SynthesisStateTableManager(_$MemoryDatabase db, SynthesisState table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SynthesisStateFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SynthesisStateOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SynthesisStateAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> jobId = const Value.absent(),
+                Value<String> outcome = const Value.absent(),
+                Value<String?> reason = const Value.absent(),
+                Value<String?> manifest = const Value.absent(),
+                Value<String?> receipt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisStateCompanion(
+                jobId: jobId,
+                outcome: outcome,
+                reason: reason,
+                manifest: manifest,
+                receipt: receipt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String jobId,
+                required String outcome,
+                Value<String?> reason = const Value.absent(),
+                Value<String?> manifest = const Value.absent(),
+                Value<String?> receipt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisStateCompanion.insert(
+                jobId: jobId,
+                outcome: outcome,
+                reason: reason,
+                manifest: manifest,
+                receipt: receipt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SynthesisState, SynthesisStateData>(table),
+                  $SynthesisStateReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({jobId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (jobId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.jobId,
+                                referencedTable: $SynthesisStateReferences
+                                    ._jobIdTable(db),
+                                referencedColumn: $SynthesisStateReferences
+                                    ._jobIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $SynthesisStateProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SynthesisState,
+      SynthesisStateData,
+      $SynthesisStateFilterComposer,
+      $SynthesisStateOrderingComposer,
+      $SynthesisStateAnnotationComposer,
+      $SynthesisStateCreateCompanionBuilder,
+      $SynthesisStateUpdateCompanionBuilder,
+      (SynthesisStateData, $SynthesisStateReferences),
+      SynthesisStateData,
+      PrefetchHooks Function({bool jobId})
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -11536,4 +12327,6 @@ class $MemoryDatabaseManager {
       $EmbeddingManifestsTableManager(_db, _db.embeddingManifests);
   $EmbeddingChunksTableManager get embeddingChunks =>
       $EmbeddingChunksTableManager(_db, _db.embeddingChunks);
+  $SynthesisStateTableManager get synthesisState =>
+      $SynthesisStateTableManager(_db, _db.synthesisState);
 }

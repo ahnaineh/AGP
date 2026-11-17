@@ -84,3 +84,7 @@ dart run example/hybrid_retrieval_demo.dart --output ../../eval/runs/hybrid-UNIQ
 ```
 
 See the [index contract](../../docs/platform/embedding-index.md#implemented-checkpoint) and [demo/results](../../docs/demos/hybrid-retrieval.md). The example dictionary is synthetic and untrained. No actual embedding model/runtime, download, cloud call, FTS5/ANN optimization, semantic grading or production scheduler is included.
+
+## Bounded synthesis execution
+
+`SynthesisWorker(store, executor).runOne()` processes at most one supported source-trigger job with a fresh lease-bound run and an exact short-meeting manifest. Publication, coverage and job completion are atomic; no-change deliveries do not churn revisions. Oversized/unfinished scopes and unavailable accounts remain explicitly blocked. See the [contract](../../docs/subsystems/memory/bounded-synthesis-worker.md) and [scripted demo](../../docs/demos/bounded-synthesis.md). This proves execution safety only; synthesis quality and model integration remain ungraded.

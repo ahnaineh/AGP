@@ -11,6 +11,7 @@ import 'models.dart';
 
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
+part 'synthesis_storage.dart';
 
 /// Transactional application service shared by desktop hosts and replay tools.
 /// Own one instance per database in a host; never expose it as a model SQL tool.
@@ -39,7 +40,9 @@ class MemoryStore {
     Future<T> Function() read, {
     int? expectedSequence,
     int? expectedPolicy,
+    JobLease? lease,
   }) => _db.transaction(() async {
+    if (lease != null) await _checkLease(lease);
     final meta = await _meta();
     final seq = meta.read<int>('sequence');
     final policy = meta.read<int>('policy_version');
@@ -425,11 +428,14 @@ ORDER BY v.page_id LIMIT ?
   Future<CommitReceipt> commit(
     ChangeSet change, {
     bool rebuildUnavailable = false,
+    MeetingManifest? synthesisManifest,
+    void Function()? beforePublish,
   }) => _write(() async {
     final request = {
       'kind': 'commit',
       'change': change.toJson(),
       'rebuild_unavailable': rebuildUnavailable,
+      if (synthesisManifest != null) 'manifest': synthesisManifest.toJson(),
     };
     final replay = await _replay(change.operationId, request);
     if (replay != null) return replay;
@@ -467,6 +473,11 @@ ORDER BY v.page_id LIMIT ?
         default:
           _fail('lease_conflict', 'This job kind cannot commit notebook pages');
       }
+    }
+    if (synthesisManifest != null) {
+      await _validateManifest(change, synthesisManifest);
+    } else if (change.pages.isEmpty) {
+      _fail('invalid_request', 'No-change requires synthesis coverage');
     }
     await _validateSources(change.sourceReads);
     final heads = await _rows('SELECT * FROM page_heads');
@@ -646,7 +657,34 @@ ORDER BY v.page_id LIMIT ?
     }
     // Validation may take time. Fence expiration again before publishing writes.
     if (change.lease != null) await _checkLease(change.lease!);
-    final seq = await _advance();
+    final synthesisDeadline = synthesisManifest == null
+        ? null
+        : (await _rows('SELECT lease_until FROM outbox_jobs WHERE id=?', [
+            change.lease!.id,
+          ])).single.read<int>('lease_until');
+    beforePublish?.call();
+    var dependenciesChanged = false;
+    if (change.pages.isEmpty && synthesisManifest != null) {
+      final account = 'meeting-account:${synthesisManifest.meetingId}';
+      final revision = change.expectedPageRevisions[account]!;
+      for (final dependency in inherited) {
+        if ((await _rows(
+          'SELECT 1 FROM source_dependencies WHERE page_id=? AND page_revision=? AND source_id=? AND source_revision=?',
+          [account, revision, dependency.$1, dependency.$2],
+        )).isEmpty) {
+          await _sql('INSERT INTO source_dependencies VALUES (?,?,?,?)', [
+            account,
+            revision,
+            dependency.$1,
+            dependency.$2,
+          ]);
+          dependenciesChanged = true;
+        }
+      }
+    }
+    final seq = change.pages.isEmpty && !dependenciesChanged
+        ? await sequence
+        : await _advance();
     final changed = <String, int>{};
     final jobs = <String>[];
     for (final page in change.pages) {
@@ -681,6 +719,7 @@ ORDER BY v.page_id LIMIT ?
       jobs.add(await _enqueue('reindex_page', page.id, revision, seq));
     }
     if (change.lease != null) {
+      if (synthesisManifest != null) await _checkLease(change.lease!);
       // A page update may supersede its own repair job. Complete the validated
       // delivery here, atomically with its result, without re-dispatching it.
       await _sql(
@@ -688,7 +727,7 @@ ORDER BY v.page_id LIMIT ?
         [change.lease!.id],
       );
     }
-    return _receipt(
+    final receipt = await _receipt(
       CommitReceipt(
         operationId: change.operationId,
         sequence: seq,
@@ -698,6 +737,20 @@ ORDER BY v.page_id LIMIT ?
       ),
       request,
     );
+    if (synthesisManifest != null) {
+      await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
+        change.lease!.id,
+        'completed',
+        null,
+        _encode(synthesisManifest.toJson()),
+        _encode(receipt.toJson()),
+      ]);
+      beforePublish?.call();
+      if (synthesisDeadline! <= _clock().toUtc().microsecondsSinceEpoch) {
+        _fail('lease_conflict', 'Synthesis lease expired during publication');
+      }
+    }
+    return receipt;
   });
 
   Future<CommitReceipt> excludeSource(
@@ -848,14 +901,22 @@ ORDER BY v.page_id LIMIT ?
 
   Future<JobLease?> claimJob({
     Duration leaseDuration = const Duration(minutes: 1),
+    Set<String>? supportedKinds,
   }) => _write(() async {
     if (leaseDuration.inMicroseconds <= 0) {
       _fail('invalid_request', 'Lease duration must be positive');
     }
+    if (supportedKinds != null && supportedKinds.isEmpty) return null;
     final now = _clock().toUtc();
+    final kinds = supportedKinds == null
+        ? null
+        : (supportedKinds.toList()..sort());
     final rows = await _rows(
-      'SELECT * FROM outbox_jobs WHERE status=\'pending\' OR (status=\'leased\' AND lease_until<=?) ORDER BY commit_sequence,id LIMIT 1',
-      [now.microsecondsSinceEpoch],
+      "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=?)) OR (status='leased' AND lease_until<=?)) "
+      "AND NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked') "
+      "${kinds == null ? '' : 'AND kind IN (${List.filled(kinds.length, '?').join(',')}) '}"
+      'ORDER BY commit_sequence,id LIMIT 1',
+      [now.microsecondsSinceEpoch, now.microsecondsSinceEpoch, ...?kinds],
     );
     if (rows.isEmpty) return null;
     final row = rows.single;
