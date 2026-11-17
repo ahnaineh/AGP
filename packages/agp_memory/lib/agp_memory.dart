@@ -8,3 +8,5 @@ export 'src/memory_run.dart';
 export 'src/evaluation.dart';
 
 export 'src/embedding_encoder.dart';
+
+export 'src/synthesis_worker.dart';

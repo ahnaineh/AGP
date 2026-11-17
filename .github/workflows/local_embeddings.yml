@@ -1,0 +1,23 @@
+name: Local embedding core
+on:
+  push:
+    paths: ['packages/agp_local_embeddings/**', '.github/workflows/local_embeddings.yml']
+  pull_request:
+    paths: ['packages/agp_local_embeddings/**', '.github/workflows/local_embeddings.yml']
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: packages/agp_local_embeddings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart test --reporter expanded

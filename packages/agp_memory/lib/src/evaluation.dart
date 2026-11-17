@@ -28,10 +28,18 @@ class ReplayFixture {
 
   factory ReplayFixture.parse(String input) {
     final data = _object(jsonDecode(input));
-    if (data['fixture_version'] != '0.1') {
+    if (!['0.1', '0.2'].contains(data['fixture_version'])) {
       throw FormatException('Unsupported fixture version');
     }
     _string(data['id']);
+    if (data['fixture_version'] == '0.2') {
+      _string(data['history_id']);
+      if (data['split'] != 'development') {
+        throw FormatException(
+          'This milestone supports development histories only',
+        );
+      }
+    }
     final meetings = <String>{};
     for (final raw in data['meetings'] as List) {
       final meeting = Meeting.fromJson(_object(raw));
@@ -156,7 +164,10 @@ class ReplayFixture {
       final frontier = checkpoints[_string(question['checkpoint'])];
       if (frontier == null) throw FormatException('Unknown checkpoint');
       final scope = _object(question['scope']);
-      if (scope.keys.any((key) => key != 'meeting_ids')) {
+      if (scope.keys.any(
+        (key) =>
+            !{'meeting_ids', 'recorded_from', 'recorded_before'}.contains(key),
+      )) {
         throw FormatException('Unsupported replay scope');
       }
       for (final id in scope['meeting_ids'] as List? ?? []) {
@@ -164,7 +175,26 @@ class ReplayFixture {
           throw FormatException('Unknown scope meeting');
         }
       }
+      _validateScope(scope);
       final gold = _object(question['gold']);
+      final answerability = gold['answerability'];
+      if (data['fixture_version'] == '0.2' || answerability != null) {
+        if (!{
+          'answerable',
+          'unanswerable',
+          'uncertain',
+        }.contains(answerability)) {
+          throw FormatException('Explicit answerability required');
+        }
+        if (answerability != 'answerable') _string(gold['negative_reason']);
+        for (final value in gold['required_qualifications'] as List) {
+          _string(value);
+        }
+        final groups = gold['acceptable_evidence_groups'] as List;
+        if ((answerability == 'answerable') != groups.isNotEmpty) {
+          throw FormatException('Answerability and sufficient sets disagree');
+        }
+      }
       for (final key in ['required_propositions', 'forbidden_claims']) {
         for (final value in gold[key] as List) {
           _string(value);
@@ -179,6 +209,13 @@ class ReplayFixture {
           final ref = SourceRef.fromJson(_object(rawRef));
           if (!members.add((ref.sourceId, ref.revision))) {
             throw FormatException('Duplicate gold evidence member');
+          }
+          final source = sources.values.firstWhere(
+            (s) => s.sourceId == ref.sourceId && s.revision == ref.revision,
+            orElse: () => throw FormatException('Unknown gold source'),
+          );
+          if (ref.historical || !_inScope(source, scope)) {
+            throw FormatException('Gold evidence outside scope');
           }
           if (!frontier.contains('${ref.sourceId}:${ref.revision}')) {
             throw FormatException('Gold evidence unavailable at checkpoint');
@@ -195,8 +232,15 @@ class ReplayFixture {
 }
 
 class ReplayAnswer {
-  ReplayAnswer({this.text, List<SourceRef> citations = const []})
-    : citations = List.unmodifiable(citations);
+  ReplayAnswer({
+    this.text,
+    List<SourceRef> citations = const [],
+    List<SourceRef> retrieved = const [],
+  }) : citations = List.unmodifiable(citations),
+       retrieved = List.unmodifiable(retrieved);
+
+  /// Ranked retrieval results, independent of claims cited by an answer.
+  final List<SourceRef> retrieved;
   final String? text;
   final List<SourceRef> citations;
 }
@@ -209,13 +253,25 @@ typedef ReplayAdapter =
     );
 
 class ReplayResult {
-  ReplayResult(this.json);
-  final Map<String, dynamic> json;
+  ReplayResult(Map<String, dynamic> json) : _encoded = jsonEncode(json);
+  final String _encoded;
+  Map<String, dynamic> get json => _object(jsonDecode(_encoded));
   Map<String, dynamic> toJson() => json;
   String encode() => const JsonEncoder.withIndent('  ').convert(json);
   Future<void> export(File file) async {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    // The CLI reserves an empty destination exclusively before starting replay.
+    // An empty reservation is not a report; complete/nonempty artifacts and
+    // symlinks must never be overwritten.
+    if (type != FileSystemEntityType.notFound &&
+        (type != FileSystemEntityType.file || await file.length() != 0)) {
+      throw StateError('Raw report already exists');
+    }
     await file.parent.create(recursive: true);
-    await file.writeAsString(encode());
+    if (type == FileSystemEntityType.notFound) {
+      await file.create(exclusive: true);
+    }
+    await file.writeAsString(encode(), flush: true);
   }
 }
 
@@ -238,7 +294,12 @@ class ReplayRunner {
     String engineRevision = 'unknown',
   }) async {
     if (config.keys.any(
-      (key) => !{'max_calls', 'query_timeout_ms'}.contains(key),
+      (key) => !{
+        'max_calls',
+        'query_timeout_ms',
+        'retrieval_cutoffs',
+        'minimum_sufficient_rate',
+      }.contains(key),
     )) {
       throw ArgumentError('Unknown replay configuration key');
     }
@@ -250,7 +311,24 @@ class ReplayRunner {
     if (maxCalls is! int || maxCalls < 1) {
       throw ArgumentError('max_calls must be positive');
     }
+    final cutoffs = (config['retrieval_cutoffs'] as List? ?? [1, 5, 20])
+        .cast<int>()
+        .toList(growable: false);
+    if (cutoffs.isEmpty ||
+        cutoffs.any((k) => k < 1) ||
+        cutoffs.toSet().length != cutoffs.length) {
+      throw ArgumentError('Cutoffs must be distinct positive integers');
+    }
+    final minimumRate = config['minimum_sufficient_rate'] ?? 1.0;
+    if (minimumRate is! num ||
+        !minimumRate.isFinite ||
+        minimumRate < 0 ||
+        minimumRate > 1) {
+      throw ArgumentError('Invalid minimum sufficient rate');
+    }
     final resolvedConfig = {
+      'retrieval_cutoffs': cutoffs,
+      'minimum_sufficient_rate': minimumRate,
       'max_calls': maxCalls,
       'query_timeout_ms': timeoutMs,
     };
@@ -270,7 +348,7 @@ class ReplayRunner {
         for (final raw in data['sources'] as List)
           _object(raw)['event_id']: SourceInput.fromJson(_object(raw)),
       };
-      final sourceMeetings = <String, String?>{};
+      final currentSources = <String, SourceInput>{};
       final meetings = {
         for (final raw in data['meetings'] as List)
           _object(raw)['id']: Meeting.fromJson(_object(raw)),
@@ -291,7 +369,7 @@ class ReplayRunner {
               }
               receipt['commit'] = (await store.ingest(source)).toJson();
               heads[source.sourceId] = source.revision;
-              sourceMeetings[source.sourceId] = source.meetingId;
+              currentSources[source.sourceId] = source;
             case 'delete':
             case 'exclude':
               final id = step['source_id'] as String;
@@ -309,7 +387,7 @@ class ReplayRunner {
                             ))
                       .toJson();
               heads.remove(id);
-              sourceMeetings.remove(id);
+              currentSources.remove(id);
             case 'advance_clock':
               clock = parseTimestamp(step['to']);
             case 'background':
@@ -341,7 +419,11 @@ class ReplayRunner {
                 final result = <String, dynamic>{
                   'id': question['id'],
                   'checkpoint': step['id'],
+                  'query_class': question['query_class'] ?? 'unspecified',
                   'semantic_status': 'ungraded',
+                  'answerability':
+                      _object(question['gold'])['answerability'] ??
+                      'unspecified_legacy',
                   'clock': clock.toIso8601String(),
                 };
                 final queryTimer = Stopwatch()..start();
@@ -364,14 +446,13 @@ class ReplayRunner {
                       '${r.sourceId}:${r.revision}:${r.historical}': r,
                   }.values.toList();
                   final completedRun = gateway;
-                  final scopedMeetings =
-                      _object(question['scope'])['meeting_ids'] as List?;
+                  final scope = _object(question['scope']);
                   bool validCitation(SourceRef r) =>
                       heads[r.sourceId] == r.revision &&
                       !r.historical &&
                       completedRun.hasReadSource(r) &&
-                      (scopedMeetings == null ||
-                          scopedMeetings.contains(sourceMeetings[r.sourceId]));
+                      currentSources[r.sourceId] != null &&
+                      _inScope(currentSources[r.sourceId]!, scope);
                   final valid = refs.where(validCitation).length;
                   final keys = {
                     for (final r in refs)
@@ -400,7 +481,36 @@ class ReplayRunner {
                             .length /
                         members.length;
                   }).toList();
+                  // Preserve original ranks, including invalid and duplicate slots:
+                  // filtering first would promote later evidence into earlier cutoffs.
+                  final retrieved = answer.retrieved;
+                  final at = <String, dynamic>{};
+                  for (final k in cutoffs) {
+                    final keysAtK = {
+                      for (final r in retrieved.take(k))
+                        if (validCitation(r)) '${r.sourceId}:${r.revision}',
+                    };
+                    at['$k'] = groups.isEmpty
+                        ? null
+                        : groups.any(
+                            (group) => (group as List).every((raw) {
+                              final r = SourceRef.fromJson(_object(raw));
+                              return keysAtK.contains(
+                                '${r.sourceId}:${r.revision}',
+                              );
+                            }),
+                          );
+                  }
                   result.addAll({
+                    'retrieved': [
+                      for (var i = 0; i < retrieved.length; i++)
+                        {
+                          'rank': i + 1,
+                          'ref': retrieved[i].toJson(),
+                          'valid': validCitation(retrieved[i]),
+                        },
+                    ],
+                    'sufficient_evidence_at': at,
                     'status': 'completed',
                     'citations': refs.map((r) => r.toJson()).toList(),
                     'citation_count': refs.length,
@@ -475,9 +585,77 @@ class ReplayRunner {
           });
         }
       }
+      final total = (data['questions'] as List).length;
+      final acceptanceAt = <String, dynamic>{};
+      for (final k in cutoffs) {
+        final successes = questions
+            .where(
+              (q) =>
+                  q['status'] == 'completed' &&
+                  (q['sufficient_evidence_at'] as Map?)?['$k'] == true,
+            )
+            .length;
+        acceptanceAt['$k'] = {
+          'sufficient_count': successes,
+          'question_denominator': total,
+          'rate_all_questions': total == 0 ? null : successes / total,
+        };
+      }
+      final unresolved = (data['questions'] as List)
+          .where(
+            (raw) =>
+                _object(_object(raw)['gold'])['answerability'] != 'answerable',
+          )
+          .length;
+      final invalidEvidence = questions.any(
+        (q) =>
+            (q['citation_count'] ?? 0) != (q['valid_citation_count'] ?? 0) ||
+            ((q['retrieved'] as List?) ?? []).any((r) => r['valid'] != true),
+      );
+      final executionPass =
+          failures.isEmpty && receipts.every((r) => r['status'] == 'completed');
+      // Unknown negative/legacy grades can at most contribute one success each.
+      // Even that upper bound cannot rescue a known retrieval failure.
+      final thresholdImpossible =
+          total > 0 &&
+          acceptanceAt.entries.any((entry) {
+            final remaining = questions
+                .where(
+                  (q) =>
+                      q['answerability'] != 'answerable' &&
+                      (q['sufficient_evidence_at'] as Map?)?[entry.key] != true,
+                )
+                .length;
+            return ((entry.value['sufficient_count'] as int) + remaining) /
+                    total <
+                minimumRate;
+          });
+      final retrievalFailed =
+          !executionPass || invalidEvidence || thresholdImpossible;
+      final retrievalStatus = retrievalFailed
+          ? 'failed'
+          : unresolved > 0 || total == 0
+          ? 'pending_answerability_grading'
+          : 'passed';
       return ReplayResult({
+        'report_version': '0.2',
+        'acceptance': {
+          'policy_version': 'evidence-acceptance-v2',
+          'execution': executionPass ? 'passed' : 'failed',
+          'evidence_validity': invalidEvidence ? 'failed' : 'passed',
+          'retrieval_at': acceptanceAt,
+          'retrieval': retrievalStatus,
+          'semantic': 'ungraded',
+          'overall': retrievalFailed ? 'failed' : 'pending_semantic_grading',
+          'question_denominator': total,
+          'unresolved_answerability_questions': unresolved,
+          'required_qualifier':
+              'Execution and evidence metrics do not establish answer correctness, abstention, conditions, or chronology.',
+        },
         'manifest': {
           'fixture_id': data['id'],
+          'history_id': data['history_id'] ?? data['id'],
+          'split': data['split'] ?? 'legacy_development',
           'fixture_hash': fixture.hash,
           'adapter_version': adapterId,
           'config': resolvedConfig,
@@ -485,7 +663,7 @@ class ReplayRunner {
               .convert(utf8.encode(jsonEncode(resolvedConfig)))
               .toString(),
           'engine_revision': engineRevision,
-          'scorer_version': 'deterministic-evidence-v1',
+          'scorer_version': 'deterministic-evidence-v2',
           'runtime': Platform.version,
           'operating_system': Platform.operatingSystem,
           'started_at': started.toIso8601String(),
@@ -522,7 +700,9 @@ Future<ReplayAnswer> lexicalReplayAdapter(
   Map<String, dynamic> scope,
   MemoryRun context,
 ) async {
-  if (scope.keys.any((key) => key != 'meeting_ids')) {
+  if (scope.keys.any(
+    (key) => !{'meeting_ids', 'recorded_from', 'recorded_before'}.contains(key),
+  )) {
     throw UnsupportedError('Unsupported lexical baseline scope');
   }
   final meetings = (scope['meeting_ids'] as List?)?.cast<String>().toSet();
@@ -564,7 +744,8 @@ Future<ReplayAnswer> lexicalReplayAdapter(
   final sources = <String, SourceSnapshot>{};
   for (final term in terms.take(20)) {
     for (final source in await context.findSources(term, limit: 100)) {
-      if (meetings == null || meetings.contains(source.input.meetingId)) {
+      if ((meetings == null || meetings.contains(source.input.meetingId)) &&
+          _inScope(source.input, scope)) {
         sources[source.input.sourceId] = source;
       }
     }
@@ -577,7 +758,7 @@ Future<ReplayAnswer> lexicalReplayAdapter(
       return order != 0 ? order : a.input.sourceId.compareTo(b.input.sourceId);
     });
   return ReplayAnswer(
-    citations: ranked
+    retrieved: ranked
         .take(20)
         .map(
           (s) =>
@@ -594,7 +775,9 @@ ReplayAdapter retrievalReplayAdapter({
   EmbeddingEncoder? encoder,
   int limit = 20,
 }) => (query, scope, context) async {
-  if (scope.keys.any((key) => key != 'meeting_ids')) {
+  if (scope.keys.any(
+    (key) => !{'meeting_ids', 'recorded_from', 'recorded_before'}.contains(key),
+  )) {
     throw UnsupportedError('Unsupported retrieval scope');
   }
   await context.checkpoint();
@@ -606,9 +789,15 @@ ReplayAdapter retrievalReplayAdapter({
         : await encoder?.encodeQuery(query),
     meetingIds: (scope['meeting_ids'] as List?)?.cast<String>().toSet(),
     limit: limit,
+    recordedFrom: scope['recorded_from'] == null
+        ? null
+        : parseTimestamp(scope['recorded_from']),
+    recordedBefore: scope['recorded_before'] == null
+        ? null
+        : parseTimestamp(scope['recorded_before']),
   );
   return ReplayAnswer(
-    citations: [
+    retrieved: [
       for (final hit in result.hits)
         SourceRef(
           sourceId: hit.source.input.sourceId,
@@ -617,3 +806,28 @@ ReplayAdapter retrievalReplayAdapter({
     ],
   );
 };
+
+void _validateScope(Map<String, dynamic> scope) {
+  final from = scope['recorded_from'] == null
+      ? null
+      : parseTimestamp(scope['recorded_from']);
+  final before = scope['recorded_before'] == null
+      ? null
+      : parseTimestamp(scope['recorded_before']);
+  if (from != null && before != null && !from.isBefore(before)) {
+    throw FormatException('Empty or reversed recorded-time scope');
+  }
+}
+
+bool _inScope(SourceInput source, Map<String, dynamic> scope) {
+  final meetings = scope['meeting_ids'] as List?;
+  final from = scope['recorded_from'] == null
+      ? null
+      : parseTimestamp(scope['recorded_from']);
+  final before = scope['recorded_before'] == null
+      ? null
+      : parseTimestamp(scope['recorded_before']);
+  return (meetings == null || meetings.contains(source.meetingId)) &&
+      (from == null || !source.recordedAt.isBefore(from)) &&
+      (before == null || source.recordedAt.isBefore(before));
+}

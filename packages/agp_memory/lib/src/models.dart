@@ -554,7 +554,9 @@ class ChangeSet {
         _positive(revision, 'pinnedRevision');
       }
     }
-    if (pages.isEmpty) throw ArgumentError('ChangeSet requires pages');
+    if (pages.isEmpty && lease == null) {
+      throw ArgumentError('ChangeSet requires pages or a synthesis lease');
+    }
     for (final entry in expectedPageRevisions.entries) {
       _id(entry.key, 'pageId');
       if (entry.value < 0) {

@@ -121,3 +121,12 @@ CREATE TABLE embedding_chunks (
   PRIMARY KEY(generation_id,source_id,ordinal),
   FOREIGN KEY(generation_id,source_id) REFERENCES embedding_manifests(generation_id,source_id) ON DELETE CASCADE
 );
+
+-- Execution/coverage metadata is deliberately outside the semantic sequence.
+CREATE TABLE synthesis_state (
+  job_id TEXT NOT NULL PRIMARY KEY REFERENCES outbox_jobs(id),
+  outcome TEXT NOT NULL,
+  reason TEXT,
+  manifest TEXT,
+  receipt TEXT
+);

@@ -1,0 +1,218 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'memory_run.dart';
+import 'memory_store.dart';
+import 'models.dart';
+
+/// Only proposal data is exposed. No lease, run, operation ID, coverage
+/// selection, SQL, or separate writer is supplied to an executor.
+class SynthesisInput {
+  SynthesisInput(this.manifest, this.currentPage);
+  final MeetingManifest manifest;
+  final PageDraft? currentPage;
+  Map<String, dynamic> toJson() => {
+    'manifest': manifest.toJson(),
+    'sources': [for (final s in manifest.sources) s.input.toJson()],
+    'current_page': currentPage?.toJson(),
+  };
+}
+
+typedef SynthesisExecutor = Future<PageDraft> Function(SynthesisInput input);
+
+class SynthesisCancellation {
+  final _signal = Completer<void>();
+  bool get isCancelled => _signal.isCompleted;
+  void cancel() {
+    if (!isCancelled) _signal.complete();
+  }
+}
+
+class SynthesisOutcome {
+  SynthesisOutcome(this.status, {this.jobId, this.receipt, this.reason});
+  final String status;
+  final String? jobId;
+  final CommitReceipt? receipt;
+  final String? reason;
+}
+
+/// One short meeting account with an injected executor. Scripted execution
+/// establishes storage/dispatch safety, not semantic quality.
+class SynthesisWorker {
+  SynthesisWorker(
+    this.store,
+    this.execute, {
+    this.maxSources = 100,
+    this.maxInputBytes = 64000,
+    this.maxOutputBytes = 32000,
+    this.maxAttempts = 3,
+    this.executionTimeout = const Duration(seconds: 15),
+    this.leaseDuration = const Duration(minutes: 1),
+    this.retryDelay = const Duration(seconds: 30),
+    this.afterCommit,
+  }) {
+    if (maxSources < 1 ||
+        maxInputBytes < 1 ||
+        maxOutputBytes < 1 ||
+        maxAttempts < 1 ||
+        executionTimeout.inMicroseconds <= 0 ||
+        leaseDuration <= executionTimeout ||
+        retryDelay.isNegative) {
+      throw ArgumentError(
+        'Positive budgets and lease > execution timeout required',
+      );
+    }
+  }
+  final MemoryStore store;
+  final SynthesisExecutor execute;
+  final int maxSources, maxInputBytes, maxOutputBytes, maxAttempts;
+  final Duration executionTimeout, leaseDuration, retryDelay;
+
+  /// Publication already committed. Failure here preserves its durable receipt.
+  final Future<void> Function(CommitReceipt receipt)? afterCommit;
+  static String accountId(String meetingId) => 'meeting-account:$meetingId';
+
+  Future<SynthesisOutcome?> recover(String jobId) async {
+    final state = await store.inspectSynthesis(jobId);
+    final json = state?['receipt'];
+    if (json == null) return null;
+    return SynthesisOutcome(
+      'committed',
+      jobId: jobId,
+      receipt: CommitReceipt.fromJson(json as Map<String, dynamic>),
+      reason: 'recovered_receipt',
+    );
+  }
+
+  Future<SynthesisOutcome> runOne({SynthesisCancellation? cancellation}) async {
+    void checkCancellation() {
+      if (cancellation?.isCancelled ?? false) {
+        throw MemoryException(
+          code: 'cancelled',
+          message: 'Synthesis cancelled',
+        );
+      }
+    }
+
+    if (cancellation?.isCancelled ?? false) {
+      return SynthesisOutcome('cancelled');
+    }
+    final lease = await store.claimJob(
+      supportedKinds: {'synthesize_source'},
+      leaseDuration: leaseDuration,
+    );
+    if (lease == null) return SynthesisOutcome('idle');
+    MemoryRun? run;
+    try {
+      if (await store.jobAttempts(lease) > maxAttempts) {
+        await store.deferJob(
+          lease,
+          reason: 'attempts_exhausted',
+          blocked: true,
+        );
+        return SynthesisOutcome(
+          'blocked',
+          jobId: lease.id,
+          reason: 'attempts_exhausted',
+        );
+      }
+      run = await MemoryRun.start(
+        store,
+        runId: 'synthesis:${lease.id}:${lease.token}',
+        lease: lease,
+        maxCalls: 12,
+      );
+      final manifest = await run.readMeetingManifest(
+        maxSources: maxSources,
+        maxBytes: maxInputBytes,
+      );
+      final id = accountId(manifest.meetingId);
+      final current = await run.readPage(id);
+      if (current != null && current.page == null) {
+        throw MemoryException(
+          code: 'unavailable_account',
+          message: 'Account repair requires a separate supported workflow',
+        );
+      }
+      final input = SynthesisInput(manifest, current?.page);
+      if (utf8.encode(jsonEncode(input.toJson())).length > maxInputBytes) {
+        throw MemoryException(
+          code: 'oversized_scope',
+          message: 'Context exceeds budget',
+        );
+      }
+      await store.renewJob(lease, leaseDuration);
+      await run.checkpoint();
+      checkCancellation();
+      final proposed = await Future.any([
+        execute(input),
+        if (cancellation != null)
+          cancellation._signal.future.then<PageDraft>((_) {
+            run!.cancel();
+            throw MemoryException(
+              code: 'cancelled',
+              message: 'Synthesis cancelled',
+            );
+          }),
+      ]).timeout(executionTimeout);
+      await run.checkpoint();
+      if (proposed.id != id ||
+          proposed.parentId != null ||
+          proposed.links.isNotEmpty ||
+          utf8.encode(jsonEncode(proposed.toJson())).length > maxOutputBytes) {
+        throw MemoryException(
+          code: 'invalid_proposal',
+          message: 'Invalid meeting account',
+        );
+      }
+      Map<String, dynamic> content(PageDraft page) =>
+          page.toJson()..remove('reason');
+      final unchanged =
+          current?.page != null &&
+          current!.health == EvidenceHealth.supported &&
+          jsonEncode(content(current.page!)) == jsonEncode(content(proposed));
+      await store.renewJob(lease, leaseDuration);
+      checkCancellation();
+      final receipt = await run.commit(
+        operationId: 'synthesis:${lease.id}',
+        pages: unchanged ? [] : [proposed],
+      );
+      await afterCommit?.call(receipt).timeout(executionTimeout);
+      await run.finish();
+      return SynthesisOutcome('committed', jobId: lease.id, receipt: receipt);
+    } catch (error) {
+      run?.cancel();
+      final recovered = await recover(lease.id);
+      if (recovered != null) return recovered;
+      final reason = error is MemoryException
+          ? error.code
+          : error is TimeoutException
+          ? 'execution_timeout'
+          : 'executor_failed';
+      try {
+        await store.deferJob(
+          lease,
+          reason: reason,
+          maxAttempts: maxAttempts,
+          delay: retryDelay,
+          blocked: const {
+            'oversized_scope',
+            'unsupported_scope',
+            'unfinished_scope',
+            'unavailable_account',
+            'invalid_proposal',
+          }.contains(reason),
+        );
+      } on MemoryException catch (e) {
+        if (e.code != 'lease_conflict') rethrow;
+        return SynthesisOutcome('fenced', jobId: lease.id, reason: reason);
+      }
+      final state = await store.inspectSynthesis(lease.id);
+      return SynthesisOutcome(
+        state!['outcome'] as String,
+        jobId: lease.id,
+        reason: reason,
+      );
+    }
+  }
+}

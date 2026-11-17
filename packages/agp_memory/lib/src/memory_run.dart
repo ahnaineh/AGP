@@ -12,6 +12,7 @@ class MemoryRun {
     this._sequence,
     this.policyVersion,
     this.readOnly,
+    this._lease,
   );
 
   final MemoryStore _store;
@@ -19,6 +20,9 @@ class MemoryRun {
   final int maxCalls;
   final int policyVersion;
   final bool readOnly;
+  final JobLease? _lease;
+  MeetingManifest? _manifest;
+  bool _leaseCompleted = false;
   int _sequence;
   int _calls = 0;
   bool _busy = false;
@@ -45,11 +49,12 @@ class MemoryRun {
     required String runId,
     int maxCalls = 100,
     bool readOnly = false,
+    JobLease? lease,
   }) async {
     if (runId.trim().isEmpty || maxCalls < 1) {
       throw ArgumentError('Nonempty run ID and positive budget required');
     }
-    final initial = await store.observeRun(() async => null);
+    final initial = await store.observeRun(() async => null, lease: lease);
     return MemoryRun._(
       store,
       runId,
@@ -57,6 +62,7 @@ class MemoryRun {
       initial.sequence,
       initial.policyVersion,
       readOnly,
+      lease,
     );
   }
 
@@ -77,6 +83,7 @@ class MemoryRun {
         read,
         expectedSequence: _sequence,
         expectedPolicy: policyVersion,
+        lease: _leaseCompleted ? null : _lease,
       )).value;
 
   Future<void> _guard() async {
@@ -252,6 +259,7 @@ class MemoryRun {
     required List<PageDraft> pages,
   }) => _call('commit', () async {
     if (readOnly) _fail('policy_denied');
+    if (_leaseCompleted) _fail('run_closed');
     for (final page in pages) {
       if (!_pages.containsKey(page.id)) _fail('unobserved_page');
       for (final block in page.blocks) {
@@ -274,18 +282,49 @@ class MemoryRun {
         pages: pages,
         policyVersion: policyVersion,
         expectedSequence: _sequence,
+        lease: _lease,
         observedSourceRefs: [
           for (final ref in _seenOriginals)
             SourceRef(sourceId: ref.$1, revision: ref.$2, historical: true),
         ],
       ),
+      synthesisManifest: _manifest,
+      beforePublish: _manifest == null ? null : _check,
     );
+    _leaseCompleted = _lease != null;
     _sequence = receipt.sequence;
     for (final entry in receipt.changedRevisions.entries) {
       _pages[entry.key] = entry.value;
     }
     return receipt;
   }, committedResult: true);
+
+  /// Exact bounded current meeting enumeration, never ranked retrieval.
+  Future<MeetingManifest> readMeetingManifest({
+    int maxSources = 100,
+    int maxBytes = 64000,
+  }) => _call(
+    'meeting_manifest',
+    () => _observe(() async {
+      final lease = _lease;
+      if (lease == null) _fail('lease_conflict');
+      final manifest = await _store.meetingManifest(
+        lease,
+        maxSources: maxSources,
+        maxBytes: maxBytes,
+      );
+      for (final source in manifest.sources) {
+        _sources[source.input.sourceId] = SourceRead(
+          sourceId: source.input.sourceId,
+          revision: source.input.revision,
+          generation: source.generation,
+        );
+        _seenOriginals.add((source.input.sourceId, source.input.revision));
+      }
+      _manifest = manifest;
+      return manifest;
+    }),
+  );
 
   Future<void> finish() => _call('finish', () async {
     await _guard();

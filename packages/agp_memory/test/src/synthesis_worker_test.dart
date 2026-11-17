@@ -1,0 +1,592 @@
+@Timeout(Duration(minutes: 2))
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp_memory/agp_memory.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:test/test.dart';
+
+final epoch = DateTime.utc(2026);
+SourceInput input(
+  String id, {
+  int revision = 1,
+  String? text,
+  bool finalized = true,
+  String? meeting = 'm',
+  int second = 0,
+}) => SourceInput(
+  eventId: '$id:$revision',
+  sourceId: id,
+  revision: revision,
+  kind: SourceKind.transcript,
+  content: text ?? id,
+  recordedAt: epoch.add(Duration(seconds: second)),
+  ingestedAt: epoch,
+  finalized: finalized,
+  meetingId: meeting,
+  reason: revision == 1 ? null : 'transcription correction',
+);
+
+Future<void> seed(MemoryStore store) async {
+  await store.putMeeting(
+    Meeting(id: 'm', title: 'Meeting', startedAt: epoch, timezone: 'UTC'),
+  );
+  await store.ingest(input('a', text: 'Proposal: Friday'));
+}
+
+PageDraft scripted(SynthesisInput data) => PageDraft(
+  id: SynthesisWorker.accountId(data.manifest.meetingId),
+  title: 'Meeting account',
+  kind: 'meeting',
+  reason: 'Scripted complete pass',
+  blocks: [
+    for (final s in data.manifest.sources)
+      MemoryBlock(
+        id: s.input.sourceId,
+        heading: 'Evidence',
+        body: s.input.content,
+        evidence: [
+          SourceRef(sourceId: s.input.sourceId, revision: s.input.revision),
+        ],
+      ),
+  ],
+);
+
+Matcher fails(String code) =>
+    throwsA(isA<MemoryException>().having((e) => e.code, 'code', code));
+
+void main() {
+  test(
+    'no-change publication preserves new dependencies without revision churn',
+    () async {
+      final store = MemoryStore.inMemory();
+      try {
+        await seed(store);
+        final worker = SynthesisWorker(
+          store,
+          (data) async => data.currentPage ?? scripted(data),
+        );
+        await worker.runOne();
+        await store.ingest(input('b', text: 'Friday remains correct'));
+        final before = await store.sequence;
+        final result = await worker.runOne();
+        expect(result.status, 'committed');
+        expect(result.receipt!.changedRevisions, isEmpty);
+        expect(await store.sequence, greaterThan(before));
+        expect(
+          (await store.pageReadSet('meeting-account:m')).map((s) => s.sourceId),
+          contains('b'),
+        );
+        expect((await store.readPage('meeting-account:m'))!.revision, 1);
+        await store.deleteSource('b', operationId: 'delete-b');
+        expect((await store.readPage('meeting-account:m'))!.page, isNull);
+      } finally {
+        await store.close();
+      }
+    },
+  );
+
+  late Directory workerBuild;
+  late String crashWorker;
+  setUpAll(() async {
+    workerBuild = await Directory.systemTemp.createTemp('synthesis-worker-');
+    final build = await Process.run(Platform.resolvedExecutable, [
+      'build',
+      'cli',
+      '--target',
+      'example/synthesis_demo.dart',
+      '--output',
+      workerBuild.path,
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stdout} ${build.stderr}');
+    crashWorker =
+        '${workerBuild.path}/bundle/bin/synthesis_demo${Platform.isWindows ? '.exe' : ''}';
+    expect(await File(crashWorker).exists(), isTrue);
+  });
+  tearDownAll(() async {
+    await workerBuild.delete(recursive: true);
+  });
+
+  late MemoryStore store;
+  late DateTime now;
+  setUp(() async {
+    now = epoch;
+    store = MemoryStore.inMemory(clock: () => now);
+    await seed(store);
+  });
+  tearDown(() => store.close());
+
+  test(
+    'full manifest, atomic receipt/completion, no-op no semantic churn',
+    () async {
+      await store.ingest(input('b', text: 'Agreement: Monday', second: 1));
+      final worker = SynthesisWorker(
+        store,
+        (data) async => PageDraft.fromJson({
+          ...scripted(data).toJson(),
+          'reason': data.currentPage == null ? 'first' : 'reviewed again',
+        }),
+      );
+      final first = await worker.runOne();
+      expect(first.status, 'committed');
+      expect(first.reason, isNull);
+      final state = (await store.inspectSynthesis(first.jobId!))!;
+      final manifest = state['manifest'] as Map<String, dynamic>;
+      expect((manifest['sources'] as List).length, 2);
+      final seq = await store.sequence;
+      final page = await store.readPage('meeting-account:m');
+      final reader = await MemoryRun.start(store, runId: 'foreground-reader');
+      final second = await worker.runOne();
+      expect(second.status, 'committed');
+      expect(second.receipt!.changedRevisions, isEmpty);
+      expect(second.receipt!.jobIds, isEmpty);
+      expect(await store.sequence, seq);
+      expect(
+        (await store.readPage('meeting-account:m'))!.revision,
+        page!.revision,
+      );
+      await reader.finish();
+      expect((await worker.runOne()).status, 'idle');
+      final indexing = (await store.inspectJobs()).where(
+        (j) => j['kind'] == 'reindex_page',
+      );
+      expect(indexing.single['attempts'], 0);
+      expect(indexing.single['status'], 'pending');
+    },
+  );
+
+  test('executor crash before commit retries bounded fresh attempts', () async {
+    final worker = SynthesisWorker(
+      store,
+      (_) async => throw StateError('crash'),
+      maxAttempts: 2,
+      retryDelay: Duration.zero,
+    );
+    expect((await worker.runOne()).status, 'deferred');
+    expect((await worker.runOne()).status, 'blocked');
+    expect((await worker.runOne()).status, 'idle');
+    expect(await store.readPage('meeting-account:m'), isNull);
+    final job = (await store.inspectJobs()).single;
+    expect(job['status'], 'pending');
+    expect(job['attempts'], 2);
+    expect(
+      (await store.inspectSynthesis(job['id']! as String))!['manifest'],
+      isNull,
+    );
+  });
+
+  test(
+    'failed final release recovers committed receipt without publication twice',
+    () async {
+      final worker = SynthesisWorker(
+        store,
+        (data) async => scripted(data),
+        afterCommit: (_) async => throw StateError('final response failed'),
+      );
+      final result = await worker.runOne();
+      expect(result.status, 'committed');
+      expect(result.reason, 'recovered_receipt');
+      expect(
+        (await worker.recover(result.jobId!))!.receipt!.operationId,
+        result.receipt!.operationId,
+      );
+      expect((await worker.runOne()).status, 'idle');
+      expect((await store.readPage('meeting-account:m'))!.revision, 1);
+    },
+  );
+
+  test('lease takeover fences old read, renew, and publication', () async {
+    final old = (await store.claimJob(
+      supportedKinds: {'synthesize_source'},
+      leaseDuration: const Duration(seconds: 1),
+    ))!;
+    final run = await MemoryRun.start(store, runId: 'old', lease: old);
+    final manifest = await run.readMeetingManifest();
+    await run.readPage('meeting-account:m');
+    now = now.add(const Duration(seconds: 2));
+    final next = (await store.claimJob(supportedKinds: {'synthesize_source'}))!;
+    expect(next.token, old.token + 1);
+    await expectLater(
+      store.renewJob(old, const Duration(minutes: 1)),
+      fails('lease_conflict'),
+    );
+    await expectLater(
+      run.commit(
+        operationId: 'old',
+        pages: [scripted(SynthesisInput(manifest, null))],
+      ),
+      fails('lease_conflict'),
+    );
+    expect(await store.readPage('meeting-account:m'), isNull);
+    await store.finishJob(next);
+  });
+
+  test('foreground page mutation fences stale dispatch result', () async {
+    final result = await SynthesisWorker(store, (data) async {
+      final foreground = await MemoryRun.start(store, runId: 'foreground');
+      await foreground.readPage('meeting-account:m');
+      await foreground.readSource('a');
+      await foreground.commit(
+        operationId: 'user-correction',
+        pages: [
+          PageDraft(
+            id: 'meeting-account:m',
+            title: 'User correction',
+            reason: 'user request',
+            blocks: [
+              MemoryBlock(
+                id: 'b',
+                heading: '',
+                body: 'Keep this correction',
+                evidence: [SourceRef(sourceId: 'a', revision: 1)],
+              ),
+            ],
+          ),
+        ],
+      );
+      return scripted(data);
+    }).runOne();
+    expect(result.status, 'deferred');
+    expect(result.reason, 'context_conflict');
+    expect(
+      (await store.readPage('meeting-account:m'))!.page!.title,
+      'User correction',
+    );
+    expect((await store.inspectSynthesis(result.jobId!))!['receipt'], isNull);
+  });
+
+  test(
+    'source correction differs from later evidence in exact current manifest',
+    () async {
+      final worker = SynthesisWorker(store, (data) async => scripted(data));
+      await worker.runOne();
+      await store.ingest(input('a', revision: 2, text: 'Proposal: Thursday'));
+      await store.ingest(
+        input('b', text: 'Later agreement: Monday', second: 10),
+      );
+      final result = await worker.runOne();
+      expect(result.status, 'committed');
+      final page = (await store.readPage('meeting-account:m'))!.page!;
+      expect(page.blocks.map((b) => b.body), [
+        'Proposal: Thursday',
+        'Later agreement: Monday',
+      ]);
+      expect(page.blocks.first.evidence.single.revision, 2);
+      expect(page.blocks.last.evidence.single.sourceId, 'b');
+      final manifest =
+          (await store.inspectSynthesis(result.jobId!))!['manifest'] as Map;
+      expect(
+        (manifest['sources'] as List).map(
+          (dynamic s) => (s as Map)['revision'],
+        ),
+        [2, 1],
+      );
+      // Old primary revision remains explicitly addressable; not a third event.
+      expect(
+        (await store.readSource('a', revision: 1))!.input.content,
+        'Proposal: Friday',
+      );
+    },
+  );
+
+  test(
+    'deletion, policy changes and cancellation reject late executor output',
+    () async {
+      final policy = await SynthesisWorker(store, (data) async {
+        await store.setPolicyVersion(1, 2);
+        return scripted(data);
+      }).runOne();
+      expect(policy.status, 'fenced');
+      expect(await store.readPage('meeting-account:m'), isNull);
+      final deletion = await SynthesisWorker(store, (data) async {
+        await store.deleteSource('a', operationId: 'delete');
+        return scripted(data);
+      }).runOne();
+      expect(deletion.status, 'fenced');
+      expect(await store.readPage('meeting-account:m'), isNull);
+      await store.ingest(input('b'));
+      final cancellation = SynthesisCancellation();
+      final cancelled = await SynthesisWorker(store, (data) async {
+        cancellation.cancel();
+        return scripted(data);
+      }).runOne(cancellation: cancellation);
+      expect(cancelled.status, 'deferred');
+      expect(cancelled.reason, 'cancelled');
+      expect(await store.readPage('meeting-account:m'), isNull);
+    },
+  );
+
+  test('cancellation interrupts an executor that never returns', () async {
+    final entered = Completer<void>();
+    final token = SynthesisCancellation();
+    final future = SynthesisWorker(store, (_) {
+      entered.complete();
+      return Completer<PageDraft>().future;
+    }).runOne(cancellation: token);
+    await entered.future;
+    token.cancel();
+    final result = await future.timeout(const Duration(seconds: 1));
+    expect(result.reason, 'cancelled');
+    expect(await store.readPage('meeting-account:m'), isNull);
+  });
+
+  test('expiry during publication validation rolls back all writes', () async {
+    final lease = (await store.claimJob(
+      supportedKinds: {'synthesize_source'},
+    ))!;
+    final manifest = await store.meetingManifest(lease);
+    final source = manifest.sources.single;
+    final seq = await store.sequence;
+    await expectLater(
+      store.commit(
+        ChangeSet(
+          operationId: 'expire',
+          runId: 'host',
+          lease: lease,
+          expectedSequence: seq,
+          expectedPageRevisions: {'meeting-account:m': 0},
+          sourceReads: [
+            SourceRead(
+              sourceId: source.input.sourceId,
+              revision: source.input.revision,
+              generation: source.generation,
+            ),
+          ],
+          pages: [scripted(SynthesisInput(manifest, null))],
+        ),
+        synthesisManifest: manifest,
+        beforePublish: () {
+          now = now.add(const Duration(minutes: 2));
+        },
+      ),
+      fails('lease_conflict'),
+    );
+    expect(await store.sequence, seq);
+    expect(await store.readPage('meeting-account:m'), isNull);
+    expect(await store.inspectOperation('expire'), isNull);
+    expect(await store.inspectSynthesis(lease.id), isNull);
+  });
+
+  test('executor timeout never publishes a late response', () async {
+    final pending = Completer<PageDraft>();
+    SynthesisInput? supplied;
+    final result = await SynthesisWorker(store, (data) {
+      supplied = data;
+      return pending.future;
+    }, executionTimeout: const Duration(milliseconds: 10)).runOne();
+    expect(result.reason, 'execution_timeout');
+    pending.complete(scripted(supplied!));
+    await Future<void>.delayed(Duration.zero);
+    expect(await store.readPage('meeting-account:m'), isNull);
+  });
+
+  test(
+    'oversized and unfinished scopes blocked before dispatch, never covered',
+    () async {
+      await store.ingest(input('b'));
+      var calls = 0;
+      final blocked = await SynthesisWorker(store, (data) async {
+        calls++;
+        return scripted(data);
+      }, maxSources: 1).runOne();
+      expect(blocked.status, 'blocked');
+      expect(blocked.reason, 'oversized_scope');
+      expect(calls, 0);
+      expect(
+        (await store.inspectSynthesis(blocked.jobId!))!['manifest'],
+        isNull,
+      );
+      await store.ingest(input('c', finalized: false));
+      final unfinished = await SynthesisWorker(store, (data) async {
+        calls++;
+        return scripted(data);
+      }).runOne();
+      expect(unfinished.reason, 'unfinished_scope');
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'bookkeeping renewal and deferral do not invalidate foreground runs',
+    () async {
+      final run = await MemoryRun.start(store, runId: 'reader');
+      final lease = (await store.claimJob(
+        supportedKinds: {'synthesize_source'},
+      ))!;
+      await store.renewJob(lease, const Duration(minutes: 2));
+      await store.deferJob(lease, reason: 'busy');
+      await run.finish();
+    },
+  );
+
+  test('purged account is blocked instead of privileged repair', () async {
+    final worker = SynthesisWorker(store, (data) async => scripted(data));
+    await worker.runOne();
+    await store.deleteSource('a', operationId: 'delete');
+    await store.ingest(input('b'));
+    final result = await worker.runOne();
+    expect(result.status, 'blocked');
+    expect(result.reason, 'unavailable_account');
+    expect((await store.readPage('meeting-account:m'))!.page, isNull);
+    expect(
+      (await store.inspectJobs())
+          .where((j) => j['kind'] == 'repair_page')
+          .single['attempts'],
+      0,
+    );
+  });
+
+  test('abandoned expired attempts are also bounded', () async {
+    for (var i = 0; i < 2; i++) {
+      await store.claimJob(
+        supportedKinds: {'synthesize_source'},
+        leaseDuration: const Duration(seconds: 1),
+      );
+      now = now.add(const Duration(seconds: 2));
+    }
+    var calls = 0;
+    final result = await SynthesisWorker(store, (data) async {
+      calls++;
+      return scripted(data);
+    }, maxAttempts: 2).runOne();
+    expect(result.reason, 'attempts_exhausted');
+    expect(calls, 0);
+  });
+
+  test(
+    'atomic rollback includes page, indexes, coverage, receipt and completion',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('synthesis-rollback-');
+      final file = File('${dir.path}/store.sqlite');
+      final disk = MemoryStore.open(file);
+      try {
+        await seed(disk);
+        final raw = sqlite3.open(file.path);
+        raw.execute(
+          "CREATE TRIGGER fail_coverage BEFORE INSERT ON synthesis_state "
+          "BEGIN SELECT RAISE(ABORT,'injected transaction failure'); END",
+        );
+        raw.close();
+        final seq = await disk.sequence;
+        // Deferring also touches this table, so both writes deliberately fail.
+        await expectLater(
+          SynthesisWorker(disk, (data) async => scripted(data)).runOne(),
+          throwsA(anything),
+        );
+        expect(await disk.sequence, seq);
+        expect(await disk.readPage('meeting-account:m'), isNull);
+        final job = (await disk.inspectJobs()).single;
+        expect(job['status'], 'leased');
+        expect(await disk.inspectOperation('synthesis:${job['id']}'), isNull);
+        expect(await disk.inspectSynthesis(job['id']! as String), isNull);
+      } finally {
+        await disk.close();
+        await dir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'real process exits before and after publication survive reopen',
+    () async {
+      for (final phase in ['before', 'after']) {
+        final dir = await Directory.systemTemp.createTemp(
+          'synthesis-crash-$phase-',
+        );
+        final file = File('${dir.path}/memory.sqlite');
+        final process = await Process.run(crashWorker, [
+          '--database=${file.path}',
+          '--crash=$phase',
+        ]);
+        expect(
+          process.exitCode,
+          phase == 'before' ? 71 : 72,
+          reason: '${process.stdout} ${process.stderr}',
+        );
+        final disk = MemoryStore.open(
+          file,
+          clock: () => epoch.add(const Duration(minutes: 2)),
+        );
+        try {
+          final jobs = (await disk.inspectJobs())
+              .where((j) => j['kind'] == 'synthesize_source')
+              .toList();
+          final first = jobs.first;
+          final worker = SynthesisWorker(disk, (data) async => scripted(data));
+          if (phase == 'before') {
+            expect(await disk.readPage('meeting-account:demo'), isNull);
+            expect(await worker.recover(first['id']! as String), isNull);
+            expect((await worker.runOne()).status, 'committed');
+            expect((await disk.readPage('meeting-account:demo'))!.revision, 1);
+          } else {
+            expect(first['status'], 'succeeded');
+            final receipt = (await worker.recover(
+              first['id']! as String,
+            ))!.receipt!;
+            expect(receipt.changedRevisions['meeting-account:demo'], 1);
+            expect((await disk.readPage('meeting-account:demo'))!.revision, 1);
+            expect(
+              (await worker.recover(first['id']! as String))!.receipt!.sequence,
+              receipt.sequence,
+            );
+          }
+        } finally {
+          await disk.close();
+          await dir.delete(recursive: true);
+        }
+      }
+    },
+  );
+
+  for (final version in [2, 3]) {
+    test(
+      'v$version upgrades preserve queued work and authoritative sequence',
+      () async {
+        final dir = await Directory.systemTemp.createTemp(
+          'synthesis-v$version-',
+        );
+        final file = File('${dir.path}/old.sqlite');
+        final raw = sqlite3.open(file.path);
+        final schema =
+            jsonDecode(
+                  File(
+                    'drift_schemas/memory/drift_schema_v$version.json',
+                  ).readAsStringSync(),
+                )
+                as Map;
+        for (final dynamic entity in schema['fixed_sql'] as List) {
+          for (final dynamic sql in (entity as Map)['sql'] as List) {
+            if ((sql as Map)['dialect'] == 'sqlite') {
+              raw.execute(sql['sql'] as String);
+            }
+          }
+        }
+        raw.execute('INSERT INTO store_meta(id,sequence) VALUES(1,17)');
+        raw.execute(
+          "INSERT INTO outbox_jobs(id,kind,target_id,target_revision,commit_sequence) VALUES('legacy','reindex_page','p',1,17)",
+        );
+        raw.execute('PRAGMA user_version=$version');
+        raw.close();
+        final disk = MemoryStore.open(file);
+        try {
+          expect(await disk.sequence, 17);
+          expect((await disk.inspectJobs()).single['id'], 'legacy');
+          expect(await disk.inspectSynthesis('legacy'), isNull);
+          expect(
+            (await SynthesisWorker(
+              disk,
+              (data) async => scripted(data),
+            ).runOne()).status,
+            'idle',
+          );
+        } finally {
+          await disk.close();
+          await dir.delete(recursive: true);
+        }
+      },
+    );
+  }
+}

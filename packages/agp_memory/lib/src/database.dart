@@ -7,7 +7,7 @@ class MemoryDatabase extends _$MemoryDatabase {
   MemoryDatabase(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -16,7 +16,7 @@ class MemoryDatabase extends _$MemoryDatabase {
       await customStatement('INSERT INTO store_meta (id) VALUES (1)');
     },
     onUpgrade: (m, from, to) async {
-      if (from >= 1 && from < 3 && to == 3) {
+      if (from >= 1 && from < 4 && to == 4) {
         if (from == 1) {
           await m.createTable(embeddingProfiles);
           await m.createTable(embeddingGenerations);
@@ -24,9 +24,12 @@ class MemoryDatabase extends _$MemoryDatabase {
           await m.createTable(embeddingActive);
           await m.createIndex(embeddingVectorsBySource);
         }
-        await m.createTable(embeddingManifests);
-        await m.createTable(embeddingChunks);
-        await m.createIndex(embeddingManifestsBySource);
+        if (from < 3) {
+          await m.createTable(embeddingManifests);
+          await m.createTable(embeddingChunks);
+          await m.createIndex(embeddingManifestsBySource);
+        }
+        await m.createTable(synthesisState);
       } else {
         throw StateError('No migration exists from schema $from to $to');
       }

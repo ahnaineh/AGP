@@ -2,6 +2,8 @@
 
 Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
+**Implemented subset:** the [bounded worker checkpoint](bounded-synthesis-worker.md) now executes short meeting accounts through an injected scripted executor. Its storage and failure guarantees are tested; this broader semantic design remains proposed.
+
 ## Objective
 
 Maintain a useful, accurate, temporally aware understanding of conversations. Preserve rationale, conditions, rejected alternatives, unresolved disagreement, recurring concerns, relationships, and incidental context that may matter later. The task is narrative integration and organization, not just a six-field fact extractor.

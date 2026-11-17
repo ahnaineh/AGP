@@ -1,0 +1,244 @@
+{
+  "fixture_version": "0.2",
+  "id": "harbor-chronology",
+  "history_id": "harbor-chronology",
+  "split": "development",
+  "synthetic": true,
+  "description": "Hand-authored development history; not held-out or real-model quality evidence.",
+  "meetings": [],
+  "sources": [
+    {
+      "contract_version": "0.1",
+      "event_id": "harbor-plan-1",
+      "source_id": "harbor-plan",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Nadia: Harbor terminal launch stays Friday. The Monday option is a proposal, not approved.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-01T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "harbor-condition-1",
+      "source_id": "harbor-condition",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Samir: move Harbor launch to Monday only if payment tests pass and the harbor permit arrives.",
+      "recorded_at": "2026-10-02T10:00:00Z",
+      "ingested_at": "2026-10-02T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "harbor-tests-1",
+      "source_id": "harbor-tests",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Nadia: payment tests passed. The harbor permit is still pending; do not announce Monday.",
+      "recorded_at": "2026-10-03T10:00:00Z",
+      "ingested_at": "2026-10-03T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "harbor-late-1",
+      "source_id": "harbor-late",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Earlier port review: Harbor must retain paper tickets during launch.",
+      "recorded_at": "2026-10-01T10:00:00Z",
+      "ingested_at": "2026-10-04T11:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "harbor-confirm-1",
+      "source_id": "harbor-confirm",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Samir: the permit arrived. Both conditions are met; Harbor launch is now Monday.",
+      "recorded_at": "2026-10-05T10:00:00Z",
+      "ingested_at": "2026-10-05T11:00:00Z",
+      "finalized": true
+    }
+  ],
+  "steps": [
+    {
+      "action": "ingest",
+      "event_id": "harbor-plan-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "planned"
+    },
+    {
+      "action": "ingest",
+      "event_id": "harbor-condition-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "harbor-tests-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "conditional"
+    },
+    {
+      "action": "ingest",
+      "event_id": "harbor-late-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "late"
+    },
+    {
+      "action": "ingest",
+      "event_id": "harbor-confirm-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "confirmed"
+    }
+  ],
+  "questions": [
+    {
+      "id": "initial",
+      "checkpoint": "planned",
+      "query": "What is the Harbor launch plan?",
+      "scope": {},
+      "query_class": "initial",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Friday remains agreed."
+        ],
+        "required_qualifications": [
+          "Monday is only a proposal."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "harbor-plan",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "conditions",
+      "checkpoint": "conditional",
+      "query": "Can we announce Harbor launch Monday?",
+      "scope": {},
+      "query_class": "conditions",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Payment tests passed; permit pending."
+        ],
+        "required_qualifications": [
+          "Monday is conditional, not approved."
+        ],
+        "forbidden_claims": [
+          "Monday is confirmed."
+        ],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "harbor-condition",
+              "revision": 1
+            },
+            {
+              "kind": "source",
+              "id": "harbor-tests",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "late-original",
+      "checkpoint": "late",
+      "query": "What launch ticket requirement was recorded before October 2?",
+      "scope": {
+        "recorded_before": "2026-10-02T00:00:00Z"
+      },
+      "query_class": "late-original",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Retain paper tickets."
+        ],
+        "required_qualifications": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "harbor-late",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "change",
+      "checkpoint": "confirmed",
+      "query": "Why did Harbor launch move from Friday to Monday?",
+      "scope": {},
+      "query_class": "change",
+      "gold": {
+        "answerability": "answerable",
+        "required_propositions": [
+          "Monday confirmed after both conditions met."
+        ],
+        "required_qualifications": [
+          "This is a later decision, not a transcript correction."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "harbor-plan",
+              "revision": 1
+            },
+            {
+              "kind": "source",
+              "id": "harbor-condition",
+              "revision": 1
+            },
+            {
+              "kind": "source",
+              "id": "harbor-confirm",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "missing-approval",
+      "checkpoint": "conditional",
+      "query": "Which director signed the Harbor permit?",
+      "scope": {},
+      "query_class": "missing-approval",
+      "gold": {
+        "answerability": "unanswerable",
+        "required_propositions": [],
+        "required_qualifications": [
+          "No signatory is established in the visible Harbor history."
+        ],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [],
+        "negative_reason": "No permit or signatory is recorded at this checkpoint."
+      }
+    }
+  ]
+}
