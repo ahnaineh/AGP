@@ -27,6 +27,35 @@ class MeetingManifest {
   };
 }
 
+/// Durable queue and publication information for a meeting's synthesis job.
+class MeetingSynthesisJob {
+  MeetingSynthesisJob._(QueryRow row)
+    : id = row.read<String>('id'),
+      sourceId = row.read<String>('target_id'),
+      sourceRevision = row.read<int>('target_revision'),
+      attempts = row.read<int>('attempts'),
+      status = row.read<String>('status') == 'cancelled'
+          ? 'cancelled'
+          : row.readNullable<String>('outcome') ?? row.read<String>('status'),
+      reason = row.readNullable<String>('reason'),
+      receipt = row.readNullable<String>('receipt') == null
+          ? null
+          : CommitReceipt.fromJson(_decode(row.read<String>('receipt'))),
+      coverage = List.unmodifiable(
+        row.readNullable<String>('manifest') == null
+            ? <SourceRead>[]
+            : (_decode(row.read<String>('manifest'))['sources'] as List).map(
+                (entry) => SourceRead.fromJson(entry as Map<String, dynamic>),
+              ),
+      );
+
+  final String id, sourceId, status;
+  final int sourceRevision, attempts;
+  final String? reason;
+  final CommitReceipt? receipt;
+  final List<SourceRead> coverage;
+}
+
 extension SynthesisStorage on MemoryStore {
   Future<MeetingManifest> meetingManifest(
     JobLease lease, {
@@ -192,6 +221,20 @@ extension SynthesisStorage on MemoryStore {
       [_clock().toUtc().add(delay).microsecondsSinceEpoch, lease.id],
     );
   });
+
+  Future<List<MeetingSynthesisJob>> recentMeetingSynthesis(
+    String meetingId,
+  ) async => List.unmodifiable(
+    (await _rows(
+      'SELECT j.id,j.target_id,j.target_revision,j.attempts,j.status,'
+      's.outcome,s.reason,s.manifest,s.receipt FROM outbox_jobs j '
+      'JOIN source_heads h ON h.id=j.target_id '
+      'LEFT JOIN synthesis_state s ON s.job_id=j.id '
+      "WHERE j.kind='synthesize_source' AND h.meeting_id=? "
+      'ORDER BY j.commit_sequence DESC,j.id DESC LIMIT 20',
+      [meetingId],
+    )).map(MeetingSynthesisJob._),
+  );
 
   Future<Map<String, dynamic>?> inspectSynthesis(String jobId) async {
     final rows = await _rows('SELECT * FROM synthesis_state WHERE job_id=?', [

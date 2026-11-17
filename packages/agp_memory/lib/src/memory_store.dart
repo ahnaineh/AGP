@@ -943,9 +943,11 @@ ORDER BY v.page_id LIMIT ?
           .map((r) => Map<String, Object?>.unmodifiable(r.data))
           .toList(growable: false);
 
+  /// An optional meeting scope restricts the claim to its synthesis jobs.
   Future<JobLease?> claimJob({
     Duration leaseDuration = const Duration(minutes: 1),
     Set<String>? supportedKinds,
+    String? synthesisMeetingId,
   }) => _write(() async {
     if (leaseDuration.inMicroseconds <= 0) {
       _fail('invalid_request', 'Lease duration must be positive');
@@ -959,8 +961,14 @@ ORDER BY v.page_id LIMIT ?
       "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=?)) OR (status='leased' AND lease_until<=?)) "
       "AND NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked') "
       "${kinds == null ? '' : 'AND kind IN (${List.filled(kinds.length, '?').join(',')}) '}"
+      "${synthesisMeetingId == null ? '' : "AND kind='synthesize_source' AND EXISTS (SELECT 1 FROM source_heads h WHERE h.id=target_id AND h.meeting_id=?) "}"
       'ORDER BY commit_sequence,id LIMIT 1',
-      [now.microsecondsSinceEpoch, now.microsecondsSinceEpoch, ...?kinds],
+      [
+        now.microsecondsSinceEpoch,
+        now.microsecondsSinceEpoch,
+        ...?kinds,
+        ?synthesisMeetingId,
+      ],
     );
     if (rows.isEmpty) return null;
     final row = rows.single;

@@ -1,6 +1,6 @@
 # Bounded synthesis worker
 
-Status: **implemented execution checkpoint; semantic quality ungraded**. The broader [synthesis design](synthesis.md) remains proposed. This checkpoint adds `SynthesisWorker` in `agp_memory`, not a production scheduler or model integration.
+Status: **implemented execution checkpoint; semantic quality ungraded**. The broader [synthesis design](synthesis.md) remains proposed. `SynthesisWorker` in `agp_memory` also powers the [opt-in desktop model path](desktop-synthesis.md). They share the same lease and publication contract.
 
 ## Implemented contract
 
@@ -10,7 +10,7 @@ The host follows the trigger source to a meeting and enumerates **all eligible c
 
 The first scope is one short meeting account, with finalized retained sources. Defaults are 100 sources, 64,000 UTF-8 bytes of serialized executor input including the existing account, 32,000 output bytes, a 15-second executor deadline, a one-minute renewable lease, three dispatched attempts and a 30-second retry delay. The host checks source count/payload size before materializing a large meeting and checks total context before dispatch. Unfinished, oversized and non-meeting scopes stay pending with an inspectable blocked reason and no successful coverage. Partitioning, reconciliation and unblocking existing blocked jobs are not implemented. A source revision can enqueue new work; blocked historical jobs remain visible.
 
-The injected executor receives `SynthesisInput` and returns a `PageDraft`. It receives no store, `MemoryRun`, lease, operation ID, arbitrary tools or coverage selector. The host fixes the meeting account ID, validates the target, rejects parents/links outside this first scope, and supplies all optimistic versions and provenance. As elsewhere in this package, injected Dart code is trusted host code, not an isolation sandbox. A future model adapter must expose only the proposal boundary and enforce its own provider/resource accounting.
+The injected executor receives `SynthesisInput` and returns a `PageDraft`. It receives no store, `MemoryRun`, lease, operation ID, arbitrary tools or coverage selector. The host fixes the meeting account ID, validates the target, rejects parents/links outside this first scope, and supplies all optimistic versions and provenance. As elsewhere in this package, injected Dart code is trusted host code, not an isolation sandbox. The desktop adapter uses this proposal boundary and the existing provider budget and journal.
 
 The worker renews its lease and checks the run immediately before dispatch and publication. Async timeout or cancellation stops this invocation and rejects late output; it cannot stop synchronous trusted Dart code or remote compute. Source changes, policy changes, foreground corrections and takeover invalidate stale results. Retryable failures defer the job; attempt exhaustion blocks it. Repeated process crashes also count as attempts and cannot dispatch beyond the configured bound. A claimed attempt beyond that bound only records exhaustion.
 
@@ -28,6 +28,6 @@ Schema version 4 adds only `synthesis_state` execution metadata, with upgrade pa
 
 ## Proposed boundaries still open
 
-The scripted executor copies synthetic evidence into an account. It does not demonstrate narrative integration, entailment, temporal interpretation, correction versus real-world supersession, preservation of conditions, semantic no-change detection, prompt-injection resistance or quality improvement. No inference, model download, credentials, provider adapter, usage/cost accounting, prompt/config audit protocol, claim ontology, topic reorganization, long-meeting partitioning, cross-meeting reconciliation, repair agent, desktop scheduling or evaluation-runner integration is included. The broader design's required semantic outputs and acceptance cases remain proposed.
+The original worker demo uses a scripted executor. The desktop adapter adds model integration and an explicit action for one bounded meeting. Its offline checks cover protocol, revision handling and persistence. Model entailment, temporal interpretation, semantic equivalence, prompt-injection resistance and quality improvement remain ungraded. Long-meeting partitioning, cross-meeting reconciliation, repair, scheduling and evaluation-runner integration remain proposed.
 
 See the [demo and verification evidence](../../demos/bounded-synthesis.md).

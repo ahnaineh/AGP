@@ -11,6 +11,7 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_synthesis.dart';
 import 'memory_preflight.dart';
 import 'transcript_limits.dart';
 
@@ -86,7 +87,7 @@ class SavedTurn {
 }
 
 /// Owns all disk/provider activity. The UI never handles database queries or
-/// transport execution. This checkpoint permits read-only investigations only.
+/// transport execution. Investigations and opt-in synthesis share the busy gate.
 class DesktopController extends ChangeNotifier {
   DesktopController._(this.directory, this.memory, this.chat, this._lock);
   final Directory directory;
@@ -307,6 +308,44 @@ class DesktopController extends ChangeNotifier {
         'The invitation is not approved yet.\n'
         'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
   );
+
+  Future<SynthesisOutcome> synthesizeMeeting(
+    String meetingId, {
+    http.Client? client,
+  }) async {
+    final config = configuration;
+    if (_closing ||
+        busy ||
+        config == null ||
+        selectedMeeting?.id != meetingId) {
+      throw StateError('Select a meeting and connect a provider first.');
+    }
+    final cancellation = _cancellation = CancellationController();
+    busy = true;
+    _active = Completer<void>();
+    notifyListeners();
+    try {
+      return await runDesktopSynthesis(
+        store: memory,
+        meetingId: meetingId,
+        provider: config.provider,
+        modelId: config.modelId,
+        credential: config.credential,
+        journalPath: p.join(
+          directory.path,
+          'synthesis-${MeetingSynthesisExecutor.promptVersion}-${newId()}.jsonl',
+        ),
+        cancel: cancellation.token,
+        client: client,
+      );
+    } finally {
+      _cancellation = null;
+      busy = false;
+      _active?.complete();
+      _active = null;
+      if (!_closing) notifyListeners();
+    }
+  }
 
   Future<void> ask(String question, {http.Client? client}) async {
     final config = configuration;

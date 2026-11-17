@@ -8,9 +8,14 @@ import 'models.dart';
 /// Only proposal data is exposed. No lease, run, operation ID, coverage
 /// selection, SQL, or separate writer is supplied to an executor.
 class SynthesisInput {
-  SynthesisInput(this.manifest, this.currentPage);
+  SynthesisInput(
+    this.manifest,
+    this.currentPage, {
+    this.currentPageSupported = false,
+  });
   final MeetingManifest manifest;
   final PageDraft? currentPage;
+  final bool currentPageSupported;
   Map<String, dynamic> toJson() => {
     'manifest': manifest.toJson(),
     'sources': [for (final s in manifest.sources) s.input.toJson()],
@@ -84,7 +89,10 @@ class SynthesisWorker {
     );
   }
 
-  Future<SynthesisOutcome> runOne({SynthesisCancellation? cancellation}) async {
+  Future<SynthesisOutcome> runOne({
+    String? meetingId,
+    SynthesisCancellation? cancellation,
+  }) async {
     void checkCancellation() {
       if (cancellation?.isCancelled ?? false) {
         throw MemoryException(
@@ -99,6 +107,7 @@ class SynthesisWorker {
     }
     final lease = await store.claimJob(
       supportedKinds: {'synthesize_source'},
+      synthesisMeetingId: meetingId,
       leaseDuration: leaseDuration,
     );
     if (lease == null) return SynthesisOutcome('idle');
@@ -134,7 +143,11 @@ class SynthesisWorker {
           message: 'Account repair requires a separate supported workflow',
         );
       }
-      final input = SynthesisInput(manifest, current?.page);
+      final input = SynthesisInput(
+        manifest,
+        current?.page,
+        currentPageSupported: current?.health == EvidenceHealth.supported,
+      );
       if (utf8.encode(jsonEncode(input.toJson())).length > maxInputBytes) {
         throw MemoryException(
           code: 'oversized_scope',
