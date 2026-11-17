@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -56,6 +59,27 @@ Matcher fails(String code) =>
     throwsA(isA<MemoryException>().having((e) => e.code, 'code', code));
 
 void main() {
+  late Directory workerBuild;
+  late String crashWorker;
+  setUpAll(() async {
+    workerBuild = await Directory.systemTemp.createTemp('synthesis-worker-');
+    final build = await Process.run(Platform.resolvedExecutable, [
+      'build',
+      'cli',
+      '--target',
+      'example/synthesis_demo.dart',
+      '--output',
+      workerBuild.path,
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stdout} ${build.stderr}');
+    crashWorker =
+        '${workerBuild.path}/bundle/bin/synthesis_demo${Platform.isWindows ? '.exe' : ''}';
+    expect(await File(crashWorker).exists(), isTrue);
+  });
+  tearDownAll(() async {
+    await workerBuild.delete(recursive: true);
+  });
+
   late MemoryStore store;
   late DateTime now;
   setUp(() async {
@@ -443,9 +467,7 @@ void main() {
           'synthesis-crash-$phase-',
         );
         final file = File('${dir.path}/memory.sqlite');
-        final process = await Process.run(Platform.resolvedExecutable, [
-          'run',
-          'example/synthesis_demo.dart',
+        final process = await Process.run(crashWorker, [
           '--database=${file.path}',
           '--crash=$phase',
         ]);
