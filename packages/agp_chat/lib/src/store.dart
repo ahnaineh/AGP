@@ -1,0 +1,614 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+
+import 'database.dart';
+import 'events.dart';
+
+final class WriterToken {
+  const WriterToken._(this.owner, this.epoch, this.storeId);
+  final String owner, storeId;
+  final int epoch;
+}
+
+final class Head {
+  const Head(this.sequence, this.version);
+  final int sequence, version;
+}
+
+final class RunRecord {
+  const RunRecord(
+    this.id,
+    this.branchId,
+    this.status,
+    this.cancelRequested,
+    this.ownerEpoch,
+  );
+  final String id, branchId;
+  final RunStatus status;
+  final bool cancelRequested;
+  final int? ownerEpoch;
+}
+
+final class RunAttempt {
+  const RunAttempt(this.number, this.ownerEpoch, this.status);
+  final int number, ownerEpoch;
+  final RunStatus status;
+}
+
+final class ToolOperation {
+  const ToolOperation(
+    this.id,
+    this.runId,
+    this.callId,
+    this.tool,
+    this.dispatchStatus,
+    this.receiptId,
+    this.outcome,
+  );
+  final String id, runId, callId, tool;
+  final DispatchStatus? dispatchStatus;
+  final String? receiptId;
+  final ReceiptOutcome? outcome;
+  bool get requiresReconciliation =>
+      receiptId == null && dispatchStatus != null;
+}
+
+final class RecoveryReport {
+  RecoveryReport(List<String> interruptedRunIds, List<String> operationIds)
+    : interruptedRunIds = List.unmodifiable(interruptedRunIds),
+      reconciliationOperationIds = List.unmodifiable(operationIds);
+  final List<String> interruptedRunIds, reconciliationOperationIds;
+}
+
+final class ChatConflict implements Exception {
+  const ChatConflict(this.message);
+  final String message;
+  @override
+  String toString() => 'ChatConflict: $message';
+}
+
+/// Single durable journal with atomic projections. Do not use a memory DB path.
+///
+/// Takeover is explicit: [acquireWriter] fences every previous token. Call
+/// [recoverInterrupted] before scheduling work with the new writer. Neither
+/// method dispatches tools or retries runs. Reads require no writer token.
+final class ChatStore {
+  ChatStore.open(File file)
+    : _db = ChatDatabase(NativeDatabase(_durableFile(file)));
+  static File _durableFile(File file) {
+    if (file.path.isEmpty ||
+        file.path == ':memory:' ||
+        file.path.startsWith('file:')) {
+      throw ArgumentError('A durable filesystem path is required');
+    }
+    return file;
+  }
+
+  ChatStore.inMemory() : _db = ChatDatabase(NativeDatabase.memory());
+  final ChatDatabase _db;
+
+  Future<void> close() => _db.close();
+
+  Future<List<QueryRow>> _rows(String sql, [List<Object> args = const []]) =>
+      _db.customSelect(sql, variables: args.map(_variable).toList()).get();
+  Future<QueryRow> _one(String sql, [List<Object> args = const []]) async {
+    final rows = await _rows(sql, args);
+    if (rows.length != 1) throw const ChatConflict('Record does not exist');
+    return rows.single;
+  }
+
+  Future<void> _write(String sql, [List<Object?> args = const []]) =>
+      _db.customStatement(sql, args);
+
+  /// Explicit owner replacement, not a lease. Multiple live owners must arrange
+  /// takeover outside this package. Every mutation checks the persisted epoch.
+  Future<WriterToken> acquireWriter(String owner) async {
+    checkedId(owner);
+    return _db.transaction(() async {
+      // First statement is a write, acquiring SQLite's writer lock before read.
+      await _write('UPDATE writer SET epoch=epoch+1, owner=? WHERE id=1', [
+        owner,
+      ]);
+      final row = await _one('SELECT epoch,store_id FROM writer WHERE id=1');
+      return WriterToken._(
+        owner,
+        row.read<int>('epoch'),
+        row.read<String>('store_id'),
+      );
+    });
+  }
+
+  Future<T> _mutate<T>(
+    WriterToken token,
+    Future<T> Function() action,
+  ) => _db.transaction(() async {
+    // A conditional write locks and checks the fence atomically, even when
+    // another connection is concurrently taking over.
+    final changed = await _db.customUpdate(
+      'UPDATE writer SET epoch=epoch WHERE id=1 AND epoch=? AND owner=? AND store_id=?',
+      variables: [
+        Variable(token.epoch),
+        Variable(token.owner),
+        Variable(token.storeId),
+      ],
+      updates: {},
+    );
+    if (changed != 1) throw const ChatConflict('Stale writer epoch');
+    return action();
+  });
+
+  Future<void> createConversation(
+    WriterToken writer, {
+    required String conversationId,
+    required String branchId,
+    required String title,
+  }) {
+    checkedId(conversationId);
+    checkedId(branchId);
+    final data = ConversationCreated(title);
+    canonicalJson(data.toJson());
+    return _mutate(writer, () async {
+      await _write('INSERT INTO conversations(id) VALUES (?)', [
+        conversationId,
+      ]);
+      await _write('INSERT INTO branches(id,conversation_id) VALUES (?,?)', [
+        branchId,
+        conversationId,
+      ]);
+      await _append(writer, branchId, data);
+    });
+  }
+
+  Future<Head> branchHead(String branchId) async => _head(
+    await _one('SELECT head_sequence,version FROM branches WHERE id=?', [
+      checkedId(branchId),
+    ]),
+  );
+  Future<Head> conversationHead(String conversationId) async => _head(
+    await _one('SELECT head_sequence,version FROM conversations WHERE id=?', [
+      checkedId(conversationId),
+    ]),
+  );
+  Head _head(QueryRow row) =>
+      Head(row.read<int>('head_sequence'), row.read<int>('version'));
+
+  /// Dedupe is scoped to (branch, submissionId). An identical retry returns the
+  /// original run even with an old expectedVersion; changed content is rejected.
+  /// One event records the user turn and its queued run in the same transaction.
+  Future<String> submit(
+    WriterToken writer, {
+    required String branchId,
+    required int expectedVersion,
+    required String submissionId,
+    required String runId,
+    required String text,
+  }) {
+    checkedId(branchId);
+    final data = UserSubmitted(submissionId, runId, text);
+    canonicalJson(data.toJson());
+    return _mutate(writer, () async {
+      final prior = await _rows(
+        'SELECT id,request_text FROM runs WHERE branch_id=? AND submission_id=?',
+        [branchId, submissionId],
+      );
+      if (prior.isNotEmpty) {
+        if (prior.single.read<String>('request_text') != text ||
+            prior.single.read<String>('id') != runId) {
+          throw const ChatConflict(
+            'Submission ID reused with different content',
+          );
+        }
+        return prior.single.read<String>('id');
+      }
+      final head = await branchHead(branchId);
+      if (head.version != expectedVersion) {
+        throw const ChatConflict('Branch version changed');
+      }
+      if ((await _rows(
+        "SELECT id FROM runs WHERE branch_id=? AND status IN ('queued','running','cancelRequested')",
+        [branchId],
+      )).isNotEmpty) {
+        throw const ChatConflict('Branch already has an active run');
+      }
+      await _write(
+        '''INSERT INTO runs(id,branch_id,submission_id,request_text,status)
+        VALUES (?,?,?,?,'queued')''',
+        [runId, branchId, submissionId, text],
+      );
+      await _append(writer, branchId, data);
+      return runId;
+    });
+  }
+
+  Future<RunRecord> run(String id) async {
+    final row = await _one('SELECT * FROM runs WHERE id=?', [checkedId(id)]);
+    return RunRecord(
+      id,
+      row.read<String>('branch_id'),
+      RunStatus.values.byName(row.read<String>('status')),
+      row.read<int>('cancel_requested') != 0,
+      row.readNullable<int>('owner_epoch'),
+    );
+  }
+
+  Future<List<RunAttempt>> attempts(String runId) async {
+    checkedId(runId);
+    final rows = await _rows(
+      'SELECT * FROM attempts WHERE run_id=? ORDER BY number',
+      [runId],
+    );
+    return List.unmodifiable(
+      rows.map(
+        (row) => RunAttempt(
+          row.read<int>('number'),
+          row.read<int>('owner_epoch'),
+          RunStatus.values.byName(row.read<String>('status')),
+        ),
+      ),
+    );
+  }
+
+  /// Starts the sole supported attempt (1). Interrupted attempts cannot resume.
+  Future<void> startRun(WriterToken writer, String runId) =>
+      _mutate(writer, () async {
+        final current = await run(runId);
+        if (current.status != RunStatus.queued) {
+          throw const ChatConflict('Only queued runs can start');
+        }
+        await _write('INSERT INTO attempts VALUES (?,1,?,?)', [
+          runId,
+          writer.epoch,
+          RunStatus.running.name,
+        ]);
+        await _write('UPDATE runs SET owner_epoch=? WHERE id=?', [
+          writer.epoch,
+          runId,
+        ]);
+        await _status(writer, current, RunStatus.running, 'started');
+      });
+
+  Future<void> appendText(WriterToken writer, String runId, String text) {
+    final data = TextAppended(runId, text);
+    canonicalJson(data.toJson());
+    return _mutate(writer, () async {
+      final current = await _running(writer, runId);
+      await _append(writer, current.branchId, data);
+    });
+  }
+
+  /// Cancellation blocks new work. It never revokes an existing dispatch permit.
+  Future<void> cancel(WriterToken writer, String runId) =>
+      _mutate(writer, () async {
+        final current = await run(runId);
+        if (current.status.isTerminal ||
+            current.status == RunStatus.cancelRequested) {
+          return;
+        }
+        if (current.status == RunStatus.running &&
+            current.ownerEpoch != writer.epoch) {
+          throw const ChatConflict('Recover previous owner before cancelling');
+        }
+        await _write('UPDATE runs SET cancel_requested=1 WHERE id=?', [runId]);
+        await _status(
+          writer,
+          current,
+          current.status == RunStatus.queued
+              ? RunStatus.cancelled
+              : RunStatus.cancelRequested,
+          'cancellation requested',
+        );
+      });
+
+  Future<void> finish(
+    WriterToken writer,
+    String runId,
+    RunStatus status, {
+    String reason = '',
+  }) {
+    checkedText(reason, allowEmpty: true);
+    if (!{
+      RunStatus.succeeded,
+      RunStatus.failed,
+      RunStatus.cancelled,
+    }.contains(status)) {
+      throw ArgumentError('Expected succeeded, failed or cancelled');
+    }
+    return _mutate(writer, () async {
+      final current = await run(runId);
+      if (current.ownerEpoch != writer.epoch ||
+          !{
+            RunStatus.running,
+            RunStatus.cancelRequested,
+          }.contains(current.status)) {
+        throw const ChatConflict('Run is not owned and active');
+      }
+      if (current.cancelRequested && status != RunStatus.cancelled) {
+        throw const ChatConflict('Cancellation must finish as cancelled');
+      }
+      if (status == RunStatus.succeeded &&
+          (await _rows(
+            'SELECT id FROM operations WHERE run_id=? AND receipt_id IS NULL',
+            [runId],
+          )).isNotEmpty) {
+        throw const ChatConflict('Unresolved tools prevent success');
+      }
+      await _status(writer, current, status, reason);
+    });
+  }
+
+  Future<void> intendTool(WriterToken writer, ToolIntended intent) {
+    canonicalJson(intent.toJson());
+    return _mutate(writer, () async {
+      final current = await _running(writer, intent.runId);
+      final existing = await _rows('SELECT * FROM operations WHERE id=?', [
+        intent.operationId,
+      ]);
+      if (existing.isNotEmpty) {
+        final row = existing.single;
+        if (row.read<String>('run_id') != intent.runId ||
+            row.read<String>('call_id') != intent.callId ||
+            row.read<String>('tool') != intent.tool ||
+            row.read<String>('input') != canonicalJson(intent.input)) {
+          throw const ChatConflict('Operation ID reused with different intent');
+        }
+        return;
+      }
+      await _write(
+        'INSERT INTO operations(id,run_id,call_id,tool,input) VALUES (?,?,?,?,?)',
+        [
+          intent.operationId,
+          intent.runId,
+          intent.callId,
+          intent.tool,
+          canonicalJson(intent.input),
+        ],
+      );
+      await _append(writer, current.branchId, intent);
+    });
+  }
+
+  /// Commit before executing the external operation. Only the successful first
+  /// reservation authorizes dispatch. Duplicates throw; unknowns are never reset.
+  Future<void> reserveDispatch(WriterToken writer, String operationId) =>
+      _mutate(writer, () async {
+        final operation = await toolOperation(operationId);
+        final current = await _running(writer, operation.runId);
+        if (operation.dispatchStatus != null || operation.receiptId != null) {
+          throw const ChatConflict(
+            'Dispatch already reserved; reconcile operation ID',
+          );
+        }
+        await _write(
+          "UPDATE operations SET dispatch_status='reserved' WHERE id=?",
+          [operationId],
+        );
+        await _append(
+          writer,
+          current.branchId,
+          DispatchChanged(
+            operation.runId,
+            operationId,
+            DispatchStatus.reserved,
+          ),
+        );
+      });
+
+  /// Record transport ambiguity immediately, or let explicit startup recovery do
+  /// so. Kept after failure/cancellation; no API clears a reservation for retry.
+  Future<void> markDispatchUnknown(WriterToken writer, String operationId) =>
+      _mutate(writer, () => _unknown(writer, operationId));
+
+  Future<void> _unknown(WriterToken writer, String operationId) async {
+    final operation = await toolOperation(operationId);
+    if (operation.receiptId != null || operation.dispatchStatus == null) {
+      throw const ChatConflict('No unresolved dispatch');
+    }
+    if (operation.dispatchStatus == DispatchStatus.unknown) {
+      return;
+    }
+    final current = await run(operation.runId);
+    await _write("UPDATE operations SET dispatch_status='unknown' WHERE id=?", [
+      operationId,
+    ]);
+    await _append(
+      writer,
+      current.branchId,
+      DispatchChanged(operation.runId, operationId, DispatchStatus.unknown),
+    );
+  }
+
+  /// Receipts can reconcile a reserved/unknown operation after run termination.
+  /// This records supplied evidence; it does not verify the external effect.
+  Future<void> recordReceipt(WriterToken writer, ToolReceipted receipt) {
+    canonicalJson(receipt.toJson());
+    return _mutate(writer, () async {
+      final operation = await toolOperation(receipt.operationId);
+      if (operation.runId != receipt.runId ||
+          operation.dispatchStatus == null) {
+        throw const ChatConflict('Receipt has no matching dispatch');
+      }
+      final current = await run(receipt.runId);
+      if (!current.status.isTerminal && current.ownerEpoch != writer.epoch) {
+        throw const ChatConflict(
+          'Recover previous owner before recording receipt',
+        );
+      }
+      if (operation.receiptId != null) {
+        final row = await _one('SELECT result FROM operations WHERE id=?', [
+          operation.id,
+        ]);
+        if (operation.receiptId != receipt.receiptId ||
+            operation.outcome != receipt.outcome ||
+            row.read<String>('result') != canonicalJson(receipt.result)) {
+          throw const ChatConflict('Conflicting receipt');
+        }
+        return;
+      }
+      await _write(
+        'UPDATE operations SET receipt_id=?,outcome=?,result=? WHERE id=?',
+        [
+          receipt.receiptId,
+          receipt.outcome.name,
+          canonicalJson(receipt.result),
+          operation.id,
+        ],
+      );
+      await _append(writer, current.branchId, receipt);
+    });
+  }
+
+  Future<ToolOperation> toolOperation(String id) async {
+    final row = await _one('SELECT * FROM operations WHERE id=?', [
+      checkedId(id),
+    ]);
+    final dispatch = row.readNullable<String>('dispatch_status');
+    final outcome = row.readNullable<String>('outcome');
+    return ToolOperation(
+      id,
+      row.read<String>('run_id'),
+      row.read<String>('call_id'),
+      row.read<String>('tool'),
+      dispatch == null ? null : DispatchStatus.values.byName(dispatch),
+      row.readNullable<String>('receipt_id'),
+      outcome == null ? null : ReceiptOutcome.values.byName(outcome),
+    );
+  }
+
+  /// Recovery is explicit and idempotent. Queued work remains queued. All active
+  /// attempts from older epochs become interrupted; their unresolved reservations
+  /// and those on terminal runs become unknown. Current active work is untouched.
+  Future<RecoveryReport> recoverInterrupted(
+    WriterToken writer,
+  ) => _mutate(writer, () async {
+    final rows = await _rows(
+      "SELECT id FROM runs WHERE status IN ('running','cancelRequested') AND owner_epoch < ? ORDER BY id",
+      [writer.epoch],
+    );
+    final interrupted = <String>[];
+    for (final row in rows) {
+      final current = await run(row.read<String>('id'));
+      await _status(
+        writer,
+        current,
+        RunStatus.interrupted,
+        'previous writer interrupted; no automatic retry',
+      );
+      interrupted.add(current.id);
+    }
+    final pending = await _rows(
+      "SELECT o.id FROM operations o JOIN runs r ON r.id=o.run_id WHERE o.dispatch_status IS NOT NULL AND o.receipt_id IS NULL AND (r.owner_epoch < ? OR r.status IN ('succeeded','failed','cancelled','interrupted')) ORDER BY o.id",
+      [writer.epoch],
+    );
+    for (final row in pending) {
+      await _unknown(writer, row.read<String>('id'));
+    }
+    return RecoveryReport(
+      interrupted,
+      pending.map((r) => r.read<String>('id')).toList(),
+    );
+  });
+
+  /// Global cursor with optional branch filter; bounded pages, ascending order.
+  Future<List<ChatEvent>> replay({
+    int afterSequence = 0,
+    int limit = 100,
+    String? branchId,
+  }) async {
+    if (afterSequence < 0 || limit < 1 || limit > 1000) {
+      throw ArgumentError('Invalid replay bounds');
+    }
+    if (branchId != null) checkedId(branchId);
+    final rows = await _rows(
+      'SELECT * FROM events WHERE sequence>? ${branchId == null ? '' : 'AND branch_id=?'} ORDER BY sequence LIMIT ?',
+      [afterSequence, ?branchId, limit],
+    );
+    return List.unmodifiable(
+      rows.map(
+        (row) => ChatEvent(
+          sequence: row.read<int>('sequence'),
+          conversationId: row.read<String>('conversation_id'),
+          branchId: row.read<String>('branch_id'),
+          ownerEpoch: row.read<int>('owner_epoch'),
+          data: ChatEventData.decode(
+            row.read<String>('type'),
+            row.read<String>('payload'),
+            row.read<int>('payload_version'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<RunRecord> _running(WriterToken writer, String id) async {
+    final current = await run(id);
+    if (current.status != RunStatus.running ||
+        current.ownerEpoch != writer.epoch) {
+      throw const ChatConflict('Run is not running under this writer');
+    }
+    return current;
+  }
+
+  Future<void> _status(
+    WriterToken writer,
+    RunRecord current,
+    RunStatus status,
+    String reason,
+  ) async {
+    await _write('UPDATE runs SET status=? WHERE id=?', [
+      status.name,
+      current.id,
+    ]);
+    await _write('UPDATE attempts SET status=? WHERE run_id=?', [
+      status.name,
+      current.id,
+    ]);
+    await _append(
+      writer,
+      current.branchId,
+      RunChanged(current.id, status, reason),
+    );
+  }
+
+  Future<void> _append(
+    WriterToken writer,
+    String branchId,
+    ChatEventData data,
+  ) async {
+    final payload = canonicalJson(data.toJson());
+    final branch = await _one(
+      'SELECT conversation_id FROM branches WHERE id=?',
+      [branchId],
+    );
+    final conversationId = branch.read<String>('conversation_id');
+    await _write(
+      'INSERT INTO events(conversation_id,branch_id,owner_epoch,payload_version,type,payload) VALUES (?,?,?,?,?,?)',
+      [
+        conversationId,
+        branchId,
+        writer.epoch,
+        eventPayloadVersion,
+        data.type,
+        payload,
+      ],
+    );
+    final seq = (await _one(
+      'SELECT last_insert_rowid() AS seq',
+    )).read<int>('seq');
+    await _write(
+      'UPDATE branches SET head_sequence=?,version=version+1 WHERE id=?',
+      [seq, branchId],
+    );
+    await _write(
+      'UPDATE conversations SET head_sequence=?,version=version+1 WHERE id=?',
+      [seq, conversationId],
+    );
+  }
+}
+
+Variable _variable(Object value) => switch (value) {
+  int() => Variable<int>(value),
+  String() => Variable<String>(value),
+  _ => throw ArgumentError('Unsupported SQL argument'),
+};

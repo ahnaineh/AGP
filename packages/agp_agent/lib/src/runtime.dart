@@ -247,24 +247,32 @@ class MemoryAgent<C> {
     final coverage = <IndexCoverage?>[];
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
+    var deadlineExpired = false;
+    void expireDeadline() {
+      deadlineExpired = true;
+      controller.cancel();
+    }
+
     Timer? timer;
     if (deadline != null) {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        controller.cancel();
+        expireDeadline();
       } else {
-        timer = Timer(remaining, controller.cancel);
+        timer = Timer(remaining, expireDeadline);
       }
     }
     void check() {
       if (controller.token.isCancelled || run.isCancelled) {
         throw AgentFailure(
-          deadline != null && !DateTime.now().isBefore(deadline)
+          (deadlineExpired ||
+                  (deadline != null && !DateTime.now().isBefore(deadline)))
               ? 'deadline'
               : 'cancelled',
         );
       }
-      if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      if ((deadlineExpired ||
+          (deadline != null && !DateTime.now().isBefore(deadline)))) {
         throw const AgentFailure('deadline');
       }
     }
@@ -598,7 +606,8 @@ class MemoryAgent<C> {
       run.cancel();
       return outcome(
         failure: controller.token.isCancelled
-            ? (deadline != null && !DateTime.now().isBefore(deadline)
+            ? ((deadlineExpired ||
+                      (deadline != null && !DateTime.now().isBefore(deadline)))
                   ? 'deadline'
                   : 'cancelled')
             : error is AgentFailure
