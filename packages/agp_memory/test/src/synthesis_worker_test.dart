@@ -59,6 +59,36 @@ Matcher fails(String code) =>
     throwsA(isA<MemoryException>().having((e) => e.code, 'code', code));
 
 void main() {
+  test(
+    'no-change publication preserves new dependencies without revision churn',
+    () async {
+      final store = MemoryStore.inMemory();
+      try {
+        await seed(store);
+        final worker = SynthesisWorker(
+          store,
+          (data) async => data.currentPage ?? scripted(data),
+        );
+        await worker.runOne();
+        await store.ingest(input('b', text: 'Friday remains correct'));
+        final before = await store.sequence;
+        final result = await worker.runOne();
+        expect(result.status, 'committed');
+        expect(result.receipt!.changedRevisions, isEmpty);
+        expect(await store.sequence, greaterThan(before));
+        expect(
+          (await store.pageReadSet('meeting-account:m')).map((s) => s.sourceId),
+          contains('b'),
+        );
+        expect((await store.readPage('meeting-account:m'))!.revision, 1);
+        await store.deleteSource('b', operationId: 'delete-b');
+        expect((await store.readPage('meeting-account:m'))!.page, isNull);
+      } finally {
+        await store.close();
+      }
+    },
+  );
+
   late Directory workerBuild;
   late String crashWorker;
   setUpAll(() async {

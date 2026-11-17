@@ -663,7 +663,28 @@ ORDER BY v.page_id LIMIT ?
             change.lease!.id,
           ])).single.read<int>('lease_until');
     beforePublish?.call();
-    final seq = change.pages.isEmpty ? await sequence : await _advance();
+    var dependenciesChanged = false;
+    if (change.pages.isEmpty && synthesisManifest != null) {
+      final account = 'meeting-account:${synthesisManifest.meetingId}';
+      final revision = change.expectedPageRevisions[account]!;
+      for (final dependency in inherited) {
+        if ((await _rows(
+          'SELECT 1 FROM source_dependencies WHERE page_id=? AND page_revision=? AND source_id=? AND source_revision=?',
+          [account, revision, dependency.$1, dependency.$2],
+        )).isEmpty) {
+          await _sql('INSERT INTO source_dependencies VALUES (?,?,?,?)', [
+            account,
+            revision,
+            dependency.$1,
+            dependency.$2,
+          ]);
+          dependenciesChanged = true;
+        }
+      }
+    }
+    final seq = change.pages.isEmpty && !dependenciesChanged
+        ? await sequence
+        : await _advance();
     final changed = <String, int>{};
     final jobs = <String>[];
     for (final page in change.pages) {
