@@ -2,7 +2,7 @@
 
 Status: **independent memory evaluation agreed; additional application evaluation boundaries proposed**.
 
-Keep the memory engine evaluable in pure Dart without Flutter, microphone capture, ASR or external integrations. The [memory evaluation specification](subsystems/memory/evaluation.md) defines the detailed proposed harness and quality metrics; the [fixture pack](../eval/README.md) contains synthetic draft cases, not a runner or measured benchmark.
+Keep the memory engine evaluable in pure Dart without Flutter, microphone capture, ASR or external integrations. The [memory evaluation specification](subsystems/memory/evaluation.md) defines the detailed proposed harness and quality metrics; the [fixture pack](../eval/README.md) contains runnable synthetic retrieval cases alongside draft operational scenarios. The [hybrid demo](demos/hybrid-retrieval.md) measures mechanics only; real-model semantic quality remains unvalidated.
 
 Other components need separate evidence so failures can be attributed correctly:
 

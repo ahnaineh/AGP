@@ -1,8 +1,9 @@
 # Isolated memory evaluation pack
 
-This directory contains **specification fixtures**. The [implemented replay runner](../docs/subsystems/memory/runs-and-replay.md) now executes source/lifecycle/checkpoint steps and measures a literal-retrieval baseline; synthesis and semantic grading remain unimplemented. All people, dialogue, and projects in the seed history are synthetic. This pack covers the memory subsystem; wider evaluation boundaries are in the [application evaluation plan](../docs/evaluation.md).
+This directory contains **specification fixtures**. The [implemented replay runner](../docs/subsystems/memory/runs-and-replay.md) now executes source/lifecycle/checkpoint steps and measures literal retrieval plus an explicit-encoder lexical/vector/hybrid reference; synthesis and semantic grading remain unimplemented. All people, dialogue, and projects in the seed history are synthetic. This pack covers the memory subsystem; wider evaluation boundaries are in the [application evaluation plan](../docs/evaluation.md).
 
 - [Launch history](fixtures/launch-history.json): source events, ordered steps, and checkpoint questions with expected propositions/evidence.
+- [Hybrid retrieval mechanics](fixtures/hybrid-retrieval.json): eight development checkpoint questions covering paraphrase, rare identifiers, temporal evidence, late arrival, correction and deletion. The [demo](../docs/demos/hybrid-retrieval.md) compares top-1 retrieval using a deliberately synthetic dictionary.
 - [Baseline experiment profile](configs/baseline.json): proposed reproducible run settings and comparison variants.
 - [Operational cases](fixtures/operational-cases.json): 16 declarative reliability, policy, and lifecycle scenarios for the future runner.
 - [Evaluation specification](../docs/subsystems/memory/evaluation.md): harness interfaces, metrics, data splits, acceptance gates, and optimization method.

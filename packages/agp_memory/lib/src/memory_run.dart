@@ -162,6 +162,40 @@ class MemoryRun {
         }),
       );
 
+  /// Shares the source ledger, budget and release fences with literal lookup.
+  Future<RetrievalResult> retrieve(
+    String query, {
+    RetrievalMode mode = RetrievalMode.hybrid,
+    ProfileVector? queryVector,
+    Set<String>? meetingIds,
+    DateTime? recordedFrom,
+    DateTime? recordedBefore,
+    int limit = 20,
+  }) => _call(
+    'retrieve',
+    () => _observe(() async {
+      final result = await _store.retrieve(
+        query,
+        mode: mode,
+        queryVector: queryVector,
+        meetingIds: meetingIds,
+        recordedFrom: recordedFrom,
+        recordedBefore: recordedBefore,
+        limit: limit,
+      );
+      for (final hit in result.hits) {
+        final source = hit.source;
+        _sources[source.input.sourceId] = SourceRead(
+          sourceId: source.input.sourceId,
+          revision: source.input.revision,
+          generation: source.generation,
+        );
+        _seenOriginals.add((source.input.sourceId, source.input.revision));
+      }
+      return result;
+    }),
+  );
+
   Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) => _call(
     'find_pages',
     () => _observe(() async {

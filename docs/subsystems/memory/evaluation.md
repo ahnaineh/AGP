@@ -1,8 +1,8 @@
 # Independent evaluation and optimization
 
-Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+Status: **ordered replay and deterministic retrieval scoring implemented; semantic grading and broader scenarios below remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
-The [run/replay checkpoint](runs-and-replay.md) implements ordered source/lifecycle replay, guarded query adapters and deterministic retrieval metrics. Background synthesis, semantic grading and the broader scenarios below remain future work.
+The [run/replay checkpoint](runs-and-replay.md) implements ordered source/lifecycle replay, guarded query adapters and deterministic retrieval metrics. The [hybrid checkpoint](../../demos/hybrid-retrieval.md) adds explicit encoder injection and lexical/vector/hybrid evidence-only comparison. Background synthesis, semantic grading and the broader scenarios below remain future work.
 
 ## Purpose and boundary
 
@@ -18,7 +18,7 @@ Provide deterministic fake model/provider responses for contract, state-machine,
 
 ## Artifact formats
 
-The [seed scenario](../../../eval/fixtures/launch-history.json) contains synthetic sources, ordered replay steps, and checkpoint questions with gold requirements and evidence. The [experiment profile](../../../eval/configs/baseline.json) supplies proposed budgets, variants, and reproducibility metadata. Neither is a runnable engine or a measured result.
+The [seed scenario](../../../eval/fixtures/launch-history.json) contains synthetic sources, ordered replay steps, and checkpoint questions with gold requirements and evidence. The [experiment profile](../../../eval/configs/baseline.json) supplies proposed budgets, variants, and reproducibility metadata. The launch fixture is runnable through the isolated replay runner; the experiment profile remains proposed configuration. The separate [hybrid fixture](../../../eval/fixtures/hybrid-retrieval.json) is a runnable synthetic development corpus, not a held-out model-quality benchmark.
 
 Every completed run should export: manifest/config hashes; engine revision; model/provider/prompt/index/chunking versions; hardware/runtime; event stream; per-step receipts; sanitized tool traces; notebook snapshots/diffs; per-question outputs and scores; performance/usage; failures; and a readable report. Store generated runs outside Git by default.
 

@@ -72,3 +72,28 @@ CREATE TABLE lifecycle_events (
   state TEXT NOT NULL,
   commit_sequence INTEGER NOT NULL
 );
+
+CREATE TABLE embedding_profiles (
+  id TEXT NOT NULL PRIMARY KEY,
+  payload TEXT NOT NULL
+);
+CREATE TABLE embedding_generations (
+  id TEXT NOT NULL PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES embedding_profiles(id),
+  frontier INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('staging','active','retired','cancelled'))
+);
+CREATE TABLE embedding_vectors (
+  generation_id TEXT NOT NULL REFERENCES embedding_generations(id),
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  source_revision INTEGER NOT NULL,
+  input_hash TEXT NOT NULL,
+  vector TEXT NOT NULL,
+  PRIMARY KEY(generation_id,source_id)
+);
+CREATE TABLE embedding_active (
+  id INTEGER NOT NULL PRIMARY KEY CHECK(id=1),
+  generation_id TEXT NOT NULL REFERENCES embedding_generations(id)
+);
+
+CREATE INDEX embedding_vectors_by_source ON embedding_vectors(source_id);

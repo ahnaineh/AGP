@@ -20,14 +20,15 @@ jobs:
           sdk: '3.13.5'
       - run: dart pub get --enforce-lockfile
       - run: dart run build_runner build
-      - run: dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v1.json
+      - run: dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v2.json
       - run: git diff --exit-code -- lib/src/database.g.dart drift_schemas/
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - run: dart test --reporter expanded
       - run: dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/replay-${{ runner.os }}.json --engine-revision ${{ github.sha }}
+      - run: dart run example/hybrid_retrieval_demo.dart --output ../../eval/runs/hybrid-${{ runner.os }} --engine-revision ${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
           name: memory-replay-${{ runner.os }}
-          path: eval/runs/replay-${{ runner.os }}.json
+          path: eval/runs/
           if-no-files-found: error

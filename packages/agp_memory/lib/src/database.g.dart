@@ -3630,6 +3630,1122 @@ class LifecycleEventsCompanion extends UpdateCompanion<LifecycleEvent> {
   }
 }
 
+class EmbeddingProfiles extends Table
+    with TableInfo<EmbeddingProfiles, EmbeddingProfile> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingProfiles(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, payload];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_profiles';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingProfile> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  EmbeddingProfile map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingProfile(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+    );
+  }
+
+  @override
+  EmbeddingProfiles createAlias(String alias) {
+    return EmbeddingProfiles(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingProfile extends DataClass
+    implements Insertable<EmbeddingProfile> {
+  final String id;
+  final String payload;
+  const EmbeddingProfile({required this.id, required this.payload});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['payload'] = Variable<String>(payload);
+    return map;
+  }
+
+  EmbeddingProfilesCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingProfilesCompanion(id: Value(id), payload: Value(payload));
+  }
+
+  factory EmbeddingProfile.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingProfile(
+      id: serializer.fromJson<String>(json['id']),
+      payload: serializer.fromJson<String>(json['payload']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'payload': serializer.toJson<String>(payload),
+    };
+  }
+
+  EmbeddingProfile copyWith({String? id, String? payload}) =>
+      EmbeddingProfile(id: id ?? this.id, payload: payload ?? this.payload);
+  EmbeddingProfile copyWithCompanion(EmbeddingProfilesCompanion data) {
+    return EmbeddingProfile(
+      id: data.id.present ? data.id.value : this.id,
+      payload: data.payload.present ? data.payload.value : this.payload,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingProfile(')
+          ..write('id: $id, ')
+          ..write('payload: $payload')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, payload);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingProfile &&
+          other.id == this.id &&
+          other.payload == this.payload);
+}
+
+class EmbeddingProfilesCompanion extends UpdateCompanion<EmbeddingProfile> {
+  final Value<String> id;
+  final Value<String> payload;
+  final Value<int> rowid;
+  const EmbeddingProfilesCompanion({
+    this.id = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EmbeddingProfilesCompanion.insert({
+    required String id,
+    required String payload,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       payload = Value(payload);
+  static Insertable<EmbeddingProfile> custom({
+    Expression<String>? id,
+    Expression<String>? payload,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (payload != null) 'payload': payload,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EmbeddingProfilesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? payload,
+    Value<int>? rowid,
+  }) {
+    return EmbeddingProfilesCompanion(
+      id: id ?? this.id,
+      payload: payload ?? this.payload,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingProfilesCompanion(')
+          ..write('id: $id, ')
+          ..write('payload: $payload, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class EmbeddingGenerations extends Table
+    with TableInfo<EmbeddingGenerations, EmbeddingGeneration> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingGenerations(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _profileIdMeta = const VerificationMeta(
+    'profileId',
+  );
+  late final GeneratedColumn<String> profileId = GeneratedColumn<String>(
+    'profile_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES embedding_profiles(id)',
+  );
+  static const VerificationMeta _frontierMeta = const VerificationMeta(
+    'frontier',
+  );
+  late final GeneratedColumn<int> frontier = GeneratedColumn<int>(
+    'frontier',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL CHECK (state IN (\'staging\', \'active\', \'retired\', \'cancelled\'))',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, profileId, frontier, state];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_generations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingGeneration> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('profile_id')) {
+      context.handle(
+        _profileIdMeta,
+        profileId.isAcceptableOrUnknown(data['profile_id']!, _profileIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_profileIdMeta);
+    }
+    if (data.containsKey('frontier')) {
+      context.handle(
+        _frontierMeta,
+        frontier.isAcceptableOrUnknown(data['frontier']!, _frontierMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_frontierMeta);
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  EmbeddingGeneration map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingGeneration(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      profileId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}profile_id'],
+      )!,
+      frontier: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}frontier'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+    );
+  }
+
+  @override
+  EmbeddingGenerations createAlias(String alias) {
+    return EmbeddingGenerations(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingGeneration extends DataClass
+    implements Insertable<EmbeddingGeneration> {
+  final String id;
+  final String profileId;
+  final int frontier;
+  final String state;
+  const EmbeddingGeneration({
+    required this.id,
+    required this.profileId,
+    required this.frontier,
+    required this.state,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['profile_id'] = Variable<String>(profileId);
+    map['frontier'] = Variable<int>(frontier);
+    map['state'] = Variable<String>(state);
+    return map;
+  }
+
+  EmbeddingGenerationsCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingGenerationsCompanion(
+      id: Value(id),
+      profileId: Value(profileId),
+      frontier: Value(frontier),
+      state: Value(state),
+    );
+  }
+
+  factory EmbeddingGeneration.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingGeneration(
+      id: serializer.fromJson<String>(json['id']),
+      profileId: serializer.fromJson<String>(json['profile_id']),
+      frontier: serializer.fromJson<int>(json['frontier']),
+      state: serializer.fromJson<String>(json['state']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'profile_id': serializer.toJson<String>(profileId),
+      'frontier': serializer.toJson<int>(frontier),
+      'state': serializer.toJson<String>(state),
+    };
+  }
+
+  EmbeddingGeneration copyWith({
+    String? id,
+    String? profileId,
+    int? frontier,
+    String? state,
+  }) => EmbeddingGeneration(
+    id: id ?? this.id,
+    profileId: profileId ?? this.profileId,
+    frontier: frontier ?? this.frontier,
+    state: state ?? this.state,
+  );
+  EmbeddingGeneration copyWithCompanion(EmbeddingGenerationsCompanion data) {
+    return EmbeddingGeneration(
+      id: data.id.present ? data.id.value : this.id,
+      profileId: data.profileId.present ? data.profileId.value : this.profileId,
+      frontier: data.frontier.present ? data.frontier.value : this.frontier,
+      state: data.state.present ? data.state.value : this.state,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingGeneration(')
+          ..write('id: $id, ')
+          ..write('profileId: $profileId, ')
+          ..write('frontier: $frontier, ')
+          ..write('state: $state')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, profileId, frontier, state);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingGeneration &&
+          other.id == this.id &&
+          other.profileId == this.profileId &&
+          other.frontier == this.frontier &&
+          other.state == this.state);
+}
+
+class EmbeddingGenerationsCompanion
+    extends UpdateCompanion<EmbeddingGeneration> {
+  final Value<String> id;
+  final Value<String> profileId;
+  final Value<int> frontier;
+  final Value<String> state;
+  final Value<int> rowid;
+  const EmbeddingGenerationsCompanion({
+    this.id = const Value.absent(),
+    this.profileId = const Value.absent(),
+    this.frontier = const Value.absent(),
+    this.state = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EmbeddingGenerationsCompanion.insert({
+    required String id,
+    required String profileId,
+    required int frontier,
+    required String state,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       profileId = Value(profileId),
+       frontier = Value(frontier),
+       state = Value(state);
+  static Insertable<EmbeddingGeneration> custom({
+    Expression<String>? id,
+    Expression<String>? profileId,
+    Expression<int>? frontier,
+    Expression<String>? state,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (profileId != null) 'profile_id': profileId,
+      if (frontier != null) 'frontier': frontier,
+      if (state != null) 'state': state,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EmbeddingGenerationsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? profileId,
+    Value<int>? frontier,
+    Value<String>? state,
+    Value<int>? rowid,
+  }) {
+    return EmbeddingGenerationsCompanion(
+      id: id ?? this.id,
+      profileId: profileId ?? this.profileId,
+      frontier: frontier ?? this.frontier,
+      state: state ?? this.state,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (profileId.present) {
+      map['profile_id'] = Variable<String>(profileId.value);
+    }
+    if (frontier.present) {
+      map['frontier'] = Variable<int>(frontier.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingGenerationsCompanion(')
+          ..write('id: $id, ')
+          ..write('profileId: $profileId, ')
+          ..write('frontier: $frontier, ')
+          ..write('state: $state, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class EmbeddingVectors extends Table
+    with TableInfo<EmbeddingVectors, EmbeddingVector> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingVectors(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _generationIdMeta = const VerificationMeta(
+    'generationId',
+  );
+  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
+    'generation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES embedding_generations(id)',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
+  );
+  static const VerificationMeta _sourceRevisionMeta = const VerificationMeta(
+    'sourceRevision',
+  );
+  late final GeneratedColumn<int> sourceRevision = GeneratedColumn<int>(
+    'source_revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _inputHashMeta = const VerificationMeta(
+    'inputHash',
+  );
+  late final GeneratedColumn<String> inputHash = GeneratedColumn<String>(
+    'input_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _vectorMeta = const VerificationMeta('vector');
+  late final GeneratedColumn<String> vector = GeneratedColumn<String>(
+    'vector',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    generationId,
+    sourceId,
+    sourceRevision,
+    inputHash,
+    vector,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_vectors';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingVector> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('generation_id')) {
+      context.handle(
+        _generationIdMeta,
+        generationId.isAcceptableOrUnknown(
+          data['generation_id']!,
+          _generationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_generationIdMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('source_revision')) {
+      context.handle(
+        _sourceRevisionMeta,
+        sourceRevision.isAcceptableOrUnknown(
+          data['source_revision']!,
+          _sourceRevisionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceRevisionMeta);
+    }
+    if (data.containsKey('input_hash')) {
+      context.handle(
+        _inputHashMeta,
+        inputHash.isAcceptableOrUnknown(data['input_hash']!, _inputHashMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_inputHashMeta);
+    }
+    if (data.containsKey('vector')) {
+      context.handle(
+        _vectorMeta,
+        vector.isAcceptableOrUnknown(data['vector']!, _vectorMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_vectorMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {generationId, sourceId};
+  @override
+  EmbeddingVector map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingVector(
+      generationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}generation_id'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      sourceRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}source_revision'],
+      )!,
+      inputHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}input_hash'],
+      )!,
+      vector: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vector'],
+      )!,
+    );
+  }
+
+  @override
+  EmbeddingVectors createAlias(String alias) {
+    return EmbeddingVectors(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(generation_id, source_id)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingVector extends DataClass implements Insertable<EmbeddingVector> {
+  final String generationId;
+  final String sourceId;
+  final int sourceRevision;
+  final String inputHash;
+  final String vector;
+  const EmbeddingVector({
+    required this.generationId,
+    required this.sourceId,
+    required this.sourceRevision,
+    required this.inputHash,
+    required this.vector,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['generation_id'] = Variable<String>(generationId);
+    map['source_id'] = Variable<String>(sourceId);
+    map['source_revision'] = Variable<int>(sourceRevision);
+    map['input_hash'] = Variable<String>(inputHash);
+    map['vector'] = Variable<String>(vector);
+    return map;
+  }
+
+  EmbeddingVectorsCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingVectorsCompanion(
+      generationId: Value(generationId),
+      sourceId: Value(sourceId),
+      sourceRevision: Value(sourceRevision),
+      inputHash: Value(inputHash),
+      vector: Value(vector),
+    );
+  }
+
+  factory EmbeddingVector.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingVector(
+      generationId: serializer.fromJson<String>(json['generation_id']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      sourceRevision: serializer.fromJson<int>(json['source_revision']),
+      inputHash: serializer.fromJson<String>(json['input_hash']),
+      vector: serializer.fromJson<String>(json['vector']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'generation_id': serializer.toJson<String>(generationId),
+      'source_id': serializer.toJson<String>(sourceId),
+      'source_revision': serializer.toJson<int>(sourceRevision),
+      'input_hash': serializer.toJson<String>(inputHash),
+      'vector': serializer.toJson<String>(vector),
+    };
+  }
+
+  EmbeddingVector copyWith({
+    String? generationId,
+    String? sourceId,
+    int? sourceRevision,
+    String? inputHash,
+    String? vector,
+  }) => EmbeddingVector(
+    generationId: generationId ?? this.generationId,
+    sourceId: sourceId ?? this.sourceId,
+    sourceRevision: sourceRevision ?? this.sourceRevision,
+    inputHash: inputHash ?? this.inputHash,
+    vector: vector ?? this.vector,
+  );
+  EmbeddingVector copyWithCompanion(EmbeddingVectorsCompanion data) {
+    return EmbeddingVector(
+      generationId: data.generationId.present
+          ? data.generationId.value
+          : this.generationId,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      sourceRevision: data.sourceRevision.present
+          ? data.sourceRevision.value
+          : this.sourceRevision,
+      inputHash: data.inputHash.present ? data.inputHash.value : this.inputHash,
+      vector: data.vector.present ? data.vector.value : this.vector,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingVector(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision, ')
+          ..write('inputHash: $inputHash, ')
+          ..write('vector: $vector')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(generationId, sourceId, sourceRevision, inputHash, vector);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingVector &&
+          other.generationId == this.generationId &&
+          other.sourceId == this.sourceId &&
+          other.sourceRevision == this.sourceRevision &&
+          other.inputHash == this.inputHash &&
+          other.vector == this.vector);
+}
+
+class EmbeddingVectorsCompanion extends UpdateCompanion<EmbeddingVector> {
+  final Value<String> generationId;
+  final Value<String> sourceId;
+  final Value<int> sourceRevision;
+  final Value<String> inputHash;
+  final Value<String> vector;
+  final Value<int> rowid;
+  const EmbeddingVectorsCompanion({
+    this.generationId = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.sourceRevision = const Value.absent(),
+    this.inputHash = const Value.absent(),
+    this.vector = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EmbeddingVectorsCompanion.insert({
+    required String generationId,
+    required String sourceId,
+    required int sourceRevision,
+    required String inputHash,
+    required String vector,
+    this.rowid = const Value.absent(),
+  }) : generationId = Value(generationId),
+       sourceId = Value(sourceId),
+       sourceRevision = Value(sourceRevision),
+       inputHash = Value(inputHash),
+       vector = Value(vector);
+  static Insertable<EmbeddingVector> custom({
+    Expression<String>? generationId,
+    Expression<String>? sourceId,
+    Expression<int>? sourceRevision,
+    Expression<String>? inputHash,
+    Expression<String>? vector,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (generationId != null) 'generation_id': generationId,
+      if (sourceId != null) 'source_id': sourceId,
+      if (sourceRevision != null) 'source_revision': sourceRevision,
+      if (inputHash != null) 'input_hash': inputHash,
+      if (vector != null) 'vector': vector,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EmbeddingVectorsCompanion copyWith({
+    Value<String>? generationId,
+    Value<String>? sourceId,
+    Value<int>? sourceRevision,
+    Value<String>? inputHash,
+    Value<String>? vector,
+    Value<int>? rowid,
+  }) {
+    return EmbeddingVectorsCompanion(
+      generationId: generationId ?? this.generationId,
+      sourceId: sourceId ?? this.sourceId,
+      sourceRevision: sourceRevision ?? this.sourceRevision,
+      inputHash: inputHash ?? this.inputHash,
+      vector: vector ?? this.vector,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (generationId.present) {
+      map['generation_id'] = Variable<String>(generationId.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (sourceRevision.present) {
+      map['source_revision'] = Variable<int>(sourceRevision.value);
+    }
+    if (inputHash.present) {
+      map['input_hash'] = Variable<String>(inputHash.value);
+    }
+    if (vector.present) {
+      map['vector'] = Variable<String>(vector.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingVectorsCompanion(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision, ')
+          ..write('inputHash: $inputHash, ')
+          ..write('vector: $vector, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class EmbeddingActive extends Table
+    with TableInfo<EmbeddingActive, EmbeddingActiveData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingActive(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL PRIMARY KEY CHECK (id = 1)',
+  );
+  static const VerificationMeta _generationIdMeta = const VerificationMeta(
+    'generationId',
+  );
+  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
+    'generation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES embedding_generations(id)',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, generationId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_active';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingActiveData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('generation_id')) {
+      context.handle(
+        _generationIdMeta,
+        generationId.isAcceptableOrUnknown(
+          data['generation_id']!,
+          _generationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_generationIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  EmbeddingActiveData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingActiveData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      generationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}generation_id'],
+      )!,
+    );
+  }
+
+  @override
+  EmbeddingActive createAlias(String alias) {
+    return EmbeddingActive(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingActiveData extends DataClass
+    implements Insertable<EmbeddingActiveData> {
+  final int id;
+  final String generationId;
+  const EmbeddingActiveData({required this.id, required this.generationId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['generation_id'] = Variable<String>(generationId);
+    return map;
+  }
+
+  EmbeddingActiveCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingActiveCompanion(
+      id: Value(id),
+      generationId: Value(generationId),
+    );
+  }
+
+  factory EmbeddingActiveData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingActiveData(
+      id: serializer.fromJson<int>(json['id']),
+      generationId: serializer.fromJson<String>(json['generation_id']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'generation_id': serializer.toJson<String>(generationId),
+    };
+  }
+
+  EmbeddingActiveData copyWith({int? id, String? generationId}) =>
+      EmbeddingActiveData(
+        id: id ?? this.id,
+        generationId: generationId ?? this.generationId,
+      );
+  EmbeddingActiveData copyWithCompanion(EmbeddingActiveCompanion data) {
+    return EmbeddingActiveData(
+      id: data.id.present ? data.id.value : this.id,
+      generationId: data.generationId.present
+          ? data.generationId.value
+          : this.generationId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingActiveData(')
+          ..write('id: $id, ')
+          ..write('generationId: $generationId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, generationId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingActiveData &&
+          other.id == this.id &&
+          other.generationId == this.generationId);
+}
+
+class EmbeddingActiveCompanion extends UpdateCompanion<EmbeddingActiveData> {
+  final Value<int> id;
+  final Value<String> generationId;
+  const EmbeddingActiveCompanion({
+    this.id = const Value.absent(),
+    this.generationId = const Value.absent(),
+  });
+  EmbeddingActiveCompanion.insert({
+    this.id = const Value.absent(),
+    required String generationId,
+  }) : generationId = Value(generationId);
+  static Insertable<EmbeddingActiveData> custom({
+    Expression<int>? id,
+    Expression<String>? generationId,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (generationId != null) 'generation_id': generationId,
+    });
+  }
+
+  EmbeddingActiveCompanion copyWith({
+    Value<int>? id,
+    Value<String>? generationId,
+  }) {
+    return EmbeddingActiveCompanion(
+      id: id ?? this.id,
+      generationId: generationId ?? this.generationId,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (generationId.present) {
+      map['generation_id'] = Variable<String>(generationId.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingActiveCompanion(')
+          ..write('id: $id, ')
+          ..write('generationId: $generationId')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -3651,6 +4767,16 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     'CREATE INDEX jobs_by_status ON outbox_jobs (status, commit_sequence)',
   );
   late final LifecycleEvents lifecycleEvents = LifecycleEvents(this);
+  late final EmbeddingProfiles embeddingProfiles = EmbeddingProfiles(this);
+  late final EmbeddingGenerations embeddingGenerations = EmbeddingGenerations(
+    this,
+  );
+  late final EmbeddingVectors embeddingVectors = EmbeddingVectors(this);
+  late final EmbeddingActive embeddingActive = EmbeddingActive(this);
+  late final Index embeddingVectorsBySource = Index(
+    'embedding_vectors_by_source',
+    'CREATE INDEX embedding_vectors_by_source ON embedding_vectors (source_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3668,6 +4794,11 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     outboxJobs,
     jobsByStatus,
     lifecycleEvents,
+    embeddingProfiles,
+    embeddingGenerations,
+    embeddingVectors,
+    embeddingActive,
+    embeddingVectorsBySource,
   ];
 }
 
@@ -4183,6 +5314,27 @@ final class $SourceHeadsReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<EmbeddingVectors, List<EmbeddingVector>>
+  _embeddingVectorsRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.embeddingVectors,
+        aliasName: 'source_heads__id__embedding_vectors__source_id',
+      );
+
+  $EmbeddingVectorsProcessedTableManager get embeddingVectorsRefs {
+    final manager = $EmbeddingVectorsTableManager(
+      $_db,
+      $_db.embeddingVectors,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _embeddingVectorsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $SourceHeadsFilterComposer
@@ -4308,6 +5460,31 @@ class $SourceHeadsFilterComposer
           }) => $LifecycleEventsFilterComposer(
             $db: $db,
             $table: $db.lifecycleEvents,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> embeddingVectorsRefs(
+    Expression<bool> Function($EmbeddingVectorsFilterComposer f) f,
+  ) {
+    final $EmbeddingVectorsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingVectors,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingVectorsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingVectors,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -4499,6 +5676,31 @@ class $SourceHeadsAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> embeddingVectorsRefs<T extends Object>(
+    Expression<T> Function($EmbeddingVectorsAnnotationComposer a) f,
+  ) {
+    final $EmbeddingVectorsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingVectors,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingVectorsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingVectors,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $SourceHeadsTableManager
@@ -4519,6 +5721,7 @@ class $SourceHeadsTableManager
             bool sourceVersionsRefs,
             bool sourceDependenciesRefs,
             bool lifecycleEventsRefs,
+            bool embeddingVectorsRefs,
           })
         > {
   $SourceHeadsTableManager(_$MemoryDatabase db, SourceHeads table)
@@ -4582,6 +5785,7 @@ class $SourceHeadsTableManager
                 sourceVersionsRefs = false,
                 sourceDependenciesRefs = false,
                 lifecycleEventsRefs = false,
+                embeddingVectorsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -4589,6 +5793,7 @@ class $SourceHeadsTableManager
                     if (sourceVersionsRefs) db.sourceVersions,
                     if (sourceDependenciesRefs) db.sourceDependencies,
                     if (lifecycleEventsRefs) db.lifecycleEvents,
+                    if (embeddingVectorsRefs) db.embeddingVectors,
                   ],
                   addJoins:
                       <
@@ -4684,6 +5889,26 @@ class $SourceHeadsTableManager
                           referencedColumn: 'source_id',
                           typedResults: items,
                         ),
+                      if (embeddingVectorsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SourceHead,
+                          SourceHeads,
+                          EmbeddingVector,
+                          EmbeddingVectors
+                        >(
+                          currentTable: table,
+                          referencedTable: $SourceHeadsReferences
+                              ._embeddingVectorsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $SourceHeadsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).embeddingVectorsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'source_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -4709,6 +5934,7 @@ typedef $SourceHeadsProcessedTableManager =
         bool sourceVersionsRefs,
         bool sourceDependenciesRefs,
         bool lifecycleEventsRefs,
+        bool embeddingVectorsRefs,
       })
     >;
 typedef $SourceVersionsCreateCompanionBuilder =
@@ -6871,6 +8097,1432 @@ typedef $LifecycleEventsProcessedTableManager =
       LifecycleEvent,
       PrefetchHooks Function({bool sourceId})
     >;
+typedef $EmbeddingProfilesCreateCompanionBuilder =
+    EmbeddingProfilesCompanion Function({
+      required String id,
+      required String payload,
+      Value<int> rowid,
+    });
+typedef $EmbeddingProfilesUpdateCompanionBuilder =
+    EmbeddingProfilesCompanion Function({
+      Value<String> id,
+      Value<String> payload,
+      Value<int> rowid,
+    });
+
+final class $EmbeddingProfilesReferences
+    extends
+        BaseReferences<_$MemoryDatabase, EmbeddingProfiles, EmbeddingProfile> {
+  $EmbeddingProfilesReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<EmbeddingGenerations, List<EmbeddingGeneration>>
+  _embeddingGenerationsRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.embeddingGenerations,
+        aliasName: 'embedding_profiles__id__embedding_generations__profile_id',
+      );
+
+  $EmbeddingGenerationsProcessedTableManager get embeddingGenerationsRefs {
+    final manager = $EmbeddingGenerationsTableManager(
+      $_db,
+      $_db.embeddingGenerations,
+    ).filter((f) => f.profileId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _embeddingGenerationsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $EmbeddingProfilesFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingProfiles> {
+  $EmbeddingProfilesFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> embeddingGenerationsRefs(
+    Expression<bool> Function($EmbeddingGenerationsFilterComposer f) f,
+  ) {
+    final $EmbeddingGenerationsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.profileId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $EmbeddingProfilesOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingProfiles> {
+  $EmbeddingProfilesOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $EmbeddingProfilesAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingProfiles> {
+  $EmbeddingProfilesAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  Expression<T> embeddingGenerationsRefs<T extends Object>(
+    Expression<T> Function($EmbeddingGenerationsAnnotationComposer a) f,
+  ) {
+    final $EmbeddingGenerationsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.profileId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $EmbeddingProfilesTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingProfiles,
+          EmbeddingProfile,
+          $EmbeddingProfilesFilterComposer,
+          $EmbeddingProfilesOrderingComposer,
+          $EmbeddingProfilesAnnotationComposer,
+          $EmbeddingProfilesCreateCompanionBuilder,
+          $EmbeddingProfilesUpdateCompanionBuilder,
+          (EmbeddingProfile, $EmbeddingProfilesReferences),
+          EmbeddingProfile,
+          PrefetchHooks Function({bool embeddingGenerationsRefs})
+        > {
+  $EmbeddingProfilesTableManager(_$MemoryDatabase db, EmbeddingProfiles table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingProfilesFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingProfilesOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingProfilesAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingProfilesCompanion(
+                id: id,
+                payload: payload,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String payload,
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingProfilesCompanion.insert(
+                id: id,
+                payload: payload,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingProfiles, EmbeddingProfile>(table),
+                  $EmbeddingProfilesReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({embeddingGenerationsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (embeddingGenerationsRefs) db.embeddingGenerations,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (embeddingGenerationsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      EmbeddingProfile,
+                      EmbeddingProfiles,
+                      EmbeddingGeneration,
+                      EmbeddingGenerations
+                    >(
+                      currentTable: table,
+                      referencedTable: $EmbeddingProfilesReferences
+                          ._embeddingGenerationsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $EmbeddingProfilesReferences(
+                            db,
+                            table,
+                            p0,
+                          ).embeddingGenerationsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'profile_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $EmbeddingProfilesProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingProfiles,
+      EmbeddingProfile,
+      $EmbeddingProfilesFilterComposer,
+      $EmbeddingProfilesOrderingComposer,
+      $EmbeddingProfilesAnnotationComposer,
+      $EmbeddingProfilesCreateCompanionBuilder,
+      $EmbeddingProfilesUpdateCompanionBuilder,
+      (EmbeddingProfile, $EmbeddingProfilesReferences),
+      EmbeddingProfile,
+      PrefetchHooks Function({bool embeddingGenerationsRefs})
+    >;
+typedef $EmbeddingGenerationsCreateCompanionBuilder =
+    EmbeddingGenerationsCompanion Function({
+      required String id,
+      required String profileId,
+      required int frontier,
+      required String state,
+      Value<int> rowid,
+    });
+typedef $EmbeddingGenerationsUpdateCompanionBuilder =
+    EmbeddingGenerationsCompanion Function({
+      Value<String> id,
+      Value<String> profileId,
+      Value<int> frontier,
+      Value<String> state,
+      Value<int> rowid,
+    });
+
+final class $EmbeddingGenerationsReferences
+    extends
+        BaseReferences<
+          _$MemoryDatabase,
+          EmbeddingGenerations,
+          EmbeddingGeneration
+        > {
+  $EmbeddingGenerationsReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static EmbeddingProfiles _profileIdTable(_$MemoryDatabase db) => db
+      .embeddingProfiles
+      .createAlias('embedding_generations__profile_id__embedding_profiles__id');
+
+  $EmbeddingProfilesProcessedTableManager get profileId {
+    final $_column = $_itemColumn<String>('profile_id')!;
+
+    final manager = $EmbeddingProfilesTableManager(
+      $_db,
+      $_db.embeddingProfiles,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_profileIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<EmbeddingVectors, List<EmbeddingVector>>
+  _embeddingVectorsRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.embeddingVectors,
+        aliasName:
+            'embedding_generations__id__embedding_vectors__generation_id',
+      );
+
+  $EmbeddingVectorsProcessedTableManager get embeddingVectorsRefs {
+    final manager = $EmbeddingVectorsTableManager(
+      $_db,
+      $_db.embeddingVectors,
+    ).filter((f) => f.generationId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _embeddingVectorsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<EmbeddingActive, List<EmbeddingActiveData>>
+  _embeddingActiveRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.embeddingActive,
+        aliasName: 'embedding_generations__id__embedding_active__generation_id',
+      );
+
+  $EmbeddingActiveProcessedTableManager get embeddingActiveRefs {
+    final manager = $EmbeddingActiveTableManager(
+      $_db,
+      $_db.embeddingActive,
+    ).filter((f) => f.generationId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _embeddingActiveRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $EmbeddingGenerationsFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingGenerations> {
+  $EmbeddingGenerationsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get frontier => $composableBuilder(
+    column: $table.frontier,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $EmbeddingProfilesFilterComposer get profileId {
+    final $EmbeddingProfilesFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.profileId,
+      referencedTable: $db.embeddingProfiles,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingProfilesFilterComposer(
+            $db: $db,
+            $table: $db.embeddingProfiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> embeddingVectorsRefs(
+    Expression<bool> Function($EmbeddingVectorsFilterComposer f) f,
+  ) {
+    final $EmbeddingVectorsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingVectors,
+      getReferencedColumn: (t) => t.generationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingVectorsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingVectors,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> embeddingActiveRefs(
+    Expression<bool> Function($EmbeddingActiveFilterComposer f) f,
+  ) {
+    final $EmbeddingActiveFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingActive,
+      getReferencedColumn: (t) => t.generationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingActiveFilterComposer(
+            $db: $db,
+            $table: $db.embeddingActive,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $EmbeddingGenerationsOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingGenerations> {
+  $EmbeddingGenerationsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get frontier => $composableBuilder(
+    column: $table.frontier,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $EmbeddingProfilesOrderingComposer get profileId {
+    final $EmbeddingProfilesOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.profileId,
+      referencedTable: $db.embeddingProfiles,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingProfilesOrderingComposer(
+            $db: $db,
+            $table: $db.embeddingProfiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingGenerationsAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingGenerations> {
+  $EmbeddingGenerationsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get frontier =>
+      $composableBuilder(column: $table.frontier, builder: (column) => column);
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  $EmbeddingProfilesAnnotationComposer get profileId {
+    final $EmbeddingProfilesAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.profileId,
+      referencedTable: $db.embeddingProfiles,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingProfilesAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingProfiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> embeddingVectorsRefs<T extends Object>(
+    Expression<T> Function($EmbeddingVectorsAnnotationComposer a) f,
+  ) {
+    final $EmbeddingVectorsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingVectors,
+      getReferencedColumn: (t) => t.generationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingVectorsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingVectors,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> embeddingActiveRefs<T extends Object>(
+    Expression<T> Function($EmbeddingActiveAnnotationComposer a) f,
+  ) {
+    final $EmbeddingActiveAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.embeddingActive,
+      getReferencedColumn: (t) => t.generationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingActiveAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingActive,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $EmbeddingGenerationsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingGenerations,
+          EmbeddingGeneration,
+          $EmbeddingGenerationsFilterComposer,
+          $EmbeddingGenerationsOrderingComposer,
+          $EmbeddingGenerationsAnnotationComposer,
+          $EmbeddingGenerationsCreateCompanionBuilder,
+          $EmbeddingGenerationsUpdateCompanionBuilder,
+          (EmbeddingGeneration, $EmbeddingGenerationsReferences),
+          EmbeddingGeneration,
+          PrefetchHooks Function({
+            bool profileId,
+            bool embeddingVectorsRefs,
+            bool embeddingActiveRefs,
+          })
+        > {
+  $EmbeddingGenerationsTableManager(
+    _$MemoryDatabase db,
+    EmbeddingGenerations table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingGenerationsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingGenerationsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingGenerationsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> profileId = const Value.absent(),
+                Value<int> frontier = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingGenerationsCompanion(
+                id: id,
+                profileId: profileId,
+                frontier: frontier,
+                state: state,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String profileId,
+                required int frontier,
+                required String state,
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingGenerationsCompanion.insert(
+                id: id,
+                profileId: profileId,
+                frontier: frontier,
+                state: state,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingGenerations, EmbeddingGeneration>(table),
+                  $EmbeddingGenerationsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({
+                profileId = false,
+                embeddingVectorsRefs = false,
+                embeddingActiveRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (embeddingVectorsRefs) db.embeddingVectors,
+                    if (embeddingActiveRefs) db.embeddingActive,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (profileId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.profileId,
+                                    referencedTable:
+                                        $EmbeddingGenerationsReferences
+                                            ._profileIdTable(db),
+                                    referencedColumn:
+                                        $EmbeddingGenerationsReferences
+                                            ._profileIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (embeddingVectorsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          EmbeddingGeneration,
+                          EmbeddingGenerations,
+                          EmbeddingVector,
+                          EmbeddingVectors
+                        >(
+                          currentTable: table,
+                          referencedTable: $EmbeddingGenerationsReferences
+                              ._embeddingVectorsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $EmbeddingGenerationsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).embeddingVectorsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'generation_id',
+                          typedResults: items,
+                        ),
+                      if (embeddingActiveRefs)
+                        await $_getPrefetchedDataByColumns<
+                          EmbeddingGeneration,
+                          EmbeddingGenerations,
+                          EmbeddingActiveData,
+                          EmbeddingActive
+                        >(
+                          currentTable: table,
+                          referencedTable: $EmbeddingGenerationsReferences
+                              ._embeddingActiveRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $EmbeddingGenerationsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).embeddingActiveRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'generation_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $EmbeddingGenerationsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingGenerations,
+      EmbeddingGeneration,
+      $EmbeddingGenerationsFilterComposer,
+      $EmbeddingGenerationsOrderingComposer,
+      $EmbeddingGenerationsAnnotationComposer,
+      $EmbeddingGenerationsCreateCompanionBuilder,
+      $EmbeddingGenerationsUpdateCompanionBuilder,
+      (EmbeddingGeneration, $EmbeddingGenerationsReferences),
+      EmbeddingGeneration,
+      PrefetchHooks Function({
+        bool profileId,
+        bool embeddingVectorsRefs,
+        bool embeddingActiveRefs,
+      })
+    >;
+typedef $EmbeddingVectorsCreateCompanionBuilder =
+    EmbeddingVectorsCompanion Function({
+      required String generationId,
+      required String sourceId,
+      required int sourceRevision,
+      required String inputHash,
+      required String vector,
+      Value<int> rowid,
+    });
+typedef $EmbeddingVectorsUpdateCompanionBuilder =
+    EmbeddingVectorsCompanion Function({
+      Value<String> generationId,
+      Value<String> sourceId,
+      Value<int> sourceRevision,
+      Value<String> inputHash,
+      Value<String> vector,
+      Value<int> rowid,
+    });
+
+final class $EmbeddingVectorsReferences
+    extends
+        BaseReferences<_$MemoryDatabase, EmbeddingVectors, EmbeddingVector> {
+  $EmbeddingVectorsReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static EmbeddingGenerations _generationIdTable(_$MemoryDatabase db) =>
+      db.embeddingGenerations.createAlias(
+        'embedding_vectors__generation_id__embedding_generations__id',
+      );
+
+  $EmbeddingGenerationsProcessedTableManager get generationId {
+    final $_column = $_itemColumn<String>('generation_id')!;
+
+    final manager = $EmbeddingGenerationsTableManager(
+      $_db,
+      $_db.embeddingGenerations,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_generationIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
+      .createAlias('embedding_vectors__source_id__source_heads__id');
+
+  $SourceHeadsProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $EmbeddingVectorsFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingVectors> {
+  $EmbeddingVectorsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get inputHash => $composableBuilder(
+    column: $table.inputHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get vector => $composableBuilder(
+    column: $table.vector,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $EmbeddingGenerationsFilterComposer get generationId {
+    final $EmbeddingGenerationsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsFilterComposer get sourceId {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingVectorsOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingVectors> {
+  $EmbeddingVectorsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get inputHash => $composableBuilder(
+    column: $table.inputHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get vector => $composableBuilder(
+    column: $table.vector,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $EmbeddingGenerationsOrderingComposer get generationId {
+    final $EmbeddingGenerationsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsOrderingComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsOrderingComposer get sourceId {
+    final $SourceHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingVectorsAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingVectors> {
+  $EmbeddingVectorsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get inputHash =>
+      $composableBuilder(column: $table.inputHash, builder: (column) => column);
+
+  GeneratedColumn<String> get vector =>
+      $composableBuilder(column: $table.vector, builder: (column) => column);
+
+  $EmbeddingGenerationsAnnotationComposer get generationId {
+    final $EmbeddingGenerationsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsAnnotationComposer get sourceId {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingVectorsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingVectors,
+          EmbeddingVector,
+          $EmbeddingVectorsFilterComposer,
+          $EmbeddingVectorsOrderingComposer,
+          $EmbeddingVectorsAnnotationComposer,
+          $EmbeddingVectorsCreateCompanionBuilder,
+          $EmbeddingVectorsUpdateCompanionBuilder,
+          (EmbeddingVector, $EmbeddingVectorsReferences),
+          EmbeddingVector,
+          PrefetchHooks Function({bool generationId, bool sourceId})
+        > {
+  $EmbeddingVectorsTableManager(_$MemoryDatabase db, EmbeddingVectors table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingVectorsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingVectorsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingVectorsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> generationId = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> sourceRevision = const Value.absent(),
+                Value<String> inputHash = const Value.absent(),
+                Value<String> vector = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingVectorsCompanion(
+                generationId: generationId,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                inputHash: inputHash,
+                vector: vector,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String generationId,
+                required String sourceId,
+                required int sourceRevision,
+                required String inputHash,
+                required String vector,
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingVectorsCompanion.insert(
+                generationId: generationId,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                inputHash: inputHash,
+                vector: vector,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingVectors, EmbeddingVector>(table),
+                  $EmbeddingVectorsReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({generationId = false, sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (generationId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.generationId,
+                                referencedTable: $EmbeddingVectorsReferences
+                                    ._generationIdTable(db),
+                                referencedColumn: $EmbeddingVectorsReferences
+                                    ._generationIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+                    if (sourceId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sourceId,
+                                referencedTable: $EmbeddingVectorsReferences
+                                    ._sourceIdTable(db),
+                                referencedColumn: $EmbeddingVectorsReferences
+                                    ._sourceIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $EmbeddingVectorsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingVectors,
+      EmbeddingVector,
+      $EmbeddingVectorsFilterComposer,
+      $EmbeddingVectorsOrderingComposer,
+      $EmbeddingVectorsAnnotationComposer,
+      $EmbeddingVectorsCreateCompanionBuilder,
+      $EmbeddingVectorsUpdateCompanionBuilder,
+      (EmbeddingVector, $EmbeddingVectorsReferences),
+      EmbeddingVector,
+      PrefetchHooks Function({bool generationId, bool sourceId})
+    >;
+typedef $EmbeddingActiveCreateCompanionBuilder =
+    EmbeddingActiveCompanion Function({
+      Value<int> id,
+      required String generationId,
+    });
+typedef $EmbeddingActiveUpdateCompanionBuilder =
+    EmbeddingActiveCompanion Function({
+      Value<int> id,
+      Value<String> generationId,
+    });
+
+final class $EmbeddingActiveReferences
+    extends
+        BaseReferences<_$MemoryDatabase, EmbeddingActive, EmbeddingActiveData> {
+  $EmbeddingActiveReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static EmbeddingGenerations _generationIdTable(_$MemoryDatabase db) =>
+      db.embeddingGenerations.createAlias(
+        'embedding_active__generation_id__embedding_generations__id',
+      );
+
+  $EmbeddingGenerationsProcessedTableManager get generationId {
+    final $_column = $_itemColumn<String>('generation_id')!;
+
+    final manager = $EmbeddingGenerationsTableManager(
+      $_db,
+      $_db.embeddingGenerations,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_generationIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $EmbeddingActiveFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingActive> {
+  $EmbeddingActiveFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $EmbeddingGenerationsFilterComposer get generationId {
+    final $EmbeddingGenerationsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingActiveOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingActive> {
+  $EmbeddingActiveOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $EmbeddingGenerationsOrderingComposer get generationId {
+    final $EmbeddingGenerationsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsOrderingComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingActiveAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingActive> {
+  $EmbeddingActiveAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  $EmbeddingGenerationsAnnotationComposer get generationId {
+    final $EmbeddingGenerationsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingActiveTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingActive,
+          EmbeddingActiveData,
+          $EmbeddingActiveFilterComposer,
+          $EmbeddingActiveOrderingComposer,
+          $EmbeddingActiveAnnotationComposer,
+          $EmbeddingActiveCreateCompanionBuilder,
+          $EmbeddingActiveUpdateCompanionBuilder,
+          (EmbeddingActiveData, $EmbeddingActiveReferences),
+          EmbeddingActiveData,
+          PrefetchHooks Function({bool generationId})
+        > {
+  $EmbeddingActiveTableManager(_$MemoryDatabase db, EmbeddingActive table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingActiveFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingActiveOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingActiveAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> generationId = const Value.absent(),
+              }) =>
+                  EmbeddingActiveCompanion(id: id, generationId: generationId),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String generationId,
+              }) => EmbeddingActiveCompanion.insert(
+                id: id,
+                generationId: generationId,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingActive, EmbeddingActiveData>(table),
+                  $EmbeddingActiveReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({generationId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (generationId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.generationId,
+                                referencedTable: $EmbeddingActiveReferences
+                                    ._generationIdTable(db),
+                                referencedColumn: $EmbeddingActiveReferences
+                                    ._generationIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $EmbeddingActiveProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingActive,
+      EmbeddingActiveData,
+      $EmbeddingActiveFilterComposer,
+      $EmbeddingActiveOrderingComposer,
+      $EmbeddingActiveAnnotationComposer,
+      $EmbeddingActiveCreateCompanionBuilder,
+      $EmbeddingActiveUpdateCompanionBuilder,
+      (EmbeddingActiveData, $EmbeddingActiveReferences),
+      EmbeddingActiveData,
+      PrefetchHooks Function({bool generationId})
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -6895,4 +9547,12 @@ class $MemoryDatabaseManager {
       $OutboxJobsTableManager(_db, _db.outboxJobs);
   $LifecycleEventsTableManager get lifecycleEvents =>
       $LifecycleEventsTableManager(_db, _db.lifecycleEvents);
+  $EmbeddingProfilesTableManager get embeddingProfiles =>
+      $EmbeddingProfilesTableManager(_db, _db.embeddingProfiles);
+  $EmbeddingGenerationsTableManager get embeddingGenerations =>
+      $EmbeddingGenerationsTableManager(_db, _db.embeddingGenerations);
+  $EmbeddingVectorsTableManager get embeddingVectors =>
+      $EmbeddingVectorsTableManager(_db, _db.embeddingVectors);
+  $EmbeddingActiveTableManager get embeddingActive =>
+      $EmbeddingActiveTableManager(_db, _db.embeddingActive);
 }

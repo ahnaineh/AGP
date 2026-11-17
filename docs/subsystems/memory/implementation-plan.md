@@ -2,7 +2,7 @@
 
 Status: **detailed memory-subsystem roadmap; individual implementation status is recorded separately, and unreviewed contracts/tests remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
-This document specifies the broader milestones. The [durable foundation checkpoint](durable-foundation.md) now implements part of M1 and a source-only import utility; it does not complete M1–M7. Documentation validation and runtime tests remain separate. No paid model calls have been run.
+This document specifies the broader milestones. The [durable foundation checkpoint](durable-foundation.md) now implements part of M1 and a source-only import utility; it does not complete M1–M7. The [hybrid retrieval checkpoint](../../demos/hybrid-retrieval.md) implements the source-only exact-vector/lexical M2 reference with durable generation lifecycle and isolated synthetic replay. Documentation validation and runtime tests remain separate. This checkpoint makes no model calls; earlier bounded provider compatibility results are recorded in [live providers](../../platform/live-providers.md).
 
 ## M0 — design baseline and selection
 
