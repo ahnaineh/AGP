@@ -76,7 +76,19 @@ final class ChatConflict implements Exception {
 /// method dispatches tools or retries runs. Reads require no writer token.
 final class ChatStore {
   ChatStore.open(File file)
-    : _db = ChatDatabase(NativeDatabase(_durableFile(file)));
+    : this._((setup) => NativeDatabase(_durableFile(file), setup: setup));
+
+  ChatStore.inMemory() : this._((setup) => NativeDatabase.memory(setup: setup));
+
+  ChatStore._(NativeDatabase Function(DatabaseSetup) open) {
+    _db = ChatDatabase(
+      open((db) => db.commitFilter = () => _allowAnswerCommit?.call() ?? true),
+    );
+  }
+
+  late final ChatDatabase _db;
+  bool Function()? _allowAnswerCommit;
+
   static File _durableFile(File file) {
     if (file.path.isEmpty ||
         file.path == ':memory:' ||
@@ -85,9 +97,6 @@ final class ChatStore {
     }
     return file;
   }
-
-  ChatStore.inMemory() : _db = ChatDatabase(NativeDatabase.memory());
-  final ChatDatabase _db;
 
   Future<void> close() => _db.close();
 
@@ -277,6 +286,43 @@ final class ChatStore {
       await _append(writer, current.branchId, data);
     });
   }
+
+  /// Commits the answer chunks and successful terminal status together.
+  /// [isCancelled] must be synchronous and side-effect free. SQLite calls it
+  /// at commit time, after every asynchronous publication step has finished.
+  Future<void> completeText(
+    WriterToken writer,
+    String runId,
+    List<String> chunks, {
+    required bool Function() isCancelled,
+    Future<void> Function()? beforeCommit,
+  }) => _db.exclusively(() async {
+    var rejectedCommit = false;
+    try {
+      await _mutate(writer, () async {
+        if (isCancelled()) {
+          throw const ChatConflict('Answer publication cancelled');
+        }
+        final current = await _running(writer, runId);
+        for (final text in chunks) {
+          await _append(writer, current.branchId, TextAppended(runId, text));
+        }
+        await finish(writer, runId, RunStatus.succeeded);
+        await beforeCommit?.call();
+        _allowAnswerCommit = () {
+          rejectedCommit = isCancelled();
+          return !rejectedCommit;
+        };
+      });
+    } catch (_) {
+      if (rejectedCommit) {
+        throw const ChatConflict('Answer publication cancelled');
+      }
+      rethrow;
+    } finally {
+      _allowAnswerCommit = null;
+    }
+  });
 
   /// Cancellation blocks new work. It never revokes an existing dispatch permit.
   Future<void> cancel(WriterToken writer, String runId) =>

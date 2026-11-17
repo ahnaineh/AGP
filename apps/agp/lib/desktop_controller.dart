@@ -11,6 +11,9 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'memory_preflight.dart';
+import 'transcript_limits.dart';
+
 String newId() =>
     'd${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
@@ -36,7 +39,7 @@ class SavedTurn {
   RunStatus status = RunStatus.queued;
   String reason = '';
   Map<String, dynamic>? get answer {
-    if (encodedAnswer.isEmpty) return null;
+    if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
     if (decoded['version'] != 1 ||
         decoded['text'] is! String ||
@@ -98,6 +101,10 @@ class DesktopController extends ChangeNotifier {
   Completer<void>? _active;
   bool _closing = false;
   Future<void>? _closeFuture;
+  String? _activeRunId;
+  Future<void>? _cancelWrite;
+  @visibleForTesting
+  Future<void> Function()? beforeAnswerCommit;
   static const branch = 'desktop-main';
 
   static Future<DesktopController> open(Directory directory) async {
@@ -116,6 +123,13 @@ class DesktopController extends ChangeNotifier {
     } catch (_) {
       await lock.close();
       throw StateError('AGP is already open for this support directory.');
+    }
+    try {
+      validateMemoryOwnership(File(p.join(directory.path, 'memory.sqlite')));
+    } catch (_) {
+      await lock.unlock();
+      await lock.close();
+      rethrow;
     }
     final controller = DesktopController._(
       directory,
@@ -167,7 +181,7 @@ class DesktopController extends ChangeNotifier {
     return events;
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool notify = true}) async {
     final all = <Meeting>[];
     while (true) {
       final page = await memory.listMeetings(offset: all.length);
@@ -196,7 +210,7 @@ class DesktopController extends ChangeNotifier {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   void configure(SessionProvider? value) {
@@ -241,9 +255,9 @@ class DesktopController extends ChangeNotifier {
     String? reason,
   }) async {
     if (busy) throw StateError('Wait for the investigation to finish.');
-    if (text.trim().isEmpty || text.length > 12000) {
+    if (!transcriptFits(text)) {
       throw ArgumentError(
-        'Import 1–12,000 characters of transcript text. Split larger transcripts into explicitly named sources.',
+        'Import 1–12,000 Unicode scalars (up to 48,000 UTF-8 bytes). Split larger transcripts into explicitly named sources.',
       );
     }
     final head = await memory.readSource(sourceId);
@@ -321,6 +335,8 @@ class DesktopController extends ChangeNotifier {
       );
       await chat.startRun(_writer, id);
       started = true;
+      _activeRunId = id;
+      if (_cancellation!.token.isCancelled) cancel();
       await refresh();
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$id.jsonl'),
@@ -357,7 +373,8 @@ class DesktopController extends ChangeNotifier {
             deadline: DateTime.now().add(const Duration(seconds: 90)),
           );
       if (_cancellation!.token.isCancelled) {
-        await chat.cancel(_writer, id);
+        cancel();
+        await _cancelWrite;
         await chat.finish(
           _writer,
           id,
@@ -377,16 +394,21 @@ class DesktopController extends ChangeNotifier {
         });
         // Preserve complete Unicode scalar boundaries within bounded events.
         final scalars = encoded.runes.toList();
+        final chunks = <String>[];
         for (var i = 0; i < scalars.length; i += 4000) {
-          await chat.appendText(
-            _writer,
-            id,
+          chunks.add(
             String.fromCharCodes(
               scalars.sublist(i, min(i + 4000, scalars.length)),
             ),
           );
         }
-        await chat.finish(_writer, id, RunStatus.succeeded);
+        await chat.completeText(
+          _writer,
+          id,
+          chunks,
+          isCancelled: () => _closing || _cancellation!.token.isCancelled,
+          beforeCommit: beforeAnswerCommit,
+        );
       } else {
         await chat.finish(
           _writer,
@@ -397,10 +419,15 @@ class DesktopController extends ChangeNotifier {
       }
     } catch (_) {
       // Never expose provider bodies, headers, credentials or raw exceptions.
-      error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
+      final cancelled = _cancellation!.token.isCancelled;
+      if (!cancelled) {
+        error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
+      }
       if (started) {
-        final cancelled = _cancellation!.token.isCancelled;
-        if (cancelled) await chat.cancel(_writer, id);
+        if (cancelled) {
+          cancel();
+          await _cancelWrite;
+        }
         await chat.finish(
           _writer,
           id,
@@ -409,21 +436,35 @@ class DesktopController extends ChangeNotifier {
         );
       }
     } finally {
-      journal?.close();
-      await ai.shutdown();
-      _cancellation = null;
-      busy = false;
       try {
-        await refresh();
+        journal?.close();
+        await ai.shutdown();
+        await _cancelWrite;
       } finally {
-        _active?.complete();
-        _active = null;
+        _cancelWrite = null;
+        _activeRunId = null;
+        _cancellation = null;
+        try {
+          await refresh(notify: false);
+        } finally {
+          busy = false;
+          _active?.complete();
+          _active = null;
+          if (!_closing) notifyListeners();
+        }
       }
     }
   }
 
   void cancel() {
     _cancellation?.cancel();
+    final id = _activeRunId;
+    if (id != null && _cancelWrite == null) {
+      // Record the request as soon as the store is writable. If publication
+      // holds the transaction, its SQLite commit filter sees the token first.
+      final write = _cancelWrite = chat.cancel(_writer, id);
+      unawaited(write.catchError((Object _) {}));
+    }
   }
 
   Future<void> close() => _closeFuture ??= _close();

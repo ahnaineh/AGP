@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/main.dart';
+import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -11,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 Map<String, Object?> call(String name, Map<String, Object?> args, String id) =>
     {
@@ -165,6 +167,190 @@ void main() {
           );
         }
         client.close();
+      },
+    );
+  }
+
+  for (final closeInstead in [false, true]) {
+    test(
+      'cancel/close during terminal publication rolls back answer ($closeInstead)',
+      () async {
+        c.configure(
+          SessionProvider(
+            LiveProvider.openai,
+            'explicit-model-id',
+            'OFFLINE-ONLY-SECRET',
+          ),
+        );
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        c.beforeAnswerCommit = () async {
+          entered.complete();
+          await release.future;
+        };
+        final client = MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'model': 'explicit-model-id',
+              'status': 'completed',
+              'output': [
+                message(
+                  jsonEncode({
+                    'text': 'late answer ' * 700,
+                    'evidence': <Object?>[],
+                  }),
+                ),
+              ],
+            }),
+            200,
+          ),
+        );
+        final pending = c.ask('Hello', client: client);
+        await Future.any([
+          entered.future,
+          pending.then((_) => fail('Run ended before answer publication')),
+        ]);
+        Future<void>? closing;
+        if (closeInstead) {
+          closing = c.close();
+        } else {
+          c.cancel();
+        }
+        release.complete();
+        await pending;
+        await closing;
+        if (!closeInstead) await c.close();
+        c = await DesktopController.open(dir);
+        expect(c.turns.single.status, RunStatus.cancelled);
+        expect(
+          (await c.chat.run(c.turns.single.runId)).cancelRequested,
+          isTrue,
+        );
+        expect(c.turns.single.encodedAnswer, isEmpty);
+        expect(c.turns.single.answer, isNull);
+        final events = await c.chat.replay(limit: 1000);
+        expect(events.where((event) => event.data is TextAppended), isEmpty);
+        expect(
+          events
+              .map((event) => event.data)
+              .whereType<RunChanged>()
+              .map((event) => event.status),
+          [RunStatus.running, RunStatus.cancelRequested, RunStatus.cancelled],
+        );
+        client.close();
+      },
+    );
+  }
+
+  test(
+    'Unicode scalar import limits preserve complete original text',
+    () async {
+      await c.seedSynthetic();
+      final file = File('${dir.path}/transcript.txt');
+      for (final count in [6001, 12000]) {
+        final text = '😀' * count;
+        await file.writeAsString(text);
+        expect(await readTranscript(file.openRead()), text);
+        await c.importTranscript(
+          meeting: c.meetings.single,
+          sourceId: 'emoji-$count',
+          revision: 1,
+          text: text,
+        );
+        expect(
+          (await c.memory.readSource('emoji-$count'))!.input.content,
+          text,
+        );
+      }
+      for (final text in ['😀' * 12001, 'e\u0301' * 6001, '  ']) {
+        await file.writeAsString(text);
+        await expectLater(
+          readTranscript(file.openRead()),
+          throwsFormatException,
+        );
+        await expectLater(
+          c.importTranscript(
+            meeting: c.meetings.single,
+            sourceId: 'oversized',
+            revision: 1,
+            text: text,
+          ),
+          throwsArgumentError,
+        );
+        expect(await c.memory.readSource('oversized'), isNull);
+      }
+      await file.writeAsBytes([0xed, 0xa0, 0x80]); // UTF-8 encoded surrogate.
+      await expectLater(readTranscript(file.openRead()), throwsFormatException);
+      expect(transcriptFits(String.fromCharCode(0xd800)), isFalse);
+    },
+  );
+
+  for (final version in [1, 2, 3, 4]) {
+    test('preflight opens and preserves data in AGP schema $version', () async {
+      await c.close();
+      final file = File('${dir.path}/memory.sqlite');
+      await file.delete();
+      final db = sqlite3.open(file.path);
+      final snapshot = jsonDecode(
+        File(
+          '../../packages/agp_memory/drift_schemas/memory/drift_schema_v$version.json',
+        ).readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final entity in snapshot['fixed_sql'] as List<dynamic>) {
+        final statements =
+            (entity as Map<String, dynamic>)['sql'] as List<dynamic>;
+        final sql = statements.cast<Map<String, dynamic>>().singleWhere(
+          (entry) => entry['dialect'] == 'sqlite',
+        );
+        db.execute(sql['sql'] as String);
+      }
+      db.execute('INSERT INTO store_meta(id,sequence) VALUES (1,7)');
+      db.execute('PRAGMA user_version=$version');
+      db.close();
+      c = await DesktopController.open(dir);
+      expect(await c.memory.sequence, 7);
+      await c.seedSynthetic();
+      expect(c.meetings.single.id, 'synthetic-planning');
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.meetings.single.id, 'synthetic-planning');
+      final migrated = sqlite3.open(file.path, mode: OpenMode.readOnly);
+      try {
+        expect(
+          migrated.select('PRAGMA user_version').single['user_version'],
+          4,
+        );
+      } finally {
+        migrated.close();
+      }
+    });
+  }
+
+  for (final setup in [
+    'CREATE VIEW foreign_view AS SELECT 1',
+    'CREATE TABLE foreign_table (id INTEGER); PRAGMA user_version=1',
+    'CREATE TABLE foreign_table (id INTEGER); PRAGMA user_version=4',
+    'CREATE TABLE sqliteXforeign (id INTEGER)',
+    'PRAGMA application_id=123',
+    'PRAGMA user_version=2',
+    'CREATE TABLE store_meta (id INTEGER); PRAGMA user_version=1',
+  ]) {
+    test(
+      'preflight rejects foreign database without changing bytes: $setup',
+      () async {
+        await c.close();
+        final file = File('${dir.path}/memory.sqlite');
+        await file.delete();
+        final db = sqlite3.open(file.path);
+        db.execute(setup);
+        db.close();
+        final before = await file.readAsBytes();
+        await expectLater(DesktopController.open(dir), throwsStateError);
+        expect(await file.readAsBytes(), before);
+        // Restore a fresh supported store for shared teardown, and prove the
+        // rejected open released its OS workspace lock.
+        await file.delete();
+        c = await DesktopController.open(dir);
       },
     );
   }

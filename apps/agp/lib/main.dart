@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'desktop_controller.dart';
+import 'transcript_limits.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -623,7 +624,7 @@ class _ImportDialogState extends State<_ImportDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Supply explicit meeting and source identities. Corrections reuse the source ID and increment its revision; meeting metadata is immutable. No timestamps or speaker identities are inferred. Limit: 12,000 characters per source.',
+                'Supply explicit meeting and source identities. Corrections reuse the source ID and increment its revision; meeting metadata is immutable. No timestamps or speaker identities are inferred. Limit: 12,000 Unicode scalars / 48,000 UTF-8 bytes per source. Combining marks count separately.',
               ),
               const SizedBox(height: 12),
               for (final entry in fields.entries)
@@ -651,19 +652,16 @@ class _ImportDialogState extends State<_ImportDialog> {
                         );
                         if (file == null || !context.mounted) return;
                         try {
-                          if (await file.length() > 48000) {
-                            throw const FormatException();
-                          }
-                          final text = await file.readAsString();
-                          if (text.length > 12000) {
-                            throw const FormatException();
-                          }
+                          final text = await readTranscript(file.openRead());
                           if (!context.mounted) return;
-                          fields['Transcript text']!.text = text;
+                          setState(() {
+                            fields['Transcript text']!.text = text;
+                            error = null;
+                          });
                         } catch (_) {
                           if (!mounted) return;
                           setState(
-                            () => error = 'Choose UTF-8 text up to 12,000 characters / 48,000 bytes.',
+                            () => error = 'Choose UTF-8 text up to 12,000 Unicode scalars / 48,000 UTF-8 bytes.',
                           );
                         }
                       },
