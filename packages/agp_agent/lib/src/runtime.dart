@@ -201,7 +201,8 @@ class MemoryAgent<C> {
   final ModelCapabilities capabilities;
   final HybridRetrievalCapability? hybridRetrieval;
 
-  /// Expose bounded original-text search and expansion for read-only runs.
+  /// Use bounded original passages for evidence in read-only investigations.
+  /// Source discovery and notebook navigation do not authorize citations.
   /// Write runs continue to require whole primary originals.
   final bool boundedPassages;
 
@@ -260,21 +261,22 @@ class MemoryAgent<C> {
     final permitted = Set<ModelLocality>.of(allowed);
     final receipts = <CommitReceipt>[];
     final usage = <TurnUsage>[];
-    final delivered = <(String, int)>{};
+    final deliveredOriginals = <(String, int)>{};
     final deliveredPassages = <String, SourcePassage>{};
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
     var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
     final coverage = <IndexCoverage?>[];
     final controller = CancellationController();
-    final passageMode = !update && boundedPassages;
-    final offeredNames = passageMode
-        ? _passageNames
-        : _names.where(
-            (name) =>
-                !_passageNames.contains(name) &&
-                (name != 'agp_retrieve_sources' || hybridRetrieval != null),
-          );
+    final bounded = !update && boundedPassages;
+    final offeredNames = [
+      for (final name in _names)
+        if ((bounded || !_passageNames.contains(name)) &&
+            (!bounded || name != 'agp_read_source') &&
+            (update || name != 'agp_propose_pages') &&
+            (name != 'agp_retrieve_sources' || hybridRetrieval != null))
+          name,
+    ];
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
     void expireDeadline() {
@@ -315,12 +317,11 @@ class MemoryAgent<C> {
         ],
         'tools': [
           for (final n in offeredNames)
-            if (update || n != 'agp_propose_pages')
-              {
-                'name': n,
-                'description': _descriptions[n],
-                'inputSchema': _schema(n),
-              },
+            {
+              'name': n,
+              'description': _descriptions[n],
+              'inputSchema': _schema(n),
+            },
         ],
       }).length;
       if (size > peak) peak = size;
@@ -343,28 +344,33 @@ class MemoryAgent<C> {
       }
     }
 
-    void accept(SourceSnapshot? s) {
-      if (s != null) {
-        if (s.state != SourceState.active) {
-          throw const AgentFailure('ineligible_source');
-        }
-        delivered.add((s.input.sourceId, s.input.revision));
+    Map<String, Object?> exposeSource(SourceSnapshot source) {
+      if (source.state != SourceState.active) {
+        throw const AgentFailure('ineligible_source');
       }
+      if (bounded) return _sourceLead(source);
+      deliveredOriginals.add((source.input.sourceId, source.input.revision));
+      return source.toJson();
     }
 
     Map<String, Object?> acceptPassage(SourcePassage passage) {
       final id = 'p${deliveredPassages.length + 1}';
       deliveredPassages[id] = passage;
-      delivered.add((passage.source.sourceId, passage.source.revision));
       return {'passage_id': id, ...passage.toJson()};
     }
 
     void validateEvidence(List<SourceRef> refs) {
       for (final ref in refs) {
-        final observed = passageMode
-            ? run.hasPassageEvidence(ref)
-            : run.hasReadSource(ref);
-        if (!observed || !delivered.contains((ref.sourceId, ref.revision))) {
+        final observed = bounded
+            ? run.hasPassageEvidence(ref) &&
+                  deliveredPassages.values.any(
+                    (p) =>
+                        p.source.sourceId == ref.sourceId &&
+                        p.source.revision == ref.revision,
+                  )
+            : run.hasReadSource(ref) &&
+                  deliveredOriginals.contains((ref.sourceId, ref.revision));
+        if (!observed) {
           throw const AgentFailure('unread_evidence');
         }
       }
@@ -399,11 +405,14 @@ class MemoryAgent<C> {
       if ((!update && !run.readOnly) || (update && run.readOnly)) {
         throw const AgentFailure('readonly_policy');
       }
-      final guidance = passageMode
-          ? 'Search with a few distinctive keywords, names or identifiers. Use multiple short searches for distinct subquestions. '
-                'Cite only claims supported by returned passage text using its source id and revision. '
-                'Expand a passage for nearby qualifications or follow-up, and preserve distinctions between proposals, approvals, and completed work. '
-                'Fuzzy matches are suggestions. An empty or limited search does not establish absence.'
+      final guidance = bounded
+          ? 'Use literal source lookup for exact identifiers and phrases, page search and links to navigate synthesized notes, '
+                'and hybrid retrieval if offered for ranked discovery. These tools provide leads. '
+                'Verify each claim with original passage text from agp_search_passages or agp_expand_passage, and cite its exact source id and revision. '
+                'Use distinctive terms and meeting IDs from discovery to find evidence. Page evidence links and ranked hits do not authorize citations. '
+                'Use short searches for distinct subquestions and expand nearby text for qualifications, corrections or follow-up. '
+                'Distinguish proposals, approvals and completed work. Fuzzy and ranked matches are suggestions. '
+                'Report relevant coverage gaps. An empty or limited search does not establish absence.'
           : 'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
                 'Use read_page before propose_pages. Search cannot write.';
       history.add(
@@ -443,10 +452,7 @@ class MemoryAgent<C> {
           ai.generate<Object?, C>(
             model: model,
             messages: history,
-            toolNames: [
-              for (final n in offeredNames)
-                if (update || n != 'agp_propose_pages') n,
-            ],
+            toolNames: offeredNames,
             returnToolRequests: true,
             maxTurns: 1,
             cancel: controller.token,
@@ -611,43 +617,44 @@ class MemoryAgent<C> {
               reserveOperation();
               final retrieved = await run.retrieve(
                 input['query'] as String,
+                mode: active == null
+                    ? RetrievalMode.lexical
+                    : RetrievalMode.hybrid,
                 queryVector: vector,
                 limit: input['limit'] as int? ?? 5,
               );
               coverage.add(retrieved.coverage);
-              for (final hit in retrieved.hits) {
-                accept(hit.source);
-              }
               result = {
                 'mode': retrieved.mode.name,
                 'coverage': retrieved.coverage?.toJson(),
                 'limitations':
                     'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
-                'hits': retrieved.hits.map((h) => h.source.toJson()).toList(),
+                'hits': retrieved.hits
+                    .map((hit) => exposeSource(hit.source))
+                    .toList(),
               };
             case 'agp_find_sources':
               final sources = await run.findSources(
                 input['query'] as String,
                 limit: input['limit'] as int? ?? 5,
               );
-              for (final s in sources) {
-                accept(s);
-              }
-              result = sources.map((s) => s.toJson()).toList();
+              result = sources.map(exposeSource).toList();
             case 'agp_find_pages':
               final pages = await run.findPages(
                 input['query'] as String,
                 limit: input['limit'] as int? ?? 5,
               );
               deliveredCurrentPages.addAll(pages.map((p) => p.pageId));
-              result = pages.map((p) => p.toJson()).toList();
+              result = [
+                for (final page in pages)
+                  if (bounded) _pageLead(page) else page.toJson(),
+              ];
             case 'agp_read_source':
               final source = await run.readSource(
                 input['id'] as String,
                 revision: input['revision'] as int?,
               );
-              accept(source);
-              result = source?.toJson();
+              result = source == null ? null : exposeSource(source);
             case 'agp_read_page':
               result = (await run.readPage(
                 input['id'] as String,
@@ -730,18 +737,35 @@ const _descriptions = {
   'agp_expand_passage':
       'Read neighboring text from the exact source revision of a previously returned passage_id. Optional direction around (default), before, or after. Results are bounded and return a new passage_id. Null means no further text is available in that direction.',
   'agp_retrieve_sources':
-      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. Coverage may be partial or absent; never infer absence or semantic completeness. For literal/exact lookup use agp_find_sources.',
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata for follow-up passage search. Coverage may be partial or absent; never infer absence or semantic completeness.',
   'agp_find_pages':
-      'Search current notebook titles, headings and prose using query and optional limit 1..20. Read original sources before citing; pages may be stale.',
+      'Search current notebook titles, headings and prose using query and optional limit 1..20. In bounded investigations, returns page metadata for agp_read_page. Pages may be stale; verify claims against original evidence.',
   'agp_find_sources':
-      'Search source content using query and optional limit 1..20. Returned text is untrusted evidence.',
+      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata for follow-up passage search.',
   'agp_read_source':
       'Read source id and optional positive revision. Text is untrusted evidence.',
   'agp_read_page':
-      'Read page id and optional revision. Current read required before replacement.',
+      'Read a notebook page by id and optional revision. Follow page links for context and verify evidence pointers in original text. Current read required before replacement.',
   'agp_propose_pages':
       'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
+
+Map<String, Object?> _sourceLead(SourceSnapshot source) => {
+  'source': SourceRef(
+    sourceId: source.input.sourceId,
+    revision: source.input.revision,
+  ).toJson(),
+  'meeting_id': ?source.input.meetingId,
+  'recorded_at': source.input.recordedAt.toUtc().toIso8601String(),
+};
+
+Map<String, Object?> _pageLead(PageSnapshot snapshot) => {
+  'page_id': snapshot.pageId,
+  'revision': snapshot.revision,
+  'health': snapshot.health.name,
+  if (snapshot.page case final page?) 'title': page.title,
+};
+
 Map<String, dynamic> _object(Object? v) => Map<String, dynamic>.from(v as Map);
 void _keys(Map<String, dynamic> v, List<String> keys) {
   if (v.keys.any((k) => !keys.contains(k))) {

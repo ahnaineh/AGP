@@ -65,15 +65,6 @@ void main() {
               request.headers['authorization'],
               'Bearer OFFLINE-ONLY-SECRET',
             );
-            final tools = (body['tools'] as List<dynamic>)
-                .cast<Map<String, dynamic>>();
-            final names = tools.map((tool) => tool['name'] as String).toList();
-            expect(
-              names,
-              n == 0 || n == 4
-                  ? ['memory_search']
-                  : ['agp_search_passages', 'agp_expand_passage'],
-            );
           } else {
             expect(
               request.url.path.endsWith('/explicit-model-id:generateContent'),
@@ -81,6 +72,25 @@ void main() {
             );
             expect(request.headers['x-goog-api-key'], 'OFFLINE-ONLY-SECRET');
           }
+          final tools = body['tools'] as List<dynamic>;
+          final declarations = provider == LiveProvider.openai
+              ? tools
+              : (tools.single as Map<String, dynamic>)['functionDeclarations']
+                    as List<dynamic>;
+          expect(
+            declarations.cast<Map<String, dynamic>>().map(
+              (tool) => tool['name'],
+            ),
+            n == 0 || n == 4
+                ? ['memory_search']
+                : [
+                    'agp_search_passages',
+                    'agp_expand_passage',
+                    'agp_find_sources',
+                    'agp_find_pages',
+                    'agp_read_page',
+                  ],
+          );
           String? passageId;
           if (n == 2) {
             final output = provider == LiveProvider.openai
