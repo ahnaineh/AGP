@@ -141,7 +141,7 @@ final class TextAppended extends ChatEventData {
   @override
   Map<String, Object?> toJson() => {
     'runId': checkedId(runId),
-    'text': checkedText(text),
+    'text': checkedText(text, allowWhitespace: true),
   };
 }
 
@@ -229,8 +229,13 @@ String checkedId(String value) {
   return value;
 }
 
-String checkedText(String value, {bool allowEmpty = false}) {
-  if ((!allowEmpty && value.trim().isEmpty) ||
+String checkedText(
+  String value, {
+  bool allowEmpty = false,
+  bool allowWhitespace = false,
+}) {
+  if ((!allowEmpty &&
+          (allowWhitespace ? value.isEmpty : value.trim().isEmpty)) ||
       value.length > 32768 ||
       value.contains('\u0000')) {
     throw ArgumentError(

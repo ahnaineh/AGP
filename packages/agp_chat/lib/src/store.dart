@@ -75,7 +75,17 @@ final class ChatConflict implements Exception {
 /// [recoverInterrupted] before scheduling work with the new writer. Neither
 /// method dispatches tools or retries runs. Reads require no writer token.
 final class ChatStore {
-  ChatStore.open(File file) : _db = ChatDatabase(NativeDatabase(file));
+  ChatStore.open(File file)
+    : _db = ChatDatabase(NativeDatabase(_durableFile(file)));
+  static File _durableFile(File file) {
+    if (file.path.isEmpty ||
+        file.path == ':memory:' ||
+        file.path.startsWith('file:')) {
+      throw ArgumentError('A durable filesystem path is required');
+    }
+    return file;
+  }
+
   ChatStore.inMemory() : _db = ChatDatabase(NativeDatabase.memory());
   final ChatDatabase _db;
 

@@ -15,9 +15,13 @@ final class ChatDatabase extends GeneratedDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (_) async {
+    onCreate: (_) => transaction(() async {
+      final existingId = (await customSelect(
+        'PRAGMA application_id',
+      ).getSingle()).read<int>('application_id');
+      if (existingId != 0) throw StateError('Expected an unclaimed database');
       final tables = await customSelect(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
       ).get();
       if (tables.isNotEmpty) {
         throw StateError('Expected an empty chat database');
@@ -32,7 +36,7 @@ final class ChatDatabase extends GeneratedDatabase {
       ).join();
       await customStatement("INSERT INTO writer VALUES (1,0,'',?)", [storeId]);
       await customStatement('PRAGMA application_id = $applicationId');
-    },
+    }),
     onUpgrade: (_, from, to) async {
       throw StateError('Unsupported chat schema migration $from -> $to');
     },

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:sqlite3/sqlite3.dart';
 
 import 'package:agp_chat/agp_chat.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -11,6 +12,43 @@ void main() {
   tearDown(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = false;
   });
+
+  test('durable opening rejects SQLite volatile paths', () {
+    for (final path in ['', ':memory:', 'file::memory:']) {
+      expect(() => ChatStore.open(File(path)), throwsArgumentError);
+    }
+  });
+  for (final name in ['foreign_view', 'events']) {
+    test('foreign view database is rejected without mutation: $name', () async {
+      final dir = await Directory.systemTemp.createTemp('chat-foreign-');
+      final file = File('${dir.path}/foreign.sqlite');
+      final raw = sqlite3.open(file.path);
+      raw.execute('PRAGMA application_id=123456');
+      raw.execute('CREATE VIEW $name AS SELECT 1 AS value');
+      raw.close();
+      final store = ChatStore.open(file);
+      try {
+        await expectLater(store.replay(), throwsStateError);
+      } finally {
+        await store.close();
+      }
+      final check = sqlite3.open(file.path);
+      expect(
+        check.select('PRAGMA application_id').single['application_id'],
+        123456,
+      );
+      expect(
+        check
+            .select(
+              "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+            )
+            .map((r) => r['name']),
+        [name],
+      );
+      check.close();
+      await dir.delete(recursive: true);
+    });
+  }
   test(
     'separate connections fence writers; reopen recovers without retry',
     () async {

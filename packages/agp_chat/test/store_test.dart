@@ -396,6 +396,18 @@ void main() {
     expect((await store.run('r1')).cancelRequested, isTrue);
   });
 
+  test('stream chunks preserve whitespace through persisted replay', () async {
+    await running();
+    for (final chunk in ['hello', ' ', '\n', '\t', 'world']) {
+      await store.appendText(writer, 'r1', chunk);
+    }
+    final chunks = (await store.replay())
+        .map((e) => e.data)
+        .whereType<TextAppended>();
+    expect(chunks.map((e) => e.text).join(), 'hello \n\tworld');
+    expect(() => store.appendText(writer, 'r1', ''), throwsArgumentError);
+  });
+
   test(
     'replay pagination and heads follow global sequence across conversations',
     () async {
