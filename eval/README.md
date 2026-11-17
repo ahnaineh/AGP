@@ -8,6 +8,7 @@ This directory contains **specification fixtures**. The [implemented replay runn
 - [Baseline experiment profile](configs/baseline.json): proposed reproducible run settings and comparison variants.
 - [Operational cases](fixtures/operational-cases.json): 16 declarative reliability, policy, and lifecycle scenarios for the future runner.
 - [Evaluation specification](../docs/subsystems/memory/evaluation.md): harness interfaces, metrics, data splits, acceptance gates, and optimization method.
+- [HarborPulse standalone evaluation](harborpulse.md) covers 110 questions on a separate synthetic transcript, with a lexical baseline and a bounded answer replay packet.
 
 The complete runner must replay steps in order into an empty store, enforce source visibility at each checkpoint, run configured maintenance only when instructed, execute checkpoint questions, and compare findings/evidence with gold expectations. Gold fields are for the scorer only and must not be placed in agent prompts, searchable memory, or provider context.
 

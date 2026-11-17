@@ -46,6 +46,10 @@ void main() {
       final result = await search(f.scriptedAgent(ai));
       expect(result.succeeded, isTrue);
       expect(result.modelCalls, 3);
+      expect(result.toolCalls, 2);
+      expect(result.internalOperations, 6);
+      expect(result.toMetadata()['tool_calls'], 2);
+      expect(result.toMetadata()['internal_operations'], 6);
       expect(result.answer!.evidence.single.sourceId, 'source-1');
       expect(result.usage.first.reported!['inputTokens'], 10);
       expect(result.usage.last.reported, isNull);
@@ -84,12 +88,15 @@ void main() {
     final result = await search(f.scriptedAgent(ai));
     expect(result.failure, 'tool_budget');
     expect(result.answer, isNull);
+    expect(result.toolCalls, 0);
+    expect(result.internalOperations, 1);
   });
   test('unknown tool fails closed', () async {
     final result = await search(
       f.scriptedAgent(ai, fn: (_) => f.toolCall('erase', {}, 0)),
     );
     expect(result.failure, 'unknown_tool');
+    expect(result.toolCalls, 0);
   });
   test('malformed tool input and forbidden metadata fail closed', () async {
     final result = await search(
@@ -264,6 +271,32 @@ void main() {
     );
     expect(result.failure, isNotNull);
     expect(result.modelCalls, 0);
+  });
+  test('oversized evidence stops before the next model call', () async {
+    await store.ingest(
+      SourceInput(
+        eventId: 'large-event',
+        sourceId: 'large-source',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'Fixture evidence ' * 2000,
+        recordedAt: DateTime.utc(2026, 11, 10),
+        ingestedAt: DateTime.utc(2026, 11, 10),
+        finalized: true,
+      ),
+    );
+    final result = await search(
+      f.scriptedAgent(
+        ai,
+        fn: (_) => f.toolCall('agp_read_source', {'id': 'large-source'}, 0),
+      ),
+    );
+    expect(result.failure, 'tool_result_context_budget');
+    expect(result.answer, isNull);
+    expect(result.peakContextCharacters, greaterThan(32000));
+    expect(result.modelCalls, 1);
+    expect(result.toolCalls, 1);
+    expect(result.internalOperations, 1);
   });
   test('parallel operations have isolated history and host runs', () async {
     final agent = f.scriptedAgent(ai);

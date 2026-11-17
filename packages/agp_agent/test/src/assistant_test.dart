@@ -79,10 +79,10 @@ void main() {
       expect(budget.modelCalls, 2);
       expect(results.every((r) => r.succeeded), isTrue);
       expect(results.map((r) => r.modelCalls), [1, 1]);
-      expect(
-        results.map((r) => r.toolCalls).reduce((a, b) => a + b),
-        budget.toolCalls,
-      );
+      expect(results.map((r) => r.toolCalls), [0, 0]);
+      expect(budget.toolCalls, 0);
+      expect(results.map((r) => r.internalOperations), [4, 4]);
+      expect(budget.internalOperations, 8);
       expect(results.map((r) => r.usage.single.turn), [1, 1]);
     },
   );
@@ -106,6 +106,10 @@ void main() {
       expect(result.failure, isNull);
       expect(result.modelCalls, 9);
       expect(budget.modelCalls, 9);
+      expect(result.toolCalls, 6);
+      expect(budget.toolCalls, 6);
+      expect(result.internalOperations, 30);
+      expect(budget.internalOperations, 30);
       expect(result.answer!.evidence.single.sourceId, 'source-1');
       expect(jsonEncode(result.toMetadata()), isNot(contains('Friday')));
     },

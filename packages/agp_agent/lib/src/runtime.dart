@@ -40,6 +40,8 @@ class RequestBudget {
     }
   }
   final int maxModelCalls;
+
+  /// Combined cap for model tool dispatches and internal operations.
   final int maxToolCalls;
   final int maxEncodingCalls;
   int _encodings = 0;
@@ -51,17 +53,24 @@ class RequestBudget {
     _encodings++;
   }
 
-  int _models = 0, _tools = 0;
+  int _models = 0, _tools = 0, _internalOperations = 0;
   int get modelCalls => _models;
   int get toolCalls => _tools;
+  int get internalOperations => _internalOperations;
   void _model() {
     if (_models >= maxModelCalls) throw const AgentFailure('model_budget');
     _models++;
   }
 
-  void _tool() {
-    if (_tools >= maxToolCalls) throw const AgentFailure('tool_budget');
-    _tools++;
+  void _reserveOperation({required bool modelTool}) {
+    if (_tools + _internalOperations >= maxToolCalls) {
+      throw const AgentFailure('tool_budget');
+    }
+    if (modelTool) {
+      _tools++;
+    } else {
+      _internalOperations++;
+    }
   }
 }
 
@@ -126,6 +135,7 @@ class AgentOutcome {
     required List<TurnUsage> usage,
     required this.modelCalls,
     required this.toolCalls,
+    this.internalOperations = 0,
     required this.peakContextCharacters,
   }) : retrievalCoverage = List.unmodifiable(retrievalCoverage),
        receipts = List.unmodifiable(receipts),
@@ -136,7 +146,14 @@ class AgentOutcome {
   final List<IndexCoverage?> retrievalCoverage;
   final List<CommitReceipt> receipts;
   final List<TurnUsage> usage;
-  final int modelCalls, toolCalls, peakContextCharacters;
+  final int modelCalls, peakContextCharacters;
+
+  /// Admitted dispatches of model-requested tools, including delegations.
+  final int toolCalls;
+
+  /// Other operations charged to the shared tool budget, including fences and
+  /// citation rechecks. Encoding calls are reported separately.
+  final int internalOperations;
   bool get succeeded => failure == null;
 
   /// Metadata only: no query, answer, source text, exception or provider payload.
@@ -149,6 +166,7 @@ class AgentOutcome {
     'retrieval_coverage': retrievalCoverage.map((c) => c?.toJson()).toList(),
     'model_calls': modelCalls,
     'tool_calls': toolCalls,
+    'internal_operations': internalOperations,
     'peak_context_characters': peakContextCharacters,
     'evidence': answer?.evidence.map((r) => r.toJson()).toList(),
   };
@@ -163,6 +181,7 @@ class MemoryAgent<C> {
     required this.model,
     required this.capabilities,
     this.hybridRetrieval,
+    this.boundedPassages = false,
   }) {
     for (final name in _names) {
       ai.defineTool<Map<String, dynamic>, Object?>(
@@ -181,9 +200,10 @@ class MemoryAgent<C> {
   final ModelRef<C> model;
   final ModelCapabilities capabilities;
   final HybridRetrievalCapability? hybridRetrieval;
-  Iterable<String> get _offeredNames => _names.where(
-    (n) => n != 'agp_retrieve_sources' || hybridRetrieval != null,
-  );
+
+  /// Expose bounded original-text search and expansion for read-only runs.
+  /// Write runs continue to require whole primary originals.
+  final bool boundedPassages;
 
   Future<AgentOutcome> search({
     required MemoryRun run,
@@ -241,11 +261,20 @@ class MemoryAgent<C> {
     final receipts = <CommitReceipt>[];
     final usage = <TurnUsage>[];
     final delivered = <(String, int)>{};
+    final deliveredPassages = <String, SourcePassage>{};
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
-    var models = 0, tools = 0, peak = 0, encodings = 0;
+    var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
     final coverage = <IndexCoverage?>[];
     final controller = CancellationController();
+    final passageMode = !update && boundedPassages;
+    final offeredNames = passageMode
+        ? _passageNames
+        : _names.where(
+            (name) =>
+                !_passageNames.contains(name) &&
+                (name != 'agp_retrieve_sources' || hybridRetrieval != null),
+          );
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
     void expireDeadline() {
@@ -285,7 +314,7 @@ class MemoryAgent<C> {
             Message(role: Role.tool, content: pendingResults).toJson(),
         ],
         'tools': [
-          for (final n in _offeredNames)
+          for (final n in offeredNames)
             if (update || n != 'agp_propose_pages')
               {
                 'name': n,
@@ -296,14 +325,22 @@ class MemoryAgent<C> {
       }).length;
       if (size > peak) peak = size;
       if (size > maxContext || size > capabilities.maxContextCharacters) {
-        throw const AgentFailure('context_budget');
+        throw AgentFailure(
+          pendingResults.isEmpty
+              ? 'context_budget'
+              : 'tool_result_context_budget',
+        );
       }
     }
 
-    void reserveTool() {
+    void reserveOperation({bool modelTool = false}) {
       check();
-      budget._tool();
-      tools++;
+      budget._reserveOperation(modelTool: modelTool);
+      if (modelTool) {
+        tools++;
+      } else {
+        internalOperations++;
+      }
     }
 
     void accept(SourceSnapshot? s) {
@@ -315,10 +352,19 @@ class MemoryAgent<C> {
       }
     }
 
+    Map<String, Object?> acceptPassage(SourcePassage passage) {
+      final id = 'p${deliveredPassages.length + 1}';
+      deliveredPassages[id] = passage;
+      delivered.add((passage.source.sourceId, passage.source.revision));
+      return {'passage_id': id, ...passage.toJson()};
+    }
+
     void validateEvidence(List<SourceRef> refs) {
       for (final ref in refs) {
-        if (!run.hasReadSource(ref) ||
-            !delivered.contains((ref.sourceId, ref.revision))) {
+        final observed = passageMode
+            ? run.hasPassageEvidence(ref)
+            : run.hasReadSource(ref);
+        if (!observed || !delivered.contains((ref.sourceId, ref.revision))) {
           throw const AgentFailure('unread_evidence');
         }
       }
@@ -334,6 +380,7 @@ class MemoryAgent<C> {
           usage: usage,
           modelCalls: models,
           toolCalls: tools,
+          internalOperations: internalOperations,
           peakContextCharacters: peak,
         );
     try {
@@ -352,6 +399,13 @@ class MemoryAgent<C> {
       if ((!update && !run.readOnly) || (update && run.readOnly)) {
         throw const AgentFailure('readonly_policy');
       }
+      final guidance = passageMode
+          ? 'Search with a few distinctive keywords, names or identifiers. Use multiple short searches for distinct subquestions. '
+                'Cite only claims supported by returned passage text using its source id and revision. '
+                'Expand a passage for nearby qualifications or follow-up, and preserve distinctions between proposals, approvals, and completed work. '
+                'Fuzzy matches are suggestions. An empty or limited search does not establish absence.'
+          : 'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
+                'Use read_page before propose_pages. Search cannot write.';
       history.add(
         Message(
           role: Role.system,
@@ -363,8 +417,7 @@ class MemoryAgent<C> {
                   'Do not invent evidence. Final output must be JSON ONLY: '
                   '{"text":"answer","evidence":[{"id":"source id","revision":1}]}. '
                   'Every nonempty answer must cite evidence. Mark citations to older revisions with historical:true. No external actions. '
-                  'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
-                  'Use read_page before propose_pages. Search cannot write.',
+                  '$guidance',
             ),
           ],
         ),
@@ -381,7 +434,7 @@ class MemoryAgent<C> {
         contextCheck();
         // The host validates its snapshot before any context leaves this runtime.
         // Fence calls are charged to the shared tool budget.
-        reserveTool();
+        reserveOperation();
         await run.checkpoint();
         check();
         budget._model();
@@ -391,7 +444,7 @@ class MemoryAgent<C> {
             model: model,
             messages: history,
             toolNames: [
-              for (final n in _offeredNames)
+              for (final n in offeredNames)
                 if (update || n != 'agp_propose_pages') n,
             ],
             returnToolRequests: true,
@@ -428,19 +481,29 @@ class MemoryAgent<C> {
           validateEvidence(evidence);
           // Re-read exact citations for eligibility and source-generation fences.
           for (final ref in evidence) {
-            reserveTool();
-            final current = await run.readSource(ref.sourceId);
+            reserveOperation();
+            final current = await run.readSource(
+              ref.sourceId,
+              recordEvidence: false,
+            );
             if (current == null || current.state != SourceState.active) {
               throw const AgentFailure('ineligible_source');
             }
             if (!ref.historical && current.input.revision != ref.revision) {
               throw const AgentFailure('historical_evidence_required');
             }
-            reserveTool();
-            accept(await run.readSource(ref.sourceId, revision: ref.revision));
+            reserveOperation();
+            final exact = await run.readSource(
+              ref.sourceId,
+              revision: ref.revision,
+              recordEvidence: false,
+            );
+            if (exact == null || exact.state != SourceState.active) {
+              throw const AgentFailure('ineligible_source');
+            }
           }
           check();
-          reserveTool();
+          reserveOperation();
           await run.finish();
           check();
           return outcome(answer: MemoryAnswer(text, evidence));
@@ -451,11 +514,11 @@ class MemoryAgent<C> {
         var proposals = receipts.length;
         for (final request in requests) {
           check();
-          if (!_offeredNames.contains(request.name)) {
-            throw const AgentFailure('unknown_tool');
-          }
           if (!update && request.name == 'agp_propose_pages') {
             throw const AgentFailure('readonly_policy');
+          }
+          if (!offeredNames.contains(request.name)) {
+            throw const AgentFailure('unknown_tool');
           }
           if (request.ref == null ||
               request.ref!.isEmpty ||
@@ -463,6 +526,10 @@ class MemoryAgent<C> {
             throw const AgentFailure('tool_protocol');
           }
           final input = _input(request.name, request.input);
+          if (request.name == 'agp_expand_passage' &&
+              !deliveredPassages.containsKey(input['passage_id'])) {
+            throw const AgentFailure('unobserved_passage');
+          }
           if (request.name == 'agp_retrieve_sources') {
             final capability = hybridRetrieval!;
             if ((input['query'] as String).length >
@@ -492,9 +559,27 @@ class MemoryAgent<C> {
         }
         final results = <Part>[];
         for (final (request, input) in validated) {
-          reserveTool();
+          reserveOperation(modelTool: true);
           Object? result;
           switch (request.name) {
+            case 'agp_search_passages':
+              final found = await run.searchPassages(
+                input['query'] as String,
+                limit: input['limit'] as int? ?? 3,
+                meetingId: input['meeting_id'] as String?,
+              );
+              result = {
+                'hits': found.hits.map(acceptPassage).toList(),
+                'scan_limited': found.scanLimited,
+              };
+            case 'agp_expand_passage':
+              final expanded = await run.expandPassage(
+                deliveredPassages[input['passage_id']]!,
+                direction: PassageDirection.values.byName(
+                  input['direction'] as String? ?? 'around',
+                ),
+              );
+              result = expanded == null ? null : acceptPassage(expanded);
             case 'agp_retrieve_sources':
               final capability = hybridRetrieval!;
               final active = await run.activeEmbeddingCoverage();
@@ -507,7 +592,7 @@ class MemoryAgent<C> {
                   throw const AgentFailure('profile_mismatch');
                 }
                 // Recheck the host snapshot immediately before inference dispatch.
-                reserveTool();
+                reserveOperation();
                 await run.checkpoint();
                 check();
                 budget._encode();
@@ -523,7 +608,7 @@ class MemoryAgent<C> {
                   throw const AgentFailure('profile_mismatch');
                 }
               }
-              reserveTool();
+              reserveOperation();
               final retrieved = await run.retrieve(
                 input['query'] as String,
                 queryVector: vector,
@@ -629,7 +714,9 @@ class MemoryAgent<C> {
   }
 }
 
+const _passageNames = ['agp_search_passages', 'agp_expand_passage'];
 const _names = [
+  ..._passageNames,
   'agp_retrieve_sources',
   'agp_find_sources',
   'agp_find_pages',
@@ -638,6 +725,10 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
+  'agp_search_passages':
+      'Find bounded verbatim passages from current originals by keyword or close spelling. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some text was outside the search budget.',
+  'agp_expand_passage':
+      'Read neighboring text from the exact source revision of a previously returned passage_id. Optional direction around (default), before, or after. Results are bounded and return a new passage_id. Null means no further text is available in that direction.',
   'agp_retrieve_sources':
       'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. Coverage may be partial or absent; never infer absence or semantic completeness. For literal/exact lookup use agp_find_sources.',
   'agp_find_pages':
@@ -668,6 +759,26 @@ String _string(Object? v) {
 Map<String, dynamic> _input(String name, Object? value) {
   final v = _object(value);
   switch (name) {
+    case 'agp_search_passages':
+      _keys(v, ['query', 'limit', 'meeting_id']);
+      if (_string(v['query']).length > 256 ||
+          (v.containsKey('meeting_id') &&
+              _string(v['meeting_id']).length > 256) ||
+          (v.containsKey('limit') &&
+              (v['limit'] is! int ||
+                  (v['limit'] as int) < 1 ||
+                  (v['limit'] as int) > 5))) {
+        throw const FormatException('Invalid passage search input');
+      }
+    case 'agp_expand_passage':
+      _keys(v, ['passage_id', 'direction']);
+      if (_string(v['passage_id']).length > 32 ||
+          (v.containsKey('direction') &&
+              !PassageDirection.values.any(
+                (direction) => direction.name == v['direction'],
+              ))) {
+        throw const FormatException('Invalid passage expansion input');
+      }
     case 'agp_retrieve_sources':
     case 'agp_find_sources':
     case 'agp_find_pages':
@@ -723,6 +834,18 @@ Map<String, Object?> _schema(String name) => {
   'type': 'object',
   'additionalProperties': false,
   'properties': switch (name) {
+    'agp_search_passages' => {
+      'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
+      'meeting_id': {'type': 'string', 'minLength': 1, 'maxLength': 256},
+      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 5},
+    },
+    'agp_expand_passage' => {
+      'passage_id': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+      'direction': {
+        'type': 'string',
+        'enum': ['around', 'before', 'after'],
+      },
+    },
     'agp_retrieve_sources' || 'agp_find_sources' || 'agp_find_pages' => {
       'query': {'type': 'string', 'minLength': 1},
       'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
@@ -736,6 +859,8 @@ Map<String, Object?> _schema(String name) => {
     },
   },
   'required': switch (name) {
+    'agp_search_passages' => ['query'],
+    'agp_expand_passage' => ['passage_id'],
     'agp_retrieve_sources' ||
     'agp_find_sources' ||
     'agp_find_pages' => ['query'],

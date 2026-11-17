@@ -41,7 +41,9 @@ class SavedTurn {
   Map<String, dynamic>? get answer {
     if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
-    if (decoded['version'] != 1 ||
+    final version = decoded['version'];
+    if ((version != 1 && version != 2) ||
+        (version == 2 && decoded['internalOperations'] is! int) ||
         decoded['text'] is! String ||
         decoded['provider'] is! String ||
         decoded['model'] is! String ||
@@ -58,6 +60,9 @@ class SavedTurn {
   }
 
   String get failureDescription {
+    if (reason == 'child_result_budget') {
+      return 'The archive investigation returned more evidence than the assistant can use in one answer. Ask a narrower question.';
+    }
     final code = reason.startsWith('child_') ? reason.substring(6) : reason;
     return switch (code) {
       'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
@@ -66,11 +71,11 @@ class SavedTurn {
       'stale_context_retry' => 'Evidence changed during this investigation. Send a new question for current evidence.',
       'deadline' || 'provider_timeout' =>
         'The request timed out. Provider charges may still apply.',
-      'model_budget' ||
-      'tool_budget' ||
-      'provider_request_budget' ||
-      'context_budget' ||
-      'provider_input_budget' => 'The investigation reached its request or context limit. Ask a narrower question.',
+      'model_budget' || 'tool_budget' || 'provider_request_budget' =>
+        'The investigation reached its work limit. Ask a narrower question.',
+      'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
+      'tool_result_context_budget' => 'The retrieved evidence exceeded the investigation’s text limit. Ask about a specific meeting, topic, or time range.',
+      'provider_input_budget' => 'The request was too large to send to the selected provider. Ask a narrower question.',
       'provider_status' ||
       'model_protocol' ||
       'malformed_input_or_output' ||
@@ -255,11 +260,7 @@ class DesktopController extends ChangeNotifier {
     String? reason,
   }) async {
     if (busy) throw StateError('Wait for the investigation to finish.');
-    if (!transcriptFits(text)) {
-      throw ArgumentError(
-        'Import 1–12,000 Unicode scalars (up to 48,000 UTF-8 bytes). Split larger transcripts into explicitly named sources.',
-      );
-    }
+    if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
     final head = await memory.readSource(sourceId);
     if (head != null && head.input.meetingId != meeting.id) {
       throw ArgumentError('Source ID belongs to a different meeting.');
@@ -351,6 +352,7 @@ class DesktopController extends ChangeNotifier {
         limits: const ProviderLimits(maxRequests: 8),
       );
       final memoryAgent = MemoryAgent(
+        boundedPassages: true,
         ai: ai,
         model: registration.model,
         capabilities: registration.capabilities,
@@ -383,13 +385,14 @@ class DesktopController extends ChangeNotifier {
         );
       } else if (result.succeeded) {
         final encoded = jsonEncode({
-          'version': 1,
+          'version': 2,
           'text': result.answer!.text,
           'evidence': result.answer!.evidence.map((e) => e.toJson()).toList(),
           'provider': config.provider.name,
           'model': config.modelId,
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
+          'internalOperations': result.internalOperations,
           'sourceSequence': await memory.sequence,
         });
         // Preserve complete Unicode scalar boundaries within bounded events.

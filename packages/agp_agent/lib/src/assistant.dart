@@ -24,6 +24,7 @@ class AssistantOutcome extends AgentOutcome {
     required super.usage,
     required super.modelCalls,
     required super.toolCalls,
+    super.internalOperations,
     required super.peakContextCharacters,
   }) : super(answer: answer);
 
@@ -98,7 +99,7 @@ class AssistantAgent<C, M> {
     final runIds = <String>{}, operationIds = <String>{};
     var childIndex = 0, peak = 0, encodings = 0;
     final coverage = <IndexCoverage?>[];
-    var models = 0, tools = 0;
+    var models = 0, tools = 0, internalOperations = 0;
     int? pendingTurn;
     MemoryRun? childRun;
     void check() {
@@ -109,15 +110,23 @@ class AssistantAgent<C, M> {
       if (controller.token.isCancelled) throw const AgentFailure('cancelled');
     }
 
-    void tool() {
+    void reserveOperation({bool modelTool = false}) {
       check();
-      budget._tool();
-      tools++;
+      budget._reserveOperation(modelTool: modelTool);
+      if (modelTool) {
+        tools++;
+      } else {
+        internalOperations++;
+      }
     }
 
-    void context() {
+    void context([List<Part> pendingResults = const []]) {
       final size = jsonEncode({
-        'messages': history.map((m) => m.toJson()).toList(),
+        'messages': [
+          ...history.map((m) => m.toJson()),
+          if (pendingResults.isNotEmpty)
+            Message(role: Role.tool, content: pendingResults).toJson(),
+        ],
         'tools': [
           for (final name in _delegationNames)
             if (allowUpdates || name != 'memory_update')
@@ -131,7 +140,11 @@ class AssistantAgent<C, M> {
       if (size > peak) peak = size;
       if (size > maxContextCharacters ||
           size > capabilities.maxContextCharacters) {
-        throw const AgentFailure('context_budget');
+        throw AgentFailure(
+          pendingResults.isEmpty
+              ? 'context_budget'
+              : 'tool_result_context_budget',
+        );
       }
     }
 
@@ -145,6 +158,7 @@ class AssistantAgent<C, M> {
           usage: usage,
           modelCalls: models,
           toolCalls: tools,
+          internalOperations: internalOperations,
           peakContextCharacters: peak,
         );
     try {
@@ -160,10 +174,10 @@ class AssistantAgent<C, M> {
           capabilities.maxContextCharacters < 1) {
         throw const AgentFailure('invalid_request');
       }
-      tool();
+      reserveOperation();
       final snapshot = await store.observeRun(() async => null);
       Future<void> fence() async {
-        tool();
+        reserveOperation();
         try {
           await store.observeRun(
             () async => null,
@@ -247,7 +261,7 @@ class AssistantAgent<C, M> {
             if (!delivered.contains(_refKey(ref))) {
               throw const AgentFailure('unread_evidence');
             }
-            tool();
+            reserveOperation();
             final current = await store.observeRun(
               () => store.readSource(ref.sourceId),
               expectedSequence: snapshot.sequence,
@@ -260,7 +274,7 @@ class AssistantAgent<C, M> {
                 current.value!.input.revision != ref.revision) {
               throw const AgentFailure('historical_evidence_required');
             }
-            tool();
+            reserveOperation();
             final exact = await store.observeRun(
               () => store.readSource(ref.sourceId, revision: ref.revision),
               expectedSequence: snapshot.sequence,
@@ -291,7 +305,7 @@ class AssistantAgent<C, M> {
         final results = <Part>[];
         for (final (request, input) in batch) {
           await fence();
-          tool(); // Delegation plus separate child host/model/tool charges.
+          reserveOperation(modelTool: true);
           final ids = identities(childIndex++);
           if (ids.runId.trim().isEmpty ||
               ids.operationId.trim().isEmpty ||
@@ -299,7 +313,7 @@ class AssistantAgent<C, M> {
               !operationIds.add(ids.operationId)) {
             throw const AgentFailure('host_identity');
           }
-          tool();
+          reserveOperation();
           childRun = await MemoryRun.start(
             store,
             runId: ids.runId,
@@ -333,6 +347,7 @@ class AssistantAgent<C, M> {
           coverage.addAll(child.retrievalCoverage);
           models += child.modelCalls;
           tools += child.toolCalls;
+          internalOperations += child.internalOperations;
           usage.addAll(
             child.usage.map(
               (u) => TurnUsage._(childTurnOffset + u.turn, u.reported),
@@ -373,9 +388,9 @@ class AssistantAgent<C, M> {
               ),
             ),
           );
+          context(results);
         }
         history.add(Message(role: Role.tool, content: results));
-        context();
       }
     } catch (e) {
       if (pendingTurn != null) usage.add(TurnUsage(pendingTurn, null));
