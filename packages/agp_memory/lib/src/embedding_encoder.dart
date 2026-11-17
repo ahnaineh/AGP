@@ -1,3 +1,4 @@
+import 'models.dart';
 import 'memory_store.dart';
 
 /// Explicit host capability. Implementations own local inference and apply the
@@ -22,7 +23,21 @@ Future<IndexCoverage> buildEmbeddingBatch(
     generationId,
     limit: limit,
   )) {
-    final vector = await encoder.encodeDocument(source.input.content);
+    // Batch snapshots are only candidates: earlier inference may have yielded
+    // while the next source was corrected, excluded or deleted.
+    final current = await store.readSource(source.input.sourceId);
+    if (await store.policyVersion != policy) {
+      throw MemoryException(
+        code: 'policy_denied',
+        message: 'Embedding processing policy changed',
+      );
+    }
+    if (current == null ||
+        current.input.revision != source.input.revision ||
+        current.input.content != source.input.content) {
+      continue;
+    }
+    final vector = await encoder.encodeDocument(current.input.content);
     await store.putEmbedding(
       generationId,
       sourceId: source.input.sourceId,

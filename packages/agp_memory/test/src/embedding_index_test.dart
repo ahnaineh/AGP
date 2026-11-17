@@ -404,6 +404,34 @@ void main() {
     },
   );
 
+  for (final mutation in ['delete', 'exclude', 'correct']) {
+    test('queued source is revalidated before encoding: $mutation', () async {
+      await store.ingest(source('a'));
+      await store.ingest(source('b'));
+      final encoder = InterruptingEncoder((call) async {
+        if (call != 1) return;
+        switch (mutation) {
+          case 'delete':
+            await store.deleteSource('b', operationId: 'remove-b');
+          case 'exclude':
+            await store.excludeSource('b', operationId: 'exclude-b');
+          case 'correct':
+            await store.ingest(
+              source('b', revision: 2, content: 'launch Tuesday'),
+            );
+        }
+      });
+      final coverage = await buildEmbeddingBatch(store, 'g', encoder);
+      expect(encoder.calls, 1);
+      expect(coverage.indexed, 1);
+      expect(coverage.complete, mutation != 'correct');
+      expect(
+        (await buildEmbeddingBatch(store, 'g', SyntheticEncoder())).complete,
+        isTrue,
+      );
+    });
+  }
+
   test('policy change during encoding prevents publication', () async {
     await store.ingest(source('s'));
     final encoder = InterruptingEncoder((_) async {
