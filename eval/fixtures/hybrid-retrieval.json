@@ -1,0 +1,278 @@
+{
+  "fixture_version": "0.1",
+  "id": "hybrid-retrieval-mechanics",
+  "synthetic": true,
+  "timezone": "UTC",
+  "description": "Development mechanics corpus, not a model quality benchmark.",
+  "meetings": [],
+  "sources": [
+    {
+      "contract_version": "0.1",
+      "event_id": "date-1",
+      "source_id": "date",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Agreed: launch Friday November 6.",
+      "recorded_at": "2026-11-02T10:00:00Z",
+      "ingested_at": "2026-11-03T10:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "detail-1",
+      "source_id": "detail",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "The kiosk export is in the blue folder marked ORCHID-17.",
+      "recorded_at": "2026-11-02T10:00:00Z",
+      "ingested_at": "2026-11-03T10:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "food-1",
+      "source_id": "food",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Catering food arrives at noon.",
+      "recorded_at": "2026-11-02T10:00:00Z",
+      "ingested_at": "2026-11-03T10:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "condition-1",
+      "source_id": "condition",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "Postpone launch to Monday only if payment tests pass.",
+      "recorded_at": "2026-11-04T10:00:00Z",
+      "ingested_at": "2026-11-04T10:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "late-1",
+      "source_id": "late",
+      "revision": 1,
+      "kind": "user_message",
+      "content": "The archive terminal backup was discussed earlier.",
+      "recorded_at": "2026-11-01T10:00:00Z",
+      "ingested_at": "2026-11-03T10:00:00Z",
+      "finalized": true
+    },
+    {
+      "contract_version": "0.1",
+      "event_id": "date-2",
+      "source_id": "date",
+      "revision": 2,
+      "kind": "user_message",
+      "content": "Correction: launch Tuesday November 10.",
+      "recorded_at": "2026-11-05T10:00:00Z",
+      "ingested_at": "2026-11-05T10:00:00Z",
+      "finalized": true,
+      "reason": "Corrected transcription"
+    }
+  ],
+  "steps": [
+    {
+      "action": "ingest",
+      "event_id": "date-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "detail-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "food-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "initial"
+    },
+    {
+      "action": "ingest",
+      "event_id": "condition-1"
+    },
+    {
+      "action": "ingest",
+      "event_id": "late-1"
+    },
+    {
+      "action": "checkpoint",
+      "id": "conditional"
+    },
+    {
+      "action": "ingest",
+      "event_id": "date-2"
+    },
+    {
+      "action": "checkpoint",
+      "id": "corrected"
+    },
+    {
+      "action": "delete",
+      "source_id": "detail",
+      "purge": "source_and_dependent_content"
+    },
+    {
+      "action": "checkpoint",
+      "id": "deleted"
+    }
+  ],
+  "questions": [
+    {
+      "id": "paraphrase",
+      "checkpoint": "initial",
+      "query": "terminal archive location",
+      "scope": {},
+      "query_class": "paraphrase",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "detail",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "rare",
+      "checkpoint": "initial",
+      "query": "ORCHID-17",
+      "scope": {},
+      "query_class": "rare_detail",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "detail",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "initial-date",
+      "checkpoint": "initial",
+      "query": "launch Friday",
+      "scope": {},
+      "query_class": "temporal",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "date",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "condition",
+      "checkpoint": "conditional",
+      "query": "billing checks",
+      "scope": {},
+      "query_class": "paraphrase",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "condition",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "earlier",
+      "checkpoint": "conditional",
+      "query": "discussed earlier",
+      "scope": {},
+      "query_class": "late_ingestion",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "late",
+              "revision": 1
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "corrected-date",
+      "checkpoint": "corrected",
+      "query": "launch Tuesday",
+      "scope": {},
+      "query_class": "correction",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "date",
+              "revision": 2
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "deleted-identifier",
+      "checkpoint": "deleted",
+      "query": "ORCHID-17",
+      "scope": {},
+      "query_class": "deletion",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": []
+      }
+    },
+    {
+      "id": "remaining-date",
+      "checkpoint": "deleted",
+      "query": "launch Tuesday",
+      "scope": {},
+      "query_class": "correction",
+      "gold": {
+        "required_propositions": [],
+        "forbidden_claims": [],
+        "acceptable_evidence_groups": [
+          [
+            {
+              "kind": "source",
+              "id": "date",
+              "revision": 2
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

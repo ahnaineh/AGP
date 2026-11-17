@@ -61,7 +61,7 @@ try {
 
 Use `MemoryStore.inMemory(clock: ...)` for deterministic tests. Disk databases run through Drift's background native executor. A host should own one store per library; concurrent connections are protected by SQLite transactions and optimistic revisions.
 
-`findSources` is a bounded substring lookup over current eligible source text, ordered by event time. `findPages` searches current eligible notebook titles, headings and prose, ordered by page ID; historical snapshots and metadata are not search hits. Both are available through `MemoryRun`, where returned context acquires provenance and version fences. It is an inspection primitive, not the eventual hybrid retrieval implementation. `claimJob`, `finishJob` and lease-bearing commits persist work state; they do not launch a scheduler or generate summaries.
+`findSources` is a bounded substring lookup over current eligible source text, ordered by event time. `findPages` searches current eligible notebook titles, headings and prose, ordered by page ID; historical snapshots and metadata are not search hits. Both are available through `MemoryRun`, where returned context acquires provenance and version fences. These inspection primitives stay independent of the source-only hybrid reference. `claimJob`, `finishJob` and lease-bearing commits persist work state; they do not launch a scheduler or generate summaries.
 
 ## Guarded runs and isolated evaluation
 
@@ -72,3 +72,15 @@ dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --o
 ```
 
 Use a fresh output path. This executes the fixture's ordered source/lifecycle/checkpoint steps against a fresh isolated store. It measures the included literal retrieval baseline; synthesis/update steps are explicitly unsupported and semantic quality remains ungraded. Reports contain metadata and source references, not source or answer prose. Exit 0 means execution completed with limitations, not that every gold assertion passed. See the [observed demo](../../docs/demos/memory-runs-and-replay.md).
+
+## Versioned embedding index and hybrid reference
+
+Use `EmbeddingProfile` and a host-owned `EmbeddingEncoder`, create a named generation, call `buildEmbeddingBatch` until current coverage is complete, then `activateEmbeddingGeneration`. Builders resume completed items; source revisions/hashes and encoder profiles fence stale results. Current-source correction, exclusion and deletion invalidate vectors transactionally across all generations. The v1→v2 schema migration retains existing records.
+
+`MemoryRun.retrieve(query, mode: RetrievalMode.hybrid, queryVector: ...)` merges token-overlap and exact-cosine candidates and records returned originals in the same provenance ledger as literal reads. Use `finish()` before release. Read `coverage` explicitly: a missing index has null coverage; a serving index can lag new writes. `activeEmbeddingCoverage` and `embeddingProfileForGeneration` expose persisted serving identity after restart. `findSources` still preserves exact substring lookup. The Genkit agent tools retain their existing literal behavior.
+
+```sh
+dart run example/hybrid_retrieval_demo.dart --output ../../eval/runs/hybrid-UNIQUE --engine-revision YOUR_COMMIT_SHA
+```
+
+See the [index contract](../../docs/platform/embedding-index.md#implemented-checkpoint) and [demo/results](../../docs/demos/hybrid-retrieval.md). The example dictionary is synthetic and untrained. No actual embedding model/runtime, download, cloud call, FTS5/ANN optimization, semantic grading or production scheduler is included.

@@ -6,7 +6,7 @@
 
 This repository contains **application design documentation, draft memory artifacts, a pure Dart memory foundation and a controlled agent runtime**. It does not yet contain the complete desktop application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
 
-The implemented [memory package](../packages/agp_memory/README.md) provides source revisions, evidence-linked notebook commits and durable job state. The [run gateway and replay harness](subsystems/memory/runs-and-replay.md) add host-owned provenance and isolated retrieval evaluation. The [agent runtime](platform/agent-execution.md) connects Genkit core to controlled memory investigation and updates. See the [agent demo](demos/memory-agent-runtime.md), [replay demo](demos/memory-runs-and-replay.md) and [storage checkpoint](subsystems/memory/durable-foundation.md).
+The implemented [memory package](../packages/agp_memory/README.md) provides source revisions, evidence-linked notebook commits and durable job state. The [run gateway and replay harness](subsystems/memory/runs-and-replay.md) add host-owned provenance and isolated retrieval evaluation. The [agent runtime](platform/agent-execution.md) connects Genkit core to controlled memory investigation and updates. The [hybrid retrieval checkpoint](platform/embedding-index.md#implemented-checkpoint) adds durable source embedding generations and synthetic lexical/vector/fusion evaluation. See the [hybrid demo](demos/hybrid-retrieval.md), [agent demo](demos/memory-agent-runtime.md), [replay demo](demos/memory-runs-and-replay.md) and [storage checkpoint](subsystems/memory/durable-foundation.md).
 
 ## Start here
 

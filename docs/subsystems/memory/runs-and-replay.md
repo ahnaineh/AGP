@@ -53,4 +53,12 @@ CI runs this command on the synthetic seed and uploads per-OS reports as artifac
 
 ## Next integration
 
-Connect Genkit core through application-owned adapters and tool bindings, preserving this context ledger and commit path. Add budgeted synthesis/update execution to replay, and a separately versioned semantic grading protocol before claiming memory-quality gains. Root model budgets, provider cancellation/accounting, chat compaction, local inference runtime selection, embeddings and background scheduling remain separate implementation work.
+Connect Genkit core through application-owned adapters and tool bindings, preserving this context ledger and commit path. Add budgeted synthesis/update execution to replay, and a separately versioned semantic grading protocol before claiming memory-quality gains. Root model budgets, provider cancellation/accounting, chat compaction, local inference runtime selection and background scheduling remain separate implementation work; the source-only embedding reference is described below.
+
+## Hybrid reference extension
+
+`MemoryRun.retrieve` now exposes source-only lexical, exact-vector and reciprocal-rank fusion retrieval with the same read ledger, budgets and release fence. Existing literal methods and the `literal-token-v1` CLI baseline remain unchanged. See the [index contract](../../platform/embedding-index.md#implemented-checkpoint).
+
+`ReplayRunner(encoder: ...)` accepts an explicit host encoder. At each checkpoint it builds a separate staged generation from only currently eligible originals, catches up bounded batches and activates before querying. The encoder receives text only; it receives no gold, questions, future events or complete fixture. `retrievalReplayAdapter` encodes only the current query after a gateway policy checkpoint, retrieves through `MemoryRun`, and returns current source references to the existing deterministic scorer. Indexing failures abort the replay; query failures remain explicit. Custom encoders are trusted application code, not a sandbox or automatic authorization to use providers.
+
+Reports add profile payload/hash and per-checkpoint coverage. Provider accounting for injected encoders/adapters is declared as externally managed/unknown rather than falsely reporting zero. The included [synthetic demo](../../demos/hybrid-retrieval.md) separately establishes zero provider calls for its dictionary implementation. There is no semantic answer grading, abstention scoring or local-model validation. Automatic checkpoint builds are an evaluation mode, not a production background scheduler.

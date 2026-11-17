@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import 'memory_store.dart';
+import 'embedding_encoder.dart';
 import 'memory_run.dart';
 import 'models.dart';
 import 'timestamps.dart';
@@ -218,13 +219,18 @@ class ReplayResult {
   }
 }
 
-/// Model-free replay host. Semantic synthesis and answer quality remain ungraded.
+/// Isolated replay host. Inference is an explicit optional capability; semantic
+/// synthesis and answer quality remain ungraded.
 class ReplayRunner {
-  ReplayRunner({required this.adapter, required this.adapterId}) {
+  ReplayRunner({required this.adapter, required this.adapterId, this.encoder}) {
     _string(adapterId);
   }
   final ReplayAdapter adapter;
   final String adapterId;
+
+  /// Explicit evaluation capability; sees only currently eligible source text.
+  /// Never receives fixture questions, gold labels or unreplayed events.
+  final EmbeddingEncoder? encoder;
 
   Future<ReplayResult> run(
     ReplayFixture fixture, {
@@ -312,6 +318,21 @@ class ReplayRunner {
               receipt['reason'] =
                   'No synthesis/update provider configured; no jobs consumed or semantic changes fabricated.';
             case 'checkpoint':
+              if (encoder != null) {
+                final generation = 'replay_${step['id']}';
+                IndexCoverage coverage;
+                do {
+                  coverage = await buildEmbeddingBatch(
+                    store,
+                    generation,
+                    encoder!,
+                  );
+                } while (!coverage.complete);
+                await store.activateEmbeddingGeneration(generation);
+                receipt['embedding_coverage'] = (await store.embeddingCoverage(
+                  generation,
+                )).toJson();
+              }
               receipt['checkpoint'] = step['id'];
               receipt['visible_frontier'] = Map<String, int>.from(heads);
               for (final rawQuestion in data['questions'] as List) {
@@ -469,7 +490,9 @@ class ReplayRunner {
           'operating_system': Platform.operatingSystem,
           'started_at': started.toIso8601String(),
           'ended_at': DateTime.now().toUtc().toIso8601String(),
-          'runner_provider_calls': 0,
+          'runner_provider_calls': encoder == null ? 0 : 'encoder_managed',
+          'embedding_profile': encoder?.profile.toJson(),
+          'embedding_profile_id': encoder?.profile.id,
           'adapter_provider_calls': identical(adapter, lexicalReplayAdapter)
               ? 0
               : 'unknown',
@@ -563,3 +586,34 @@ Future<ReplayAnswer> lexicalReplayAdapter(
         .toList(),
   );
 }
+
+/// Same gateway and scorer as lexical replay. Encoder is supplied explicitly;
+/// this adapter retrieves evidence only and does not synthesize an answer.
+ReplayAdapter retrievalReplayAdapter({
+  required RetrievalMode mode,
+  EmbeddingEncoder? encoder,
+  int limit = 20,
+}) => (query, scope, context) async {
+  if (scope.keys.any((key) => key != 'meeting_ids')) {
+    throw UnsupportedError('Unsupported retrieval scope');
+  }
+  await context.checkpoint();
+  final result = await context.retrieve(
+    query,
+    mode: mode,
+    queryVector: mode == RetrievalMode.lexical
+        ? null
+        : await encoder?.encodeQuery(query),
+    meetingIds: (scope['meeting_ids'] as List?)?.cast<String>().toSet(),
+    limit: limit,
+  );
+  return ReplayAnswer(
+    citations: [
+      for (final hit in result.hits)
+        SourceRef(
+          sourceId: hit.source.input.sourceId,
+          revision: hit.source.input.revision,
+        ),
+    ],
+  );
+};

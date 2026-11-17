@@ -1,6 +1,8 @@
 # Retrieval and context assembly
 
-Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+Status: **source-only lexical/exact-vector/fusion reference implemented; broader context assembly and semantic behavior below remain proposals**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
+
+The [embedding checkpoint](../../platform/embedding-index.md#implemented-checkpoint) documents the implemented API, eligibility/coverage fences and limits. The [demo](../../demos/hybrid-retrieval.md) reports synthetic retrieval mechanics, with no real embedding model selected.
 
 ## Relationship between the mechanisms
 
@@ -24,7 +26,7 @@ The agent may reformulate searches and follow links within the allocated budget.
 
 Exact identifiers, quotations, timestamps, and named references should remain eligible even when embeddings rank them poorly. A lexical branch can use normalized terms, phrase matching, aliases, and optional typo handling. Preserve original text for citation. Multilingual normalization and Arabic/Latin name aliases require evaluation rather than assuming an English tokenizer is sufficient.
 
-Vector retrieval operates only within the selected embedding generation using its compatible query encoder. The default is one same-machine embedding model independent of chat-model selection; see [embedding lifecycle](../../platform/embedding-index.md). Start with an exact similarity baseline for evaluation. An approximate index is an optimization that must demonstrate acceptable recall with filtering. Retrieval parameters and rank fusion weights are configuration. Reciprocal-rank fusion is a candidate baseline, not a selected universal optimum.
+Vector retrieval operates only within the selected embedding generation using its compatible query encoder. The default is one same-machine embedding model independent of chat-model selection; see [embedding lifecycle](../../platform/embedding-index.md). The current source-only reference uses exact cosine for evaluation. An approximate index is an optimization that must demonstrate acceptable recall with filtering. Retrieval parameters and rank fusion weights are configuration. Reciprocal-rank fusion is a candidate baseline, not a selected universal optimum.
 
 Apply eligibility/processing-policy constraints before content is sent to a reranker or model. Recheck results at release time to handle deletion/revocation during a run. A shared index must not let unrelated private sources influence returned snippets or model context.
 
