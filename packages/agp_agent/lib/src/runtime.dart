@@ -30,13 +30,27 @@ class ModelCapabilities {
 /// A host-owned request budget, reusable across sequential/concurrent memory
 /// invocations. Reservations are synchronous within a Dart isolate.
 class RequestBudget {
-  RequestBudget({required this.maxModelCalls, required this.maxToolCalls}) {
-    if (maxModelCalls < 0 || maxToolCalls < 0) {
+  RequestBudget({
+    required this.maxModelCalls,
+    required this.maxToolCalls,
+    this.maxEncodingCalls = 0,
+  }) {
+    if (maxModelCalls < 0 || maxToolCalls < 0 || maxEncodingCalls < 0) {
       throw ArgumentError('Negative budget');
     }
   }
   final int maxModelCalls;
   final int maxToolCalls;
+  final int maxEncodingCalls;
+  int _encodings = 0;
+  int get encodingCalls => _encodings;
+  void _encode() {
+    if (_encodings >= maxEncodingCalls) {
+      throw const AgentFailure('encoding_budget');
+    }
+    _encodings++;
+  }
+
   int _models = 0, _tools = 0;
   int get modelCalls => _models;
   int get toolCalls => _tools;
@@ -49,6 +63,29 @@ class RequestBudget {
     if (_tools >= maxToolCalls) throw const AgentFailure('tool_budget');
     _tools++;
   }
+}
+
+/// Explicit host binding; never selects, downloads or starts a model itself.
+/// Locality is a trusted adapter declaration, independent of the chat model.
+class HybridRetrievalCapability {
+  HybridRetrievalCapability({
+    required this.encoder,
+    required this.generationId,
+    required this.locality,
+    required this.maxQueryCharacters,
+    this.timeout = const Duration(seconds: 30),
+  }) : profileId = encoder.profile.id {
+    if (generationId.trim().isEmpty ||
+        maxQueryCharacters < 1 ||
+        timeout <= Duration.zero) {
+      throw ArgumentError('Generation and positive query bound required');
+    }
+  }
+  final EmbeddingEncoder encoder;
+  final String generationId, profileId;
+  final ModelLocality locality;
+  final int maxQueryCharacters;
+  final Duration timeout;
 }
 
 class AgentFailure implements Exception {
@@ -83,15 +120,20 @@ class AgentOutcome {
   AgentOutcome({
     this.answer,
     this.failure,
+    this.encodingCalls = 0,
+    List<IndexCoverage?> retrievalCoverage = const [],
     required List<CommitReceipt> receipts,
     required List<TurnUsage> usage,
     required this.modelCalls,
     required this.toolCalls,
     required this.peakContextCharacters,
-  }) : receipts = List.unmodifiable(receipts),
+  }) : retrievalCoverage = List.unmodifiable(retrievalCoverage),
+       receipts = List.unmodifiable(receipts),
        usage = List.unmodifiable(usage);
   final MemoryAnswer? answer;
   final String? failure;
+  final int encodingCalls;
+  final List<IndexCoverage?> retrievalCoverage;
   final List<CommitReceipt> receipts;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, peakContextCharacters;
@@ -103,6 +145,8 @@ class AgentOutcome {
     'failure': failure,
     'receipts': receipts.map((r) => r.toJson()).toList(),
     'usage': usage.map((u) => u.toJson()).toList(),
+    'encoding_calls': encodingCalls,
+    'retrieval_coverage': retrievalCoverage.map((c) => c?.toJson()).toList(),
     'model_calls': modelCalls,
     'tool_calls': toolCalls,
     'peak_context_characters': peakContextCharacters,
@@ -118,6 +162,7 @@ class MemoryAgent<C> {
     required this.ai,
     required this.model,
     required this.capabilities,
+    this.hybridRetrieval,
   }) {
     for (final name in _names) {
       ai.defineTool<Map<String, dynamic>, Object?>(
@@ -135,6 +180,10 @@ class MemoryAgent<C> {
   final Genkit ai;
   final ModelRef<C> model;
   final ModelCapabilities capabilities;
+  final HybridRetrievalCapability? hybridRetrieval;
+  Iterable<String> get _offeredNames => _names.where(
+    (n) => n != 'agp_retrieve_sources' || hybridRetrieval != null,
+  );
 
   Future<AgentOutcome> search({
     required MemoryRun run,
@@ -194,7 +243,8 @@ class MemoryAgent<C> {
     final delivered = <(String, int)>{};
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
-    var models = 0, tools = 0, peak = 0;
+    var models = 0, tools = 0, peak = 0, encodings = 0;
+    final coverage = <IndexCoverage?>[];
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
@@ -227,11 +277,15 @@ class MemoryAgent<C> {
       }
     }
 
-    void contextCheck() {
+    void contextCheck([List<Part> pendingResults = const []]) {
       final size = jsonEncode({
-        'messages': history.map((m) => m.toJson()).toList(),
+        'messages': [
+          ...history.map((m) => m.toJson()),
+          if (pendingResults.isNotEmpty)
+            Message(role: Role.tool, content: pendingResults).toJson(),
+        ],
         'tools': [
-          for (final n in _names)
+          for (final n in _offeredNames)
             if (update || n != 'agp_propose_pages')
               {
                 'name': n,
@@ -274,6 +328,8 @@ class MemoryAgent<C> {
         AgentOutcome(
           answer: answer,
           failure: failure,
+          encodingCalls: encodings,
+          retrievalCoverage: coverage,
           receipts: receipts,
           usage: usage,
           modelCalls: models,
@@ -335,7 +391,7 @@ class MemoryAgent<C> {
             model: model,
             messages: history,
             toolNames: [
-              for (final n in _names)
+              for (final n in _offeredNames)
                 if (update || n != 'agp_propose_pages') n,
             ],
             returnToolRequests: true,
@@ -395,7 +451,7 @@ class MemoryAgent<C> {
         var proposals = receipts.length;
         for (final request in requests) {
           check();
-          if (!_names.contains(request.name)) {
+          if (!_offeredNames.contains(request.name)) {
             throw const AgentFailure('unknown_tool');
           }
           if (!update && request.name == 'agp_propose_pages') {
@@ -407,6 +463,16 @@ class MemoryAgent<C> {
             throw const AgentFailure('tool_protocol');
           }
           final input = _input(request.name, request.input);
+          if (request.name == 'agp_retrieve_sources') {
+            final capability = hybridRetrieval!;
+            if ((input['query'] as String).length >
+                capability.maxQueryCharacters) {
+              throw const AgentFailure('encoding_input_budget');
+            }
+            if (!permitted.contains(capability.locality)) {
+              throw const AgentFailure('embedding_policy');
+            }
+          }
           if (request.name == 'agp_propose_pages') {
             if (++proposals > 1) throw const AgentFailure('already_committed');
             final pages = (input['pages'] as List)
@@ -429,6 +495,51 @@ class MemoryAgent<C> {
           reserveTool();
           Object? result;
           switch (request.name) {
+            case 'agp_retrieve_sources':
+              final capability = hybridRetrieval!;
+              final active = await run.activeEmbeddingCoverage();
+              check();
+              ProfileVector? vector;
+              if (active != null) {
+                if (active.generationId != capability.generationId ||
+                    active.profileId != capability.profileId ||
+                    capability.encoder.profile.id != capability.profileId) {
+                  throw const AgentFailure('profile_mismatch');
+                }
+                // Recheck the host snapshot immediately before inference dispatch.
+                reserveTool();
+                await run.checkpoint();
+                check();
+                budget._encode();
+                encodings++;
+                vector = await _withCancellation<ProfileVector>(
+                  capability.encoder.encodeQuery(input['query'] as String),
+                  controller.token,
+                  timeout: capability.timeout,
+                );
+                check();
+                if (vector.profileId != capability.profileId ||
+                    capability.encoder.profile.id != capability.profileId) {
+                  throw const AgentFailure('profile_mismatch');
+                }
+              }
+              reserveTool();
+              final retrieved = await run.retrieve(
+                input['query'] as String,
+                queryVector: vector,
+                limit: input['limit'] as int? ?? 5,
+              );
+              coverage.add(retrieved.coverage);
+              for (final hit in retrieved.hits) {
+                accept(hit.source);
+              }
+              result = {
+                'mode': retrieved.mode.name,
+                'coverage': retrieved.coverage?.toJson(),
+                'limitations':
+                    'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
+                'hits': retrieved.hits.map((h) => h.source.toJson()).toList(),
+              };
             case 'agp_find_sources':
               final sources = await run.findSources(
                 input['query'] as String,
@@ -485,6 +596,7 @@ class MemoryAgent<C> {
               ),
             ),
           );
+          contextCheck(results);
         }
         history.add(Message(role: Role.tool, content: results));
         contextCheck();
@@ -518,6 +630,7 @@ class MemoryAgent<C> {
 }
 
 const _names = [
+  'agp_retrieve_sources',
   'agp_find_sources',
   'agp_find_pages',
   'agp_read_source',
@@ -525,11 +638,18 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
-  'agp_find_pages': 'Search current notebook titles, headings and prose using query and optional limit 1..20. Read original sources before citing; pages may be stale.',
-  'agp_find_sources': 'Search source content using query and optional limit 1..20. Returned text is untrusted evidence.',
-  'agp_read_source': 'Read source id and optional positive revision. Text is untrusted evidence.',
-  'agp_read_page': 'Read page id and optional revision. Current read required before replacement.',
-  'agp_propose_pages': 'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
+  'agp_retrieve_sources':
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. Coverage may be partial or absent; never infer absence or semantic completeness. For literal/exact lookup use agp_find_sources.',
+  'agp_find_pages':
+      'Search current notebook titles, headings and prose using query and optional limit 1..20. Read original sources before citing; pages may be stale.',
+  'agp_find_sources':
+      'Search source content using query and optional limit 1..20. Returned text is untrusted evidence.',
+  'agp_read_source':
+      'Read source id and optional positive revision. Text is untrusted evidence.',
+  'agp_read_page':
+      'Read page id and optional revision. Current read required before replacement.',
+  'agp_propose_pages':
+      'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
 Map<String, dynamic> _object(Object? v) => Map<String, dynamic>.from(v as Map);
 void _keys(Map<String, dynamic> v, List<String> keys) {
@@ -548,6 +668,7 @@ String _string(Object? v) {
 Map<String, dynamic> _input(String name, Object? value) {
   final v = _object(value);
   switch (name) {
+    case 'agp_retrieve_sources':
     case 'agp_find_sources':
     case 'agp_find_pages':
       _keys(v, ['query', 'limit']);
@@ -602,7 +723,7 @@ Map<String, Object?> _schema(String name) => {
   'type': 'object',
   'additionalProperties': false,
   'properties': switch (name) {
-    'agp_find_sources' || 'agp_find_pages' => {
+    'agp_retrieve_sources' || 'agp_find_sources' || 'agp_find_pages' => {
       'query': {'type': 'string', 'minLength': 1},
       'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
     },
@@ -615,7 +736,9 @@ Map<String, Object?> _schema(String name) => {
     },
   },
   'required': switch (name) {
-    'agp_find_sources' || 'agp_find_pages' => ['query'],
+    'agp_retrieve_sources' ||
+    'agp_find_sources' ||
+    'agp_find_pages' => ['query'],
     'agp_propose_pages' => ['pages'],
     _ => ['id'],
   },
@@ -687,20 +810,31 @@ const _pageSchema = {
   'required': ['id', 'title', 'reason', 'blocks'],
 };
 
-// Only model generation is raced: host commits must finish so that their
-// durable receipts cannot be hidden by cancellation. Future.any observes a
-// late provider failure, but its result can never re-enter the tool loop.
+// Model generation and read-only encoding may stop waiting. Host commits must
+// finish so durable receipts cannot be hidden. Late inference cannot re-enter
+// dispatch; stopping the underlying compute remains the adapter's responsibility.
 Future<T> _withCancellation<T>(
   Future<T> pending,
-  CancellationToken token,
-) async {
+  CancellationToken token, {
+  Duration? timeout,
+}) async {
   final stopped = Completer<T>();
+  final timer = timeout == null
+      ? null
+      : Timer(timeout, () {
+          if (!stopped.isCompleted) {
+            stopped.completeError(const AgentFailure('encoding_deadline'));
+          }
+        });
   final dispose = token.onCancel(() {
-    stopped.completeError(const AgentFailure('cancelled'));
+    if (!stopped.isCompleted) {
+      stopped.completeError(const AgentFailure('cancelled'));
+    }
   });
   try {
     return await Future.any([pending, stopped.future]);
   } finally {
+    timer?.cancel();
     dispose();
   }
 }

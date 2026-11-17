@@ -18,6 +18,8 @@ class AssistantOutcome extends AgentOutcome {
   AssistantOutcome({
     AssistantAnswer? answer,
     super.failure,
+    super.encodingCalls,
+    super.retrievalCoverage,
     required super.receipts,
     required super.usage,
     required super.modelCalls,
@@ -94,7 +96,8 @@ class AssistantAgent<C, M> {
     final delivered = <String>{};
     final correlations = <String>{};
     final runIds = <String>{}, operationIds = <String>{};
-    var childIndex = 0, peak = 0;
+    var childIndex = 0, peak = 0, encodings = 0;
+    final coverage = <IndexCoverage?>[];
     var models = 0, tools = 0;
     int? pendingTurn;
     MemoryRun? childRun;
@@ -135,6 +138,8 @@ class AssistantAgent<C, M> {
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
           answer: answer,
+          encodingCalls: encodings,
+          retrievalCoverage: coverage,
           failure: failure,
           receipts: receipts,
           usage: usage,
@@ -324,6 +329,8 @@ class AssistantAgent<C, M> {
                 );
           // Never race child execution: it may be awaiting a durable host commit.
           receipts.addAll(child.receipts);
+          encodings += child.encodingCalls;
+          coverage.addAll(child.retrievalCoverage);
           models += child.modelCalls;
           tools += child.toolCalls;
           usage.addAll(
@@ -344,6 +351,13 @@ class AssistantAgent<C, M> {
           final result = {
             'text': answer.text,
             'evidence': answer.evidence.map((r) => r.toJson()).toList(),
+            if (child.retrievalCoverage.isNotEmpty) ...{
+              'retrieval_coverage': child.retrievalCoverage
+                  .map((c) => c?.toJson())
+                  .toList(),
+              'retrieval_limitations':
+                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+            },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
           };
           if (jsonEncode(result).length > maxChildResultCharacters) {
