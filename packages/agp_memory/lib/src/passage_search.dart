@@ -233,7 +233,7 @@ extension PassageSearch on MemoryStore {
 // Keep hyphenated identifiers such as "AB-120" intact. A different number
 // under the same prefix is a different search term.
 final _passageWord = RegExp(
-  r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*|[\p{L}\p{N}]+',
+  r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)*|[\p{L}\p{N}]+',
   unicode: true,
 );
 final _lettersOnly = RegExp(r'^\p{L}+$', unicode: true);

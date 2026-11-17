@@ -1,0 +1,22 @@
+name: harborpulse_desktop_eval
+description: Offline HarborPulse evaluator for the AGP desktop investigation path.
+publish_to: none
+environment:
+  sdk: ^3.13.5
+dependencies:
+  agp:
+    path: ../../apps/agp
+  agp_agent:
+    path: ../../packages/agp_agent
+  agp_memory:
+    path: ../../packages/agp_memory
+  crypto: ^3.0.8
+  http: ^1.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
+hooks:
+  user_defines:
+    sqlite3:
+      source: system
