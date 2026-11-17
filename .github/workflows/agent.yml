@@ -24,4 +24,5 @@ jobs:
       - run: dart test --reporter expanded
       - run: dart run example/scripted_demo.dart
       - run: dart run example/delegation_demo.dart
+      - run: dart run example/hybrid_delegation_demo.dart
       - run: dart run example/live_provider_demo.dart --help

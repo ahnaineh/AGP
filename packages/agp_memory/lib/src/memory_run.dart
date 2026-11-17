@@ -145,6 +145,12 @@ class MemoryRun {
     }),
   );
 
+  /// Fenced serving identity for explicit host query encoding. No inference.
+  Future<IndexCoverage?> activeEmbeddingCoverage() => _call(
+    'embedding_coverage',
+    () => _observe(_store.activeEmbeddingCoverage),
+  );
+
   Future<List<SourceSnapshot>> findSources(String text, {int limit = 20}) =>
       _call(
         'find_sources',
