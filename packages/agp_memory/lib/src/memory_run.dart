@@ -32,6 +32,7 @@ class MemoryRun {
   final _pages = <String, int>{};
   final _pinned = <String, Set<int>>{};
   final _seenOriginals = <(String, int)>{};
+  final _seenPassages = <(String, int), Set<(int, int)>>{};
   final _trace = <Map<String, Object?>>[];
 
   /// Metadata only; no content, query text, or exception messages are retained.
@@ -40,6 +41,9 @@ class MemoryRun {
   );
   bool hasReadSource(SourceRef ref) =>
       _seenOriginals.contains((ref.sourceId, ref.revision));
+
+  bool hasPassageEvidence(SourceRef ref) =>
+      _seenPassages.containsKey((ref.sourceId, ref.revision));
 
   int get callsUsed => _calls;
   bool get isCancelled => _cancelled;
@@ -132,7 +136,11 @@ class MemoryRun {
   /// this run's call budget without adding unrelated evidence to its ledger.
   Future<void> checkpoint() => _call('checkpoint', () async {});
 
-  Future<SourceSnapshot?> readSource(String id, {int? revision}) => _call(
+  Future<SourceSnapshot?> readSource(
+    String id, {
+    int? revision,
+    bool recordEvidence = true,
+  }) => _call(
     'read_source',
     () => _observe(() async {
       final current = await _store.readSource(id);
@@ -145,12 +153,54 @@ class MemoryRun {
       final result = revision == null
           ? current
           : await _store.readSource(id, revision: revision);
-      if (result != null) {
+      if (result != null && recordEvidence) {
         _seenOriginals.add((id, result.input.revision));
       }
       return result;
     }),
   );
+
+  Future<PassageSearchResult> searchPassages(
+    String query, {
+    int limit = 3,
+    String? meetingId,
+  }) =>
+      _call('search_passages', () {
+        if (!readOnly) _fail('policy_denied');
+        return _observe(
+          () =>
+              _store.searchPassages(query, limit: limit, meetingId: meetingId),
+        );
+      }).then((result) {
+        for (final hit in result.hits) {
+          _observePassage(hit);
+        }
+        return result;
+      });
+
+  Future<SourcePassage?> expandPassage(
+    SourcePassage anchor, {
+    PassageDirection direction = PassageDirection.around,
+  }) =>
+      _call('expand_passage', () {
+        if (!readOnly) _fail('policy_denied');
+        final key = (anchor.source.sourceId, anchor.source.revision);
+        if (!(_seenPassages[key]?.contains((anchor.start, anchor.end)) ??
+            false)) {
+          _fail('unobserved_passage');
+        }
+        return _observe(
+          () => _store.expandPassage(anchor, direction: direction),
+        );
+      }).then((passage) {
+        if (passage != null) _observePassage(passage);
+        return passage;
+      });
+
+  void _observePassage(SourcePassage passage) {
+    final key = (passage.source.sourceId, passage.source.revision);
+    (_seenPassages[key] ??= {}).add((passage.start, passage.end));
+  }
 
   /// Fenced serving identity for explicit host query encoding. No inference.
   Future<IndexCoverage?> activeEmbeddingCoverage() => _call(

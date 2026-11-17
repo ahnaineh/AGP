@@ -156,9 +156,11 @@ start a fresh read-only invocation after inspecting receipts. An update that
 chooses not to commit can continue normally. A child detecting mutation first
 may instead return a `child_context_conflict` or `child_policy_denied` failure.
 
-Main model turns and every delegation, run creation, snapshot fence and final
-citation read consume the **same** shared budget used by child model/tool calls.
-MemoryAgent's final `finish()` now also consumes a shared tool reservation.
+Parent and child model turns share the model call budget. The tool budget caps
+model tool dispatches and internal operations together. Outcomes count them
+separately. Delegations count as model tool dispatches. Run creation, snapshot
+fences, citation rechecks and MemoryAgent's final `finish()` count as internal
+operations.
 Assistant usage is ordered across main and child turns, with turn numbers
 relative to this invocation's own model calls (including children); unknown usage stays null.
 Peak context is the maximum admitted main/child serialized context size, not

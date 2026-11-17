@@ -332,7 +332,7 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         const SizedBox(height: 8),
         const Text(
-          'Only Send contacts the selected provider. Transcript evidence may be sent. Up to 8 model requests, 100 tool calls, 90 seconds; no automatic retries. Provider charges may apply.',
+          'Only Send contacts the selected provider. It may share transcript evidence and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
         ),
         const Divider(height: 24),
         Expanded(
@@ -359,10 +359,9 @@ class _DesktopShellState extends State<DesktopShell>
                         ),
                       ),
                       const SizedBox(height: 8),
-                      if (turn.status == RunStatus.succeeded &&
-                          turn.answer != null) ...[
+                      if (turn.answer case final answer?) ...[
                         SelectableText(
-                          turn.answer!['text'] as String,
+                          answer['text'] as String,
                           style: const TextStyle(height: 1.5),
                         ),
                         const SizedBox(height: 6),
@@ -370,7 +369,7 @@ class _DesktopShellState extends State<DesktopShell>
                           spacing: 6,
                           children: [
                             for (final value
-                                in turn.answer!['evidence'] as List<dynamic>)
+                                in answer['evidence'] as List<dynamic>)
                               ActionChip(
                                 label: Text(
                                   '${(value as Map<String, dynamic>)['id']} / r${value['revision']}',
@@ -396,10 +395,13 @@ class _DesktopShellState extends State<DesktopShell>
                           ],
                         ),
                         Text(
-                          '${turn.answer!['provider']} / ${turn.answer!['model']} • ${turn.answer!['modelCalls']} model calls • ${turn.answer!['toolCalls']} tool calls',
+                          '${answer['provider']} / ${answer['model']}'
+                          ' • ${answer['modelCalls']} model calls'
+                          ' • ${answer['toolCalls']}'
+                          '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        if ((turn.answer!['evidence'] as List<dynamic>).isEmpty)
+                        if ((answer['evidence'] as List<dynamic>).isEmpty)
                           const Text(
                             'No evidence citations returned. This reply is not verified meeting evidence.',
                           ),
@@ -583,6 +585,7 @@ class _ImportDialogState extends State<_ImportDialog> {
   DesktopController get controller => widget.controller;
   late final Map<String, TextEditingController> fields;
   String? error;
+  bool readingFile = false;
   bool saving = false;
   @override
   void initState() {
@@ -612,6 +615,31 @@ class _ImportDialogState extends State<_ImportDialog> {
     super.dispose();
   }
 
+  Future<void> _readFile() async {
+    setState(() {
+      readingFile = true;
+      error = null;
+    });
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'UTF-8 transcript', extensions: ['txt']),
+        ],
+      );
+      if (file == null || !mounted) return;
+      final text = await readTranscript(file.openRead());
+      if (mounted) fields['Transcript text']!.text = text;
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not read the transcript file.');
+      }
+    } finally {
+      if (mounted) setState(() => readingFile = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
@@ -624,7 +652,7 @@ class _ImportDialogState extends State<_ImportDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Supply explicit meeting and source identities. Corrections reuse the source ID and increment its revision; meeting metadata is immutable. No timestamps or speaker identities are inferred. Limit: 12,000 Unicode scalars / 48,000 UTF-8 bytes per source. Combining marks count separately.',
+                'Supply explicit meeting and source identities. Corrections reuse the source ID and increment its revision; meeting metadata is immutable. No timestamps or speaker identities are inferred. Paste text or open a UTF-8 .txt file up to $transcriptSizeLabel.',
               ),
               const SizedBox(height: 12),
               for (final entry in fields.entries)
@@ -632,41 +660,16 @@ class _ImportDialogState extends State<_ImportDialog> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: TextField(
                     controller: entry.value,
-                    enabled: !saving,
+                    enabled: !saving && !readingFile,
                     minLines: entry.key == 'Transcript text' ? 6 : 1,
                     maxLines: entry.key == 'Transcript text' ? 10 : 1,
                     decoration: InputDecoration(labelText: entry.key),
                   ),
                 ),
               OutlinedButton.icon(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final file = await openFile(
-                          acceptedTypeGroups: [
-                            const XTypeGroup(
-                              label: 'UTF-8 transcript',
-                              extensions: ['txt'],
-                            ),
-                          ],
-                        );
-                        if (file == null || !context.mounted) return;
-                        try {
-                          final text = await readTranscript(file.openRead());
-                          if (!context.mounted) return;
-                          setState(() {
-                            fields['Transcript text']!.text = text;
-                            error = null;
-                          });
-                        } catch (_) {
-                          if (!mounted) return;
-                          setState(
-                            () => error = 'Choose UTF-8 text up to 12,000 Unicode scalars / 48,000 UTF-8 bytes.',
-                          );
-                        }
-                      },
+                onPressed: saving || readingFile ? null : _readFile,
                 icon: const Icon(Icons.file_open),
-                label: const Text('Read .txt file'),
+                label: Text(readingFile ? 'Reading…' : 'Read .txt file'),
               ),
               if (error != null)
                 Text(error!, style: const TextStyle(color: Colors.red)),
@@ -680,7 +683,7 @@ class _ImportDialogState extends State<_ImportDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: saving
+          onPressed: saving || readingFile
               ? null
               : () async {
                   setState(() {

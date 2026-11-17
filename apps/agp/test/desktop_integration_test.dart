@@ -8,6 +8,7 @@ import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -56,12 +57,22 @@ void main() {
         var requests = 0;
         final client = MockClient((request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final n = requests++;
           if (provider == LiveProvider.openai) {
             expect(body['model'], 'explicit-model-id');
             expect(body.containsKey('reasoning'), false);
             expect(
               request.headers['authorization'],
               'Bearer OFFLINE-ONLY-SECRET',
+            );
+            final tools = (body['tools'] as List<dynamic>)
+                .cast<Map<String, dynamic>>();
+            final names = tools.map((tool) => tool['name'] as String).toList();
+            expect(
+              names,
+              n == 0 || n == 4
+                  ? ['memory_search']
+                  : ['agp_search_passages', 'agp_expand_passage'],
             );
           } else {
             expect(
@@ -70,16 +81,23 @@ void main() {
             );
             expect(request.headers['x-goog-api-key'], 'OFFLINE-ONLY-SECRET');
           }
-          final n = requests++;
+          String? passageId;
+          if (n == 2) {
+            final output = provider == LiveProvider.openai
+                ? jsonDecode((body['input'] as List).last['output'] as String)
+                : (body['contents'] as List)
+                      .last['parts'][0]['functionResponse']['response']['output'];
+            final hits = (output as Map<String, dynamic>)['hits'] as List;
+            passageId = hits.first['passage_id'] as String;
+          }
           final Object item = switch (n) {
             0 => call('memory_search', {
               'query': 'Read the original planning evidence.',
             }, 'delegate'),
-            1 => call('agp_find_sources', {'query': 'observatory'}, 'find'),
-            2 => call('agp_read_source', {
-              'id': 'synthetic-planning-transcript',
-              'revision': 1,
-            }, 'read'),
+            1 => call('agp_search_passages', {'query': 'observatory'}, 'find'),
+            2 => call('agp_expand_passage', {
+              'passage_id': passageId,
+            }, 'expand'),
             3 || 4 => message(answer),
             _ => throw StateError('Unexpected extra request'),
           };
@@ -129,6 +147,9 @@ void main() {
         expect(requests, 5);
         final saved = c.turns.single.answer!;
         expect(saved['text'], contains('Jon'));
+        expect(saved['modelCalls'], 5);
+        expect(saved['toolCalls'], 3);
+        expect(saved['internalOperations'], 18);
         final ref = SourceRef.fromJson(
           (saved['evidence'] as List<dynamic>).single as Map<String, dynamic>,
         );
@@ -152,7 +173,7 @@ void main() {
         c = await DesktopController.open(dir);
         expect(c.configuration, isNull);
         expect(c.turns.single.status, RunStatus.succeeded);
-        expect(c.turns.single.answer!['evidence'], saved['evidence']);
+        expect(c.turns.single.answer, saved);
         expect(
           (await c.memory.findSources('invitations')).single.input.revision,
           2,
@@ -242,48 +263,85 @@ void main() {
     );
   }
 
-  test(
-    'Unicode scalar import limits preserve complete original text',
-    () async {
-      await c.seedSynthetic();
-      final file = File('${dir.path}/transcript.txt');
-      for (final count in [6001, 12000]) {
-        final text = '😀' * count;
-        await file.writeAsString(text);
-        expect(await readTranscript(file.openRead()), text);
-        await c.importTranscript(
+  test('file and pasted imports share a UTF-8 byte limit', () async {
+    await c.seedSynthetic();
+    final file = File('${dir.path}/transcript.txt');
+    final text = '😀' * (maxTranscriptBytes ~/ 4);
+    await file.writeAsString(text);
+    expect(await readTranscript(file.openRead()) == text, isTrue);
+    await c.importTranscript(
+      meeting: c.meetings.single,
+      sourceId: 'at-byte-limit',
+      revision: 1,
+      text: text,
+    );
+    expect(
+      (await c.memory.readSource('at-byte-limit'))!.input.content == text,
+      isTrue,
+    );
+    for (final rejected in ['$text!', ' \r\n', String.fromCharCode(0xd800)]) {
+      await expectLater(
+        c.importTranscript(
           meeting: c.meetings.single,
-          sourceId: 'emoji-$count',
+          sourceId: 'rejected',
+          revision: 1,
+          text: rejected,
+        ),
+        throwsArgumentError,
+      );
+      expect(await c.memory.readSource('rejected'), isNull);
+    }
+    for (final bytes in [
+      utf8.encode('$text!'),
+      [0x20, 0x0a],
+      [0xed, 0xa0, 0x80],
+    ]) {
+      await file.writeAsBytes(bytes);
+      await expectLater(readTranscript(file.openRead()), throwsFormatException);
+    }
+  });
+
+  final fixturePath = Platform.environment['AGP_TRANSCRIPT_FIXTURE'];
+  for (final useAttachment in [false, true]) {
+    test(
+      'reopen preserves ${useAttachment ? 'attached' : 'synthetic'} long transcript bytes',
+      () async {
+        final file = useAttachment
+            ? File(fixturePath!)
+            : await File('${dir.path}/transcript.txt').writeAsString(
+                '\ufeff  \r\n${'Mira: Cafe\u0301 😀\r\n' * 7000} \r\n',
+              );
+        final bytes = await file.readAsBytes();
+        expect(bytes.length, greaterThan(48000));
+        final text = await readTranscript(file.openRead());
+        await c.importTranscript(
+          meeting: Meeting(
+            id: 'long-meeting',
+            title: 'Long transcript test',
+            startedAt: DateTime.utc(2026, 11, 18),
+            timezone: 'UTC',
+          ),
+          sourceId: 'long-transcript',
           revision: 1,
           text: text,
         );
+        await c.close();
+        c = await DesktopController.open(dir);
+        await c.selectMeeting(c.meetings.single);
+        final source = c.sources.single.input;
+        expect(source.sourceId, 'long-transcript');
+        expect(source.revision, 1);
         expect(
-          (await c.memory.readSource('emoji-$count'))!.input.content,
-          text,
+          listEquals(utf8.encode(source.content), bytes),
+          isTrue,
+          reason: 'The reopened revision must match the original file bytes.',
         );
-      }
-      for (final text in ['😀' * 12001, 'e\u0301' * 6001, '  ']) {
-        await file.writeAsString(text);
-        await expectLater(
-          readTranscript(file.openRead()),
-          throwsFormatException,
-        );
-        await expectLater(
-          c.importTranscript(
-            meeting: c.meetings.single,
-            sourceId: 'oversized',
-            revision: 1,
-            text: text,
-          ),
-          throwsArgumentError,
-        );
-        expect(await c.memory.readSource('oversized'), isNull);
-      }
-      await file.writeAsBytes([0xed, 0xa0, 0x80]); // UTF-8 encoded surrogate.
-      await expectLater(readTranscript(file.openRead()), throwsFormatException);
-      expect(transcriptFits(String.fromCharCode(0xd800)), isFalse);
-    },
-  );
+      },
+      skip: useAttachment && fixturePath == null
+          ? 'Set AGP_TRANSCRIPT_FIXTURE to the private transcript path.'
+          : false,
+    );
+  }
 
   for (final version in [1, 2, 3, 4]) {
     test('preflight opens and preserves data in AGP schema $version', () async {
@@ -391,7 +449,7 @@ void main() {
           meeting: m,
           sourceId: 'too-long',
           revision: 1,
-          text: 'a' * 12001,
+          text: 'a' * (maxTranscriptBytes + 1),
         ),
         throwsArgumentError,
       );
@@ -443,6 +501,66 @@ void main() {
     expect(requests, 1);
     client.close();
   });
+
+  test(
+    'oversized retrieved evidence saves a specific context failure',
+    () async {
+      final date = DateTime.utc(2026, 11, 10);
+      await c.memory.ingest(
+        SourceInput(
+          eventId: 'large-event',
+          sourceId: 'large-source',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'Fixture evidence ' * 2000,
+          recordedAt: date,
+          ingestedAt: date,
+          finalized: true,
+        ),
+      );
+      c.configure(
+        SessionProvider(
+          LiveProvider.openai,
+          'explicit-model-id',
+          'OFFLINE-ONLY-SECRET',
+        ),
+      );
+      var requests = 0;
+      final client = MockClient((_) async {
+        final items = switch (requests++) {
+          0 => [
+            call('memory_search', {'query': 'Find evidence'}, 'delegate'),
+          ],
+          1 => [
+            for (var i = 0; i < 12; i++)
+              call('agp_search_passages', {
+                'query': 'evidence',
+                'limit': 5,
+              }, 'find-$i'),
+          ],
+          _ => throw StateError('Unexpected request after context failure'),
+        };
+        return http.Response(
+          jsonEncode({
+            'model': 'explicit-model-id',
+            'status': 'completed',
+            'output': items,
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      await c.ask('Find evidence', client: client);
+      expect(requests, 2);
+      await c.close();
+      c = await DesktopController.open(dir);
+      final turn = c.turns.single;
+      expect(turn.status, RunStatus.failed);
+      expect(turn.reason, 'child_tool_result_context_budget');
+      expect(turn.failureDescription, contains('retrieved evidence exceeded'));
+      expect(turn.answer, isNull);
+    },
+  );
 
   test(
     'startup recovers interrupted and cancels queued work without dispatch',
@@ -551,7 +669,9 @@ void main() {
             'output': [
               n == 0
                   ? call('memory_search', {'query': 'Investigate'}, 'delegate')
-                  : call('agp_find_sources', {'query': 'missing'}, 'find-$n'),
+                  : call('agp_search_passages', {
+                      'query': 'missing',
+                    }, 'find-$n'),
             ],
           }),
           200,
@@ -589,7 +709,7 @@ void main() {
     expect(c.turns.single.status, RunStatus.cancelled);
   });
 
-  testWidgets('transcript import dialog persists evidence and closes safely', (
+  testWidgets('transcript import dialog persists a long paste and closes', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -603,9 +723,11 @@ void main() {
       find.widgetWithText(TextField, 'Meeting title'),
       'UI synthetic import',
     );
+    final text =
+        'SYNTHETIC UI-import evidence. Launch remains undecided.\n' * 300;
     await tester.enterText(
       find.widgetWithText(TextField, 'Transcript text'),
-      'SYNTHETIC UI-import evidence. Launch remains undecided.',
+      text,
     );
     // Await the form's actual async submit handler under real I/O scheduling.
     final submit = tester
@@ -616,7 +738,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(c.meetings.single.title, 'UI synthetic import');
-    expect(c.selectedSource!.input.content, contains('SYNTHETIC UI-import'));
+    expect(c.selectedSource!.input.content == text, isTrue);
     expect(find.text('Import transcript text'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -650,6 +772,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.configuration, isNull);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('recent and legacy answers label operation counts accurately', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final common = {
+      'text': 'Example reply',
+      'provider': 'openai',
+      'model': 'offline-model',
+      'modelCalls': 2,
+      'sourceSequence': 0,
+      'evidence': <Object?>[],
+    };
+    c.turns = [
+      SavedTurn('current', 'Current question')
+        ..status = RunStatus.succeeded
+        ..encodedAnswer = jsonEncode({
+          ...common,
+          'version': 2,
+          'toolCalls': 3,
+          'internalOperations': 8,
+        }),
+      SavedTurn('legacy', 'Legacy question')
+        ..status = RunStatus.succeeded
+        ..encodedAnswer = jsonEncode({
+          ...common,
+          'version': 1,
+          'toolCalls': 11,
+        }),
+    ];
+    await tester.pumpWidget(AgpApp(controller: c));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('3 model tool calls • 8 internal operations'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('11 total operations'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -1,0 +1,421 @@
+part of 'memory_store.dart';
+
+enum PassageDirection { around, before, after }
+
+/// Verbatim primary evidence from a current source revision. Offsets are
+/// half-open UTF-16 code unit offsets into the canonical source content.
+class SourcePassage {
+  SourcePassage._({
+    required this.source,
+    required this.generation,
+    required this.meetingId,
+    required this.recordedAt,
+    required this.start,
+    required this.end,
+    required this.text,
+    required this.hasMoreAfter,
+    this.hasFuzzyMatch = false,
+  });
+
+  final SourceRef source;
+  final int generation, start, end;
+  final String? meetingId;
+  final DateTime recordedAt;
+  final String text;
+  final bool hasMoreAfter, hasFuzzyMatch;
+  bool get hasMoreBefore => start > 0;
+
+  Map<String, Object?> toJson() => {
+    'source': source.toJson(),
+    if (meetingId != null) 'meeting_id': meetingId,
+    'recorded_at': recordedAt.toIso8601String(),
+    'start_utf16': start,
+    'end_utf16': end,
+    'text': text,
+    'has_more_before': hasMoreBefore,
+    'has_more_after': hasMoreAfter,
+    if (hasFuzzyMatch) 'fuzzy_match': true,
+  };
+}
+
+class PassageSearchResult {
+  PassageSearchResult._(List<SourcePassage> hits, {required this.scanLimited})
+    : hits = List.unmodifiable(hits);
+
+  final List<SourcePassage> hits;
+  final bool scanLimited;
+}
+
+const _passageWidth = 720;
+const _passageStride = 360;
+const _expansionWidth = 1400;
+const _maxPassageSourceBytes = 256 * 1024;
+const _maxScanCharacters = 1048576;
+const _maxScanSources = 256;
+
+const _sourcePassageRows = '''
+SELECT s.id, s.revision, s.generation, s.meeting_id, v.recorded_at,
+       substr(CAST(v.content AS BLOB), 1, ?) AS content,
+       length(CAST(v.content AS BLOB)) AS content_bytes
+FROM source_heads s
+JOIN source_versions v ON v.source_id = s.id AND v.revision = s.revision
+WHERE s.state = 'active'
+''';
+
+extension PassageSearch on MemoryStore {
+  /// Bounded lexical scan over active originals. Exact words rank above
+  /// single-edit variants. Results can contain multiple regions of one source.
+  Future<PassageSearchResult> searchPassages(
+    String query, {
+    int limit = 3,
+    String? meetingId,
+  }) => _db.transaction(() async {
+    if (query.trim().isEmpty ||
+        query.length > 256 ||
+        limit < 1 ||
+        limit > 5 ||
+        (meetingId != null &&
+            (meetingId.trim().isEmpty || meetingId.length > 256))) {
+      _fail('invalid_request', 'Invalid passage search query, scope or limit');
+    }
+    final words = _passageWord
+        .allMatches(query)
+        .map((m) => m[0]!.toLowerCase())
+        .toSet();
+    final meaningful = words.difference(_commonWords);
+    final terms = (meaningful.isEmpty ? words : meaningful).take(12).toList();
+    if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
+
+    final matches = <({SourcePassage passage, int score})>[];
+    final tokenScores = <String, ({int term, int score})?>{};
+    var charactersLeft = _maxScanCharacters;
+    var sourcesLeft = _maxScanSources;
+    var scanLimited = false;
+    String? cursor;
+    scan:
+    while (true) {
+      final pageSize = math.min(8, sourcesLeft + 1);
+      final rows = await _rows(
+        '$_sourcePassageRows'
+        '${meetingId == null ? '' : 'AND s.meeting_id = ? '}'
+        '${cursor == null ? '' : 'AND s.id > ? '}'
+        'ORDER BY s.id LIMIT ?',
+        [_maxPassageSourceBytes, ?meetingId, ?cursor, pageSize],
+      );
+      for (final row in rows) {
+        if (sourcesLeft == 0 || charactersLeft == 0) {
+          scanLimited = true;
+          break scan;
+        }
+        cursor = row.read<String>('id');
+        sourcesLeft--;
+        final (raw, byteLimited) = _passageContent(row);
+        final end = _passageBoundary(raw, math.min(charactersLeft, raw.length));
+        charactersLeft -= end;
+        final sourceLimited = byteLimited || end < raw.length;
+        scanLimited |= sourceLimited;
+        final source = raw.substring(0, end);
+        matches.addAll(
+          _rankPassages(row, source, sourceLimited, terms, tokenScores),
+        );
+      }
+      if (rows.length < pageSize) break;
+    }
+    matches.sort((a, b) {
+      final score = b.score.compareTo(a.score);
+      if (score != 0) return score;
+      final date = b.passage.recordedAt.compareTo(a.passage.recordedAt);
+      if (date != 0) return date;
+      final id = a.passage.source.sourceId.compareTo(b.passage.source.sourceId);
+      return id != 0 ? id : a.passage.start.compareTo(b.passage.start);
+    });
+
+    final hits = <SourcePassage>[];
+    for (final candidate in matches) {
+      final passage = candidate.passage;
+      if (hits.any(
+        (hit) =>
+            hit.source.sourceId == passage.source.sourceId &&
+            hit.start < passage.end &&
+            passage.start < hit.end,
+      )) {
+        continue;
+      }
+      hits.add(passage);
+      if (hits.length == limit) break;
+    }
+    return PassageSearchResult._(hits, scanLimited: scanLimited);
+  });
+
+  /// Expands a host-produced anchor on the same current revision and generation.
+  Future<SourcePassage?> expandPassage(
+    SourcePassage anchor, {
+    PassageDirection direction = PassageDirection.around,
+  }) => _db.transaction(() async {
+    final rows = await _rows(
+      '$_sourcePassageRows AND s.id = ? AND s.revision = ? AND s.generation = ?',
+      [
+        math.min(
+          _maxPassageSourceBytes,
+          (anchor.end + _expansionWidth + 1) * 3,
+        ),
+        anchor.source.sourceId,
+        anchor.source.revision,
+        anchor.generation,
+      ],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final (text, sourceLimited) = _passageContent(row);
+    if (anchor.end > text.length ||
+        text.substring(anchor.start, anchor.end) != anchor.text) {
+      return null;
+    }
+    final padding =
+        (_passageWidth + _expansionWidth - (anchor.end - anchor.start)) ~/ 2;
+    final (start, end) = switch (direction) {
+      PassageDirection.before => (
+        _passageBoundary(
+          text,
+          math.max(0, anchor.start - _expansionWidth),
+          forward: true,
+        ),
+        anchor.start,
+      ),
+      PassageDirection.after => (
+        anchor.end,
+        _passageBoundary(
+          text,
+          math.min(text.length, anchor.end + _expansionWidth),
+        ),
+      ),
+      PassageDirection.around => (
+        _passageBoundary(
+          text,
+          math.max(0, anchor.start - padding),
+          forward: true,
+        ),
+        _passageBoundary(text, math.min(text.length, anchor.end + padding)),
+      ),
+    };
+    if (start == end) return null;
+    return _makePassage(row, text, start, end, sourceLimited: sourceLimited);
+  });
+}
+
+/// SQLite text substring stops at NUL. Slice UTF-8 bytes and keep the original
+/// BOM and scalar boundaries so offsets still refer to the stored text.
+(String, bool) _passageContent(QueryRow row) {
+  final bytes = row.read<Uint8List>('content');
+  final limited = bytes.length < row.read<int>('content_bytes');
+  var end = bytes.length;
+  if (limited) {
+    var lead = end - 1;
+    while (bytes[lead] & 0xc0 == 0x80) {
+      lead--;
+    }
+    final byte = bytes[lead];
+    final width = byte < 0x80
+        ? 1
+        : byte < 0xe0
+        ? 2
+        : byte < 0xf0
+        ? 3
+        : 4;
+    if (lead + width > end) end = lead;
+  }
+  final hasBom =
+      end >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
+  final decoded = utf8.decode(Uint8List.sublistView(bytes, 0, end));
+  return (hasBom ? '\ufeff$decoded' : decoded, limited);
+}
+
+// Keep hyphenated identifiers such as "AB-120" intact. A different number
+// under the same prefix is a different search term.
+final _passageWord = RegExp(
+  r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*|[\p{L}\p{N}]+',
+  unicode: true,
+);
+final _lettersOnly = RegExp(r'^\p{L}+$', unicode: true);
+const _commonWords = {
+  'a',
+  'an',
+  'and',
+  'are',
+  'as',
+  'at',
+  'be',
+  'been',
+  'by',
+  'did',
+  'do',
+  'does',
+  'for',
+  'from',
+  'had',
+  'has',
+  'have',
+  'how',
+  'i',
+  'in',
+  'is',
+  'it',
+  'of',
+  'on',
+  'or',
+  'should',
+  'that',
+  'the',
+  'their',
+  'there',
+  'they',
+  'this',
+  'to',
+  'was',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'will',
+  'with',
+  'would',
+  'you',
+};
+
+Iterable<({SourcePassage passage, int score})> _rankPassages(
+  QueryRow row,
+  String text,
+  bool sourceLimited,
+  List<String> terms,
+  Map<String, ({int term, int score})?> tokenScores,
+) sync* {
+  final anchors = <({int start, int end, int term, int score})>[];
+  for (final token in _passageWord.allMatches(text)) {
+    final word = token[0]!.toLowerCase();
+    if (!tokenScores.containsKey(word)) {
+      tokenScores[word] = _matchPassageWord(word, terms);
+    }
+    final match = tokenScores[word];
+    if (match != null) {
+      anchors.add((
+        start: token.start,
+        end: token.end,
+        term: match.term,
+        score: match.score,
+      ));
+    }
+  }
+  if (anchors.isEmpty) return;
+
+  var first = 0;
+  for (var offset = 0; offset < text.length; offset += _passageStride) {
+    final start = _lineBoundary(text, offset);
+    final end = _lineBoundary(
+      text,
+      math.min(start + _passageWidth, text.length),
+    );
+    while (first < anchors.length && anchors[first].start < start) {
+      first++;
+    }
+    if (first == anchors.length) break;
+    final best = List<int>.filled(terms.length, 0);
+    var count = 0;
+    for (var i = first; i < anchors.length && anchors[i].start < end; i++) {
+      final anchor = anchors[i];
+      if (anchor.end <= end) {
+        best[anchor.term] = math.max(best[anchor.term], anchor.score);
+        count++;
+      }
+    }
+    if (count > 0) {
+      final relevance = best.fold<int>(0, (sum, score) => sum + score);
+      yield (
+        passage: _makePassage(
+          row,
+          text,
+          start,
+          end,
+          sourceLimited: sourceLimited,
+          hasFuzzyMatch: best.contains(1),
+        ),
+        score: relevance * 16 + math.min(count, 8),
+      );
+    }
+    if (end == text.length) break;
+  }
+}
+
+({int term, int score})? _matchPassageWord(String word, List<String> terms) {
+  final exact = terms.indexOf(word);
+  if (exact != -1) return (term: exact, score: 2);
+  if (word.length < 3 || word.length > 48 || !_lettersOnly.hasMatch(word)) {
+    return null;
+  }
+  for (var i = 0; i < terms.length; i++) {
+    final term = terms[i];
+    if (term.length >= 4 &&
+        term.length <= 48 &&
+        _lettersOnly.hasMatch(term) &&
+        _oneEditApart(word, term)) {
+      return (term: i, score: 1);
+    }
+  }
+  return null;
+}
+
+/// One insertion, deletion, substitution or adjacent transposition.
+bool _oneEditApart(String left, String right) {
+  if ((left.length - right.length).abs() > 1) return false;
+  final shorter = left.length <= right.length ? left : right;
+  final longer = left.length <= right.length ? right : left;
+  var i = 0;
+  while (i < shorter.length && shorter.codeUnitAt(i) == longer.codeUnitAt(i)) {
+    i++;
+  }
+  if (shorter.length != longer.length) {
+    return shorter.substring(i) == longer.substring(i + 1);
+  }
+  if (i == shorter.length) return false;
+  return shorter.substring(i + 1) == longer.substring(i + 1) ||
+      (i + 1 < shorter.length &&
+          shorter.codeUnitAt(i) == longer.codeUnitAt(i + 1) &&
+          shorter.codeUnitAt(i + 1) == longer.codeUnitAt(i) &&
+          shorter.substring(i + 2) == longer.substring(i + 2));
+}
+
+SourcePassage _makePassage(
+  QueryRow row,
+  String text,
+  int start,
+  int end, {
+  required bool sourceLimited,
+  bool hasFuzzyMatch = false,
+}) => SourcePassage._(
+  source: SourceRef(
+    sourceId: row.read<String>('id'),
+    revision: row.read<int>('revision'),
+  ),
+  generation: row.read<int>('generation'),
+  meetingId: row.readNullable<String>('meeting_id'),
+  recordedAt: DateTime.fromMicrosecondsSinceEpoch(
+    row.read<int>('recorded_at'),
+    isUtc: true,
+  ),
+  start: start,
+  end: end,
+  text: text.substring(start, end),
+  hasMoreAfter: end < text.length || sourceLimited,
+  hasFuzzyMatch: hasFuzzyMatch,
+);
+
+int _lineBoundary(String text, int offset) {
+  if (offset == 0 || offset == text.length) return offset;
+  final safe = _passageBoundary(text, offset);
+  final newline = text.lastIndexOf('\n', safe - 1);
+  return newline >= math.max(0, safe - 80) ? newline + 1 : safe;
+}
+
+int _passageBoundary(String text, int offset, {bool forward = false}) =>
+    _scalarBoundary(text, offset) ? offset : offset + (forward ? 1 : -1);
