@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'encoding.dart';
 
-/// Injection seam for tests, not an implemented ONNX/tokenizer adapter.
+/// Backend for the serialized E5 tokenizer and session.
 /// A native implementation must own its session/tokenizer in one persistent
 /// worker isolate, introspect the session, and return only Dart-owned values.
 abstract interface class E5Transport {
@@ -68,7 +68,48 @@ final class E5EncodingQueue {
     String text,
     E5Mode mode, {
     E5Cancellation? cancellation,
-  }) {
+  }) => _encodePrepared(e5Text(text, mode), cancellation: cancellation);
+
+  /// Counts the entire formatted input, including special tokens. Over-capacity
+  /// counts are returned so chunk planning can shorten its candidate.
+  Future<int> countPrepared(String formattedText) => _enqueue(
+    null,
+    (checkCancellation) async =>
+        (await _transport.tokenizeUntruncated(formattedText)).length,
+  );
+
+  /// Retokenizes the identical formatted input and checks the count before
+  /// inference. This path applies no additional formatting.
+  Future<List<double>> encodePrepared(
+    String formattedText, {
+    required int expectedTokenCount,
+    E5Cancellation? cancellation,
+  }) => _encodePrepared(
+    formattedText,
+    expectedTokenCount: expectedTokenCount,
+    cancellation: cancellation,
+  );
+
+  Future<List<double>> _encodePrepared(
+    String formattedText, {
+    int? expectedTokenCount,
+    E5Cancellation? cancellation,
+  }) => _enqueue(cancellation, (checkCancellation) async {
+    final tokens = await _transport.tokenizeUntruncated(formattedText);
+    checkCancellation();
+    if (expectedTokenCount != null && tokens.length != expectedTokenCount) {
+      throw FormatException('Prepared E5 token count changed');
+    }
+    final input = E5Input.fromTokens(tokens);
+    final hidden = await _transport.run(input);
+    checkCancellation();
+    return e5Pool(hidden, input.attentionMask);
+  });
+
+  Future<T> _enqueue<T>(
+    E5Cancellation? cancellation,
+    Future<T> Function(void Function()) work,
+  ) {
     if (_closing) return Future.error(StateError('E5 queue is closing'));
     if (cancellation?.isCancelled ?? false) {
       return Future.error(const E5Cancelled());
@@ -77,7 +118,7 @@ final class E5EncodingQueue {
       return Future.error(StateError('E5 queue is full'));
     }
     _pending++;
-    final result = Completer<List<double>>();
+    final result = Completer<T>();
     void checkCancellation() {
       if (cancellation?.isCancelled ?? false) throw const E5Cancelled();
     }
@@ -85,12 +126,7 @@ final class E5EncodingQueue {
     _tail = _tail.then((_) async {
       try {
         checkCancellation();
-        final tokens = await _transport.tokenizeUntruncated(e5Text(text, mode));
-        checkCancellation();
-        final input = E5Input.fromTokens(tokens);
-        final hidden = await _transport.run(input);
-        checkCancellation();
-        result.complete(e5Pool(hidden, input.attentionMask));
+        result.complete(await work(checkCancellation));
       } catch (error, stack) {
         result.completeError(error, stack);
       } finally {
