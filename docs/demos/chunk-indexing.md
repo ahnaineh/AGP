@@ -32,4 +32,20 @@ Local Linux verification against main after the parallel agent integration passe
 
 Tests exercise deterministic full coverage, empty input, emoji/combining/Arabic text, prepared formatting overhead and capacity rejection, source/chunk/token dispatch budgets, partial/unplanned coverage, complete-only activation/serving, source-max aggregation before RRF candidate limiting, full-source provenance, preparation/encoding truncation, stale input identity, malformed spans, immutable duplicate vectors, restart/resume, source correction/exclusion/deletion, policy/cancellation races, all-generation artifact cleanup and preserved v1 profile hashes/behavior. Both v1 and v2 database upgrade paths are exercised, including serving pre-existing v2 legacy vectors after migration.
 
-See [the implemented contract and exact limitations](../platform/embedding-index.md#implemented-checkpoint). Legacy coverage is a vector-row count, not proof that its encoder avoided truncation. Token/format identity and consumed-input acknowledgements are host assertions; no runtime/model capacity or semantic quality has been measured. The builder bounds inference dispatch, not total planning/tokenizer work, and splits scalars rather than sentences or grapheme clusters. Query preparation remains the legacy injected encoder contract. No credentials, real inference or model downloads are used.
+See [the implemented contract and exact limitations](../platform/embedding-index.md#implemented-checkpoint). Legacy coverage is a vector-row count, not proof that its encoder avoided truncation. Token/format identity and consumed-input acknowledgements are host assertions; no runtime/model capacity or semantic quality has been measured. The builder bounds admitted content bytes, planning preparation calls, planned chunks and inference dispatch separately. Default admission is 65,536 UTF-8 content bytes per source; planning allows 32,768 preparation calls and 8,192 chunks per batch. Admission/planning exhaustion raises an explicit error without a partial manifest; it does not imply indexing progress. A host must split the source or explicitly raise insufficient budgets. Resumes reuse complete persisted plans. Injected host-call duration is unbounded; packing splits scalars rather than sentences or grapheme clusters. Query preparation remains the legacy injected encoder contract. No credentials, real inference or model downloads are used.
+
+## Performance reproduction after PR8 review
+
+These are single local Linux synthetic runs, not timing assertions or production throughput guarantees. The baseline was PR8 `c78bb9660843aea9aaba9ec6591ea24694019e4a`. Build settings were 128,000 ASCII characters, `limit: 1`, `chunkLimit: 1`, `tokenLimit: 6`.
+
+| Case | Baseline | Revised |
+| --- | --- | --- |
+| First build, original settings | 32,225 ms; 160,000 preparations; 32,000 planned, 1 encoded | 8 ms; 0 preparations; explicit admission error; 0 planned/encoded |
+| Retry with default admission | Full replanning in baseline code | 1 ms; 0 preparations; same explicit admission error |
+| First build, explicitly raised budgets | Same unbounded baseline first build above | 2,542 ms; 160,000 preparations; 32,000 planned, 1 encoded |
+| Resume with explicitly raised budgets | Replans entire pending source in baseline code | 13 ms; 1 preparation; 32,000 planned, 2 encoded total |
+| Retrieval, 8,000 complete chunks in one source, result limit 1 | 5,279 ms | 23 ms |
+
+The raised-budget run used `maxSourceBytes: 200000`, `planningPreparationLimit: 200000`, `planningChunkLimit: 40000`. It demonstrates first-plan cost remains proportional to admitted scalar candidates, while resumes avoid replanning. Retrieval fixtures also require standalone `preparationLimit: 40000` to construct 8,000 chunks under the new explicit bounds. Revised retrieval at 1,000/2,000/4,000/8,000 chunks took 22/18/15/23 ms; warm-up and concurrent execution affect these samples.
+
+Regression tests use preparation counts, source-read query counts, persisted restart progress and `EXPLAIN QUERY PLAN` with no correlated vector-completeness subquery. They also verify incomplete manifests stay invisible. Existing tests retain mutation/deletion/policy/cancellation fencing, eligible revision filtering and source-max aggregation before top-k/RRF. No timing threshold is used.

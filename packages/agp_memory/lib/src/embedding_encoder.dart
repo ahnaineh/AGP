@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'models.dart';
 import 'memory_store.dart';
 
@@ -11,6 +12,11 @@ abstract interface class EmbeddingEncoder {
 
 /// One bounded resumable batch, with inference outside database transactions.
 /// Hosts schedule further batches and handle failures; no hidden retry loop.
+/// Chunk profiles admit at most [maxSourceBytes] UTF-8 content bytes per source
+/// before decoding payloads. Planning shares [planningPreparationLimit] host
+/// calls and [planningChunkLimit] chunks across the batch. Exhaustion throws
+/// without publishing a partial plan; completed earlier sources remain durable.
+/// Dispatch has separate chunk/token limits. Host call duration is not bounded.
 Future<IndexCoverage> buildEmbeddingBatch(
   MemoryStore store,
   String generationId,
@@ -18,8 +24,17 @@ Future<IndexCoverage> buildEmbeddingBatch(
   int limit = 32,
   int chunkLimit = 128,
   int tokenLimit = 32768,
+  int maxSourceBytes = 65536,
+  int planningPreparationLimit = 32768,
+  int planningChunkLimit = 8192,
 }) async {
-  if (limit < 1 ||
+  if (maxSourceBytes < 1 ||
+      maxSourceBytes > 1048576 ||
+      planningPreparationLimit < 1 ||
+      planningPreparationLimit > 2000000 ||
+      planningChunkLimit < 1 ||
+      planningChunkLimit > 262144 ||
+      limit < 1 ||
       limit > 100 ||
       chunkLimit < 1 ||
       chunkLimit > 10000 ||
@@ -41,6 +56,11 @@ Future<IndexCoverage> buildEmbeddingBatch(
       sourceLimit: limit,
       chunkLimit: chunkLimit,
       tokenLimit: tokenLimit,
+      maxSourceBytes: maxSourceBytes,
+      planningBudget: _PlanningBudget(
+        planningPreparationLimit,
+        planningChunkLimit,
+      ),
     );
   }
   final policy = await store.policyVersion;
@@ -95,19 +115,75 @@ class ChunkEncoding {
   final bool truncated;
 }
 
+class _PlanningBudget {
+  _PlanningBudget(this.preparations, this.chunks) {
+    if (preparations < 1 || chunks < 1) {
+      throw ArgumentError('Invalid planning budgets');
+    }
+  }
+  int preparations, chunks;
+  void prepare() {
+    if (preparations-- <= 0) {
+      throw MemoryException(
+        code: 'planning_budget_exceeded',
+        message: 'Preparation budget exhausted; no partial manifest published',
+      );
+    }
+  }
+
+  void chunk() {
+    if (chunks-- <= 0) {
+      throw MemoryException(
+        code: 'planning_budget_exceeded',
+        message:
+            'Chunk planning budget exhausted; no partial manifest published',
+      );
+    }
+  }
+}
+
 /// Greedily extends by Unicode scalar while the *entire prepared input* fits.
 /// Stops at first overflow (does not assume tokenizer count monotonicity).
 /// Bounds span size separately to bound each preparation call's input size.
+/// Admission/preparation/chunk bounds fail explicitly; no partial plan escapes.
 Future<List<EmbeddingChunk>> planEmbeddingChunks(
   String text,
   ChunkEmbeddingEncoder encoder, {
   Future<void> Function()? revalidate,
+  int maxSourceBytes = 65536,
+  int preparationLimit = 32768,
+  int chunkLimit = 8192,
+}) => _planEmbeddingChunks(
+  text,
+  encoder,
+  revalidate: revalidate,
+  maxSourceBytes: maxSourceBytes,
+  budget: _PlanningBudget(preparationLimit, chunkLimit),
+);
+
+Future<List<EmbeddingChunk>> _planEmbeddingChunks(
+  String text,
+  ChunkEmbeddingEncoder encoder, {
+  Future<void> Function()? revalidate,
+  required int maxSourceBytes,
+  required _PlanningBudget budget,
 }) async {
+  if (maxSourceBytes < 1) {
+    throw ArgumentError('Invalid planning budgets');
+  }
+  if (text.length > maxSourceBytes ||
+      utf8.encode(text).length > maxSourceBytes) {
+    throw MemoryException(
+      code: 'input_admission_exceeded',
+      message: 'Source exceeds maxSourceBytes',
+    );
+  }
   final config = encoder.profile.chunking;
   if (config == null) throw ArgumentError('Chunk profile required');
   final chunks = <EmbeddingChunk>[];
   var start = 0;
   do {
+    budget.chunk();
     var end = start;
     PreparedEmbeddingInput? accepted;
     var acceptedEnd = start;
@@ -124,6 +200,7 @@ Future<List<EmbeddingChunk>> planEmbeddingChunks(
             : 1;
       }
       if (end - start > config.maxUtf16Units) break;
+      budget.prepare();
       await revalidate?.call();
       final input = await encoder.prepareDocument(text.substring(start, end));
       input.validate(config);
@@ -161,33 +238,43 @@ Future<IndexCoverage> _buildChunkBatch(
   required int sourceLimit,
   required int chunkLimit,
   required int tokenLimit,
+  required int maxSourceBytes,
+  required _PlanningBudget planningBudget,
 }) async {
   final policy = await store.policyVersion;
   var remainingChunks = chunkLimit, remainingTokens = tokenLimit;
   for (final source in await store.pendingEmbeddings(
     generationId,
     limit: sourceLimit,
+    maxSourceBytes: maxSourceBytes,
   )) {
     if (remainingChunks == 0 || remainingTokens == 0) {
       return store.embeddingCoverage(generationId);
     }
     Future<void> validate() =>
         store.validateEmbeddingSource(generationId, source, policy);
-    // Plan the entire source atomically before any chunk can count as indexed.
-    final plan = await planEmbeddingChunks(
-      source.input.content,
-      encoder,
-      revalidate: validate,
-    );
-    await store.planEmbeddingSource(
-      generationId,
-      source,
-      plan,
-      expectedPolicy: policy,
-    );
+    await validate();
+    // Reuse the atomic persisted plan after restart. Reprepare only dispatched
+    // chunks and verify their exact input identity before inference.
+    if (!await store.hasEmbeddingManifest(generationId, source)) {
+      final plan = await _planEmbeddingChunks(
+        source.input.content,
+        encoder,
+        revalidate: validate,
+        maxSourceBytes: maxSourceBytes,
+        budget: planningBudget,
+      );
+      await store.planEmbeddingSource(
+        generationId,
+        source,
+        plan,
+        expectedPolicy: policy,
+      );
+    }
     for (final chunk in await store.pendingEmbeddingChunks(
       generationId,
       source.input.sourceId,
+      limit: remainingChunks,
     )) {
       if (remainingChunks == 0 || chunk.tokenCount > remainingTokens) {
         return store.embeddingCoverage(generationId);

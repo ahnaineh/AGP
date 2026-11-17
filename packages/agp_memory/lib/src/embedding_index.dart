@@ -211,6 +211,7 @@ extension EmbeddingIndexStore on MemoryStore {
   Future<List<SourceSnapshot>> pendingEmbeddings(
     String generationId, {
     int limit = 32,
+    int? maxSourceBytes,
   }) => _db.transaction(() async {
     final generation = await _generation(generationId);
     if (!{'staging', 'active'}.contains(generation.read<String>('state'))) {
@@ -219,9 +220,16 @@ extension EmbeddingIndexStore on MemoryStore {
     if (limit < 1 || limit > 100) throw ArgumentError('Invalid batch size');
     if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
       final rows = await _rows(
-        "SELECT s.id FROM source_heads s WHERE s.state='active' AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
+        "SELECT s.id,length(CAST(v.content AS BLOB)) AS input_bytes FROM source_heads s JOIN source_versions v ON v.source_id=s.id AND v.revision=s.revision WHERE s.state='active' AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
         [generationId, limit],
       );
+      if (maxSourceBytes != null &&
+          rows.any((r) => r.read<int>('input_bytes') > maxSourceBytes)) {
+        _fail(
+          'input_admission_exceeded',
+          'Source exceeds maxSourceBytes; split the source or explicitly raise admission',
+        );
+      }
       return [
         for (final row in rows) (await readSource(row.read<String>('id')))!,
       ];
@@ -437,7 +445,7 @@ extension EmbeddingIndexStore on MemoryStore {
           (await embeddingProfileForGeneration(generationId!)).chunking != null;
       final vectors = await _rows(
         chunkAware
-            ? "SELECT c.* FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision WHERE c.generation_id=? AND s.state='active' AND $_completeChunkManifest"
+            ? _completeChunkVectors
             : "SELECT e.source_id,e.vector FROM embedding_vectors e JOIN source_heads s ON s.id=e.source_id AND s.revision=e.source_revision WHERE e.generation_id=? AND s.state='active'",
         [generationId],
       );

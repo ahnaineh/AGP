@@ -11,6 +11,23 @@ const _completeChunkManifest = '''
      AND missing.source_id=m.source_id AND missing.vector IS NULL)
 ''';
 
+// GROUP BY prevents SQLite from flattening this relation into the chunk join.
+// The generation predicate bounds the single completeness pass to this index.
+const _completeChunkVectors = """
+SELECT c.* FROM (
+  SELECT m.generation_id,m.source_id
+  FROM embedding_manifests m
+  JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision
+  JOIN embedding_chunks all_chunks ON all_chunks.generation_id=m.generation_id
+    AND all_chunks.source_id=m.source_id
+  WHERE m.generation_id=? AND s.state='active'
+  GROUP BY m.generation_id,m.source_id
+  HAVING count(*)=m.chunk_count AND count(all_chunks.vector)=m.chunk_count
+) complete
+JOIN embedding_chunks c ON c.generation_id=complete.generation_id
+  AND c.source_id=complete.source_id
+""";
+
 /// Versioned deterministic, non-overlapping scalar packing. Token counts cover
 /// the host's entire prepared document, including instructions/special tokens.
 class ChunkingProfile {
@@ -133,30 +150,55 @@ bool _scalarBoundary(String text, int offset) =>
         text.codeUnitAt(offset) <= 0xdfff);
 
 extension ChunkEmbeddingIndexStore on MemoryStore {
-  Future<void> _chunkWritable(String id, int policy) async {
-    if (policy != await policyVersion) {
-      _fail('policy_denied', 'Embedding processing policy changed');
-    }
-    final generation = await _generation(id);
-    if (!{'staging', 'active'}.contains(generation.read<String>('state'))) {
-      _fail('index_unavailable', 'Generation is not writable');
-    }
-  }
-
   /// Candidate snapshots must be revalidated after every asynchronous host call.
   Future<void> validateEmbeddingSource(
     String id,
     SourceSnapshot source,
     int policy,
   ) => _db.transaction(() async {
-    await _chunkWritable(id, policy);
-    final current = await readSource(source.input.sourceId);
-    if (current == null ||
-        current.input.revision != source.input.revision ||
-        current.input.content != source.input.content) {
+    // Immutable source revisions plus monotonically increasing head generation
+    // fence corrections and lifecycle changes without decoding the original.
+    final rows = await _rows(
+      "SELECT h.revision,h.generation,h.state,g.state AS index_state,p.policy_version FROM source_heads h CROSS JOIN embedding_generations g CROSS JOIN store_meta p WHERE h.id=? AND g.id=? AND p.id=1",
+      [source.input.sourceId, id],
+    );
+    if (rows.isEmpty) {
+      _fail('source_unavailable', 'Source/generation unavailable');
+    }
+    final row = rows.single;
+    if (row.read<int>('policy_version') != policy) {
+      _fail('policy_denied', 'Embedding processing policy changed');
+    }
+    if (!{'staging', 'active'}.contains(row.read<String>('index_state'))) {
+      _fail('index_unavailable', 'Generation is not writable');
+    }
+    if (row.read<String>('state') != 'active' ||
+        row.read<int>('revision') != source.input.revision ||
+        row.read<int>('generation') != source.generation) {
       _fail('source_unavailable', 'Chunk input is no longer eligible');
     }
+    if (_verifiedEmbeddingInputs[source] == null) {
+      final original = (await _rows(
+        'SELECT content FROM source_versions WHERE source_id=? AND revision=?',
+        [source.input.sourceId, source.input.revision],
+      )).single.read<String>('content');
+      if (original != source.input.content) {
+        _fail('source_unavailable', 'Chunk input differs from original');
+      }
+      _verifiedEmbeddingInputs[source] = EmbeddingIndexStore.inputHash(
+        original,
+      );
+    }
   });
+
+  /// Plans are inserted atomically and remain immutable until source invalidation.
+  Future<bool> hasEmbeddingManifest(
+    String id,
+    SourceSnapshot source,
+  ) async => (await _rows(
+    'SELECT 1 FROM embedding_manifests WHERE generation_id=? AND source_id=? AND source_revision=?',
+    [id, source.input.sourceId, source.input.revision],
+  )).isNotEmpty;
 
   Future<void> planEmbeddingSource(
     String id,
@@ -243,11 +285,12 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
 
   Future<List<EmbeddingChunk>> pendingEmbeddingChunks(
     String id,
-    String sourceId,
-  ) async => [
+    String sourceId, {
+    int? limit,
+  }) async => [
     for (final row in await _rows(
-      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal',
-      [id, sourceId],
+      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal LIMIT ?',
+      [id, sourceId, limit ?? -1],
     ))
       EmbeddingChunk(
         ordinal: row.read<int>('ordinal'),
@@ -282,7 +325,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
         source.input.sourceId,
         chunk.ordinal,
         source.input.revision,
-        EmbeddingIndexStore.inputHash(source.input.content),
+        _verifiedEmbeddingInputs[source]!,
       ],
     );
     if (rows.isEmpty) _fail('source_unavailable', 'Chunk manifest unavailable');

@@ -25,6 +25,11 @@ class MemoryStore {
   factory MemoryStore.open(File file, {DateTime Function()? clock}) =>
       MemoryStore._(NativeDatabase.createInBackground(file), clock);
 
+  /// Host-supplied executor, also usable for SQL operation tracing in tests.
+  factory MemoryStore.withExecutor(QueryExecutor executor) =>
+      MemoryStore._(executor, null);
+
+  final Expando<String> _verifiedEmbeddingInputs = Expando<String>();
   final MemoryDatabase _db;
   final DateTime Function() _clock;
 
