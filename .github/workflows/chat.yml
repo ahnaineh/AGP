@@ -1,0 +1,28 @@
+name: Chat persistence
+on:
+  push:
+    paths:
+      - 'packages/agp_chat/**'
+      - '.github/workflows/chat.yml'
+  pull_request:
+    paths:
+      - 'packages/agp_chat/**'
+      - '.github/workflows/chat.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/agp_chat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.13.5'
+      - run: dart pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart test --reporter expanded
+      - run: dart run example/durable_chat_demo.dart

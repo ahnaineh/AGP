@@ -1,0 +1,91 @@
+import 'dart:math';
+
+import 'package:drift/drift.dart';
+
+/// Private Drift database using explicit SQL migrations. No memory tables.
+final class ChatDatabase extends GeneratedDatabase {
+  ChatDatabase(super.executor);
+  static const applicationId = 0x41475043; // AGPC
+  @override
+  int get schemaVersion => 1;
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables => const [];
+  @override
+  List<DatabaseSchemaEntity> get allSchemaEntities => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (_) async {
+      final tables = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      ).get();
+      if (tables.isNotEmpty) {
+        throw StateError('Expected an empty chat database');
+      }
+      for (final sql in _schema) {
+        await customStatement(sql);
+      }
+      final random = Random.secure();
+      final storeId = List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await customStatement("INSERT INTO writer VALUES (1,0,'',?)", [storeId]);
+      await customStatement('PRAGMA application_id = $applicationId');
+    },
+    onUpgrade: (_, from, to) async {
+      throw StateError('Unsupported chat schema migration $from -> $to');
+    },
+    beforeOpen: (_) async {
+      final id = await customSelect('PRAGMA application_id').getSingle();
+      if (id.read<int>('application_id') != applicationId) {
+        throw StateError('This is not an AGP chat database');
+      }
+      await customStatement('PRAGMA foreign_keys = ON');
+      await customStatement('PRAGMA busy_timeout = 5000');
+      await customStatement('PRAGMA synchronous = FULL');
+    },
+  );
+}
+
+const _schema = [
+  '''CREATE TABLE writer (
+    id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL CHECK(epoch>=0),
+    owner TEXT NOT NULL, store_id TEXT NOT NULL
+  )''',
+  '''CREATE TABLE conversations (
+    id TEXT PRIMARY KEY, head_sequence INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+  )''',
+  '''CREATE TABLE branches (
+    id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    head_sequence INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0
+  )''',
+  '''CREATE TABLE events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    branch_id TEXT NOT NULL REFERENCES branches(id),
+    owner_epoch INTEGER NOT NULL, payload_version INTEGER NOT NULL,
+    type TEXT NOT NULL, payload TEXT NOT NULL
+  )''',
+  'CREATE INDEX events_branch_sequence ON events(branch_id, sequence)',
+  '''CREATE TABLE runs (
+    id TEXT PRIMARY KEY, branch_id TEXT NOT NULL REFERENCES branches(id),
+    submission_id TEXT NOT NULL, request_text TEXT NOT NULL,
+    status TEXT NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0,
+    owner_epoch INTEGER, UNIQUE(branch_id, submission_id)
+  )''',
+  '''CREATE UNIQUE INDEX one_active_run_per_branch ON runs(branch_id)
+    WHERE status IN ('queued','running','cancelRequested')''',
+  '''CREATE TABLE attempts (
+    run_id TEXT NOT NULL REFERENCES runs(id), number INTEGER NOT NULL,
+    owner_epoch INTEGER NOT NULL, status TEXT NOT NULL,
+    PRIMARY KEY(run_id, number)
+  )''',
+  '''CREATE TABLE operations (
+    id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+    call_id TEXT NOT NULL, tool TEXT NOT NULL, input TEXT NOT NULL,
+    dispatch_status TEXT, receipt_id TEXT UNIQUE, outcome TEXT, result TEXT,
+    UNIQUE(run_id, call_id)
+  )''',
+];
