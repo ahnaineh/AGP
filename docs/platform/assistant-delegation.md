@@ -29,3 +29,7 @@ Cancellation/deadlines stop further dispatch and final answer release, including
 Registered scripted main and Memory-agent models exercise the actual Genkit protocol and real memory store, without network inference. Acceptance checks cover repeated delegation, shared budget exhaustion, permission denial, context invalidation across calls, exact final citations, cancellation after commit, malformed batches and isolated request histories. The [native demo](../demos/assistant-delegation.md) reports actual receipts and final stored revisions, distinguishing successful answers from committed updates followed by a stopped request.
 
 Real provider/local model behavior and semantic quality require separate measured runs. This checkpoint adds execution plumbing to the whole application; it does not complete the memory research or chat subsystem.
+
+## Hybrid retrieval opt-in
+
+The host may supply a Memory agent with an explicit [hybrid capability](../../packages/agp_agent/README.md#opt-in-hybrid-source-retrieval). The public `memory_search`/`memory_update` inputs remain unchanged. Children return structural retrieval coverage and limitations alongside their answer/evidence/receipts when hybrid retrieval completed, within the existing child-result cap. Query encodings share a separate request allowance across children; it defaults to zero. No semantic understanding, exhaustive absence search or same-machine inference is established by the [synthetic demo](../demos/hybrid-memory-agent.md).

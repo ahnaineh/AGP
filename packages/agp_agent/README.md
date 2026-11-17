@@ -20,7 +20,7 @@ tools, provider selection defaults, network calls in tests, or fallback models.
   an active run, even when unrelated to its sources.
 - Trust locality/tool support only from a verified provider adapter. `synthetic`
   is explicitly separate from same-machine inference. This package supplies no
-  real local runtime or API provider integration. `transportCancellation`
+  real local runtime; fixed remote chat adapters are described below. `transportCancellation`
   describes the adapter; it is not an abort guarantee supplied by this package.
 - Genkit must be supplied without content-exporting instrumentation or middleware
   unless explicitly authorized by host policy. Genkit core has no instrumentation
@@ -126,14 +126,14 @@ A later malformed request or unauthorized update prevents all children in that
 batch. Children expose only their existing `agp_*` tools, so they cannot recurse.
 Do not replace registered tools or mutate registries during execution.
 
-The main model receives only successful child `text`, exact `evidence` and
-`receipts`, bounded as serialized UTF-16 characters without truncation. It never
+The main model receives successful child `text`, exact `evidence`,
+`receipts` and optional structural retrieval coverage/limitations, bounded as serialized UTF-16 characters without truncation. It never
 receives the child's hidden history or full retrieval trace. A failed child
 terminates the parent with `child_<failure>`; it cannot become a successful tool
 result. Receipts are copied immediately on child return, before any subsequent
 cancellation, freshness, context or result-size check. The parent awaits child
 execution, including host commits, instead of racing it and losing receipts.
-Only model waits race cancellation. Late provider responses cannot dispatch tools.
+Model and read-only query-encoding waits race cancellation. Late inference results cannot dispatch tools.
 
 `AssistantOutcome` provides a typed `AssistantAnswer`, stable failure code,
 receipts, usage and counts. The final wire JSON remains
@@ -165,14 +165,93 @@ Peak context is the maximum admitted main/child serialized context size, not
 simultaneous memory use. Child-result caps and context caps are **characters,
 not tokens**. Oversized results fail rather than silently dropping evidence.
 
-There is no chat persistence, compaction, autonomous recovery, real provider
-integration, embedding search or semantic entailment verification in this layer.
+There is no chat persistence, compaction, autonomous recovery, automatic provider
+selection or semantic entailment verification in this layer. Hybrid source retrieval is an explicit opt-in capability described below.
 All locality and instrumentation responsibilities above still apply.
 
 Run `dart run example/delegation_demo.dart` for repeated real scripted Genkit
 search delegation, a real notebook update with retained receipt and conservative
 retry outcome, then a fresh read-only final answer and stored-page verification.
 Stdout is metadata only; no synthetic semantic scores or network inference.
+
+## Opt-in hybrid source retrieval
+
+Pass `hybridRetrieval: HybridRetrievalCapability(...)` to `MemoryAgent` to offer
+`agp_retrieve_sources`. Without that binding the tool is neither advertised nor
+dispatchable. Existing `agp_find_sources` stays literal, and `agp_read_source`
+continues exact ID/revision lookup. The new tool accepts exactly a nonempty
+`query` and optional `limit` (1..20, default 5). It searches current original
+sources through `MemoryRun.retrieve`; page ranking and model-selected modes,
+filters, encoders or profiles are outside this tool contract.
+
+The host injects an `EmbeddingEncoder`, explicit active `generationId`, trusted
+encoder `locality` and positive `maxQueryCharacters`. The capability captures the
+encoder's immutable profile ID at construction. Its `timeout` defaults to 30
+seconds and must be positive. Nothing here downloads, chooses, launches or
+falls back to a model. Choose and verify a same-machine encoder independently
+of the chat model. Host-installed adapter/plugin code remains trusted.
+
+The shared `RequestBudget.maxEncodingCalls` defaults to **zero**; set an explicit
+positive allowance to admit query inference. Attempted query encodings consume
+this allowance even on failure/cancellation, separately from Genkit model calls.
+`encodingCalls` is retained in child and assistant outcomes and metadata.
+Index building remains a separate explicitly scheduled host operation.
+
+```dart
+final binding = HybridRetrievalCapability(
+  encoder: hostEncoder, // Implements EmbeddingEncoder; host-selected runtime.
+  generationId: activeGenerationId,
+  locality: ModelLocality.sameMachine,
+  maxQueryCharacters: 512,
+  timeout: const Duration(seconds: 5),
+);
+// Inject binding as MemoryAgent(hybridRetrieval: binding, ...).
+final budget = RequestBudget(
+  maxModelCalls: 12, maxToolCalls: 60, maxEncodingCalls: 2,
+);
+// Permit sameMachine in allowedLocalities when invoking the assistant/agent.
+```
+
+Before encoding, the entire tool batch is validated, query length is checked,
+and the encoder's locality must belong to the invocation's snapshotted
+`allowedLocalities`. A charged `MemoryRun.activeEmbeddingCoverage()` call checks
+policy/snapshot freshness and serving identity. A present index must match both
+the bound generation and profile; a charged checkpoint runs immediately before
+inference. The returned vector and encoder must still have that profile.
+`MemoryRun.retrieve` then validates dimensions/values and rechecks the snapshot.
+Any correction, deletion, policy change, activation or serving catch-up during
+encoding suppresses the result. No retry, encoder switch or lexical recovery
+hides an encoding/profile failure.
+
+If no index is active, the tool deliberately skips inference and performs the
+store's lexical hybrid fallback, reporting null coverage. Partial active indexes
+still serve eligible vectors plus lexical matches. Tool results include full
+eligible source snapshots, coverage and explicit limitations. Coverage describes
+the whole eligible library (the tool has no scope filters), not semantic recall.
+It is also retained in `AgentOutcome.retrievalCoverage` and passed to the main
+assistant with the bounded child result. An empty list means no hybrid retrieval
+completed; a null entry means no semantic index was active for that call.
+Structural completeness never proves absence or semantic completeness.
+
+Context caps apply as each tool result is appended; oversized results fail closed.
+The parent result cap includes coverage/limitations. Sources and adapter-returned
+vectors may transiently allocate beyond the admitted context size. Query input,
+call count and wait duration are bounded; this is not a process/RAM sandbox.
+Cancellation, invocation deadline and capability timeout stop waiting and discard
+late results. `EmbeddingEncoder` has no transport-abort contract: an adapter may
+continue computing after the host stops waiting. The host must choose a bounded
+runtime and isolate uncooperative synchronous compute when needed.
+
+Reproduce the offline delegation and partial-coverage check:
+
+```sh
+dart run example/hybrid_delegation_demo.dart
+dart test test/src/hybrid_retrieval_test.dart --reporter expanded
+```
+
+The [demo/results](../../docs/demos/hybrid-memory-agent.md) use synthetic fixed
+vectors only. They establish dispatch, fusion, provenance and failure mechanics,
+not real local inference, semantic quality or production-scale performance.
 
 ## Fixed live-provider profiles
 
