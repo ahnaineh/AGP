@@ -61,6 +61,6 @@ The demos register scripted models with Genkit and verify tool calls and real no
 
 ## Development direction
 
-The selected stack is Flutter/Dart, Drift/SQLite and Genkit Dart core. Provider independence and inference on the same machine remain requirements. Embedding models are selected independently from chat models; switching embeddings requires a versioned index rebuild. The [source-only index and hybrid retrieval reference](docs/platform/embedding-index.md#implemented-checkpoint) now implements staged builds and exact cosine/lexical fusion. The [demo](docs/demos/hybrid-retrieval.md) uses synthetic vectors and does not validate a real local model.
+The selected stack is Flutter/Dart, Drift/SQLite and Genkit Dart core. Provider independence and inference on the same machine remain requirements. Embedding models are selected independently from chat models; switching embeddings requires a versioned index rebuild. The [source-only index and hybrid retrieval reference](docs/platform/embedding-index.md#implemented-checkpoint) now implements staged builds and exact cosine/lexical fusion. The [retrieval demo](docs/demos/hybrid-retrieval.md) and [opt-in Memory-agent delegation demo](docs/demos/hybrid-memory-agent.md) use synthetic vectors and do not validate a real local model.
 
 Keep real recordings, private transcripts, credentials and generated runtime databases out of Git. Implementation and evaluation status belongs in the docs and PR demos; a passing storage test is not a claim that meeting synthesis is correct.

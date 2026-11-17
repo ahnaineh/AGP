@@ -1,0 +1,312 @@
+import 'dart:convert';
+
+/// Version 1 uses bounded JSON, not arbitrary Dart objects or provider state.
+const eventPayloadVersion = 1;
+const maxPayloadBytes = 65536;
+
+enum RunStatus {
+  queued,
+  running,
+  cancelRequested,
+  succeeded,
+  failed,
+  cancelled,
+  interrupted;
+
+  bool get isTerminal => switch (this) {
+    succeeded || failed || cancelled || interrupted => true,
+    _ => false,
+  };
+}
+
+enum DispatchStatus { reserved, unknown }
+
+enum ReceiptOutcome { succeeded, failed }
+
+/// Canonical event payloads. Each variant has a stable wire discriminator.
+sealed class ChatEventData {
+  const ChatEventData();
+  String get type;
+  Map<String, Object?> toJson();
+
+  static ChatEventData decode(String type, String encoded, int version) {
+    if (version != eventPayloadVersion) {
+      throw FormatException('Unsupported event payload version: $version');
+    }
+    if (utf8.encode(encoded).length > maxPayloadBytes) {
+      throw const FormatException('Event payload exceeds byte limit');
+    }
+    final value = jsonDecode(encoded);
+    validateJson(value);
+    if (value is! Map<String, Object?>) {
+      throw const FormatException('Event payload must be an object');
+    }
+    String str(String key) {
+      final item = value[key];
+      if (item is! String) throw FormatException('Missing string: $key');
+      return item;
+    }
+
+    Map<String, Object?> obj(String key) {
+      final item = value[key];
+      if (item is! Map<String, Object?>) {
+        throw FormatException('Missing object: $key');
+      }
+      return item;
+    }
+
+    final ChatEventData data = switch (type) {
+      'conversationCreated' => ConversationCreated(str('title')),
+      'userSubmitted' => UserSubmitted(
+        str('submissionId'),
+        str('runId'),
+        str('text'),
+      ),
+      'runChanged' => RunChanged(
+        str('runId'),
+        RunStatus.values.byName(str('status')),
+        str('reason'),
+      ),
+      'textAppended' => TextAppended(str('runId'), str('text')),
+      'toolIntended' => ToolIntended(
+        str('runId'),
+        str('operationId'),
+        str('callId'),
+        str('tool'),
+        obj('input'),
+      ),
+      'dispatchChanged' => DispatchChanged(
+        str('runId'),
+        str('operationId'),
+        DispatchStatus.values.byName(str('status')),
+      ),
+      'toolReceipted' => ToolReceipted(
+        str('runId'),
+        str('operationId'),
+        str('receiptId'),
+        ReceiptOutcome.values.byName(str('outcome')),
+        obj('result'),
+      ),
+      _ => throw FormatException('Unknown event type: $type'),
+    };
+    // Reject extra fields and invalid field values, including noncanonical IDs.
+    if (canonicalJson(data.toJson()) != canonicalJson(value)) {
+      throw const FormatException('Unexpected event fields');
+    }
+    return data;
+  }
+}
+
+final class ConversationCreated extends ChatEventData {
+  const ConversationCreated(this.title);
+  final String title;
+  @override
+  String get type => 'conversationCreated';
+  @override
+  Map<String, Object?> toJson() => {'title': checkedText(title)};
+}
+
+final class UserSubmitted extends ChatEventData {
+  const UserSubmitted(this.submissionId, this.runId, this.text);
+  final String submissionId, runId, text;
+  @override
+  String get type => 'userSubmitted';
+  @override
+  Map<String, Object?> toJson() => {
+    'submissionId': checkedId(submissionId),
+    'runId': checkedId(runId),
+    'text': checkedText(text),
+  };
+}
+
+final class RunChanged extends ChatEventData {
+  const RunChanged(this.runId, this.status, this.reason);
+  final String runId, reason;
+  final RunStatus status;
+  @override
+  String get type => 'runChanged';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'status': status.name,
+    'reason': checkedText(reason, allowEmpty: true),
+  };
+}
+
+final class TextAppended extends ChatEventData {
+  const TextAppended(this.runId, this.text);
+  final String runId, text;
+  @override
+  String get type => 'textAppended';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'text': checkedText(text, allowWhitespace: true),
+  };
+}
+
+final class ToolIntended extends ChatEventData {
+  ToolIntended(
+    this.runId,
+    this.operationId,
+    this.callId,
+    this.tool,
+    Map<String, Object?> input,
+  ) : input = frozenJson(input);
+  final String runId, operationId, callId, tool;
+  final Map<String, Object?> input;
+  @override
+  String get type => 'toolIntended';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'operationId': checkedId(operationId),
+    'callId': checkedId(callId),
+    'tool': checkedId(tool),
+    'input': input,
+  };
+}
+
+final class DispatchChanged extends ChatEventData {
+  const DispatchChanged(this.runId, this.operationId, this.status);
+  final String runId, operationId;
+  final DispatchStatus status;
+  @override
+  String get type => 'dispatchChanged';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'operationId': checkedId(operationId),
+    'status': status.name,
+  };
+}
+
+final class ToolReceipted extends ChatEventData {
+  ToolReceipted(
+    this.runId,
+    this.operationId,
+    this.receiptId,
+    this.outcome,
+    Map<String, Object?> result,
+  ) : result = frozenJson(result);
+  final String runId, operationId, receiptId;
+  final ReceiptOutcome outcome;
+  final Map<String, Object?> result;
+  @override
+  String get type => 'toolReceipted';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'operationId': checkedId(operationId),
+    'receiptId': checkedId(receiptId),
+    'outcome': outcome.name,
+    'result': result,
+  };
+}
+
+/// Globally ordered journal record. Sequence gaps are legal; reuse is not.
+final class ChatEvent {
+  const ChatEvent({
+    required this.sequence,
+    required this.conversationId,
+    required this.branchId,
+    required this.ownerEpoch,
+    required this.data,
+  });
+  final int sequence, ownerEpoch;
+  final String conversationId, branchId;
+  final ChatEventData data;
+}
+
+String checkedId(String value) {
+  if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$').hasMatch(value)) {
+    throw ArgumentError.value(
+      value,
+      'id',
+      'Expected 1..128 ASCII ID characters',
+    );
+  }
+  return value;
+}
+
+String checkedText(
+  String value, {
+  bool allowEmpty = false,
+  bool allowWhitespace = false,
+}) {
+  if ((!allowEmpty &&
+          (allowWhitespace ? value.isEmpty : value.trim().isEmpty)) ||
+      value.length > 32768 ||
+      value.contains('\u0000')) {
+    throw ArgumentError(
+      'Text must be nonempty, NUL-free and <=32768 characters',
+    );
+  }
+  return value;
+}
+
+/// Bounded traversal happens before serialization (also rejects cycles).
+void validateJson(Object? value) {
+  var nodes = 0;
+  void visit(Object? item, int depth) {
+    if (++nodes > 4096 || depth > 16) {
+      throw ArgumentError('JSON exceeds depth/node limit');
+    }
+    switch (item) {
+      case null || bool() || int():
+        return;
+      case double():
+        if (!item.isFinite) throw ArgumentError('Nonfinite JSON number');
+      case String():
+        if (item.length > 32768 || item.contains('\u0000')) {
+          throw ArgumentError('JSON string exceeds limit or contains NUL');
+        }
+      case List<Object?>():
+        if (item.length > 1024) throw ArgumentError('JSON array exceeds limit');
+        for (final child in item) {
+          visit(child, depth + 1);
+        }
+      case Map<String, Object?>():
+        if (item.length > 256) throw ArgumentError('JSON object exceeds limit');
+        for (final entry in item.entries) {
+          if (entry.key.length > 128 || entry.key.contains('\u0000')) {
+            throw ArgumentError('Invalid JSON key');
+          }
+          visit(entry.value, depth + 1);
+        }
+      default:
+        throw ArgumentError('Unsupported JSON value');
+    }
+  }
+
+  visit(value, 0);
+}
+
+String canonicalJson(Object? value) {
+  validateJson(value);
+  Object? sort(Object? item) => switch (item) {
+    Map<String, Object?>() => {
+      for (final key in item.keys.toList()..sort()) key: sort(item[key]),
+    },
+    List<Object?>() => item.map(sort).toList(),
+    _ => item,
+  };
+  final encoded = jsonEncode(sort(value));
+  if (utf8.encode(encoded).length > maxPayloadBytes) {
+    throw ArgumentError('JSON exceeds $maxPayloadBytes bytes');
+  }
+  return encoded;
+}
+
+Map<String, Object?> frozenJson(Map<String, Object?> value) {
+  // Validate/size-bound first; then recursively copy to immutable containers.
+  canonicalJson(value);
+  Object? freeze(Object? item) => switch (item) {
+    Map<String, Object?>() => Map<String, Object?>.unmodifiable(
+      item.map((key, value) => MapEntry(key, freeze(value))),
+    ),
+    List<Object?>() => List<Object?>.unmodifiable(item.map(freeze)),
+    _ => item,
+  };
+  return freeze(value) as Map<String, Object?>;
+}

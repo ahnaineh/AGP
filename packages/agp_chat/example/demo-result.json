@@ -1,0 +1,27 @@
+{
+  "scenario": "offline close/reopen; synthetic receipt only",
+  "eventsBeforeClose": 6,
+  "eventsAfterReconciliation": 9,
+  "userTurns": 1,
+  "recoveredRunIds": [
+    "run-1"
+  ],
+  "reconciliationRequiredAtRecovery": [
+    "operation-1"
+  ],
+  "redispatchBlocked": true,
+  "finalRunStatus": "interrupted",
+  "durableReceiptId": "synthetic-receipt-1",
+  "sequences": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "checks": "passed"
+}

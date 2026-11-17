@@ -18,6 +18,8 @@ class AssistantOutcome extends AgentOutcome {
   AssistantOutcome({
     AssistantAnswer? answer,
     super.failure,
+    super.encodingCalls,
+    super.retrievalCoverage,
     required super.receipts,
     required super.usage,
     required super.modelCalls,
@@ -73,13 +75,19 @@ class AssistantAgent<C, M> {
     final allowed = Set<ModelLocality>.of(allowedLocalities);
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
+    var deadlineExpired = false;
+    void expireDeadline() {
+      deadlineExpired = true;
+      controller.cancel();
+    }
+
     Timer? timer;
     if (deadline != null) {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        controller.cancel();
+        expireDeadline();
       } else {
-        timer = Timer(remaining, controller.cancel);
+        timer = Timer(remaining, expireDeadline);
       }
     }
     final receipts = <CommitReceipt>[];
@@ -88,12 +96,14 @@ class AssistantAgent<C, M> {
     final delivered = <String>{};
     final correlations = <String>{};
     final runIds = <String>{}, operationIds = <String>{};
-    var childIndex = 0, peak = 0;
+    var childIndex = 0, peak = 0, encodings = 0;
+    final coverage = <IndexCoverage?>[];
     var models = 0, tools = 0;
     int? pendingTurn;
     MemoryRun? childRun;
     void check() {
-      if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      if ((deadlineExpired ||
+          (deadline != null && !DateTime.now().isBefore(deadline)))) {
         throw const AgentFailure('deadline');
       }
       if (controller.token.isCancelled) throw const AgentFailure('cancelled');
@@ -128,6 +138,8 @@ class AssistantAgent<C, M> {
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
           answer: answer,
+          encodingCalls: encodings,
+          retrievalCoverage: coverage,
           failure: failure,
           receipts: receipts,
           usage: usage,
@@ -317,6 +329,8 @@ class AssistantAgent<C, M> {
                 );
           // Never race child execution: it may be awaiting a durable host commit.
           receipts.addAll(child.receipts);
+          encodings += child.encodingCalls;
+          coverage.addAll(child.retrievalCoverage);
           models += child.modelCalls;
           tools += child.toolCalls;
           usage.addAll(
@@ -337,6 +351,13 @@ class AssistantAgent<C, M> {
           final result = {
             'text': answer.text,
             'evidence': answer.evidence.map((r) => r.toJson()).toList(),
+            if (child.retrievalCoverage.isNotEmpty) ...{
+              'retrieval_coverage': child.retrievalCoverage
+                  .map((c) => c?.toJson())
+                  .toList(),
+              'retrieval_limitations':
+                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+            },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
           };
           if (jsonEncode(result).length > maxChildResultCharacters) {
@@ -360,7 +381,9 @@ class AssistantAgent<C, M> {
       if (pendingTurn != null) usage.add(TurnUsage(pendingTurn, null));
       childRun?.cancel();
       return outcome(
-        failure: deadline != null && !DateTime.now().isBefore(deadline)
+        failure:
+            (deadlineExpired ||
+                (deadline != null && !DateTime.now().isBefore(deadline)))
             ? 'deadline'
             : controller.token.isCancelled
             ? 'cancelled'
