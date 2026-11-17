@@ -1,3 +1,7 @@
+// Allow the one-time native worker build on CI hosts.
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -28,6 +32,32 @@ SegmentSpec spec(
 
 void main() {
   late Directory root;
+  late Directory workerBuild;
+  late String crashWorker;
+  setUpAll(() async {
+    // Build once, before opening SQLite in this process. Each child launches
+    // the bundle directly, so it never reruns hooks or rewrites a loaded DLL.
+    workerBuild = await Directory.systemTemp.createTemp('agp-crash-worker-');
+    final build = await Process.run(dartExecutable!, [
+      'build',
+      'cli',
+      '--target',
+      'test/fixtures/crash_writer.dart',
+      '--output',
+      workerBuild.path,
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
+    crashWorker = p.join(
+      workerBuild.path,
+      'bundle',
+      'bin',
+      Platform.isWindows ? 'crash_writer.exe' : 'crash_writer',
+    );
+    expect(await File(crashWorker).exists(), isTrue);
+  });
+  tearDownAll(() async {
+    await workerBuild.delete(recursive: true);
+  });
   MediaLibrary? library;
   setUp(() async {
     root = await Directory.systemTemp.createTemp('agp-media-test-');
@@ -125,12 +155,7 @@ void main() {
     'ready',
   ]) {
     test('abrupt process exit at $boundary', () async {
-      final process = await Process.run(dartExecutable!, [
-        'run',
-        'test/fixtures/crash_writer.dart',
-        root.path,
-        boundary,
-      ]);
+      final process = await Process.run(crashWorker, [root.path, boundary]);
       expect(process.exitCode, 86, reason: '${process.stderr}');
       library = await MediaLibrary.open(libraryRoot: root);
       final entry = (await library!.reconcile()).single;
@@ -325,14 +350,10 @@ void main() {
 
   test('OS lock excludes a second process before metadata writes', () async {
     library = await MediaLibrary.open(libraryRoot: root);
-    final process = await Process.run(dartExecutable!, [
-      'run',
-      'test/fixtures/crash_writer.dart',
-      root.path,
-      'pending',
-    ]);
+    final process = await Process.run(crashWorker, [root.path, 'pending']);
     expect(process.exitCode, isNot(86));
     expect(process.exitCode, isNot(0));
+    expect(process.stderr, contains('.agp-media.lock'));
     expect(await library!.reconcile(), isEmpty);
   });
 

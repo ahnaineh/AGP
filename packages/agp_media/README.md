@@ -128,7 +128,14 @@ dart run example/recovery_demo.dart /tmp/new-agp-media-library
 
 The demo uses generated silence and preserves the fixture library. It injects
 an exception after rename and abandons a second writer before finalization.
-Tests additionally terminate child Dart processes at file/metadata boundaries
+Before opening SQLite, the test suite builds `test/fixtures/crash_writer.dart`
+once with `dart build cli` into its own temporary bundle. It launches that native
+executable directly for each crash and owner-lock check, then removes the bundle.
+This keeps the worker's SQLite asset separate from the test runner and avoids
+nested `dart run` bundling attempts against a loaded Windows DLL. A failed worker
+build fails the suite; none of the crash boundaries are skipped.
+
+Tests additionally terminate child processes at file/metadata boundaries
 without running close/finally, inject a disk-write error, and verify corruption,
 unsafe paths, identity conflicts, format/frame bounds and preservation of earlier
 completed audio. These are synthetic fixtures, not microphone/device evidence.

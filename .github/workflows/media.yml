@@ -8,6 +8,7 @@ jobs:
   verify:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     defaults:
@@ -25,5 +26,8 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - run: dart test --reporter expanded
-      - run: dart build cli --target example/recovery_demo.dart
+      - run: dart build cli --target example/recovery_demo.dart --output build/recovery-demo
+      - name: Run native recovery demo
+        shell: bash
+        run: ./build/recovery-demo/bundle/bin/recovery_demo${{ runner.os == 'Windows' && '.exe' || '' }} "${{ runner.temp }}/agp-media-native-demo"
       - run: dart run example/recovery_demo.dart ${{ runner.temp }}/agp-media-demo

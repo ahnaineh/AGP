@@ -39,9 +39,33 @@ failed at runtime because it omitted SQLite's native asset; it is not the
 supported packaging command. The demo preserves generated files for inspection.
 The tests clean up only their own temporary fixtures.
 
+## CI crash-worker correction
+
+The first Windows runs failed all seven abrupt-exit checks before reaching the
+worker: nested `dart run` tried to delete/rebundle `.dart_tool/lib/sqlite3.dll`
+while the parent held it loaded (`PathAccessException`, access denied, exit 1
+instead of 86). The previous owner-lock assertion could also accept this unrelated
+startup error. It now requires the lock-file path in the child error output.
+
+Run 44046345589's Linux job passed every step. Run 44046358944's Linux job was
+cancelled during tests by matrix fail-fast after Windows failed; it did not
+report a Linux assertion failure. Matrix fail-fast is now disabled.
+
+The suite now builds one native crash-worker bundle in `setUpAll`, before opening
+SQLite, with a separate temporary output directory. Every child launches its
+bundled executable directly. No child reruns Dart build hooks or touches the
+parent's native asset. The complete bundle is retained through all seven exits
+and the live-parent owner-lock check, then deleted in `tearDownAll`. Plain
+`dart test --reporter expanded` performs this setup automatically. The suite
+allows two minutes for compilation on CI; compilation failure fails the suite.
+All 42 tests passed locally with this worker, including every abrupt exit and
+the strengthened lock assertion. Format, analysis, regenerated schema/source,
+and the VM/native demo are checked again for this revision.
+
 Linux/Windows CI is configured for dependency locking, generation/schema drift,
-format, analysis, tests, bundle build and VM demo execution. Windows CI results
-were not available at local handoff. Symlink fixture coverage is Linux-only;
+format, analysis, tests, bundle build, native demo and VM demo execution. Windows
+proof for the corrected worker requires the new CI run; local verification is
+Linux only. Symlink fixture coverage is Linux-only;
 Windows symlink privileges are not assumed. No real disk-full mount, hardware
 clock, device, power-loss, production migration or Flutter release was tested.
 No debug app/DTD was running; pure Dart verification used fresh CLI processes.
