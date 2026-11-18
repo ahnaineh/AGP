@@ -60,6 +60,34 @@ class SynthesisWindow {
     'sources': spanSourceMetadata(spans),
     'spans': [for (final span in spans) span.toJson()],
   };
+
+  void validateNotes(List<SynthesisTimelineNote> notes) {
+    final available = spans.map((span) => span.number).toSet();
+    if (notes.isEmpty ||
+        notes.length > SynthesisTimelineNote.maxNotes ||
+        notes.map((note) => note.spanNumber).toSet().length != notes.length ||
+        notes.any(
+          (note) =>
+              !available.contains(note.spanNumber) ||
+              note.summary.trim().isEmpty,
+        )) {
+      throw MemoryException(
+        code: 'invalid_proposal',
+        message: 'Invalid timeline notes for this window',
+      );
+    }
+    for (final note in notes) {
+      final bytes = utf8.encode(note.summary).length;
+      if (bytes > SynthesisTimelineNote.maxSummaryBytes) {
+        throw MemoryException(
+          code: 'window_note_too_large',
+          message:
+              'Timeline note is $bytes UTF-8 bytes. '
+              'Limit is ${SynthesisTimelineNote.maxSummaryBytes} bytes.',
+        );
+      }
+    }
+  }
 }
 
 /// Sources and spans are numbered in recorded order. Adjacent windows share
@@ -192,9 +220,8 @@ class SynthesisWindowPlan {
 }
 
 List<Map<String, Object>> spanSourceMetadata(Iterable<SynthesisSpan> spans) => [
-  ...{
-    for (final span in spans) span.sourceNumber: span.sourceMetadata(),
-  }.values,
+  ...{for (final span in spans) span.sourceNumber: span.sourceMetadata()}
+      .values,
 ];
 
 class SynthesisTimelineNote {
@@ -208,7 +235,11 @@ class SynthesisTimelineNote {
       SynthesisTimelineNote(json['span'] as int, json['summary'] as String);
 
   static const maxNotes = 2;
-  static const maxSummaryBytes = 220;
+
+  // The v1 prompt still requests 220 bytes. Accept modest overflow whole so
+  // material qualifiers survive. At most 24 notes add 10,080 raw summary bytes
+  // to reconciliation, which still checks the complete serialized request.
+  static const maxSummaryBytes = 420;
 }
 
 /// Progress contains untrusted, unpublished executor output.
@@ -222,14 +253,14 @@ class SynthesisCheckpoint {
   final PageDraft? proposal;
 }
 
-typedef SynthesisWindowExecutor =
-    Future<List<SynthesisTimelineNote>> Function(SynthesisWindow window);
+typedef SynthesisWindowExecutor = Future<List<SynthesisTimelineNote>> Function(
+  SynthesisWindow window,
+);
 
-typedef SynthesisReconciler =
-    Future<PageDraft> Function(
-      String meetingId,
-      List<SynthesisWindowEvidence> evidence,
-    );
+typedef SynthesisReconciler = Future<PageDraft> Function(
+  String meetingId,
+  List<SynthesisWindowEvidence> evidence,
+);
 
 /// Reopened evidence for one validated timeline note.
 class SynthesisWindowEvidence {

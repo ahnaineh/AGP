@@ -5,11 +5,10 @@ import 'package:genkit/genkit.dart';
 
 import 'runtime.dart' show AgentFailure;
 
-typedef SynthesisGenerate =
-    Future<ModelResponse> Function(
-      ModelRequest request, {
-      CancellationToken? cancel,
-    });
+typedef SynthesisGenerate = Future<ModelResponse> Function(
+  ModelRequest request, {
+  CancellationToken? cancel,
+});
 
 /// A single text-only generation. The caller binds an explicitly chosen model
 /// and owns transport limits. Only the lease-bound worker can publish proposals.
@@ -103,23 +102,15 @@ class MeetingSynthesisExecutor {
         entries.length > SynthesisTimelineNote.maxNotes) {
       _invalid();
     }
-    final available = window.spans.map((s) => s.number).toSet();
-    final seen = <int>{};
     final notes = <SynthesisTimelineNote>[];
     for (final entry in entries) {
       if (entry is! Map || entry.length != 2) _invalid();
       final span = entry['span'];
       final summary = entry['summary'];
-      if (span is! int ||
-          !available.contains(span) ||
-          !seen.add(span) ||
-          summary is! String ||
-          summary.trim().isEmpty ||
-          utf8.encode(summary).length > SynthesisTimelineNote.maxSummaryBytes) {
-        _invalid();
-      }
-      notes.add(SynthesisTimelineNote(span, summary.trim()));
+      if (span is! int || summary is! String) _invalid();
+      notes.add(SynthesisTimelineNote(span, summary));
     }
+    window.validateNotes(notes);
     return notes;
   }
 

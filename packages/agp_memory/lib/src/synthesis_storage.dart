@@ -172,19 +172,7 @@ extension SynthesisStorage on MemoryStore {
     final progress = _decodeProgress(row);
     final index = progress.results.length;
     if (index < plan.windows.length && notes != null && proposal == null) {
-      final available = plan.windows[index].spans.map((s) => s.number).toSet();
-      if (notes.isEmpty ||
-          notes.length > SynthesisTimelineNote.maxNotes ||
-          notes.map((n) => n.spanNumber).toSet().length != notes.length ||
-          notes.any(
-            (n) =>
-                !available.contains(n.spanNumber) ||
-                n.summary.trim().isEmpty ||
-                utf8.encode(n.summary).length >
-                    SynthesisTimelineNote.maxSummaryBytes,
-          )) {
-        _fail('invalid_proposal', 'Invalid timeline notes for this window');
-      }
+      plan.windows[index].validateNotes(notes);
       await _sql(
         'UPDATE synthesis_progress SET results=?,stage_attempts=0 WHERE job_id=?',
         [
