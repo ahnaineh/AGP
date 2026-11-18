@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:agp_agent/agp_agent.dart';
@@ -75,9 +76,19 @@ void main() {
     );
   }
 
-  Future<void> synthesizePages() async {
+  Future<SourceRef> synthesizePages({
+    bool exact = false,
+    bool large = false,
+  }) async {
     final writer = await MemoryRun.start(store, runId: 'page-writer');
-    await writer.readSource('source-1');
+    final content = (await writer.readSource('source-1'))!.input.content;
+    final start = content.indexOf('The launch');
+    final evidence = SourceRef(
+      sourceId: 'source-1',
+      revision: 1,
+      startUtf16: exact ? start : null,
+      endUtf16: exact ? start + 'The launch is Friday.'.length : null,
+    );
     await writer.readPage('release-index');
     await writer.readPage('release-details');
     await writer.commit(
@@ -95,17 +106,26 @@ void main() {
           title: 'Release details',
           reason: 'Summarize release timing',
           blocks: [
+            if (large)
+              for (var i = 0; i < 12; i++)
+                MemoryBlock(
+                  id: 'filler-$i',
+                  heading: 'History',
+                  body: 'Prior meeting background. ' * 45,
+                  inference: true,
+                ),
             MemoryBlock(
               id: 'timing',
               heading: 'Launch',
               body: 'Discussed the release schedule.',
-              evidence: [SourceRef(sourceId: 'source-1', revision: 1)],
+              evidence: [evidence, if (large) ...List.filled(10, evidence)],
             ),
           ],
         ),
       ],
     );
     await writer.finish();
+    return evidence;
   }
 
   Future<void> startInvestigation() async {
@@ -135,7 +155,7 @@ void main() {
       await startInvestigation();
       final budget = RequestBudget(
         maxModelCalls: 6,
-        maxToolCalls: useEncoder ? 18 : 15,
+        maxToolCalls: useEncoder ? 17 : 14,
         maxEncodingCalls: useEncoder ? 1 : 0,
       );
       final result = await search(
@@ -177,8 +197,8 @@ void main() {
                 );
                 expect((hybrid['coverage'] as Map)['complete'], isFalse);
               }
-              final found = results[1].toolResponse!.output as List;
-              final page = found.single as Map;
+              final found = results[1].toolResponse!.output as Map;
+              final page = (found['hits'] as List).single as Map;
               expect(page['title'], 'Release notebook');
               expect(page, isNot(contains('page')));
               return fixture.toolCall('agp_read_page', {
@@ -250,6 +270,164 @@ void main() {
       }
     });
   }
+
+  test(
+    'notebook discovery surfaces a matching block beyond the page preview',
+    () async {
+      final citation = await synthesizePages(exact: true, large: true);
+      await startInvestigation();
+      final result = await search((request) {
+        final turns = request.messages
+            .where((m) => m.role == Role.tool)
+            .toList();
+        if (turns.isEmpty) {
+          return fixture.toolCall('agp_find_pages', {
+            'query': 'When did the release launch actually happen?',
+          }, 0);
+        }
+        final output = turns.last.content.single.toolResponse!.output as Map;
+        if (turns.length == 1) {
+          final hit = (output['hits'] as List).first as Map;
+          expect(hit['page_id'], 'release-details');
+          expect(hit['matching_block_ids'], ['timing']);
+          expect(output['scan_limited'], isFalse);
+          return fixture.toolCall('agp_read_page', {
+            'id': hit['page_id'],
+            'revision': hit['revision'],
+            'block_id': (hit['matching_block_ids'] as List).first,
+          }, 1);
+        }
+        if (turns.length == 2) {
+          final block = (output['page']['blocks'] as List).single as Map;
+          final evidence = block['evidence'] as List;
+          expect(evidence, hasLength(4));
+          expect(output['limited'], isTrue);
+          expect(
+            utf8.encode(jsonEncode(output)).length,
+            lessThanOrEqualTo(6144),
+          );
+          expect(run.hasPassageEvidence(citation), isFalse);
+          return fixture.toolCall('agp_expand_passage', {
+            'passage_id': evidence.first['passage_id'],
+          }, 2);
+        }
+        expect(output['source'], citation.toJson());
+        expect(output['text'], 'The launch is Friday.');
+        expect(output['has_more_before'], isTrue);
+        expect(output['has_more_after'], isTrue);
+        return fixture.answer(
+          refs: [Map<String, Object>.from(output['source'] as Map)],
+        );
+      });
+      expect(result.failure, isNull);
+      expect(result.answer!.evidence.single.toJson(), citation.toJson());
+      expect(result.answer!.excerpts.single.text, 'The launch is Friday.');
+      expect(result.toolCalls, 3);
+    },
+  );
+
+  test('an unread citation span cannot authorize an answer', () async {
+    final citation = await synthesizePages(exact: true);
+    await startInvestigation();
+    final result = await search((request) {
+      if (!request.messages.any((m) => m.role == Role.tool)) {
+        return fixture.toolCall('agp_read_page', {'id': 'release-details'}, 0);
+      }
+      return fixture.answer(
+        refs: [Map<String, Object>.from(citation.toJson())],
+      );
+    });
+    expect(result.failure, 'unread_evidence');
+    expect(result.answer, isNull);
+  });
+
+  test(
+    'a citation handle guessed in its page-read batch is rejected',
+    () async {
+      await synthesizePages(exact: true);
+      await startInvestigation();
+      final result = await search(
+        (_) => _batch([
+          fixture.toolCall('agp_read_page', {'id': 'release-details'}, 0),
+          fixture.toolCall('agp_expand_passage', {'passage_id': 'c1'}, 1),
+        ]),
+      );
+      expect(result.failure, 'unobserved_passage');
+      expect(result.toolCalls, 0);
+    },
+  );
+
+  test('changed evidence cannot be reopened from a stale notebook', () async {
+    final citation = await synthesizePages(exact: true);
+    final original = (await store.readSource('source-1'))!.input;
+    await store.ingest(
+      SourceInput(
+        eventId: 'correct-evidence',
+        sourceId: original.sourceId,
+        kind: original.kind,
+        revision: 2,
+        content: original.content.replaceFirst('Friday', 'Monday'),
+        recordedAt: original.recordedAt,
+        ingestedAt: original.ingestedAt,
+        finalized: true,
+        reason: 'Corrected the record',
+      ),
+    );
+    await startInvestigation();
+    final result = await search((request) {
+      final turns = request.messages.where((m) => m.role == Role.tool).toList();
+      if (turns.isEmpty) {
+        return fixture.toolCall('agp_read_page', {'id': 'release-details'}, 0);
+      }
+      final output = turns.last.content.single.toolResponse!.output as Map;
+      if (turns.length == 1) {
+        expect(output['health'], 'stale');
+        return fixture.toolCall('agp_expand_passage', {
+          'passage_id':
+              output['page']['blocks'][0]['evidence'][0]['passage_id'],
+        }, 1);
+      }
+      expect(output, {'status': 'citation_unavailable'});
+      return fixture.answer(
+        refs: [Map<String, Object>.from(citation.toJson())],
+      );
+    });
+    expect(result.failure, 'unread_evidence');
+    expect(result.answer, isNull);
+    expect(run.hasPassageEvidence(citation), isFalse);
+  });
+
+  test(
+    'a policy change after exact citation delivery prevents release',
+    () async {
+      final citation = await synthesizePages(exact: true);
+      await startInvestigation();
+      final result = await search((request) async {
+        final turns = request.messages
+            .where((m) => m.role == Role.tool)
+            .toList();
+        if (turns.isEmpty) {
+          return fixture.toolCall('agp_read_page', {
+            'id': 'release-details',
+          }, 0);
+        }
+        final output = turns.last.content.single.toolResponse!.output as Map;
+        if (turns.length == 1) {
+          return fixture.toolCall('agp_expand_passage', {
+            'passage_id':
+                output['page']['blocks'][0]['evidence'][0]['passage_id'],
+          }, 1);
+        }
+        expect(output['source'], citation.toJson());
+        await store.setPolicyVersion(1, 2);
+        return fixture.answer(
+          refs: [Map<String, Object>.from(citation.toJson())],
+        );
+      });
+      expect(result.failure, 'policy_denied');
+      expect(result.answer, isNull);
+    },
+  );
 
   test('page, literal and hybrid leads cannot authorize a citation', () async {
     await synthesizePages();

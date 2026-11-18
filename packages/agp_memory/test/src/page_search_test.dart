@@ -45,10 +45,45 @@ void main() {
       );
       await store.excludeSource('s', operationId: 'exclude');
       expect((await store.findPages('derived', limit: 1)).single.pageId, 'b');
+      final ranked = await store.searchNotebook('What was derived?', limit: 1);
+      expect(ranked.hits.single.pageId, 'b');
+      expect(await store.readNotebookPage('a'), isNull);
       await store.deleteSource('s', operationId: 'delete');
       expect((await store.findPages('title')).map((p) => p.pageId), ['b']);
     },
   );
+  test('bounded notebook search reports omitted oversized pages', () async {
+    await store.commit(
+      ChangeSet(
+        operationId: 'oversized-notebook',
+        runId: 'writer',
+        expectedPageRevisions: {'large': 0},
+        sourceReads: [],
+        pages: [
+          PageDraft(
+            id: 'large',
+            title: 'Retrospective',
+            reason: 'Archive notes',
+            blocks: [
+              MemoryBlock(
+                id: 'body',
+                heading: 'Alignment',
+                body: '界' * 25000,
+                inference: true,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final result = await store.searchNotebook('When was the alignment?');
+    expect(result.hits, isEmpty);
+    expect(result.scanLimited, isTrue);
+    final page = await store.readNotebookPage('large');
+    expect(page!.page, isNull);
+    expect((await store.findPages('Alignment')).single.pageId, 'large');
+  });
+
   test(
     'search context propagates provenance and fences negative page results',
     () async {

@@ -190,6 +190,30 @@ class MemoryRun {
         return passage;
       });
 
+  /// Open a stored citation selected by the host from delivered notebook
+  /// context. This is the first point at which it can become evidence.
+  Future<SourcePassage?> openCitedPassage(SourceRef ref) =>
+      _call('open_cited_passage', () async {
+        if (!readOnly) _fail('policy_denied');
+        final passage = await _observe(() => _store.readCitedPassage(ref));
+        if (passage != null) _observePassage(passage);
+        return passage;
+      });
+
+  Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
+    String query, {
+    int limit = 5,
+  }) => _call('search_notebook', () {
+    if (!readOnly) _fail('policy_denied');
+    return _observe(() => _store.searchNotebook(query, limit: limit));
+  });
+
+  Future<PageSnapshot?> readNotebookPage(String id, {int? revision}) =>
+      _call('read_notebook_page', () {
+        if (!readOnly) _fail('policy_denied');
+        return _observe(() => _store.readNotebookPage(id, revision: revision));
+      });
+
   Future<SourcePassage?> expandPassage(
     SourcePassage anchor, {
     PassageDirection direction = PassageDirection.around,

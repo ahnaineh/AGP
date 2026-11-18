@@ -323,6 +323,21 @@ class AssistantAgent<C, M> {
           final excerpts = <EvidenceExcerpt>[];
           for (final entry in refs.entries) {
             final ref = entry.value;
+            if (memory.boundedPassages && !allowUpdates) {
+              reserveOperation();
+              final exact = await store.observeRun(
+                () => store.readCitedPassage(ref),
+                expectedSequence: snapshot.sequence,
+                expectedPolicy: snapshot.policyVersion,
+              );
+              final passage = exact.value;
+              if (passage == null ||
+                  passage.text != deliveredExcerpts[entry.key]?.text) {
+                throw const AgentFailure('unread_evidence');
+              }
+              excerpts.add(EvidenceExcerpt._(ref, passage.text));
+              continue;
+            }
             final key = _revisionKey(ref);
             var original = originals[key];
             if (original == null) {

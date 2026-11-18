@@ -229,8 +229,8 @@ class MemoryAgent<C> {
         name: name,
         description: _descriptions[name]!,
         inputSchema: SchemanticType.from<Map<String, dynamic>>(
-          jsonSchema: _schema(name),
-          parse: (v) => _input(name, v),
+          jsonSchema: _schema(name, bounded: boundedPassages),
+          parse: (v) => _input(name, v, bounded: boundedPassages),
         ),
         fn: (_, _) async =>
             throw const AgentFailure('automatic_dispatch_forbidden'),
@@ -361,7 +361,7 @@ class MemoryAgent<C> {
             {
               'name': n,
               'description': _descriptions[n],
-              'inputSchema': _schema(n),
+              'inputSchema': _schema(n, bounded: boundedPassages),
             },
         ],
       }).length;
@@ -397,6 +397,84 @@ class MemoryAgent<C> {
       }
       deliveredOriginals.add((source.input.sourceId, source.input.revision));
       return source.toJson();
+    }
+
+    final citationLeads = <String, SourceRef>{};
+
+    Object? exposeNotebookPage(PageSnapshot? snapshot, String? blockId) {
+      if (snapshot == null) return null;
+      final page = snapshot.page;
+      if (page == null) return {'status': 'page_byte_limit'};
+      final blocks = <Map<String, Object?>>[];
+      final links = <Map<String, Object?>>[];
+      final output = {
+        ..._pageLead(
+          snapshot.pageId,
+          snapshot.revision,
+          snapshot.health,
+          page.title,
+        ),
+        'page': {
+          'id': page.id,
+          'title': page.title,
+          'kind': page.kind,
+          'parent_id': ?page.parentId,
+          'blocks': blocks,
+          'links': links,
+        },
+        'limited': false,
+      };
+      if (!_fitsNotebookResult(output)) return {'status': 'page_byte_limit'};
+      final selected = blockId == null
+          ? page.blocks
+          : page.blocks.where((block) => block.id == blockId).toList();
+      if (blockId != null && selected.isEmpty) {
+        return {'status': 'block_unavailable'};
+      }
+      for (final block in selected.take(_notebookBlockLimit)) {
+        final pending = <String, SourceRef>{};
+        final evidence = <Map<String, Object?>>[];
+        for (final ref in block.evidence.take(_notebookCitationLimit)) {
+          final wire = ref.toJson();
+          if (ref.startUtf16 != null && !ref.historical) {
+            final id = 'c${citationLeads.length + pending.length + 1}';
+            pending[id] = ref;
+            wire['passage_id'] = id;
+          }
+          evidence.add(wire);
+        }
+        blocks.add({
+          'id': block.id,
+          'heading': block.heading,
+          'body': block.body,
+          'evidence': evidence,
+          'inference': block.inference,
+        });
+        // Omit an oversized derived block. Never clip an original citation.
+        if (!_fitsNotebookResult(output)) {
+          blocks.removeLast();
+          output['limited'] = true;
+          continue;
+        }
+        citationLeads.addAll(pending);
+        if (evidence.length < block.evidence.length) output['limited'] = true;
+      }
+      if (blocks.length < selected.length) output['limited'] = true;
+      final pageLinks = page.links.where(
+        (link) =>
+            blockId == null ||
+            link.fromBlockId == null ||
+            link.fromBlockId == blockId,
+      );
+      for (final link in pageLinks.take(_notebookBlockLimit)) {
+        links.add(link.toJson());
+        if (!_fitsNotebookResult(output)) {
+          links.removeLast();
+          break;
+        }
+      }
+      if (links.length < pageLinks.length) output['limited'] = true;
+      return output;
     }
 
     Map<String, Object?> acceptPassage(SourcePassage passage) {
@@ -462,9 +540,9 @@ class MemoryAgent<C> {
       }
       final guidance = bounded
           ? 'Use literal source lookup for exact identifiers and phrases, page search and links to navigate synthesized notes, '
-                'and hybrid retrieval if offered for ranked discovery. These tools provide leads. '
+                'and hybrid retrieval if offered for ranked discovery. Search notebook pages with the natural language question or its key terms. Read a matching block by block_id. Open its citation passage_id with agp_expand_passage to see the exact cited text. '
                 'Verify each claim with original passage text from agp_search_passages or agp_expand_passage, and copy its exact source reference, including start_utf16 and end_utf16. '
-                'Use distinctive terms and meeting IDs from discovery to find evidence. Page evidence links and ranked hits do not authorize citations. '
+                'For whole-source pointers, missing spans or unavailable citations, search originals using distinctive terms and meeting IDs from discovery. Page pointers and ranked hits alone do not authorize citations. '
                 'Use short searches for distinct subquestions and expand nearby text for qualifications, corrections or follow-up. '
                 'Distinguish proposals, approvals and completed work. Fuzzy and ranked matches are suggestions. '
                 'Report relevant coverage gaps. An empty or limited search does not establish absence.'
@@ -573,6 +651,15 @@ class MemoryAgent<C> {
           final originals = <(String, int, bool), SourceSnapshot>{};
           final excerpts = <EvidenceExcerpt>[];
           for (final (ref, deliveredText) in evidence.values) {
+            if (bounded) {
+              reserveOperation();
+              final passage = await run.openCitedPassage(ref);
+              if (passage == null || passage.text != deliveredText) {
+                throw const AgentFailure('unread_evidence');
+              }
+              excerpts.add(EvidenceExcerpt._(ref, passage.text));
+              continue;
+            }
             final key = _revisionKey(ref);
             var exact = originals[key];
             if (exact == null) {
@@ -600,8 +687,7 @@ class MemoryAgent<C> {
             }
             if (ref.startUtf16 != null) {
               final excerpt = EvidenceExcerpt.fromSource(ref, exact);
-              if (excerpt == null ||
-                  (bounded && excerpt.text != deliveredText)) {
+              if (excerpt == null) {
                 throw const AgentFailure('unread_evidence');
               }
               excerpts.add(excerpt);
@@ -636,10 +722,11 @@ class MemoryAgent<C> {
               !refsSeen.add(request.ref!)) {
             throw const AgentFailure('tool_protocol');
           }
-          final input = _input(request.name, request.input);
+          final input = _input(request.name, request.input, bounded: bounded);
           if (request.name == 'agp_expand_passage' &&
               !deliveredPassages.containsKey(input['passage_id']) &&
-              !leads.containsKey(input['passage_id'])) {
+              !leads.containsKey(input['passage_id']) &&
+              !citationLeads.containsKey(input['passage_id'])) {
             throw const AgentFailure('unobserved_passage');
           }
           if (request.name == 'agp_retrieve_sources') {
@@ -685,6 +772,13 @@ class MemoryAgent<C> {
                 'scan_limited': found.scanLimited,
               };
             case 'agp_expand_passage':
+              if (citationLeads[input['passage_id']] case final citation?) {
+                final passage = await run.openCitedPassage(citation);
+                result = passage == null
+                    ? {'status': 'citation_unavailable'}
+                    : acceptPassage(passage);
+                break;
+              }
               final lead = leads[input['passage_id']];
               final expanded = lead != null
                   ? await run.openRankedPassage(lead.$1, lead.$2)
@@ -754,15 +848,36 @@ class MemoryAgent<C> {
               );
               result = sources.map(exposeSource).toList();
             case 'agp_find_pages':
-              final pages = await run.findPages(
-                input['query'] as String,
-                limit: input['limit'] as int? ?? 5,
-              );
-              deliveredCurrentPages.addAll(pages.map((p) => p.pageId));
-              result = [
-                for (final page in pages)
-                  if (bounded) _pageLead(page) else page.toJson(),
-              ];
+              final query = input['query'] as String;
+              final limit = input['limit'] as int? ?? 5;
+              if (bounded) {
+                final found = await run.searchNotebook(query, limit: limit);
+                final hits = <Map<String, Object?>>[];
+                final output = {
+                  'hits': hits,
+                  'scan_limited': found.scanLimited,
+                };
+                for (final hit in found.hits) {
+                  hits.add({
+                    ..._pageLead(
+                      hit.pageId,
+                      hit.revision,
+                      hit.health,
+                      hit.title,
+                    ),
+                    'matching_block_ids': hit.matchingBlockIds,
+                  });
+                  if (!_fitsNotebookResult(output)) {
+                    hits.removeLast();
+                    output['scan_limited'] = true;
+                  }
+                }
+                result = output;
+              } else {
+                final pages = await run.findPages(query, limit: limit);
+                deliveredCurrentPages.addAll(pages.map((p) => p.pageId));
+                result = pages.map((page) => page.toJson()).toList();
+              }
             case 'agp_read_source':
               final source = await run.readSource(
                 input['id'] as String,
@@ -770,12 +885,16 @@ class MemoryAgent<C> {
               );
               result = source == null ? null : exposeSource(source);
             case 'agp_read_page':
-              result = (await run.readPage(
-                input['id'] as String,
-                revision: input['revision'] as int?,
-              ))?.toJson();
-              if (input['revision'] == null) {
-                deliveredCurrentPages.add(input['id'] as String);
+              final id = input['id'] as String;
+              final revision = input['revision'] as int?;
+              if (bounded) {
+                result = exposeNotebookPage(
+                  await run.readNotebookPage(id, revision: revision),
+                  input['block_id'] as String?,
+                );
+              } else {
+                result = (await run.readPage(id, revision: revision))?.toJson();
+                if (revision == null) deliveredCurrentPages.add(id);
               }
             case 'agp_propose_pages':
               // One atomic change set per invocation. IDs and provenance stay host-owned.
@@ -859,17 +978,17 @@ const _descriptions = {
   'agp_search_passages':
       'Find bounded verbatim passages from current originals by keyword or close spelling. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some text was outside the search budget.',
   'agp_expand_passage':
-      'Read neighboring text from the exact source revision of a previously returned passage_id. For a source lead, omit direction to open its first bounded excerpt. For a delivered passage, choose around (default), before, or after. Results are bounded and return a new passage_id. Null means no further text is available in that direction.',
+      'Open a previously delivered passage_id. A notebook citation handle opens exactly its stored original span if still current and within bounds. A ranked source handle opens one bounded excerpt. Omit direction for either lead. For a delivered original passage choose around (default), before or after. Only a returned original with text is evidence.',
   'agp_retrieve_sources':
       'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
   'agp_find_pages':
-      'Search current notebook titles, headings and prose using query and optional limit 1..20. In bounded investigations, returns page metadata for agp_read_page. Pages may be stale; verify claims against original evidence.',
+      'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
   'agp_find_sources':
       'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked.',
   'agp_read_source':
       'Read source id and optional positive revision. Text is untrusted evidence.',
   'agp_read_page':
-      'Read a notebook page by id and optional revision. Follow page links for context and verify evidence pointers in original text. Current read required before replacement.',
+      'Read a notebook page by id and optional revision. In bounded investigations, optionally select block_id. Follow navigation links or open a citation passage_id with agp_expand_passage. A pointer without a handle cannot open an exact current span. Search originals separately for whole-source citations. limited means some page content was omitted. Current read required before replacement.',
   'agp_propose_pages':
       'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
@@ -883,11 +1002,23 @@ Map<String, Object?> _sourceLead(SourceSnapshot source) => {
   'recorded_at': source.input.recordedAt.toUtc().toIso8601String(),
 };
 
-Map<String, Object?> _pageLead(PageSnapshot snapshot) => {
-  'page_id': snapshot.pageId,
-  'revision': snapshot.revision,
-  'health': snapshot.health.name,
-  if (snapshot.page case final page?) 'title': page.title,
+const _notebookBlockLimit = 8;
+const _notebookCitationLimit = 4;
+const _notebookResultBytes = 6144;
+
+bool _fitsNotebookResult(Object result) =>
+    utf8.encode(jsonEncode(result)).length <= _notebookResultBytes;
+
+Map<String, Object?> _pageLead(
+  String id,
+  int revision,
+  EvidenceHealth health,
+  String title,
+) => {
+  'page_id': id,
+  'revision': revision,
+  'health': health.name,
+  'title': title,
 };
 
 Map<String, dynamic> _object(Object? v) => Map<String, dynamic>.from(v as Map);
@@ -904,7 +1035,11 @@ String _string(Object? v) {
   return v;
 }
 
-Map<String, dynamic> _input(String name, Object? value) {
+Map<String, dynamic> _input(
+  String name,
+  Object? value, {
+  required bool bounded,
+}) {
   final v = _object(value);
   switch (name) {
     case 'agp_search_passages':
@@ -931,7 +1066,10 @@ Map<String, dynamic> _input(String name, Object? value) {
     case 'agp_find_sources':
     case 'agp_find_pages':
       _keys(v, ['query', 'limit']);
-      _string(v['query']);
+      final query = _string(v['query']);
+      if (bounded && name == 'agp_find_pages' && query.length > 256) {
+        throw const FormatException('Invalid notebook query');
+      }
       if (v.containsKey('limit') &&
           (v['limit'] is! int ||
               (v['limit'] as int) < 1 ||
@@ -940,7 +1078,12 @@ Map<String, dynamic> _input(String name, Object? value) {
       }
     case 'agp_read_source':
     case 'agp_read_page':
-      _keys(v, ['id', 'revision']);
+      _keys(v, [
+        'id',
+        'revision',
+        if (bounded && name == 'agp_read_page') 'block_id',
+      ]);
+      if (v.containsKey('block_id')) _string(v['block_id']);
       _string(v['id']);
       if (v.containsKey('revision') &&
           (v['revision'] is! int || (v['revision'] as int) < 1)) {
@@ -978,7 +1121,7 @@ PageDraft _page(Map<String, dynamic> v) {
   return PageDraft.fromJson(v);
 }
 
-Map<String, Object?> _schema(String name) => {
+Map<String, Object?> _schema(String name, {bool bounded = false}) => {
   'type': 'object',
   'additionalProperties': false,
   'properties': switch (name) {
@@ -995,7 +1138,11 @@ Map<String, Object?> _schema(String name) => {
       },
     },
     'agp_retrieve_sources' || 'agp_find_sources' || 'agp_find_pages' => {
-      'query': {'type': 'string', 'minLength': 1},
+      'query': {
+        'type': 'string',
+        'minLength': 1,
+        if (bounded && name == 'agp_find_pages') 'maxLength': 256,
+      },
       'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
     },
     'agp_propose_pages' => {
@@ -1004,6 +1151,7 @@ Map<String, Object?> _schema(String name) => {
     _ => {
       'id': {'type': 'string', 'minLength': 1},
       'revision': {'type': 'integer', 'minimum': 1},
+      if (bounded && name == 'agp_read_page') 'block_id': _textSchema,
     },
   },
   'required': switch (name) {

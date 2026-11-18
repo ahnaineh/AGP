@@ -78,12 +78,7 @@ extension PassageSearch on MemoryStore {
             (meetingId.trim().isEmpty || meetingId.length > 256))) {
       _fail('invalid_request', 'Invalid passage search query, scope or limit');
     }
-    final words = _passageWord
-        .allMatches(query)
-        .map((m) => m[0]!.toLowerCase())
-        .toSet();
-    final meaningful = words.difference(_commonWords);
-    final terms = (meaningful.isEmpty ? words : meaningful).take(12).toList();
+    final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
     final matches = <({SourcePassage passage, int score})>[];
@@ -162,6 +157,38 @@ extension PassageSearch on MemoryStore {
       math.min(start + _passageWidth, text.length),
     );
     return _makePassage(rows.single, text, start, end, sourceLimited: limited);
+  }
+
+  /// Reopens exactly the referenced scalar-aligned span of a current
+  /// original. A reference without offsets is never an exact passage.
+  Future<SourcePassage?> readCitedPassage(SourceRef ref) async {
+    final start = ref.startUtf16;
+    final end = ref.endUtf16;
+    if (ref.historical ||
+        start == null ||
+        end == null ||
+        end - start > _passageWidth + _expansionWidth) {
+      return null;
+    }
+    // Cap UTF-8 bytes even for a citation far into a very long source.
+    final rows =
+        await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
+          math.min(
+            _maxPassageSourceBytes,
+            math.min(end, _maxPassageSourceBytes) * 3,
+          ),
+          ref.sourceId,
+          ref.revision,
+        ]);
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final (text, limited) = _passageContent(row);
+    if (end > text.length ||
+        !_scalarBoundary(text, start) ||
+        !_scalarBoundary(text, end)) {
+      return null;
+    }
+    return _makePassage(row, text, start, end, sourceLimited: limited);
   }
 
   /// Expands a host-produced anchor on the same current revision and generation.
@@ -300,6 +327,15 @@ const _commonWords = {
   'would',
   'you',
 };
+
+List<String> _passageTerms(String query) {
+  final words = _passageWord
+      .allMatches(query)
+      .map((match) => match[0]!.toLowerCase())
+      .toSet();
+  final meaningful = words.difference(_commonWords);
+  return (meaningful.isEmpty ? words : meaningful).take(12).toList();
+}
 
 Iterable<({SourcePassage passage, int score})> _rankPassages(
   QueryRow row,

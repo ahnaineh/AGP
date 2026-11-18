@@ -13,6 +13,7 @@ import 'synthesis_windows.dart';
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
 part 'passage_search.dart';
+part 'notebook_search.dart';
 part 'synthesis_storage.dart';
 
 /// Transactional application service shared by desktop hosts and replay tools.

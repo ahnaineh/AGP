@@ -234,7 +234,7 @@ void main() {
         expect(saved['text'], contains('Jon'));
         expect(saved['modelCalls'], 5);
         expect(saved['toolCalls'], 3);
-        expect(saved['internalOperations'], 18);
+        expect(saved['internalOperations'], 16);
         final ref = SourceRef.fromJson(
           (saved['evidence'] as List<dynamic>).single as Map<String, dynamic>,
         );

@@ -110,6 +110,56 @@ void main() {
   );
 
   test(
+    'cited spans require exact UTF-16 bounds and an eligible revision',
+    () async {
+      final text = '\ufeffOriginal\u0000${'あ' * 1000}📻 approved\n';
+      await store.ingest(source('cited', text));
+      final start = text.indexOf('📻');
+      SourceRef ref(int from, int to) => SourceRef(
+        sourceId: 'cited',
+        revision: 1,
+        startUtf16: from,
+        endUtf16: to,
+      );
+      final citation = ref(start, text.length - 1);
+      final passage = await store.readCitedPassage(citation);
+      expect(
+        (passage!.start, passage.end, passage.text),
+        (start, text.length - 1, '📻 approved'),
+      );
+      expect(await store.readCitedPassage(ref(start + 1, text.length)), isNull);
+      expect(await store.readCitedPassage(ref(start, text.length + 1)), isNull);
+      expect(
+        await store.readCitedPassage(SourceRef(sourceId: 'cited', revision: 1)),
+        isNull,
+      );
+      await store.excludeSource('cited', operationId: 'no-processing');
+      expect(await store.readCitedPassage(citation), isNull);
+    },
+  );
+
+  test(
+    'cited spans outside the byte or width cap yield no partial text',
+    () async {
+      final text = '${'界' * 90000} marker';
+      await store.ingest(source('cited', text));
+      for (final (start, end) in [(0, 2121), (90000, text.length)]) {
+        expect(
+          await store.readCitedPassage(
+            SourceRef(
+              sourceId: 'cited',
+              revision: 1,
+              startUtf16: start,
+              endUtf16: end,
+            ),
+          ),
+          isNull,
+        );
+      }
+    },
+  );
+
+  test(
     'exact hardware identifiers do not fuzzy-match neighboring identifiers',
     () async {
       await store.ingest(
