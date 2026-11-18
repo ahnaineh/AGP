@@ -380,8 +380,9 @@ class DesktopController extends ChangeNotifier {
   Future<void> _changeEmbeddings(
     Future<void> Function(CancellationToken) operation,
   ) async {
-    if (_closing || busy)
+    if (_closing || busy) {
       throw StateError('Wait for current AGP work to finish.');
+    }
     busy = true;
     _active = Completer<void>();
     _cancellation = CancellationController();

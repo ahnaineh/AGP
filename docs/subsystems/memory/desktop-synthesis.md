@@ -40,3 +40,13 @@ PY
   AGP_HARBORPULSE_TRANSCRIPT="$transcript" dart test test/src/synthesis_windows_test.dart)
 rm "$packet"
 ```
+
+### Live HarborPulse check (3477bb5)
+
+A single 116,369-byte import survived reopen. With GPT-4.1 mini, five of eight
+windows checkpointed; the sixth returned a 273-byte note against the 220-byte
+limit. The job deferred without publishing an account. The subsequent desktop
+investigation missed the January 15, 2027 Mill Creek event. A follow-up after
+reopen recovered the tentative December 18 target but failed to explain the
+supersession. Both answers cited the transcript revision. The 18 requests had
+zero retries. This is a failed chronology acceptance case.

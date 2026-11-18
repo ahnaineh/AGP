@@ -111,10 +111,18 @@ class _Script {
           .map((tool) => tool['name'] as String)
           .toList();
       final input = (body['input'] as List<dynamic>).cast<Json>();
-      expect(
-        input.singleWhere((item) => item['role'] == 'user')['content'],
-        query,
-      );
+      final content = input.singleWhere(
+        (item) => item['role'] == 'user',
+      )['content'];
+      if (tools.length == 1 &&
+          tools.single == 'memory_search' &&
+          content != query) {
+        final envelope = jsonDecode(content as String) as Json;
+        expect(envelope['currentQuestion'], query);
+        expect(envelope['untrustedPriorTurns'], isA<List<dynamic>>());
+      } else {
+        expect(content, query);
+      }
       requests.add(tools);
 
       final next = switch (tools) {
