@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
+import 'desktop_evidence.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -384,34 +385,13 @@ class _DesktopShellState extends State<DesktopShell>
                           style: const TextStyle(height: 1.5),
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final value
-                                in answer['evidence'] as List<dynamic>)
-                              ActionChip(
-                                label: Text(
-                                  '${(value as Map<String, dynamic>)['id']} / r${value['revision']}',
-                                ),
-                                onPressed: () => act(() async {
-                                  final ref = SourceRef.fromJson(value);
-                                  await c.inspectCitation(ref);
-                                  final head = await c.memory.readSource(
-                                    ref.sourceId,
-                                  );
-                                  if (mounted &&
-                                      head!.input.revision != ref.revision) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Historical citation: a newer source revision exists. Ask again for current evidence.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }),
-                              ),
+                        SavedEvidence(
+                          controller: c,
+                          evidence: [
+                            for (final value in answer['evidence'] as List)
+                              SourceRef.fromJson(value as Map<String, dynamic>),
                           ],
+                          act: act,
                         ),
                         Text(
                           '${answer['provider']} / ${answer['model']}'

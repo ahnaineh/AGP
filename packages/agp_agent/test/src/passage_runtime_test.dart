@@ -335,6 +335,8 @@ void main() {
   test(
     'read-only model investigates a long original using exact bounded evidence',
     () async {
+      late Map<String, Object> citation;
+      late String deliveredText;
       final result = await search((request) {
         expect(request.tools!.map((tool) => tool.name), _boundedTools);
         final responses = request.messages
@@ -349,6 +351,8 @@ void main() {
             final output =
                 responses.single.content.single.toolResponse!.output as Map;
             final hit = (output['hits'] as List).single as Map;
+            citation = Map<String, Object>.from(hit['source'] as Map);
+            deliveredText = hit['text'] as String;
             expect(hit['fuzzy_match'], isTrue);
             expect(hit['text'], contains('The launch is Friday.'));
             expect(hit['text'], isNot(contains('Undispatched')));
@@ -360,15 +364,38 @@ void main() {
             final expansion =
                 responses.last.content.single.toolResponse!.output as Map;
             expect(expansion['text'], isNot(contains('Undispatched')));
-            return fixture.answer();
+            return fixture.answer(refs: [citation, citation]);
         }
       });
       expect(result.failure, isNull);
       final ref = result.answer!.evidence.single;
+      expect(ref.toJson(), citation);
+      expect(result.answer!.excerpts.single.toJson(), {
+        'source': citation,
+        'text': deliveredText,
+      });
+      final original = (await store.readSource(ref.sourceId))!.input.content;
+      expect(deliveredText, original.substring(ref.startUtf16!, ref.endUtf16!));
       expect(run.hasPassageEvidence(ref), isTrue);
       expect(run.hasReadSource(ref), isFalse);
     },
   );
+
+  test('an overlapping span that was never delivered is rejected', () async {
+    final result = await search((request) {
+      final response = request.messages.where((m) => m.role == Role.tool);
+      if (response.isEmpty) {
+        return fixture.toolCall('agp_search_passages', {'query': 'launch'}, 0);
+      }
+      final output = response.single.content.single.toolResponse!.output as Map;
+      final hit = (output['hits'] as List).single as Map;
+      final citation = Map<String, Object>.from(hit['source'] as Map);
+      citation['start_utf16'] = (citation['start_utf16'] as int) + 1;
+      return fixture.answer(refs: [citation]);
+    });
+    expect(result.failure, 'unread_evidence');
+    expect(result.answer, isNull);
+  });
 
   test(
     'a guessed handle from a same-turn search does not authorize expansion',

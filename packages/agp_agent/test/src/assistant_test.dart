@@ -114,6 +114,39 @@ void main() {
       expect(jsonEncode(result.toMetadata()), isNot(contains('Friday')));
     },
   );
+  test('parent may only cite spans delivered in the child answer', () async {
+    final model = ai.defineModel(
+      name: 'bounded-child',
+      fn: (req, _) async => turn(req) == 0
+          ? f.toolCall('agp_search_passages', {'query': 'launch'}, 0)
+          : f.answer(),
+    );
+    memory = MemoryAgent(
+      ai: ai,
+      model: model,
+      capabilities: ModelCapabilities(
+        modelName: model.name,
+        locality: ModelLocality.synthetic,
+        toolCalling: true,
+        maxContextCharacters: 32000,
+      ),
+      boundedPassages: true,
+    );
+    final agent = mainAgent((req) {
+      if (turn(req) == 0) return call(0);
+      final result =
+          req.messages.last.content.single.toolResponse!.output as Map;
+      final excerpt = (result['excerpts'] as List).single as Map;
+      expect(excerpt['text'], f.syntheticSource().content);
+      final ref = Map<String, Object>.from(excerpt['source'] as Map);
+      ref['end_utf16'] = (ref['end_utf16'] as int) - 1;
+      return f.answer(refs: [ref]);
+    });
+    final result = await run(agent);
+    expect(result.failure, 'unread_evidence');
+    expect(result.answer, isNull);
+  });
+
   test(
     'conversation without evidence succeeds, invented evidence cannot leak between invocations',
     () async {
