@@ -73,8 +73,10 @@ class SavedTurn {
       'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
       'deadline' || 'provider_timeout' =>
         'The request timed out. Provider charges may still apply.',
-      'encoding_budget' => 'The investigation reached its local semantic search limit.',
-      'encoding_input_budget' => 'The semantic search query was too long. Try a shorter question.',
+      'encoding_budget' =>
+        'The investigation reached its local semantic search limit.',
+      'encoding_input_budget' =>
+        'The semantic search query was too long. Try a shorter question.',
       'model_budget' || 'tool_budget' || 'provider_request_budget' =>
         'The investigation reached its work limit. Ask a narrower question.',
       'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
@@ -378,7 +380,8 @@ class DesktopController extends ChangeNotifier {
   Future<void> _changeEmbeddings(
     Future<void> Function(CancellationToken) operation,
   ) async {
-    if (_closing || busy) throw StateError('Wait for current AGP work to finish.');
+    if (_closing || busy)
+      throw StateError('Wait for current AGP work to finish.');
     busy = true;
     _active = Completer<void>();
     _cancellation = CancellationController();
