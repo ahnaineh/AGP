@@ -1,0 +1,50 @@
+{
+  "schema": "harborpulse-line-evidence-v1",
+  "transcript_sha256": "3809a55dcba986238fd335edd2bc094f5dd9182d59bca8ee8b539f8bf2f40efc",
+  "key_sha256": "df5483745fae0d285f1f0bd85c9b48b268955d8ef5070cd870575f5c2602c564",
+  "questions": {
+    "Q009": {
+      "filing owner, date, time and receipt": [[[264, 264]]]
+    },
+    "Q010": {
+      "filing-only scope of the receipt": [[[264, 264]], [[267, 267]]]
+    },
+    "Q022": {
+      "initial deferral and conditions": [[[102, 105]]]
+    },
+    "Q023": {
+      "later approval and spending cap": [[[279, 280]]]
+    },
+    "Q047": {
+      "missed notice and actual sender and date": [[[466, 467]]]
+    },
+    "Q053": {
+      "simulator offset instead of actual water rise": [[[402, 402]]]
+    },
+    "Q065": {
+      "January 20 status of HP-104 as accepted spare": [[[952, 952]]],
+      "January 20 site disposition": [[[939, 939]]]
+    },
+    "Q072": {
+      "clamp rejection and East Pier deferral": [[[915, 916]], [[735, 735]]],
+      "no East Pier installation before the event": [[[915, 918]], [[939, 942]]]
+    },
+    "Q083": {
+      "mesh and revised vent latch details": [[[787, 787]]],
+      "approved trial, site and installation deadline": [[[791, 791]]]
+    },
+    "Q094": {
+      "demonstration occurred, times and actual attendance": [[[924, 924]]]
+    },
+    "Q101": {
+      "January 26 authorization and town prerequisite": [[[964, 964]]],
+      "Mira's proposed January 25 draft": [[[965, 965]]]
+    },
+    "Q110": {
+      "November 12 missed filing and Elena's November 14 filing": [[[200, 201], [264, 264]], [[264, 266]]],
+      "November 16 missed call and Omar's November 17 completion": [[[274, 275]]],
+      "November 26 missed notice and Omar's November 27 completion": [[[466, 467]]],
+      "January 5 missed follow-up and Elena's January 6 completion": [[[860, 861]]]
+    }
+  }
+}

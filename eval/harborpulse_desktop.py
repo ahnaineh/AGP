@@ -116,6 +116,10 @@ def cases_for(queries, sources):
             Case(f"{question.question_id}:original", question.text, question.question_id),
             Case(f"{question.question_id}:typo", typo_query, question.question_id, mutation),
         ))
+    return [*cases, *identifier_cases(corpus)]
+
+
+def identifier_cases(corpus):
     ids = {match[0]: match.groups() for match in IDENTIFIER.finditer(corpus)}
     absent_ids = set()
     for identifier, (prefix, number, suffix) in sorted(ids.items()):
@@ -131,11 +135,8 @@ def cases_for(queries, sources):
                 break
         else:
             raise InvalidFixture(f"no absent identifier control for {identifier}")
-        cases.extend((
-            Case(f"id:{identifier}:exact", identifier, expected_literal=True),
-            Case(f"id:{identifier}:absent", control, expected_literal=False),
-        ))
-    return cases
+        yield Case(f"id:{identifier}:exact", identifier, expected_literal=True)
+        yield Case(f"id:{identifier}:absent", control, expected_literal=False)
 
 
 def make_packet(transcript, key):
