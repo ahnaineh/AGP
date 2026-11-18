@@ -119,12 +119,35 @@ def messages(value):
 def request_passages(original, outputs):
     packets = []
     for item in messages(outputs):
-        if {"start_utf16", "end_utf16", "text"} <= item.keys():
-            ref = item.get("source", item.get("reference", item))
-            if (ref.get("id"), ref.get("revision")) != (ARCHIVE, 1):
-                raise ValueError("Unexpected original in HarborPulse request")
-            packets.append(original.packet(item["start_utf16"], item["end_utf16"], item["text"]))
+        if "text" not in item:
+            continue
+        ref = item.get("source", item.get("reference", item))
+        # Retrieval results carry offsets beside text. The writer handoff uses
+        # EvidenceExcerpt.toJson(), with offsets inside the source reference.
+        span = item if "start_utf16" in item else ref
+        if not {"start_utf16", "end_utf16"} <= span.keys():
+            continue
+        if (ref.get("id"), ref.get("revision")) != (ARCHIVE, 1):
+            raise ValueError("Unexpected original in HarborPulse request")
+        packets.append(original.packet(span["start_utf16"], span["end_utf16"], item["text"]))
     return packets
+
+
+def check_control_synthesis(original, request, cutoff):
+    payload = next(
+        json.loads(message["content"])
+        for message in request["input"]
+        if message.get("role") == "user"
+    )
+    if any(
+        (source["source_id"], source["revision"]) != (ARCHIVE, 1)
+        for source in payload["sources"]
+    ):
+        raise ValueError("Unexpected source in control synthesis")
+    for span in payload["spans"]:
+        if span["end_utf16"] > cutoff:
+            raise ValueError("Control synthesis span crosses the cutoff")
+        original.packet(span["start_utf16"], span["end_utf16"], span["text"])
 
 
 def live_trace(original, root):
@@ -133,17 +156,31 @@ def live_trace(original, root):
         json.loads(line) for line in (root / "admission.jsonl").read_text().splitlines()
     ]
     phases = defaultdict(lambda: {"tool_calls": [], "usage": [], "wire_bytes": 0})
-    rows = {turn: {"investigator": [], "writer": []} for turn in QUESTIONS}
+    questions = dict(QUESTIONS)
+    control = controller.get("control")
+    if control is not None:
+        if control["cutoff_utf16"] != original.offsets[919]:
+            raise ValueError("Control cutoff differs from the frozen meeting boundary")
+        prefix = original.utf16[: control["cutoff_utf16"] * 2].decode("utf-16-le")
+        if len(prefix.encode()) != control["archive_bytes"]:
+            raise ValueError("Control archive size differs from the exact prefix")
+        for ref in messages(control.get("page")):
+            if ref.get("id") == ARCHIVE and ref.get("end_utf16", 0) > control["cutoff_utf16"]:
+                raise ValueError("Control account cites a span past the cutoff")
+        questions["control-first-question"] = "first"
+    rows = {turn: {"investigator": [], "writer": []} for turn in questions}
     seen_calls = set()
     admitted = {}
     cumulative_units = 0
     previous_requests = set()
+    metered = set()
     for entry in journal:
         event = entry["event"]
         call = entry.get("dispatch")
         if event == "received":
-            if call not in admitted:
-                raise ValueError("Usage without a dispatch admission")
+            if call not in admitted or call in metered:
+                raise ValueError("Usage without a unique dispatch admission")
+            metered.add(call)
             admission = admitted[call]
             if (
                 entry["input_tokens"] > admission["input_token_bound"]
@@ -171,11 +208,23 @@ def live_trace(original, root):
             raise ValueError("Invalid pre-dispatch reserve")
         phases[phase]["wire_bytes"] += entry["utf8_bytes"]
         raw_request = (root / f"wire-{call:02}-input.json").read_bytes()
-        if raw_request in previous_requests:
-            raise ValueError("Duplicate wire request")
-        previous_requests.add(raw_request)
+        if len(raw_request) != entry["utf8_bytes"]:
+            raise ValueError("Saved wire size differs from the admission")
+        snapshot = entry.get("snapshot", "full")
+        if snapshot != ("pre-retrospective" if phase.startswith("control-") else "full"):
+            raise ValueError("Admission snapshot differs from its phase")
+        request_key = (snapshot, raw_request)
+        if request_key in previous_requests:
+            raise ValueError("Duplicate wire request in the same snapshot")
+        previous_requests.add(request_key)
+        if snapshot == "pre-retrospective":
+            for line in original.line_packet("occurrence")["text"].splitlines():
+                if line.encode() in raw_request:
+                    raise ValueError("Retrospective line present in a control request")
         request = json.loads(raw_request)
-        if phase not in QUESTIONS:
+        if phase.startswith("control-synthesis-"):
+            check_control_synthesis(original, request, control["cutoff_utf16"])
+        if phase not in questions:
             continue
         role = (
             "writer"
@@ -187,16 +236,23 @@ def live_trace(original, root):
             for message in request["input"]
             if message.get("type") == "function_call_output"
         ]
+        packets = request_passages(original, outputs)
+        if snapshot == "pre-retrospective" and any(
+            packet["end_utf16"] > control["cutoff_utf16"] for packet in packets
+        ):
+            raise ValueError("Retrospective excerpt present in a control request")
         rows[phase][role].append(
             {
                 "dispatch": call,
-                "packets": request_passages(original, outputs),
+                "packets": packets,
                 "tool_outputs": outputs if role == "writer" else [],
             }
         )
         response = root / f"wire-{call:02}-output.json"
         if response.exists():
             for item in read_json(response)["output"]:
+                if role == "writer" and item["type"] == "message":
+                    rows[phase]["writer_response_dispatch"] = call
                 if item["type"] == "function_call" and item["call_id"] not in seen_calls:
                     seen_calls.add(item["call_id"])
                     phases[phase]["tool_calls"].append(
@@ -208,11 +264,15 @@ def live_trace(original, root):
     ):
         raise ValueError("Controller and admission records disagree")
     for phase, row in rows.items():
-        saved = controller.get(QUESTIONS[phase], {})
+        snapshot = control if phase == "control-first-question" else controller
+        question = questions[phase]
+        saved = snapshot.get(question, {})
+        reopened = snapshot.get("reopened_" + question)
+        row["reopened_saved_matches"] = reopened == saved if reopened is not None else None
         row["saved"] = saved
+        refs = (saved.get("answer") or {}).get("evidence", [])
         row["citation_scopes"] = [
-            "span" if "start_utf16" in ref else "whole_source"
-            for ref in (saved.get("answer") or {}).get("evidence", [])
+            "span" if "start_utf16" in ref else "whole_source" for ref in refs
         ]
         investigator = {
             (packet["start_utf16"], packet["end_utf16"]): packet
@@ -221,7 +281,19 @@ def live_trace(original, root):
         }
         row["investigator_coverage"] = original.coverage(list(investigator.values()))
         writer = row["writer"][-1] if row["writer"] else None
-        row["last_writer_coverage"] = original.coverage(writer["packets"] if writer else [])
+        writer_packets = writer["packets"] if writer else []
+        row["last_writer_coverage"] = original.coverage(writer_packets)
+        resolutions = snapshot.get("reopened_" + question + "_citations")
+        row["reopened_citations"] = resolutions
+        if resolutions is not None:
+            if [item["ref"] for item in resolutions] != refs:
+                raise ValueError("Reopened citations differ from the saved references")
+            excerpts = request_passages(
+                original, [item["excerpt"] for item in resolutions if "excerpt" in item]
+            )
+            if any(packet not in writer_packets for packet in excerpts):
+                raise ValueError("Saved citation excerpt absent from the final writer input")
+            row["resolved_citation_coverage"] = original.coverage(excerpts)
         # Hold upstream evidence fixed. Compare the last live writer handoff with
         # directly passing the investigator's already available verbatim windows.
         direct = []
@@ -237,6 +309,9 @@ def live_trace(original, root):
         }
     return {
         "head": controller["head"],
+        "dispatches": len(admitted),
+        "metered_dispatches": len(metered),
+        "reserved_usd": cumulative_units / 1e7,
         "phases": dict(phases),
         "turns": rows,
         "reopened_first_matches": controller.get("first") == controller.get("reopened_first")
