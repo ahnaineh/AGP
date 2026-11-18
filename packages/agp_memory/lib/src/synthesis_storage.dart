@@ -1,6 +1,6 @@
 part of 'memory_store.dart';
 
-/// Exact current eligible revisions examined by one short meeting pass.
+/// Exact current eligible revisions examined by one meeting pass.
 class MeetingManifest {
   MeetingManifest._(
     this.meetingId,
@@ -47,16 +47,241 @@ class MeetingSynthesisJob {
             : (_decode(row.read<String>('manifest'))['sources'] as List).map(
                 (entry) => SourceRead.fromJson(entry as Map<String, dynamic>),
               ),
-      );
+      ),
+      completedWindows = row.readNullable<int>('completed_windows'),
+      totalWindows = row.readNullable<int>('total_windows');
 
   final String id, sourceId, status;
   final int sourceRevision, attempts;
   final String? reason;
   final CommitReceipt? receipt;
   final List<SourceRead> coverage;
+  final int? completedWindows, totalWindows;
 }
 
 extension SynthesisStorage on MemoryStore {
+  Future<void> _clearSynthesisProgress(String? meetingId) async {
+    if (meetingId == null) return;
+    await _sql(
+      "DELETE FROM synthesis_state WHERE outcome<>'completed' AND job_id IN "
+      '(SELECT job_id FROM synthesis_progress WHERE meeting_id=?)',
+      [meetingId],
+    );
+    await _sql('DELETE FROM synthesis_progress WHERE meeting_id=?', [
+      meetingId,
+    ]);
+  }
+
+  Future<QueryRow?> _progressRow(String jobId) async => (await _rows(
+    'SELECT * FROM synthesis_progress WHERE job_id=?',
+    [jobId],
+  )).singleOrNull;
+
+  Future<T> _withSynthesisFence<T>(
+    JobLease lease,
+    MeetingManifest manifest,
+    Future<T> Function() body,
+  ) => _write(() async {
+    await _checkLease(lease);
+    if (await sequence != manifest.sequence ||
+        await policyVersion != manifest.policyVersion) {
+      _fail('context_conflict', 'Synthesis inputs changed');
+    }
+    return body();
+  });
+
+  Future<SynthesisCheckpoint> prepareSynthesisProgress(
+    JobLease lease,
+    MeetingManifest manifest,
+    SynthesisWindowPlan plan,
+    String executorId,
+  ) => _withSynthesisFence(lease, manifest, () async {
+    final windows = _encode(plan.coverageJson());
+    final key = sha256
+        .convert(
+          utf8.encode(
+            _encode({
+              'plan': SynthesisWindowPlan.version,
+              'executor': executorId,
+              'manifest': manifest.toJson()..remove('sequence'),
+              'windows': plan.coverageJson(),
+            }),
+          ),
+        )
+        .toString();
+    await _sql(
+      'INSERT OR IGNORE INTO synthesis_progress '
+      "(job_id,meeting_id,plan_key,windows,results) VALUES (?,?,?,?,'[]')",
+      [lease.id, manifest.meetingId, key, windows],
+    );
+    final row = await _progressRow(lease.id);
+    if (row == null || row.read<String>('plan_key') != key) {
+      _fail('executor_mismatch', 'Resume with the original synthesis executor');
+    }
+    return _decodeProgress(row);
+  });
+
+  SynthesisCheckpoint _decodeProgress(QueryRow row) => SynthesisCheckpoint(
+    [
+      for (final window in jsonDecode(row.read<String>('results')) as List)
+        [
+          for (final note in window as List)
+            SynthesisTimelineNote.fromJson(note as Map<String, dynamic>),
+        ],
+    ],
+    switch (row.readNullable<String>('proposal')) {
+      final String value => PageDraft.fromJson(_decode(value)),
+      null => null,
+    },
+  );
+
+  Future<void> admitSynthesisStage(
+    JobLease lease,
+    MeetingManifest manifest, {
+    required int maxAttempts,
+  }) => _withSynthesisFence(lease, manifest, () async {
+    final row = await _progressRow(lease.id);
+    if (row == null || row.readNullable<String>('proposal') != null) {
+      _fail('context_conflict', 'Synthesis stage is unavailable');
+    }
+    if (row.read<int>('stage_attempts') >= maxAttempts) {
+      _fail('attempts_exhausted', 'Synthesis stage reached its attempt limit');
+    }
+    // Admission is charged before dispatch. A process crash may leave a
+    // request's outcome unknown and that attempt remains charged.
+    await _sql(
+      'UPDATE synthesis_progress SET stage_attempts=stage_attempts+1 WHERE job_id=?',
+      [lease.id],
+    );
+  });
+
+  Future<void> saveSynthesisStage(
+    JobLease lease,
+    MeetingManifest manifest,
+    SynthesisWindowPlan plan, {
+    List<SynthesisTimelineNote>? notes,
+    PageDraft? proposal,
+    required void Function() checkCancellation,
+  }) => _withSynthesisFence(lease, manifest, () async {
+    final row = await _progressRow(lease.id);
+    if (row == null ||
+        row.read<int>('stage_attempts') == 0 ||
+        row.readNullable<String>('proposal') != null) {
+      _fail('context_conflict', 'No admitted synthesis stage to save');
+    }
+    final progress = _decodeProgress(row);
+    final index = progress.results.length;
+    if (index < plan.windows.length && notes != null && proposal == null) {
+      final available = plan.windows[index].spans.map((s) => s.number).toSet();
+      if (notes.isEmpty ||
+          notes.length > SynthesisTimelineNote.maxNotes ||
+          notes.map((n) => n.spanNumber).toSet().length != notes.length ||
+          notes.any(
+            (n) =>
+                !available.contains(n.spanNumber) ||
+                n.summary.trim().isEmpty ||
+                utf8.encode(n.summary).length >
+                    SynthesisTimelineNote.maxSummaryBytes,
+          )) {
+        _fail('invalid_proposal', 'Invalid timeline notes for this window');
+      }
+      await _sql(
+        'UPDATE synthesis_progress SET results=?,stage_attempts=0 WHERE job_id=?',
+        [
+          _encode([
+            for (final result in [...progress.results, notes])
+              [for (final note in result) note.toJson()],
+          ]),
+          lease.id,
+        ],
+      );
+    } else if (index == plan.windows.length &&
+        notes == null &&
+        proposal != null) {
+      _validateWindowCitations(plan, progress, proposal);
+      await _sql(
+        'UPDATE synthesis_progress SET proposal=?,stage_attempts=0 WHERE job_id=?',
+        [_encode(proposal.toJson()), lease.id],
+      );
+    } else {
+      _fail('context_conflict', 'Synthesis stage is out of order');
+    }
+    checkCancellation();
+  });
+
+  void _validateWindowCitations(
+    SynthesisWindowPlan plan,
+    SynthesisCheckpoint progress,
+    PageDraft proposal,
+  ) {
+    final allowed = plan
+        .reopen(progress.results)
+        .map((e) => _encode(e.span.reference.toJson()))
+        .toSet();
+    if (proposal.blocks.isEmpty ||
+        proposal.blocks.any(
+          (block) =>
+              block.inference ||
+              block.evidence.isEmpty ||
+              block.evidence.any(
+                (ref) => !allowed.contains(_encode(ref.toJson())),
+              ),
+        )) {
+      _fail(
+        'invalid_proposal',
+        'Account citations must match reopened exact spans',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _synthesisCoverage(
+    ChangeSet change,
+    MeetingManifest manifest,
+  ) async {
+    final row = await _progressRow(change.lease!.id);
+    if (row == null) return manifest.toJson();
+    final plan = SynthesisWindowPlan(manifest);
+    final progress = _decodeProgress(row);
+    final proposal = progress.proposal;
+    final finalPage =
+        change.pages.singleOrNull ??
+        (await readPage('meeting-account:${manifest.meetingId}'))?.page;
+    if (proposal == null ||
+        finalPage == null ||
+        progress.results.length != plan.windows.length ||
+        row.read<String>('windows') != _encode(plan.coverageJson()) ||
+        _encode(finalPage.toJson()..remove('reason')) !=
+            _encode(proposal.toJson()..remove('reason'))) {
+      _fail(
+        'invalid_proposal',
+        'Publication requires the complete reconciled checkpoint',
+      );
+    }
+    _validateWindowCitations(plan, progress, finalPage);
+    return {
+      ...manifest.toJson(),
+      'window_plan': SynthesisWindowPlan.version,
+      'windows': plan.coverageJson(),
+    };
+  }
+
+  Future<void> pauseSynthesisProgress(
+    JobLease lease,
+    MeetingManifest manifest,
+  ) => _withSynthesisFence(lease, manifest, () async {
+    await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
+      lease.id,
+      'in_progress',
+      null,
+      null,
+      null,
+    ]);
+    await _sql(
+      "UPDATE outbox_jobs SET status='pending',lease_until=NULL WHERE id=?",
+      [lease.id],
+    );
+  });
+
   Future<MeetingManifest> meetingManifest(
     JobLease lease, {
     int maxSources = 100,
@@ -89,10 +314,7 @@ extension SynthesisStorage on MemoryStore {
     );
     if (rows.length > maxSources ||
         rows.fold<int>(0, (n, r) => n + r.read<int>('bytes')) > maxBytes) {
-      _fail(
-        'oversized_scope',
-        'Meeting requires partition/reconciliation support',
-      );
+      _fail('oversized_scope', 'Meeting exceeds the synthesis input limit');
     }
     final sources = <SourceSnapshot>[];
     for (final row in rows) {
@@ -200,15 +422,17 @@ extension SynthesisStorage on MemoryStore {
     bool blocked = false,
     int maxAttempts = 3,
     Duration delay = const Duration(seconds: 30),
+    bool windowed = false,
   }) => _write(() async {
     if (maxAttempts < 1 || delay.isNegative) {
       _fail('invalid_request', 'Invalid attempt or delay bound');
     }
     await _checkLease(lease);
-    final attempts = (await _rows(
-      'SELECT attempts FROM outbox_jobs WHERE id=?',
-      [lease.id],
-    )).single.read<int>('attempts');
+    final attempts = windowed
+        ? (await _progressRow(lease.id))?.read<int>('stage_attempts') ?? 0
+        : (await _rows('SELECT attempts FROM outbox_jobs WHERE id=?', [
+            lease.id,
+          ])).single.read<int>('attempts');
     await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
       lease.id,
       blocked || attempts >= maxAttempts ? 'blocked' : 'deferred',
@@ -227,9 +451,13 @@ extension SynthesisStorage on MemoryStore {
   ) async => List.unmodifiable(
     (await _rows(
       'SELECT j.id,j.target_id,j.target_revision,j.attempts,j.status,'
-      's.outcome,s.reason,s.manifest,s.receipt FROM outbox_jobs j '
+      's.outcome,s.reason,s.manifest,s.receipt,'
+      'json_array_length(p.results) AS completed_windows,'
+      r"json_array_length(coalesce(p.windows,json_extract(s.manifest,'$.windows'))) AS total_windows "
+      'FROM outbox_jobs j '
       'JOIN source_heads h ON h.id=j.target_id '
       'LEFT JOIN synthesis_state s ON s.job_id=j.id '
+      'LEFT JOIN synthesis_progress p ON p.job_id=j.id '
       "WHERE j.kind='synthesize_source' AND h.meeting_id=? "
       'ORDER BY j.commit_sequence DESC,j.id DESC LIMIT 20',
       [meetingId],

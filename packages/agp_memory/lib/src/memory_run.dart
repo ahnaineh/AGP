@@ -307,6 +307,7 @@ class MemoryRun {
   Future<CommitReceipt> commit({
     required String operationId,
     required List<PageDraft> pages,
+    void Function()? checkPublication,
   }) => _call('commit', () async {
     if (readOnly) _fail('policy_denied');
     if (_leaseCompleted) _fail('run_closed');
@@ -339,7 +340,12 @@ class MemoryRun {
         ],
       ),
       synthesisManifest: _manifest,
-      beforePublish: _manifest == null ? null : _check,
+      beforePublish: _manifest == null
+          ? null
+          : () {
+              _check();
+              checkPublication?.call();
+            },
     );
     _leaseCompleted = _lease != null;
     _sequence = receipt.sequence;

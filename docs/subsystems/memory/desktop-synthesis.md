@@ -8,11 +8,35 @@ The model receives current evidence in recorded order. It proposes short account
 
 The dialog shows the current account, exact citations and the 20 most recent source-trigger jobs, including blocked outcomes and coverage on completed receipts. If a proposed account is identical, the worker records coverage and a no-change receipt without a new account revision. An unchanged result requires an identical validated proposal. There is no semantic equivalence check. The local request journal records provider/model, reported usage when available and reservation metadata. It omits transcript content, generated prose and credentials. The journal filename records the prompt version. The durable job receipt is the authority for publication.
 
-An oversized meeting is blocked with an explicit reason. The original remains complete and available through transcript browsing and passage investigations. Blocked jobs are visible after restart and a new source revision can enqueue a fresh job. The desktop workflow has no automatic retry or partial-account publication. Offline tests exercise the actual adapter, worker, store and desktop entry point using scripted responses. They establish protocol and persistence behavior. Real model synthesis quality remains ungraded.
+An oversized meeting is blocked with an explicit reason. The original remains complete and available through transcript browsing and passage investigations. Blocked jobs are visible after restart. **Run next window step** can resume a job blocked by the full-meeting size limit.
 
 ## Long meeting windows
 
-1. Define an immutable, exact-revision window manifest with stable source offsets, chronological coverage and overlap at discussion boundaries. Require complete planned coverage and retain links back to the original text. Keep the small-meeting path unchanged.
-2. Save validated, idempotent window results as intermediate job state. Resume only against the same source heads and policy. Keep authorization, request and token budgets explicit across window calls and restarts.
-3. Reconcile windows across the full meeting timeline. Reopen cited spans around corrections, supersession, dependencies and apparent final decisions. Publish one reconciled account only after rechecking the whole manifest in the lease-bound commit.
-4. Evaluate on held-out long meetings with later reversals, unresolved conditions, corrections, missing windows and interrupted runs. Add a supported way to retry historical oversized jobs after the window path is available.
+**Run next window step** authorizes one stage for the selected meeting. A stage sends either one window of original text or a reconciliation packet containing timeline notes and the exact original spans they cite. Each click can make one provider request with the same 60-second and 2,048-output-token limits as the short path. Progress shows how many windows have been reviewed. After the final window, click once more to reconcile and publish.
+
+The planner covers all eligible originals in recorded order, with one boundary span shared by adjacent windows. Spans use half-open UTF-16 offsets into exact source revisions. A plan has up to 12 windows and starts from at most 512 source heads and 256,000 serialized source bytes. The planner first tries smaller windows, then repacks within a larger window budget if needed. The window and provider packet budgets can produce a lower effective limit. Each window records one or two short notes. Reconciliation receives the spans those notes selected. The result links every account block to one or more of those exact original spans.
+
+The archive checkpoints validated notes and the reconciled proposal locally. Resume uses the same provider, model, prompt version, source heads and processing policy. Failed or interrupted admissions count toward three attempts per stage, including attempts whose provider outcome is unknown. A saved proposal can resume publication without another request. Corrections, exclusions, deletions and policy changes discard affected checkpoints. The lease-bound commit checks full current coverage before publishing the account and its receipt together.
+
+The offline HarborPulse replay exercised all 15 original meeting texts and the complete attachment as a single imported original with a scripted executor. It interrupted a window after the first checkpoint, reopened the archive and verified that only the unfinished stage reran. It also checked coverage against the original text and that the account appeared only after reconciliation. The desktop integration test exercises the same adapter and action with a local mock transport. These tests cover scheduling, citation identity and publication. The completeness and accuracy of real-model accounts remain ungraded.
+
+To repeat the scripted replay, set `transcript` to the HarborPulse revision 2 transcript attachment and run from the repository root.
+
+```sh
+transcript=$(realpath "$transcript")
+packet=$(mktemp)
+PYTHONPATH=eval python3 - "$transcript" "$packet" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+from harborpulse_desktop import parse_transcript, source_originals
+
+text = Path(sys.argv[1]).read_text()
+originals = source_originals(text, parse_transcript(text))
+Path(sys.argv[2]).write_text(json.dumps([source.wire() for source in originals.values()]))
+PY
+(cd packages/agp_memory && AGP_HARBORPULSE_SOURCES="$packet" \
+  AGP_HARBORPULSE_TRANSCRIPT="$transcript" dart test test/src/synthesis_windows_test.dart)
+rm "$packet"
+```

@@ -42,7 +42,7 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
     );
   }
 
-  Future<void> _synthesize() async {
+  Future<void> _synthesize({bool windowed = false}) async {
     setState(() {
       running = true;
       outcome = null;
@@ -51,6 +51,7 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
     try {
       final attempt = await widget.controller.synthesizeMeeting(
         widget.meeting.id,
+        windowed: windowed,
       );
       result = switch (attempt.status) {
         'committed' =>
@@ -58,6 +59,7 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
               ? 'Account unchanged. The review was recorded.'
               : 'Meeting account saved.',
         'idle' => 'This meeting has no available synthesis job.',
+        'in_progress' => 'Window saved. Use Run next window step to continue.',
         'cancelled' => 'Synthesis cancelled.',
         _ => '${attempt.status}: ${_reason(attempt.reason)}',
       };
@@ -105,7 +107,9 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
                       ? 'Connect a provider to synthesize this meeting.'
                       : 'Synthesize once may send this meeting’s eligible sources '
                             'and existing account to ${config.provider.name} / ${config.modelId}. '
-                            'It can incur charges and makes at most one request.',
+                            'Run next window step sends a window or selected original spans '
+                            'and notes for reconciliation. Each action can incur charges and '
+                            'makes at most one request.',
                 ),
                 if (running) const LinearProgressIndicator(),
                 if (outcome case final message?) ...[
@@ -146,7 +150,13 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
           FilledButton(
             onPressed: running || openingCitation || config == null
                 ? null
-                : _synthesize,
+                : () => _synthesize(windowed: true),
+            child: const Text('Run next window step'),
+          ),
+          FilledButton(
+            onPressed: running || openingCitation || config == null
+                ? null
+                : () => _synthesize(),
             child: const Text('Synthesize once'),
           ),
         ],
@@ -176,7 +186,10 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
             children: [
               for (final ref in block.evidence)
                 ActionChip(
-                  label: Text('${ref.sourceId} / r${ref.revision}'),
+                  label: Text(
+                    '${ref.sourceId} / r${ref.revision}'
+                    '${ref.startUtf16 == null ? '' : ' · offsets ${ref.startUtf16}–${ref.endUtf16}'}',
+                  ),
                   onPressed: running || openingCitation
                       ? null
                       : () => _open(ref),
@@ -204,6 +217,10 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
             expandedAlignment: Alignment.centerLeft,
             children: [
               SelectableText('Job ${job.id} · ${job.attempts} claim(s)'),
+              if (job.totalWindows case final total?)
+                Text(
+                  '${job.completedWindows ?? total} of $total windows reviewed',
+                ),
               if (job.receipt case final receipt?) ...[
                 SelectableText(
                   'Receipt ${receipt.operationId} · sequence ${receipt.sequence}',
@@ -225,6 +242,8 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
           : 'Completed · account revision ${job.receipt!.changedRevisions.values.single}',
     'blocked' => 'Blocked · ${_reason(job.reason)}',
     'deferred' => 'Deferred · ${_reason(job.reason)}',
+    'in_progress' =>
+      '${job.completedWindows} of ${job.totalWindows} windows reviewed',
     'cancelled' => 'Superseded or cancelled',
     'leased' => 'Claimed',
     'pending' => 'Pending',
@@ -233,7 +252,13 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
 }
 
 String _reason(String? code) => switch (code) {
-  'oversized_scope' => 'This meeting exceeds the full-meeting limit. Long-meeting synthesis is unavailable.',
+  'oversized_scope' =>
+    'This meeting exceeds the full-meeting limit. Use Run next window step.',
+  'long_scope_limit' => 'This meeting exceeds the windowed synthesis limit.',
+  'executor_mismatch' =>
+    'Reconnect the provider and model that started this window plan.',
+  'context_conflict' ||
+  'policy_denied' => 'The archive changed during synthesis.',
   'unfinished_scope' => 'This meeting contains unfinished evidence.',
   'unavailable_account' => 'The existing account requires repair.',
   'invalid_proposal' =>

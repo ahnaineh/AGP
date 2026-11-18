@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'desktop_controller.dart';
+import 'desktop_embedding_dialog.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -113,6 +114,11 @@ class _DesktopShellState extends State<DesktopShell>
       appBar: AppBar(
         title: const Text('AGP / Meeting notebook'),
         actions: [
+          IconButton(
+            onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
+            tooltip: 'Local embeddings',
+            icon: const Icon(Icons.manage_search),
+          ),
           TextButton.icon(
             onPressed: c.busy ? null : () => providerDialog(context, c),
             icon: const Icon(Icons.tune),
@@ -128,7 +134,7 @@ class _DesktopShellState extends State<DesktopShell>
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: SelectableText(
-          'Local workspace: ${c.directory.path}\nLexical search ready • Embeddings not configured • Capture not connected',
+          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status} • Capture not connected',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ),

@@ -11,6 +11,7 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_embeddings.dart';
 import 'desktop_synthesis.dart';
 import 'memory_preflight.dart';
 import 'transcript_limits.dart';
@@ -72,6 +73,8 @@ class SavedTurn {
       'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
       'deadline' || 'provider_timeout' =>
         'The request timed out. Provider charges may still apply.',
+      'encoding_budget' => 'The investigation reached its local semantic search limit.',
+      'encoding_input_budget' => 'The semantic search query was too long. Try a shorter question.',
       'model_budget' || 'tool_budget' || 'provider_request_budget' =>
         'The investigation reached its work limit. Ask a narrower question.',
       'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
@@ -130,6 +133,7 @@ class DesktopController extends ChangeNotifier {
   DesktopController._(this.directory, this.memory, this.chat, this._lock);
   final Directory directory;
   final MemoryStore memory;
+  late final embeddings = DesktopEmbeddings(directory, memory, newId);
   final ChatStore chat;
   final RandomAccessFile _lock;
   late WriterToken _writer;
@@ -204,6 +208,7 @@ class DesktopController extends ChangeNotifier {
         }
       }
       await controller.refresh();
+      await controller.embeddings.restore();
       return controller;
     } catch (_) {
       await controller.close();
@@ -330,6 +335,7 @@ class DesktopController extends ChangeNotifier {
       ),
     );
     await refresh();
+    await embeddings.refreshCoverage();
     await selectMeeting(meeting);
   }
 
@@ -351,9 +357,47 @@ class DesktopController extends ChangeNotifier {
         'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
   );
 
+  Future<void> enableEmbeddings({Directory? cache}) =>
+      _changeEmbeddings((_) => embeddings.enable(cache: cache));
+
+  Future<void> disableEmbeddings() =>
+      _changeEmbeddings((_) => embeddings.disable());
+
+  Future<void> buildEmbeddings() => _changeEmbeddings(
+    (token) => embeddings.build(
+      shouldPause: () => token.isCancelled,
+      onProgress: () {
+        if (!_closing) notifyListeners();
+      },
+    ),
+  );
+
+  Future<void> activateEmbeddings() =>
+      _changeEmbeddings((_) => embeddings.activate());
+
+  Future<void> _changeEmbeddings(
+    Future<void> Function(CancellationToken) operation,
+  ) async {
+    if (_closing || busy) throw StateError('Wait for current AGP work to finish.');
+    busy = true;
+    _active = Completer<void>();
+    _cancellation = CancellationController();
+    notifyListeners();
+    try {
+      await operation(_cancellation!.token);
+    } finally {
+      _cancellation = null;
+      busy = false;
+      _active!.complete();
+      _active = null;
+      if (!_closing) notifyListeners();
+    }
+  }
+
   Future<SynthesisOutcome> synthesizeMeeting(
     String meetingId, {
     http.Client? client,
+    bool windowed = false,
   }) async {
     final config = configuration;
     if (_closing ||
@@ -375,10 +419,11 @@ class DesktopController extends ChangeNotifier {
         credential: config.credential,
         journalPath: p.join(
           directory.path,
-          'synthesis-${MeetingSynthesisExecutor.promptVersion}-${newId()}.jsonl',
+          'synthesis-${windowed ? MeetingSynthesisExecutor.windowPromptVersion : MeetingSynthesisExecutor.promptVersion}-${newId()}.jsonl',
         ),
         cancel: cancellation.token,
         client: client,
+        windowed: windowed,
       );
     } finally {
       _cancellation = null;
@@ -461,8 +506,10 @@ class DesktopController extends ChangeNotifier {
           }
         },
       );
+      final hybridRetrieval = await embeddings.capability();
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
+        hybridRetrieval: hybridRetrieval,
         ai: ai,
         model: registration.model,
         capabilities: registration.capabilities,
@@ -479,8 +526,15 @@ class DesktopController extends ChangeNotifier {
             identities: (i) =>
                 DelegationIds(runId: '$id-child-$i', operationId: '$id-op-$i'),
             allowUpdates: false,
-            allowedLocalities: {ModelLocality.remote},
-            budget: RequestBudget(maxModelCalls: 8, maxToolCalls: 100),
+            allowedLocalities: {
+              ModelLocality.remote,
+              if (hybridRetrieval != null) ModelLocality.sameMachine,
+            },
+            budget: RequestBudget(
+              maxModelCalls: 8,
+              maxToolCalls: 100,
+              maxEncodingCalls: hybridRetrieval == null ? 0 : 4,
+            ),
             chatContext: context,
             cancel: cancellation.token,
             deadline: DateTime.now().add(const Duration(seconds: 90)),
@@ -594,10 +648,14 @@ class DesktopController extends ChangeNotifier {
     cancel();
     await _active?.future;
     configuration = null;
-    await memory.close();
-    await chat.close();
-    await _lock.unlock();
-    await _lock.close();
-    dispose();
+    try {
+      await embeddings.close();
+    } finally {
+      await memory.close();
+      await chat.close();
+      await _lock.unlock();
+      await _lock.close();
+      dispose();
+    }
   }
 }

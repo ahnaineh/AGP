@@ -130,3 +130,14 @@ CREATE TABLE synthesis_state (
   manifest TEXT,
   receipt TEXT
 );
+
+-- Unpublished long synthesis data, removed when its inputs change.
+CREATE TABLE synthesis_progress (
+  job_id TEXT NOT NULL PRIMARY KEY REFERENCES outbox_jobs(id),
+  meeting_id TEXT NOT NULL UNIQUE,
+  plan_key TEXT NOT NULL,
+  windows TEXT NOT NULL,
+  results TEXT NOT NULL,
+  stage_attempts INTEGER NOT NULL DEFAULT 0,
+  proposal TEXT
+);

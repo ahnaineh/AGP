@@ -16,6 +16,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   required String journalPath,
   required CancellationToken cancel,
   http.Client? client,
+  bool windowed = false,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   final cancellation = SynthesisCancellation();
@@ -25,31 +26,34 @@ Future<SynthesisOutcome> runDesktopSynthesis({
     transport.cancel();
   });
   RequestJournal? journal;
-  Future<PageDraft>? pending;
+  Future<void>? pending;
   try {
+    Future<T> execute<T>(
+      Future<T> Function(MeetingSynthesisExecutor executor) run,
+    ) {
+      final ledger = journal = RequestJournal.create(journalPath);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: provider,
+        credential: credential,
+        modelName: modelId,
+        journal: ledger,
+        client: client,
+        limits: const ProviderLimits(maxRequests: 1, timeout: _providerTimeout),
+      );
+      final executor = MeetingSynthesisExecutor(
+        generate: registration.generate,
+        maxContextCharacters: registration.capabilities.maxContextCharacters,
+        cancel: transport.token,
+      );
+      final result = run(executor);
+      pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+      return result;
+    }
+
     final worker = SynthesisWorker(
       store,
-      (input) {
-        final ledger = journal = RequestJournal.create(journalPath);
-        final registration = LiveModelRegistration(
-          ai: ai,
-          provider: provider,
-          credential: credential,
-          modelName: modelId,
-          journal: ledger,
-          client: client,
-          limits: const ProviderLimits(
-            maxRequests: 1,
-            timeout: _providerTimeout,
-          ),
-        );
-        final executor = MeetingSynthesisExecutor(
-          generate: registration.generate,
-          maxContextCharacters: registration.capabilities.maxContextCharacters,
-          cancel: transport.token,
-        );
-        return pending = executor(input);
-      },
+      (input) => execute((executor) => executor(input)),
       maxInputBytes: 32000,
       executionTimeout: const Duration(seconds: 65),
       leaseDuration: const Duration(minutes: 2),
@@ -57,6 +61,18 @@ Future<SynthesisOutcome> runDesktopSynthesis({
     return await worker.runOne(
       meetingId: meetingId,
       cancellation: cancellation,
+      longSynthesis: windowed
+          ? LongSynthesis(
+              executorId:
+                  '${MeetingSynthesisExecutor.windowPromptVersion}:${provider.name}:$modelId',
+              maxRequests: 1,
+              executeWindow: (window) =>
+                  execute((executor) => executor.executeWindow(window)),
+              reconcile: (meeting, evidence) => execute(
+                (executor) => executor.reconcileWindows(meeting, evidence),
+              ),
+            )
+          : null,
     );
   } finally {
     unlink();
@@ -64,7 +80,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
     // Let the adapter finish writing admission/outcome metadata before closing
     // the journal, even if cancellation already returned a worker outcome.
     try {
-      await pending?.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+      await pending;
       journal?.close();
     } finally {
       await ai.shutdown();

@@ -581,7 +581,7 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3, 4]) {
+  for (final version in [1, 2, 3, 4, 5]) {
     test('preflight opens and preserves data in AGP schema $version', () async {
       await c.close();
       final file = File('${dir.path}/memory.sqlite');
@@ -614,7 +614,7 @@ void main() {
       try {
         expect(
           migrated.select('PRAGMA user_version').single['user_version'],
-          4,
+          5,
         );
       } finally {
         migrated.close();

@@ -303,6 +303,79 @@ void main() {
     );
   });
 
+  test(
+    'windowed desktop action requests one stage and publishes reconciled spans',
+    () async {
+      final original = List.filled(
+        190,
+        'Review the calibration and keep approval conditional.',
+      ).join('\n');
+      await source('a', original);
+      configure();
+      final seen = <int>[];
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        final input = _input(request);
+        final spans = (input['spans'] as List).cast<Map<String, dynamic>>();
+        for (final span in spans) {
+          expect(
+            span['text'],
+            original.substring(
+              span['start_utf16'] as int,
+              span['end_utf16'] as int,
+            ),
+          );
+        }
+        if (input['window'] != null) {
+          final number = spans.first['number'] as int;
+          seen.add(number);
+          return _response({
+            'notes': [
+              {'span': number, 'summary': 'Approval is conditional.'},
+            ],
+          });
+        }
+        expect((input['timeline'] as List).length, seen.length);
+        expect(spans.map((s) => s['number']), seen);
+        return _response({
+          'blocks': [
+            {
+              'id': 'approval',
+              'heading': 'Calibration',
+              'body': 'Approval requires calibration.',
+              'spans': seen,
+            },
+          ],
+        });
+      });
+      addTearDown(client.close);
+      SynthesisOutcome? result;
+      for (var i = 0; i <= SynthesisWindowPlan.maxWindows; i++) {
+        result = await controller.synthesizeMeeting(
+          meetingId,
+          client: client,
+          windowed: true,
+        );
+        expect(requests, i + 1);
+        if (result.status != 'in_progress') break;
+        expect(await controller.memory.readPage(accountId), isNull);
+      }
+      expect(result?.status, 'committed', reason: result?.reason);
+      expect(seen.length, greaterThan(1));
+      final evidence = (await controller.memory.readPage(accountId))!
+          .page!
+          .blocks
+          .single
+          .evidence;
+      expect(evidence, hasLength(seen.length));
+      expect(
+        evidence.every((r) => r.revision == 1 && r.startUtf16 != null),
+        isTrue,
+      );
+    },
+  );
+
   testWidgets('meeting account opens offline and gates synthesis on consent', (
     tester,
   ) async {
@@ -334,13 +407,19 @@ void main() {
       findsOneWidget,
     );
     final button = find.widgetWithText(FilledButton, 'Synthesize once');
+    final windowButton = find.widgetWithText(
+      FilledButton,
+      'Run next window step',
+    );
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    expect(tester.widget<FilledButton>(windowButton).onPressed, isNull);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     configure();
     await tester.pumpAndSettle();
     await openDialog();
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(windowButton).onPressed, isNotNull);
     expect(find.textContaining('can incur charges'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
