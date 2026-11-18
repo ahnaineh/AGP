@@ -50,7 +50,7 @@ void main() {
     await chat.acquireWriter('host');
     await chat.close();
     final raw = sqlite3.open(file.path);
-    raw.execute('PRAGMA user_version=2');
+    raw.execute('PRAGMA user_version=3');
     raw.close();
     final future = ChatStore.open(file);
     try {
@@ -58,6 +58,65 @@ void main() {
     } finally {
       await future.close();
       await dir.delete(recursive: true);
+    }
+  });
+
+  test('migrates a v1 journal and assembles its existing turns', () async {
+    final dir = await Directory.systemTemp.createTemp('chat-v1-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/chat.sqlite');
+    var store = ChatStore.open(file);
+    var writer = await store.acquireWriter('original');
+    await store.createConversation(
+      writer,
+      conversationId: 'c',
+      branchId: 'b',
+      title: 'Legacy',
+    );
+    await store.submit(
+      writer,
+      branchId: 'b',
+      expectedVersion: 1,
+      submissionId: 's1',
+      runId: 'r1',
+      text: 'Old question',
+    );
+    await store.startRun(writer, 'r1');
+    await store.completeText(writer, 'r1', [
+      'Old answer',
+    ], isCancelled: () => false);
+    await store.close();
+
+    // Restore the exact v1 schema while retaining populated v1 payloads.
+    final raw = sqlite3.open(file.path);
+    raw.execute('DROP INDEX events_run_type_sequence');
+    raw.execute('DROP INDEX events_branch_submissions');
+    raw.execute('ALTER TABLE runs DROP COLUMN deleted');
+    raw.execute('PRAGMA user_version=1');
+    raw.close();
+
+    store = ChatStore.open(file);
+    try {
+      writer = await store.acquireWriter('upgraded');
+      await store.submit(
+        writer,
+        branchId: 'b',
+        expectedVersion: (await store.branchHead('b')).version,
+        submissionId: 's2',
+        runId: 'r2',
+        text: 'Follow up',
+      );
+      await store.startRun(writer, 'r2');
+      final context = await ChatContextAssembler(
+        store,
+        decodeAnswer: HistoricalAnswer.new,
+      ).assemble(writer: writer, branchId: 'b', runId: 'r2');
+      expect(context.history.single.request.text, 'Old question');
+      expect(context.history.single.assistantText, 'Old answer');
+      await store.deleteTurn(writer, branchId: 'b', runId: 'r1');
+      expect((await store.run('r1')).isDeleted, isTrue);
+    } finally {
+      await store.close();
     }
   });
 

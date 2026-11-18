@@ -6153,6 +6153,482 @@ class SynthesisStateCompanion extends UpdateCompanion<SynthesisStateData> {
   }
 }
 
+class SynthesisProgress extends Table
+    with TableInfo<SynthesisProgress, SynthesisProgressData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SynthesisProgress(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _jobIdMeta = const VerificationMeta('jobId');
+  late final GeneratedColumn<String> jobId = GeneratedColumn<String>(
+    'job_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY REFERENCES outbox_jobs(id)',
+  );
+  static const VerificationMeta _meetingIdMeta = const VerificationMeta(
+    'meetingId',
+  );
+  late final GeneratedColumn<String> meetingId = GeneratedColumn<String>(
+    'meeting_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL UNIQUE',
+  );
+  static const VerificationMeta _planKeyMeta = const VerificationMeta(
+    'planKey',
+  );
+  late final GeneratedColumn<String> planKey = GeneratedColumn<String>(
+    'plan_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _windowsMeta = const VerificationMeta(
+    'windows',
+  );
+  late final GeneratedColumn<String> windows = GeneratedColumn<String>(
+    'windows',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _resultsMeta = const VerificationMeta(
+    'results',
+  );
+  late final GeneratedColumn<String> results = GeneratedColumn<String>(
+    'results',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _stageAttemptsMeta = const VerificationMeta(
+    'stageAttempts',
+  );
+  late final GeneratedColumn<int> stageAttempts = GeneratedColumn<int>(
+    'stage_attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
+  static const VerificationMeta _proposalMeta = const VerificationMeta(
+    'proposal',
+  );
+  late final GeneratedColumn<String> proposal = GeneratedColumn<String>(
+    'proposal',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    jobId,
+    meetingId,
+    planKey,
+    windows,
+    results,
+    stageAttempts,
+    proposal,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'synthesis_progress';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SynthesisProgressData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('job_id')) {
+      context.handle(
+        _jobIdMeta,
+        jobId.isAcceptableOrUnknown(data['job_id']!, _jobIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_jobIdMeta);
+    }
+    if (data.containsKey('meeting_id')) {
+      context.handle(
+        _meetingIdMeta,
+        meetingId.isAcceptableOrUnknown(data['meeting_id']!, _meetingIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_meetingIdMeta);
+    }
+    if (data.containsKey('plan_key')) {
+      context.handle(
+        _planKeyMeta,
+        planKey.isAcceptableOrUnknown(data['plan_key']!, _planKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_planKeyMeta);
+    }
+    if (data.containsKey('windows')) {
+      context.handle(
+        _windowsMeta,
+        windows.isAcceptableOrUnknown(data['windows']!, _windowsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_windowsMeta);
+    }
+    if (data.containsKey('results')) {
+      context.handle(
+        _resultsMeta,
+        results.isAcceptableOrUnknown(data['results']!, _resultsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_resultsMeta);
+    }
+    if (data.containsKey('stage_attempts')) {
+      context.handle(
+        _stageAttemptsMeta,
+        stageAttempts.isAcceptableOrUnknown(
+          data['stage_attempts']!,
+          _stageAttemptsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('proposal')) {
+      context.handle(
+        _proposalMeta,
+        proposal.isAcceptableOrUnknown(data['proposal']!, _proposalMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {jobId};
+  @override
+  SynthesisProgressData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SynthesisProgressData(
+      jobId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}job_id'],
+      )!,
+      meetingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}meeting_id'],
+      )!,
+      planKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}plan_key'],
+      )!,
+      windows: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}windows'],
+      )!,
+      results: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}results'],
+      )!,
+      stageAttempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}stage_attempts'],
+      )!,
+      proposal: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}proposal'],
+      ),
+    );
+  }
+
+  @override
+  SynthesisProgress createAlias(String alias) {
+    return SynthesisProgress(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SynthesisProgressData extends DataClass
+    implements Insertable<SynthesisProgressData> {
+  final String jobId;
+  final String meetingId;
+  final String planKey;
+  final String windows;
+  final String results;
+  final int stageAttempts;
+  final String? proposal;
+  const SynthesisProgressData({
+    required this.jobId,
+    required this.meetingId,
+    required this.planKey,
+    required this.windows,
+    required this.results,
+    required this.stageAttempts,
+    this.proposal,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['job_id'] = Variable<String>(jobId);
+    map['meeting_id'] = Variable<String>(meetingId);
+    map['plan_key'] = Variable<String>(planKey);
+    map['windows'] = Variable<String>(windows);
+    map['results'] = Variable<String>(results);
+    map['stage_attempts'] = Variable<int>(stageAttempts);
+    if (!nullToAbsent || proposal != null) {
+      map['proposal'] = Variable<String>(proposal);
+    }
+    return map;
+  }
+
+  SynthesisProgressCompanion toCompanion(bool nullToAbsent) {
+    return SynthesisProgressCompanion(
+      jobId: Value(jobId),
+      meetingId: Value(meetingId),
+      planKey: Value(planKey),
+      windows: Value(windows),
+      results: Value(results),
+      stageAttempts: Value(stageAttempts),
+      proposal: proposal == null && nullToAbsent
+          ? const Value.absent()
+          : Value(proposal),
+    );
+  }
+
+  factory SynthesisProgressData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SynthesisProgressData(
+      jobId: serializer.fromJson<String>(json['job_id']),
+      meetingId: serializer.fromJson<String>(json['meeting_id']),
+      planKey: serializer.fromJson<String>(json['plan_key']),
+      windows: serializer.fromJson<String>(json['windows']),
+      results: serializer.fromJson<String>(json['results']),
+      stageAttempts: serializer.fromJson<int>(json['stage_attempts']),
+      proposal: serializer.fromJson<String?>(json['proposal']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'job_id': serializer.toJson<String>(jobId),
+      'meeting_id': serializer.toJson<String>(meetingId),
+      'plan_key': serializer.toJson<String>(planKey),
+      'windows': serializer.toJson<String>(windows),
+      'results': serializer.toJson<String>(results),
+      'stage_attempts': serializer.toJson<int>(stageAttempts),
+      'proposal': serializer.toJson<String?>(proposal),
+    };
+  }
+
+  SynthesisProgressData copyWith({
+    String? jobId,
+    String? meetingId,
+    String? planKey,
+    String? windows,
+    String? results,
+    int? stageAttempts,
+    Value<String?> proposal = const Value.absent(),
+  }) => SynthesisProgressData(
+    jobId: jobId ?? this.jobId,
+    meetingId: meetingId ?? this.meetingId,
+    planKey: planKey ?? this.planKey,
+    windows: windows ?? this.windows,
+    results: results ?? this.results,
+    stageAttempts: stageAttempts ?? this.stageAttempts,
+    proposal: proposal.present ? proposal.value : this.proposal,
+  );
+  SynthesisProgressData copyWithCompanion(SynthesisProgressCompanion data) {
+    return SynthesisProgressData(
+      jobId: data.jobId.present ? data.jobId.value : this.jobId,
+      meetingId: data.meetingId.present ? data.meetingId.value : this.meetingId,
+      planKey: data.planKey.present ? data.planKey.value : this.planKey,
+      windows: data.windows.present ? data.windows.value : this.windows,
+      results: data.results.present ? data.results.value : this.results,
+      stageAttempts: data.stageAttempts.present
+          ? data.stageAttempts.value
+          : this.stageAttempts,
+      proposal: data.proposal.present ? data.proposal.value : this.proposal,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisProgressData(')
+          ..write('jobId: $jobId, ')
+          ..write('meetingId: $meetingId, ')
+          ..write('planKey: $planKey, ')
+          ..write('windows: $windows, ')
+          ..write('results: $results, ')
+          ..write('stageAttempts: $stageAttempts, ')
+          ..write('proposal: $proposal')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    jobId,
+    meetingId,
+    planKey,
+    windows,
+    results,
+    stageAttempts,
+    proposal,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SynthesisProgressData &&
+          other.jobId == this.jobId &&
+          other.meetingId == this.meetingId &&
+          other.planKey == this.planKey &&
+          other.windows == this.windows &&
+          other.results == this.results &&
+          other.stageAttempts == this.stageAttempts &&
+          other.proposal == this.proposal);
+}
+
+class SynthesisProgressCompanion
+    extends UpdateCompanion<SynthesisProgressData> {
+  final Value<String> jobId;
+  final Value<String> meetingId;
+  final Value<String> planKey;
+  final Value<String> windows;
+  final Value<String> results;
+  final Value<int> stageAttempts;
+  final Value<String?> proposal;
+  final Value<int> rowid;
+  const SynthesisProgressCompanion({
+    this.jobId = const Value.absent(),
+    this.meetingId = const Value.absent(),
+    this.planKey = const Value.absent(),
+    this.windows = const Value.absent(),
+    this.results = const Value.absent(),
+    this.stageAttempts = const Value.absent(),
+    this.proposal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SynthesisProgressCompanion.insert({
+    required String jobId,
+    required String meetingId,
+    required String planKey,
+    required String windows,
+    required String results,
+    this.stageAttempts = const Value.absent(),
+    this.proposal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : jobId = Value(jobId),
+       meetingId = Value(meetingId),
+       planKey = Value(planKey),
+       windows = Value(windows),
+       results = Value(results);
+  static Insertable<SynthesisProgressData> custom({
+    Expression<String>? jobId,
+    Expression<String>? meetingId,
+    Expression<String>? planKey,
+    Expression<String>? windows,
+    Expression<String>? results,
+    Expression<int>? stageAttempts,
+    Expression<String>? proposal,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (jobId != null) 'job_id': jobId,
+      if (meetingId != null) 'meeting_id': meetingId,
+      if (planKey != null) 'plan_key': planKey,
+      if (windows != null) 'windows': windows,
+      if (results != null) 'results': results,
+      if (stageAttempts != null) 'stage_attempts': stageAttempts,
+      if (proposal != null) 'proposal': proposal,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SynthesisProgressCompanion copyWith({
+    Value<String>? jobId,
+    Value<String>? meetingId,
+    Value<String>? planKey,
+    Value<String>? windows,
+    Value<String>? results,
+    Value<int>? stageAttempts,
+    Value<String?>? proposal,
+    Value<int>? rowid,
+  }) {
+    return SynthesisProgressCompanion(
+      jobId: jobId ?? this.jobId,
+      meetingId: meetingId ?? this.meetingId,
+      planKey: planKey ?? this.planKey,
+      windows: windows ?? this.windows,
+      results: results ?? this.results,
+      stageAttempts: stageAttempts ?? this.stageAttempts,
+      proposal: proposal ?? this.proposal,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (jobId.present) {
+      map['job_id'] = Variable<String>(jobId.value);
+    }
+    if (meetingId.present) {
+      map['meeting_id'] = Variable<String>(meetingId.value);
+    }
+    if (planKey.present) {
+      map['plan_key'] = Variable<String>(planKey.value);
+    }
+    if (windows.present) {
+      map['windows'] = Variable<String>(windows.value);
+    }
+    if (results.present) {
+      map['results'] = Variable<String>(results.value);
+    }
+    if (stageAttempts.present) {
+      map['stage_attempts'] = Variable<int>(stageAttempts.value);
+    }
+    if (proposal.present) {
+      map['proposal'] = Variable<String>(proposal.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisProgressCompanion(')
+          ..write('jobId: $jobId, ')
+          ..write('meetingId: $meetingId, ')
+          ..write('planKey: $planKey, ')
+          ..write('windows: $windows, ')
+          ..write('results: $results, ')
+          ..write('stageAttempts: $stageAttempts, ')
+          ..write('proposal: $proposal, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -6191,6 +6667,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   );
   late final EmbeddingChunks embeddingChunks = EmbeddingChunks(this);
   late final SynthesisState synthesisState = SynthesisState(this);
+  late final SynthesisProgress synthesisProgress = SynthesisProgress(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6217,6 +6694,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     embeddingManifestsBySource,
     embeddingChunks,
     synthesisState,
+    synthesisProgress,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -9060,6 +9538,27 @@ final class $OutboxJobsReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<SynthesisProgress, List<SynthesisProgressData>>
+  _synthesisProgressRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.synthesisProgress,
+        aliasName: 'outbox_jobs__id__synthesis_progress__job_id',
+      );
+
+  $SynthesisProgressProcessedTableManager get synthesisProgressRefs {
+    final manager = $SynthesisProgressTableManager(
+      $_db,
+      $_db.synthesisProgress,
+    ).filter((f) => f.jobId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _synthesisProgressRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $OutboxJobsFilterComposer extends Composer<_$MemoryDatabase, OutboxJobs> {
@@ -9131,6 +9630,31 @@ class $OutboxJobsFilterComposer extends Composer<_$MemoryDatabase, OutboxJobs> {
           }) => $SynthesisStateFilterComposer(
             $db: $db,
             $table: $db.synthesisState,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> synthesisProgressRefs(
+    Expression<bool> Function($SynthesisProgressFilterComposer f) f,
+  ) {
+    final $SynthesisProgressFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.synthesisProgress,
+      getReferencedColumn: (t) => t.jobId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SynthesisProgressFilterComposer(
+            $db: $db,
+            $table: $db.synthesisProgress,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9264,6 +9788,31 @@ class $OutboxJobsAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> synthesisProgressRefs<T extends Object>(
+    Expression<T> Function($SynthesisProgressAnnotationComposer a) f,
+  ) {
+    final $SynthesisProgressAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.synthesisProgress,
+      getReferencedColumn: (t) => t.jobId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SynthesisProgressAnnotationComposer(
+            $db: $db,
+            $table: $db.synthesisProgress,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $OutboxJobsTableManager
@@ -9279,7 +9828,10 @@ class $OutboxJobsTableManager
           $OutboxJobsUpdateCompanionBuilder,
           (OutboxJob, $OutboxJobsReferences),
           OutboxJob,
-          PrefetchHooks Function({bool synthesisStateRefs})
+          PrefetchHooks Function({
+            bool synthesisStateRefs,
+            bool synthesisProgressRefs,
+          })
         > {
   $OutboxJobsTableManager(_$MemoryDatabase db, OutboxJobs table)
     : super(
@@ -9348,38 +9900,59 @@ class $OutboxJobsTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({synthesisStateRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [
-                if (synthesisStateRefs) db.synthesisState,
-              ],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (synthesisStateRefs)
-                    await $_getPrefetchedDataByColumns<
-                      OutboxJob,
-                      OutboxJobs,
-                      SynthesisStateData,
-                      SynthesisState
-                    >(
-                      currentTable: table,
-                      referencedTable: $OutboxJobsReferences
-                          ._synthesisStateRefsTable(db),
-                      managerFromTypedResult: (p0) => $OutboxJobsReferences(
-                        db,
-                        table,
-                        p0,
-                      ).synthesisStateRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'job_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({synthesisStateRefs = false, synthesisProgressRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (synthesisStateRefs) db.synthesisState,
+                    if (synthesisProgressRefs) db.synthesisProgress,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (synthesisStateRefs)
+                        await $_getPrefetchedDataByColumns<
+                          OutboxJob,
+                          OutboxJobs,
+                          SynthesisStateData,
+                          SynthesisState
+                        >(
+                          currentTable: table,
+                          referencedTable: $OutboxJobsReferences
+                              ._synthesisStateRefsTable(db),
+                          managerFromTypedResult: (p0) => $OutboxJobsReferences(
+                            db,
+                            table,
+                            p0,
+                          ).synthesisStateRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'job_id',
+                          typedResults: items,
+                        ),
+                      if (synthesisProgressRefs)
+                        await $_getPrefetchedDataByColumns<
+                          OutboxJob,
+                          OutboxJobs,
+                          SynthesisProgressData,
+                          SynthesisProgress
+                        >(
+                          currentTable: table,
+                          referencedTable: $OutboxJobsReferences
+                              ._synthesisProgressRefsTable(db),
+                          managerFromTypedResult: (p0) => $OutboxJobsReferences(
+                            db,
+                            table,
+                            p0,
+                          ).synthesisProgressRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'job_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -9396,7 +9969,10 @@ typedef $OutboxJobsProcessedTableManager =
       $OutboxJobsUpdateCompanionBuilder,
       (OutboxJob, $OutboxJobsReferences),
       OutboxJob,
-      PrefetchHooks Function({bool synthesisStateRefs})
+      PrefetchHooks Function({
+        bool synthesisStateRefs,
+        bool synthesisProgressRefs,
+      })
     >;
 typedef $LifecycleEventsCreateCompanionBuilder =
     LifecycleEventsCompanion Function({
@@ -12291,6 +12867,368 @@ typedef $SynthesisStateProcessedTableManager =
       SynthesisStateData,
       PrefetchHooks Function({bool jobId})
     >;
+typedef $SynthesisProgressCreateCompanionBuilder =
+    SynthesisProgressCompanion Function({
+      required String jobId,
+      required String meetingId,
+      required String planKey,
+      required String windows,
+      required String results,
+      Value<int> stageAttempts,
+      Value<String?> proposal,
+      Value<int> rowid,
+    });
+typedef $SynthesisProgressUpdateCompanionBuilder =
+    SynthesisProgressCompanion Function({
+      Value<String> jobId,
+      Value<String> meetingId,
+      Value<String> planKey,
+      Value<String> windows,
+      Value<String> results,
+      Value<int> stageAttempts,
+      Value<String?> proposal,
+      Value<int> rowid,
+    });
+
+final class $SynthesisProgressReferences
+    extends
+        BaseReferences<
+          _$MemoryDatabase,
+          SynthesisProgress,
+          SynthesisProgressData
+        > {
+  $SynthesisProgressReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static OutboxJobs _jobIdTable(_$MemoryDatabase db) =>
+      db.outboxJobs.createAlias('synthesis_progress__job_id__outbox_jobs__id');
+
+  $OutboxJobsProcessedTableManager get jobId {
+    final $_column = $_itemColumn<String>('job_id')!;
+
+    final manager = $OutboxJobsTableManager(
+      $_db,
+      $_db.outboxJobs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_jobIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $SynthesisProgressFilterComposer
+    extends Composer<_$MemoryDatabase, SynthesisProgress> {
+  $SynthesisProgressFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get meetingId => $composableBuilder(
+    column: $table.meetingId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get planKey => $composableBuilder(
+    column: $table.planKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get windows => $composableBuilder(
+    column: $table.windows,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get results => $composableBuilder(
+    column: $table.results,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get stageAttempts => $composableBuilder(
+    column: $table.stageAttempts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get proposal => $composableBuilder(
+    column: $table.proposal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $OutboxJobsFilterComposer get jobId {
+    final $OutboxJobsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsFilterComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisProgressOrderingComposer
+    extends Composer<_$MemoryDatabase, SynthesisProgress> {
+  $SynthesisProgressOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get meetingId => $composableBuilder(
+    column: $table.meetingId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get planKey => $composableBuilder(
+    column: $table.planKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get windows => $composableBuilder(
+    column: $table.windows,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get results => $composableBuilder(
+    column: $table.results,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get stageAttempts => $composableBuilder(
+    column: $table.stageAttempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get proposal => $composableBuilder(
+    column: $table.proposal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $OutboxJobsOrderingComposer get jobId {
+    final $OutboxJobsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsOrderingComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisProgressAnnotationComposer
+    extends Composer<_$MemoryDatabase, SynthesisProgress> {
+  $SynthesisProgressAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get meetingId =>
+      $composableBuilder(column: $table.meetingId, builder: (column) => column);
+
+  GeneratedColumn<String> get planKey =>
+      $composableBuilder(column: $table.planKey, builder: (column) => column);
+
+  GeneratedColumn<String> get windows =>
+      $composableBuilder(column: $table.windows, builder: (column) => column);
+
+  GeneratedColumn<String> get results =>
+      $composableBuilder(column: $table.results, builder: (column) => column);
+
+  GeneratedColumn<int> get stageAttempts => $composableBuilder(
+    column: $table.stageAttempts,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get proposal =>
+      $composableBuilder(column: $table.proposal, builder: (column) => column);
+
+  $OutboxJobsAnnotationComposer get jobId {
+    final $OutboxJobsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.jobId,
+      referencedTable: $db.outboxJobs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $OutboxJobsAnnotationComposer(
+            $db: $db,
+            $table: $db.outboxJobs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $SynthesisProgressTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SynthesisProgress,
+          SynthesisProgressData,
+          $SynthesisProgressFilterComposer,
+          $SynthesisProgressOrderingComposer,
+          $SynthesisProgressAnnotationComposer,
+          $SynthesisProgressCreateCompanionBuilder,
+          $SynthesisProgressUpdateCompanionBuilder,
+          (SynthesisProgressData, $SynthesisProgressReferences),
+          SynthesisProgressData,
+          PrefetchHooks Function({bool jobId})
+        > {
+  $SynthesisProgressTableManager(_$MemoryDatabase db, SynthesisProgress table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SynthesisProgressFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SynthesisProgressOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SynthesisProgressAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> jobId = const Value.absent(),
+                Value<String> meetingId = const Value.absent(),
+                Value<String> planKey = const Value.absent(),
+                Value<String> windows = const Value.absent(),
+                Value<String> results = const Value.absent(),
+                Value<int> stageAttempts = const Value.absent(),
+                Value<String?> proposal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisProgressCompanion(
+                jobId: jobId,
+                meetingId: meetingId,
+                planKey: planKey,
+                windows: windows,
+                results: results,
+                stageAttempts: stageAttempts,
+                proposal: proposal,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String jobId,
+                required String meetingId,
+                required String planKey,
+                required String windows,
+                required String results,
+                Value<int> stageAttempts = const Value.absent(),
+                Value<String?> proposal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisProgressCompanion.insert(
+                jobId: jobId,
+                meetingId: meetingId,
+                planKey: planKey,
+                windows: windows,
+                results: results,
+                stageAttempts: stageAttempts,
+                proposal: proposal,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SynthesisProgress, SynthesisProgressData>(table),
+                  $SynthesisProgressReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({jobId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (jobId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.jobId,
+                                referencedTable: $SynthesisProgressReferences
+                                    ._jobIdTable(db),
+                                referencedColumn: $SynthesisProgressReferences
+                                    ._jobIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $SynthesisProgressProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SynthesisProgress,
+      SynthesisProgressData,
+      $SynthesisProgressFilterComposer,
+      $SynthesisProgressOrderingComposer,
+      $SynthesisProgressAnnotationComposer,
+      $SynthesisProgressCreateCompanionBuilder,
+      $SynthesisProgressUpdateCompanionBuilder,
+      (SynthesisProgressData, $SynthesisProgressReferences),
+      SynthesisProgressData,
+      PrefetchHooks Function({bool jobId})
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -12329,4 +13267,6 @@ class $MemoryDatabaseManager {
       $EmbeddingChunksTableManager(_db, _db.embeddingChunks);
   $SynthesisStateTableManager get synthesisState =>
       $SynthesisStateTableManager(_db, _db.synthesisState);
+  $SynthesisProgressTableManager get synthesisProgress =>
+      $SynthesisProgressTableManager(_db, _db.synthesisProgress);
 }

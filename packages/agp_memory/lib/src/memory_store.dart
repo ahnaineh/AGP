@@ -8,6 +8,7 @@ import 'package:drift/native.dart';
 
 import 'database.dart';
 import 'models.dart';
+import 'synthesis_windows.dart';
 
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
@@ -55,6 +56,20 @@ class MemoryStore {
     }
     return RunObservation(await read(), seq, policy);
   });
+
+  /// Hold the archive mutation fence while publishing an answer to another
+  /// store. [publish] must not perform archive mutations or provider work.
+  Future<T> withRunPublicationFence<T>(
+    Future<T> Function() publish, {
+    required int expectedSequence,
+    required int expectedPolicy,
+  }) => _write(
+    () async => (await observeRun(
+      publish,
+      expectedSequence: expectedSequence,
+      expectedPolicy: expectedPolicy,
+    )).value,
+  );
 
   Future<void> close() => _db.close();
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
@@ -293,6 +308,7 @@ class MemoryStore {
     if (previous > 0) {
       jobs.addAll(await _invalidate(input.sourceId, seq, purge: false));
     }
+    await _clearSynthesisProgress(input.meetingId);
     await _cancelJobs(input.sourceId, ['synthesize_source']);
     jobs.add(
       await _enqueue('synthesize_source', input.sourceId, input.revision, seq),
@@ -495,6 +511,13 @@ ORDER BY v.page_id LIMIT ?
       await _checkLease(lease);
       switch (lease.kind) {
         case 'synthesize_source':
+          if (synthesisManifest == null &&
+              await _progressRow(lease.id) != null) {
+            _fail(
+              'invalid_request',
+              'Windowed publication requires synthesis coverage',
+            );
+          }
           if (!change.sourceReads.any(
             (r) =>
                 r.sourceId == lease.targetId &&
@@ -518,8 +541,10 @@ ORDER BY v.page_id LIMIT ?
           _fail('lease_conflict', 'This job kind cannot commit notebook pages');
       }
     }
+    Map<String, dynamic>? synthesisCoverage;
     if (synthesisManifest != null) {
       await _validateManifest(change, synthesisManifest);
+      synthesisCoverage = await _synthesisCoverage(change, synthesisManifest);
     } else if (change.pages.isEmpty) {
       _fail('invalid_request', 'No-change requires synthesis coverage');
     }
@@ -643,11 +668,28 @@ ORDER BY v.page_id LIMIT ?
               'Older evidence must be explicitly historical',
             );
           }
-          if ((await _rows(
-            'SELECT 1 FROM source_versions WHERE source_id=? AND revision=?',
+          final versions = await _rows(
+            'SELECT ${ref.endUtf16 == null ? '1' : 'content'} FROM source_versions WHERE source_id=? AND revision=?',
             [ref.sourceId, ref.revision],
-          )).isEmpty) {
+          );
+          if (versions.isEmpty) {
             _fail('source_unavailable', 'Evidence revision does not exist');
+          }
+          if (ref.endUtf16 case final end?) {
+            final text = versions.single.read<String>('content');
+            bool splitsSurrogate(int offset) =>
+                offset > 0 &&
+                offset < text.length &&
+                (text.codeUnitAt(offset - 1) & 0xfc00) == 0xd800 &&
+                (text.codeUnitAt(offset) & 0xfc00) == 0xdc00;
+            if (end > text.length ||
+                splitsSurrogate(ref.startUtf16!) ||
+                splitsSurrogate(end)) {
+              _fail(
+                'invalid_request',
+                'Evidence span is outside the exact original',
+              );
+            }
           }
         }
       }
@@ -786,9 +828,10 @@ ORDER BY v.page_id LIMIT ?
         change.lease!.id,
         'completed',
         null,
-        _encode(synthesisManifest.toJson()),
+        _encode(synthesisCoverage!),
         _encode(receipt.toJson()),
       ]);
+      await _clearSynthesisProgress(synthesisManifest.meetingId);
       beforePublish?.call();
       if (synthesisDeadline! <= _clock().toUtc().microsecondsSinceEpoch) {
         _fail('lease_conflict', 'Synthesis lease expired during publication');
@@ -842,6 +885,7 @@ ORDER BY v.page_id LIMIT ?
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [id]);
     await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
+    await _clearSynthesisProgress(head.readNullable<String>('meeting_id'));
     await _cancelJobs(id, ['synthesize_source']);
     if (purge) {
       await _sql('DELETE FROM source_versions WHERE source_id=?', [id]);
@@ -943,24 +987,50 @@ ORDER BY v.page_id LIMIT ?
           .map((r) => Map<String, Object?>.unmodifiable(r.data))
           .toList(growable: false);
 
+  /// An optional meeting scope restricts the claim to its synthesis jobs.
   Future<JobLease?> claimJob({
     Duration leaseDuration = const Duration(minutes: 1),
     Set<String>? supportedKinds,
+    String? synthesisMeetingId,
+    bool longSynthesis = false,
   }) => _write(() async {
-    if (leaseDuration.inMicroseconds <= 0) {
-      _fail('invalid_request', 'Lease duration must be positive');
+    if (leaseDuration.inMicroseconds <= 0 ||
+        (longSynthesis && synthesisMeetingId == null)) {
+      _fail(
+        'invalid_request',
+        'Use a positive lease and select a meeting for windowed synthesis',
+      );
     }
     if (supportedKinds != null && supportedKinds.isEmpty) return null;
     final now = _clock().toUtc();
     final kinds = supportedKinds == null
         ? null
         : (supportedKinds.toList()..sort());
+    final oversized = longSynthesis
+        ? "EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id "
+              "AND s.outcome='blocked' AND s.reason='oversized_scope')"
+        : '0';
+    const progress =
+        'SELECT 1 FROM synthesis_progress p JOIN source_heads h '
+        'ON h.meeting_id=p.meeting_id WHERE h.id=outbox_jobs.target_id '
+        "AND outbox_jobs.kind='synthesize_source'";
     final rows = await _rows(
-      "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=?)) OR (status='leased' AND lease_until<=?)) "
-      "AND NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked') "
+      "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=? OR $oversized)) OR (status='leased' AND lease_until<=?)) "
+      "AND ($oversized OR NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked')) "
+      "AND NOT EXISTS ($progress${longSynthesis ? ' AND p.job_id<>outbox_jobs.id' : ''}) "
       "${kinds == null ? '' : 'AND kind IN (${List.filled(kinds.length, '?').join(',')}) '}"
-      'ORDER BY commit_sequence,id LIMIT 1',
-      [now.microsecondsSinceEpoch, now.microsecondsSinceEpoch, ...?kinds],
+      "${synthesisMeetingId == null ? '' : "AND kind='synthesize_source' AND EXISTS (SELECT 1 FROM source_heads h WHERE h.id=target_id AND h.meeting_id=?) "}"
+      "AND (kind<>'synthesize_source' OR NOT EXISTS (SELECT 1 FROM outbox_jobs a "
+      "JOIN source_heads h ON h.id=a.target_id JOIN source_heads target ON target.id=outbox_jobs.target_id "
+      "WHERE a.kind='synthesize_source' AND a.status='leased' AND a.lease_until>? "
+      "AND h.meeting_id=target.meeting_id)) ORDER BY commit_sequence,id LIMIT 1",
+      [
+        now.microsecondsSinceEpoch,
+        now.microsecondsSinceEpoch,
+        ...?kinds,
+        ?synthesisMeetingId,
+        now.microsecondsSinceEpoch,
+      ],
     );
     if (rows.isEmpty) return null;
     final row = rows.single;
@@ -1012,6 +1082,11 @@ ORDER BY v.page_id LIMIT ?
     if (await policyVersion != expected) {
       _fail('version_conflict', 'Policy changed');
     }
+    await _sql(
+      "DELETE FROM synthesis_state WHERE outcome<>'completed' AND job_id IN "
+      '(SELECT job_id FROM synthesis_progress)',
+    );
+    await _sql('DELETE FROM synthesis_progress');
     await _sql('UPDATE store_meta SET policy_version=? WHERE id=1', [next]);
     await _advance();
     await _sql(

@@ -178,6 +178,18 @@ class MemoryRun {
         return result;
       });
 
+  Future<SourcePassage?> openRankedPassage(String id, int offset) =>
+      _call('open_ranked_passage', () async {
+        if (!readOnly) _fail('policy_denied');
+        final lead = _sources[id];
+        if (lead == null) _fail('unobserved_passage');
+        final passage = await _observe(
+          () => _store.openRankedPassage(lead, offset),
+        );
+        if (passage != null) _observePassage(passage);
+        return passage;
+      });
+
   Future<SourcePassage?> expandPassage(
     SourcePassage anchor, {
     PassageDirection direction = PassageDirection.around,
@@ -307,6 +319,7 @@ class MemoryRun {
   Future<CommitReceipt> commit({
     required String operationId,
     required List<PageDraft> pages,
+    void Function()? checkPublication,
   }) => _call('commit', () async {
     if (readOnly) _fail('policy_denied');
     if (_leaseCompleted) _fail('run_closed');
@@ -339,7 +352,12 @@ class MemoryRun {
         ],
       ),
       synthesisManifest: _manifest,
-      beforePublish: _manifest == null ? null : _check,
+      beforePublish: _manifest == null
+          ? null
+          : () {
+              _check();
+              checkPublication?.call();
+            },
     );
     _leaseCompleted = _lease != null;
     _sequence = receipt.sequence;

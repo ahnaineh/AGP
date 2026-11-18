@@ -11,6 +11,8 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_embeddings.dart';
+import 'desktop_synthesis.dart';
 import 'memory_preflight.dart';
 import 'transcript_limits.dart';
 
@@ -68,9 +70,13 @@ class SavedTurn {
       'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
       'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
       'provider_rate_limit' => 'The provider rate limit was reached. Wait before explicitly sending again.',
-      'stale_context_retry' => 'Evidence changed during this investigation. Send a new question for current evidence.',
+      'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
       'deadline' || 'provider_timeout' =>
         'The request timed out. Provider charges may still apply.',
+      'encoding_budget' =>
+        'The investigation reached its local semantic search limit.',
+      'encoding_input_budget' =>
+        'The semantic search query was too long. Try a shorter question.',
       'model_budget' || 'tool_budget' || 'provider_request_budget' =>
         'The investigation reached its work limit. Ask a narrower question.',
       'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
@@ -85,12 +91,51 @@ class SavedTurn {
   }
 }
 
+final class _ArchiveEvidenceReader implements ContextEvidenceReader {
+  _ArchiveEvidenceReader(this.memory);
+
+  final MemoryStore memory;
+
+  @override
+  Future<int> version() => memory.sequence;
+
+  @override
+  Future<bool> isEligible(ContextSourceRef ref) async {
+    final head = await memory.readSource(ref.sourceId);
+    if (head?.state != SourceState.active) return false;
+    if (head!.input.revision == ref.revision) return true;
+    return ref.historical &&
+        (await memory.readSource(
+              ref.sourceId,
+              revision: ref.revision,
+            ))?.state ==
+            SourceState.active;
+  }
+
+  // Desktop investigations obtain fresh passages through the memory agent.
+  @override
+  Future<String?> readExcerpt(ContextSourceRef ref) async => null;
+}
+
+String? _askContextFailure(Object error) => switch (error) {
+  ChatContextException(:final failure) => switch (failure) {
+    ContextFailure.cancelled => 'cancelled',
+    ContextFailure.requestTooLarge => 'context_budget',
+    ContextFailure.staleChat ||
+    ContextFailure.staleEvidence => 'stale_context_retry',
+  },
+  MemoryException(code: 'context_conflict' || 'policy_denied') =>
+    'stale_context_retry',
+  _ => null,
+};
+
 /// Owns all disk/provider activity. The UI never handles database queries or
-/// transport execution. This checkpoint permits read-only investigations only.
+/// transport execution. Investigations and opt-in synthesis share the busy gate.
 class DesktopController extends ChangeNotifier {
   DesktopController._(this.directory, this.memory, this.chat, this._lock);
   final Directory directory;
   final MemoryStore memory;
+  late final embeddings = DesktopEmbeddings(directory, memory, newId);
   final ChatStore chat;
   final RandomAccessFile _lock;
   late WriterToken _writer;
@@ -108,6 +153,8 @@ class DesktopController extends ChangeNotifier {
   Future<void>? _closeFuture;
   String? _activeRunId;
   Future<void>? _cancelWrite;
+  @visibleForTesting
+  Future<void> Function()? beforeProviderDispatch;
   @visibleForTesting
   Future<void> Function()? beforeAnswerCommit;
   static const branch = 'desktop-main';
@@ -163,6 +210,7 @@ class DesktopController extends ChangeNotifier {
         }
       }
       await controller.refresh();
+      await controller.embeddings.restore();
       return controller;
     } catch (_) {
       await controller.close();
@@ -204,6 +252,8 @@ class DesktopController extends ChangeNotifier {
         case RunChanged(:final runId, :final status, :final reason):
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
+        case TurnDeleted(:final runId):
+          byRun.remove(runId);
         default:
           break;
       }
@@ -287,6 +337,7 @@ class DesktopController extends ChangeNotifier {
       ),
     );
     await refresh();
+    await embeddings.refreshCoverage();
     await selectMeeting(meeting);
   }
 
@@ -308,6 +359,85 @@ class DesktopController extends ChangeNotifier {
         'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
   );
 
+  Future<void> enableEmbeddings({Directory? cache}) =>
+      _changeEmbeddings((_) => embeddings.enable(cache: cache));
+
+  Future<void> disableEmbeddings() =>
+      _changeEmbeddings((_) => embeddings.disable());
+
+  Future<void> buildEmbeddings() => _changeEmbeddings(
+    (token) => embeddings.build(
+      shouldPause: () => token.isCancelled,
+      onProgress: () {
+        if (!_closing) notifyListeners();
+      },
+    ),
+  );
+
+  Future<void> activateEmbeddings() =>
+      _changeEmbeddings((_) => embeddings.activate());
+
+  Future<void> _changeEmbeddings(
+    Future<void> Function(CancellationToken) operation,
+  ) async {
+    if (_closing || busy) {
+      throw StateError('Wait for current AGP work to finish.');
+    }
+    busy = true;
+    _active = Completer<void>();
+    _cancellation = CancellationController();
+    notifyListeners();
+    try {
+      await operation(_cancellation!.token);
+    } finally {
+      _cancellation = null;
+      busy = false;
+      _active!.complete();
+      _active = null;
+      if (!_closing) notifyListeners();
+    }
+  }
+
+  Future<SynthesisOutcome> synthesizeMeeting(
+    String meetingId, {
+    http.Client? client,
+    bool windowed = false,
+  }) async {
+    final config = configuration;
+    if (_closing ||
+        busy ||
+        config == null ||
+        selectedMeeting?.id != meetingId) {
+      throw StateError('Select a meeting and connect a provider first.');
+    }
+    final cancellation = _cancellation = CancellationController();
+    busy = true;
+    _active = Completer<void>();
+    notifyListeners();
+    try {
+      return await runDesktopSynthesis(
+        store: memory,
+        meetingId: meetingId,
+        provider: config.provider,
+        modelId: config.modelId,
+        credential: config.credential,
+        journalPath: p.join(
+          directory.path,
+          'synthesis-${windowed ? MeetingSynthesisExecutor.windowPromptVersion : MeetingSynthesisExecutor.promptVersion}-${newId()}.jsonl',
+        ),
+        cancel: cancellation.token,
+        client: client,
+        windowed: windowed,
+      );
+    } finally {
+      _cancellation = null;
+      busy = false;
+      _active?.complete();
+      _active = null;
+      if (!_closing) notifyListeners();
+    }
+  }
+
   Future<void> ask(String question, {http.Client? client}) async {
     final config = configuration;
     if (_closing || busy || config == null) {
@@ -319,7 +449,8 @@ class DesktopController extends ChangeNotifier {
     busy = true;
     _active = Completer<void>();
     error = null;
-    _cancellation = CancellationController();
+    final cancellation = _cancellation = CancellationController();
+    bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final id = newId();
     final ai = Genkit(isDevEnv: false, promptDir: null);
@@ -337,8 +468,21 @@ class DesktopController extends ChangeNotifier {
       await chat.startRun(_writer, id);
       started = true;
       _activeRunId = id;
-      if (_cancellation!.token.isCancelled) cancel();
+      if (isCancelled()) cancel();
       await refresh();
+      // Use one archive frontier from pre-assembly through durable publication.
+      final archive = await memory.observeRun(() async => null);
+      final context =
+          await ChatContextAssembler(
+            chat,
+            decodeAnswer: HistoricalAnswer.decodeInvestigation,
+            evidenceReader: _ArchiveEvidenceReader(memory),
+          ).assemble(
+            writer: _writer,
+            branchId: branch,
+            runId: id,
+            isCancelled: isCancelled,
+          );
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$id.jsonl'),
       );
@@ -350,9 +494,26 @@ class DesktopController extends ChangeNotifier {
         journal: journal,
         client: client,
         limits: const ProviderLimits(maxRequests: 8),
+        beforeDispatch: () async {
+          await beforeProviderDispatch?.call();
+          try {
+            await memory.observeRun(
+              () async => null,
+              expectedSequence: archive.sequence,
+              expectedPolicy: archive.policyVersion,
+            );
+            await context.ensureCurrent(isCancelled: isCancelled);
+          } catch (e) {
+            final code = _askContextFailure(e);
+            if (code != null) throw AgentFailure(code);
+            rethrow;
+          }
+        },
       );
+      final hybridRetrieval = await embeddings.capability();
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
+        hybridRetrieval: hybridRetrieval,
         ai: ai,
         model: registration.model,
         capabilities: registration.capabilities,
@@ -369,12 +530,20 @@ class DesktopController extends ChangeNotifier {
             identities: (i) =>
                 DelegationIds(runId: '$id-child-$i', operationId: '$id-op-$i'),
             allowUpdates: false,
-            allowedLocalities: {ModelLocality.remote},
-            budget: RequestBudget(maxModelCalls: 8, maxToolCalls: 100),
-            cancel: _cancellation!.token,
+            allowedLocalities: {
+              ModelLocality.remote,
+              if (hybridRetrieval != null) ModelLocality.sameMachine,
+            },
+            budget: RequestBudget(
+              maxModelCalls: 8,
+              maxToolCalls: 100,
+              maxEncodingCalls: hybridRetrieval == null ? 0 : 4,
+            ),
+            chatContext: context,
+            cancel: cancellation.token,
             deadline: DateTime.now().add(const Duration(seconds: 90)),
           );
-      if (_cancellation!.token.isCancelled) {
+      if (isCancelled()) {
         cancel();
         await _cancelWrite;
         await chat.finish(
@@ -393,7 +562,7 @@ class DesktopController extends ChangeNotifier {
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
           'internalOperations': result.internalOperations,
-          'sourceSequence': await memory.sequence,
+          'sourceSequence': archive.sequence,
         });
         // Preserve complete Unicode scalar boundaries within bounded events.
         final scalars = encoded.runes.toList();
@@ -405,12 +574,17 @@ class DesktopController extends ChangeNotifier {
             ),
           );
         }
-        await chat.completeText(
-          _writer,
-          id,
-          chunks,
-          isCancelled: () => _closing || _cancellation!.token.isCancelled,
-          beforeCommit: beforeAnswerCommit,
+        await memory.withRunPublicationFence(
+          () => chat.completeText(
+            _writer,
+            id,
+            chunks,
+            isCancelled: isCancelled,
+            basedOn: context,
+            beforeCommit: beforeAnswerCommit,
+          ),
+          expectedSequence: archive.sequence,
+          expectedPolicy: archive.policyVersion,
         );
       } else {
         await chat.finish(
@@ -420,10 +594,11 @@ class DesktopController extends ChangeNotifier {
           reason: result.failure ?? 'execution_failed',
         );
       }
-    } catch (_) {
+    } catch (e) {
       // Never expose provider bodies, headers, credentials or raw exceptions.
-      final cancelled = _cancellation!.token.isCancelled;
-      if (!cancelled) {
+      final cancelled = isCancelled();
+      final failure = _askContextFailure(e);
+      if (!cancelled && failure == null) {
         error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
       if (started) {
@@ -435,7 +610,7 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
-          reason: cancelled ? 'cancelled' : 'host_execution_failed',
+          reason: cancelled ? 'cancelled' : failure ?? 'host_execution_failed',
         );
       }
     } finally {
@@ -477,10 +652,14 @@ class DesktopController extends ChangeNotifier {
     cancel();
     await _active?.future;
     configuration = null;
-    await memory.close();
-    await chat.close();
-    await _lock.unlock();
-    await _lock.close();
-    dispose();
+    try {
+      await embeddings.close();
+    } finally {
+      await memory.close();
+      await chat.close();
+      await _lock.unlock();
+      await _lock.close();
+      dispose();
+    }
   }
 }

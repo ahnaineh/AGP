@@ -71,6 +71,34 @@ final class ScriptedTransport implements E5Transport {
 
 void main() {
   test(
+    'prepared text is used verbatim and count mismatch stops dispatch',
+    () async {
+      final transport = ScriptedTransport();
+      final queue = await E5EncodingQueue.open(transport);
+      addTearDown(queue.dispose);
+      const text = 'passage: query: a\u0000😀';
+      expect(await queue.countPrepared(text), 3);
+      await expectLater(
+        queue.encodePrepared(text, expectedTokenCount: 2),
+        throwsFormatException,
+      );
+      expect(transport.runCount, 0);
+      expect(
+        (await queue.encodePrepared(text, expectedTokenCount: 3)).first,
+        1,
+      );
+      transport.tokens = [0, ...List.filled(511, 42), 2];
+      expect(await queue.countPrepared(text), 513);
+      await expectLater(
+        queue.encodePrepared(text, expectedTokenCount: 513),
+        throwsRangeError,
+      );
+      expect(transport.runCount, 1);
+      expect(transport.texts, List.filled(5, text));
+    },
+  );
+
+  test(
     'one initialization, serial admission, exact mode prefixes, bounded queue',
     () async {
       final transport = ScriptedTransport()..runGate = Completer<void>();

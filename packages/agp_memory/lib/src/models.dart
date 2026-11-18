@@ -44,19 +44,30 @@ class SourceRef {
   final String sourceId;
   final int revision;
   final bool historical;
+  final int? startUtf16, endUtf16;
   SourceRef({
     required this.sourceId,
     required this.revision,
     this.historical = false,
+    this.startUtf16,
+    this.endUtf16,
   }) {
     _id(sourceId, 'sourceId');
     _positive(revision, 'revision');
+    final start = startUtf16;
+    final end = endUtf16;
+    if ((start == null) != (end == null) ||
+        (start != null && (start < 0 || end! <= start))) {
+      throw ArgumentError('Invalid source evidence span');
+    }
   }
   Map<String, dynamic> toJson() => {
     'type': 'source',
     'id': sourceId,
     'revision': revision,
     if (historical) 'historical': true,
+    'start_utf16': ?startUtf16,
+    'end_utf16': ?endUtf16,
   };
   factory SourceRef.fromJson(Map<String, dynamic> json) {
     const allowed = [
@@ -66,6 +77,8 @@ class SourceRef {
       'source_id',
       'revision',
       'historical',
+      'start_utf16',
+      'end_utf16',
     ];
     if (json.keys.any((key) => !allowed.contains(key))) {
       throw FormatException('Unknown source reference key');
@@ -78,6 +91,8 @@ class SourceRef {
       sourceId: (json['source_id'] ?? json['id']) as String,
       revision: json['revision'] as int,
       historical: (json['historical'] as bool?) ?? false,
+      startUtf16: json['start_utf16'] as int?,
+      endUtf16: json['end_utf16'] as int?,
     );
   }
 }

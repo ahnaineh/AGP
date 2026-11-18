@@ -147,6 +147,23 @@ extension PassageSearch on MemoryStore {
     return PassageSearchResult._(hits, scanLimited: scanLimited);
   });
 
+  /// Reads a bounded original around a ranked source offset.
+  Future<SourcePassage?> openRankedPassage(SourceRead lead, int offset) async {
+    final rows = await _rows(
+      '$_sourcePassageRows AND s.id = ? AND s.revision = ? AND s.generation = ?',
+      [_maxPassageSourceBytes, lead.sourceId, lead.revision, lead.generation],
+    );
+    if (rows.isEmpty || offset < 0) return null;
+    final (text, limited) = _passageContent(rows.single);
+    if (offset >= text.length) return null;
+    final start = _passageBoundary(text, offset);
+    final end = _passageBoundary(
+      text,
+      math.min(start + _passageWidth, text.length),
+    );
+    return _makePassage(rows.single, text, start, end, sourceLimited: limited);
+  }
+
   /// Expands a host-produced anchor on the same current revision and generation.
   Future<SourcePassage?> expandPassage(
     SourcePassage anchor, {
@@ -233,7 +250,7 @@ extension PassageSearch on MemoryStore {
 // Keep hyphenated identifiers such as "AB-120" intact. A different number
 // under the same prefix is a different search term.
 final _passageWord = RegExp(
-  r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*|[\p{L}\p{N}]+',
+  r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)*|[\p{L}\p{N}]+',
   unicode: true,
 );
 final _lettersOnly = RegExp(r'^\p{L}+$', unicode: true);

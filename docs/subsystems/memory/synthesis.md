@@ -2,7 +2,7 @@
 
 Status: **detailed memory-subsystem proposal, not approved contracts/tests or implemented behavior**. See the [decision register](../../decisions.md) and [subsystem index](README.md).
 
-**Implemented subset:** the [bounded worker checkpoint](bounded-synthesis-worker.md) now executes short meeting accounts through an injected scripted executor. Its storage and failure guarantees are tested; this broader semantic design remains proposed.
+**Implemented subset:** the [bounded worker](bounded-synthesis-worker.md) powers [opt-in desktop meeting synthesis](desktop-synthesis.md) for short, finalized meetings. Offline checks cover storage and protocol behavior. This broader semantic design remains proposed.
 
 ## Objective
 

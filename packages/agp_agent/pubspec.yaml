@@ -5,6 +5,8 @@ publish_to: none
 environment:
   sdk: '>=3.12.0 <4.0.0'
 dependencies:
+  agp_chat:
+    path: ../agp_chat
   agp_memory:
     path: ../agp_memory
   genkit: 1.0.1

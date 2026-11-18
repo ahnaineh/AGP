@@ -8,12 +8,14 @@ it does not turn the rest of that proposal into a contract.
 
 ## Implemented scope
 
-- Multiple conversations, each created with one initial branch. No branch-fork,
-  edit, regeneration, deletion, retention or compaction APIs in v1.
-- Seven sealed, typed event payloads: conversation creation, atomic user
+- Multiple conversations, each created with one initial branch. The branch is
+  the history scope. Forking, editing, regeneration, retention scheduling and
+  summarization are outside this package's current scope.
+- Nine sealed, typed event payloads covering conversation creation, atomic user
   submission/queued run, run status, assistant text chunk, tool intent, dispatch
-  state and tool receipt. `submissionId` is the user-turn identity; `runId`
-  identifies its response. Text chunks remain partial unless the run succeeds.
+  state, tool receipt, turn deletion and redacted tool receipt. `submissionId`
+  is the user-turn identity. `runId` identifies its response. Text chunks
+  remain partial unless the run succeeds.
 - Global SQLite AUTOINCREMENT replay cursor; branch-filtered, ascending pages of
   1–1000 events. Gaps are permitted. Conversation/branch heads contain the latest
   sequence and an event-count version. Every event advances both heads in the
@@ -79,9 +81,11 @@ an effect from assistant prose or the absence of a final answer.
 
 ## Storage and payload contract
 
-SQLite schema version 1 and event payload version 1 are separate. The private
+SQLite schema version 2 and event payload version 1 are separate. The private
 Drift `GeneratedDatabase` uses explicit SQL migrations, no generated schema or
-build-runner step. `PRAGMA application_id=0x41475043` identifies this database.
+build-runner step. The v1 migration preserves journal contents and adds the
+deletion flag and indexes for bounded context reads. `PRAGMA application_id=0x41475043`
+identifies this database.
 Foreign nonempty/versioned databases and unsupported schema versions fail closed;
 unknown event types/versions fail replay. Future schema changes require explicit
 migrations; none are silently inferred. Tests check that rejecting a foreign
@@ -118,6 +122,7 @@ dart format --output=none --set-exit-if-changed .
 dart analyze --fatal-infos
 dart test --reporter expanded
 dart run example/durable_chat_demo.dart
+dart run example/context_assembly_demo.dart
 ```
 
 The demo uses a temporary file and closes/reopens twice. It submits the same turn
@@ -132,20 +137,72 @@ Tests cover submission concurrency/dedupe, injected journal failure rollback,
 head conflicts, invalid payload bounds, replay pagination, attempts/terminal
 transitions, cancellation, cross-connection and cross-database fences, explicit
 recovery/reopen, immutable correlated receipts and unknown reservation retention.
-Local validation on Linux with Dart 3.13.5 passed all 26 tests, formatting and
-fatal-info analysis. The demo produced 9 ordered events, one user turn, one
-interrupted run and one reconciled synthetic receipt. CI runs formatting,
-fatal-info analysis, tests and the demo on Linux.
 
-## Next PR: execution integration seam
+The second demo reopens the journal after interruption, assembles a follow-up,
+replaces a synthetic source revision and deletes a turn. It checks that context
+assembled before either change is rejected. The demo uses a fake archive and
+prints verification metadata. Tests also cover v1 migration, branch ordering,
+byte limits, evidence checks, cancellation during assembly, deletion and receipt
+reconciliation. CI runs formatting, fatal-info analysis, tests and the original
+durability demo on Linux.
 
-No `AssistantAgent` integration is present. The next change needs host-owned hooks
-at run admission/start, persisted text flush, before every tool execution, verified
-receipt/ambiguous transport result, cancellation checks and final outcome. The
-adapter must propagate a stable operation ID through memory commits and other
-effectful adapters, persist their authoritative receipt IDs, and expose receipt
-lookup/reconciliation without retrying unknown operations. Hook failure before
-reservation commit must block dispatch. Startup must take ownership and recover
-before starting queued runs. Cancellation must be checked at execution boundaries;
-the store alone cannot stop an agent/model/tool. Context assembly, provider opaque
-continuations, final-message rendering, attachments and compaction remain separate.
+## Context assembly and desktop handoff
+
+- Start the submitted run under the active chat writer. Construct
+  `ChatContextAssembler(chat, decodeAnswer: HistoricalAnswer.decodeInvestigation,
+  evidenceReader: archiveReader)` and call `assemble(writer: writer, branchId:
+  branchId, runId: runId, isCancelled: …)`. The decoder accepts the cited v1/v2
+  PR14 answer shape. It omits unrecognized and uncited saved answers. A custom
+  decoder may admit reference-free text only when its format guarantees that the
+  text can be reused without archive validation.
+- Use `current` for the complete current request and `history` for ordered,
+  untrusted conversation data. Interrupted, failed and cancelled turns supply
+  their user request and terminal status. Prior assistant text is a lead for the
+  conversation. Use the memory gateway to obtain and register evidence for the
+  current investigation and its citations. Never infer a completed tool action
+  from an old answer or a terminal chat status.
+- The archive adapter implements `ContextEvidenceReader`. Its `version()` can use
+  `MemoryStore.sequence` on an archive whose policy and source changes advance
+  that sequence. For ordinary references, check that the active head revision
+  equals the reference revision. For explicit historical references, verify
+  that historical reads are allowed and that the active source exposes that
+  exact revision. Return false for missing, excluded or ineligible sources.
+  Every reference on a prior answer must pass before its prose is included.
+- For the normal PR14 runtime search flow, leave `freshEvidenceRefs` empty and let
+  the runtime retrieve and register evidence. If a host has already selected
+  evidence, pass ordered exact references and load bounded excerpts through
+  `readExcerpt` after eligibility. The assembler returns these excerpts in
+  `freshEvidence` and keeps past tool data, provider state and receipts out of
+  both context sections.
+- The default limits are 16,384 UTF-8 JSON bytes, eight previous submissions,
+  up to 65,536 bytes and 128 events to read a completed answer, 32 distinct
+  eligibility checks and four fresh candidates. The assembler preserves the
+  current request or fails with `requestTooLarge`. It takes explicit fresh
+  evidence first and then considers prior turns newest first, returning them in
+  submission order. Omission markers and `historyTruncated` reveal dropped
+  material. Reserve provider-specific space for system instructions, tools,
+  attachments and output separately.
+- Call `ensureCurrent` at the dispatch boundary after intervening awaits.
+  For durable publication, pass `basedOn: context` to `completeText` with the
+  same cancellation check and `beforeCommit: () =>
+  assembler.ensureEvidenceCurrent(context, isCancelled: …)`. The chat head,
+  run and writer checks are in the answer transaction. Archive version checks
+  and the chat commit span separate databases. The host controls dispatch
+  cancellation and must preserve the runtime's own evidence policy and finish
+  checks. Any branch head advance invalidates the snapshot, including persisted
+  progress. Assemble again at a new call boundary when the host has advanced it.
+  Failures perform no retry. Cancellation is cooperative across host reads.
+- `deleteTurn(writer, branchId: …, runId: …)` removes a terminal turn's request,
+  answer, reasons, and tool input/result bodies from the chat database. It leaves
+  a `TurnDeleted` event, IDs, statuses, and receipt digests for idempotency and
+  reconciliation. Late reconciliation records a `ToolReceiptRedacted` event with
+  identifiers and outcome. A projection that uses incremental replay must evict
+  a deleted turn when it sees the tombstone. Copies already exported, separate
+  archive content and request journals are host-owned. This is chat database
+  deletion, with no secure erasure claim for backups or filesystem snapshots.
+
+Desktop Send uses these boundaries for follow-ups. It checks chat and archive
+freshness before provider dispatch and holds the archive mutation fence during
+the chat publication transaction. The synthetic
+[context demo](example/context_assembly_demo.dart) exercises the chat handoff
+without the desktop host.

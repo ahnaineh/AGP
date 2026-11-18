@@ -1,11 +1,13 @@
 name: agp_local_embeddings
-description: Offline E5 artifact verification and encoding core; native adapter blocked.
+description: App-managed CPU inference and artifact verification for multilingual E5.
 version: 0.1.0
 publish_to: none
 environment:
   sdk: '>=3.12.0 <4.0.0'
 dependencies:
+  archive: 4.3.0
   crypto: ^3.0.7
+  ffi: 2.2.0
   path: ^1.9.1
 dev_dependencies:
   lints: ^6.0.0

@@ -11,6 +11,10 @@ dependencies:
     path: ../../packages/agp_agent
   agp_memory:
     path: ../../packages/agp_memory
+  agp_local_embeddings:
+    path: ../../packages/agp_local_embeddings
+  agp_memory_embeddings:
+    path: ../../packages/agp_memory_embeddings
   agp_chat:
     path: ../../packages/agp_chat
   genkit: 1.0.1

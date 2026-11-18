@@ -78,6 +78,7 @@ class LiveModelRegistration {
     Uri? endpoint,
     this.limits = const ProviderLimits(),
     http.Client? client,
+    this.beforeDispatch,
   }) : _credential = credential,
        _client = client {
     modelId = modelName;
@@ -120,6 +121,10 @@ class LiveModelRegistration {
   final RequestJournal journal;
   final ProviderLimits limits;
   final http.Client? _client;
+
+  /// Host-owned freshness check after request serialization and before admission.
+  /// Throw [AgentFailure] to stop the request without reserving or sending it.
+  final Future<void> Function()? beforeDispatch;
   late final Uri _endpoint;
   late final String modelId;
   late final ModelRef<dynamic> model;
@@ -154,6 +159,10 @@ class LiveModelRegistration {
       rethrow;
     } catch (_) {
       throw const AgentFailure('provider_request_protocol');
+    }
+    if (beforeDispatch case final check?) {
+      await check();
+      if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
     // UTF-8 bytes upper-bound text tokenization; 8192 extra tokens reserve
     // framing/tool overhead. Also reserve every prior request's full output

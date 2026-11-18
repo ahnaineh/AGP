@@ -240,8 +240,11 @@ def coverage(passages, gold):
         return None
     expected = gold.locators
     expected_meetings = {meeting_id for meeting_id, _ in expected}
-    seen = {(p.meeting_id, speaker) for p in passages for speaker in p.speakers}
-    seen_meetings = {p.meeting_id for p in passages}
+    seen = set()
+    seen_meetings = set()
+    for passage in passages:
+        seen_meetings.add(passage.meeting_id)
+        seen.update((passage.meeting_id, speaker) for speaker in passage.speakers)
     return {
         "any_meeting": bool(seen_meetings & expected_meetings),
         "all_meetings": expected_meetings <= seen_meetings,

@@ -541,7 +541,7 @@ void main() {
     },
   );
 
-  for (final version in [2, 3]) {
+  for (final version in [2, 3, 4]) {
     test(
       'v$version upgrades preserve queued work and authoritative sequence',
       () async {
@@ -568,13 +568,32 @@ void main() {
         raw.execute(
           "INSERT INTO outbox_jobs(id,kind,target_id,target_revision,commit_sequence) VALUES('legacy','reindex_page','p',1,17)",
         );
+        if (version == 4) {
+          raw.execute(
+            "INSERT INTO synthesis_state(job_id,outcome,reason) VALUES('legacy','blocked','oversized_scope')",
+          );
+        }
         raw.execute('PRAGMA user_version=$version');
         raw.close();
         final disk = MemoryStore.open(file);
         try {
           expect(await disk.sequence, 17);
           expect((await disk.inspectJobs()).single['id'], 'legacy');
-          expect(await disk.inspectSynthesis('legacy'), isNull);
+          final legacy = await disk.inspectSynthesis('legacy');
+          expect(legacy?['reason'], version == 4 ? 'oversized_scope' : null);
+          final upgraded = sqlite3.open(file.path);
+          try {
+            expect(
+              upgraded.select('PRAGMA user_version').single['user_version'],
+              5,
+            );
+            expect(
+              upgraded.select('SELECT * FROM synthesis_progress'),
+              isEmpty,
+            );
+          } finally {
+            upgraded.close();
+          }
           expect(
             (await SynthesisWorker(
               disk,

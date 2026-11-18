@@ -118,6 +118,10 @@ void main() {
       expect((await store.searchPassages('HP-140')).hits, hasLength(1));
       expect((await store.searchPassages('HP-141')).hits, isEmpty);
       expect((await store.searchPassages('141')).hits, isEmpty);
+      expect((await store.searchPassages('HP-140-R')).hits, isEmpty);
+      await store.ingest(source('suffix', 'Replacement HP-140-R is ready.'));
+      expect((await store.searchPassages('HP-140-R')).hits, hasLength(1));
+      expect((await store.searchPassages('HP-140')).hits, hasLength(1));
     },
   );
 }

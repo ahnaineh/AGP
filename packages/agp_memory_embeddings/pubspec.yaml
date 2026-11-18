@@ -1,0 +1,18 @@
+name: agp_memory_embeddings
+description: Prepared-input bridge for app-managed multilingual E5 memory indexing.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dependencies:
+  agp_local_embeddings:
+    path: ../agp_local_embeddings
+  agp_memory:
+    path: ../agp_memory
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.31.0
+hooks:
+  user_defines:
+    sqlite3:
+      source: system

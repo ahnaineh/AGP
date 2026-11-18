@@ -5,7 +5,16 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:test/test.dart';
 
+import '../../example/hybrid_delegation_demo.dart' show FixtureEncoder;
 import '../../example/scripted_demo.dart' as fixture;
+
+const _boundedTools = [
+  'agp_search_passages',
+  'agp_expand_passage',
+  'agp_find_sources',
+  'agp_find_pages',
+  'agp_read_page',
+];
 
 void main() {
   late Genkit ai;
@@ -23,7 +32,7 @@ void main() {
         content:
             'Undispatched beginning.\n'
             '${'Background narrative.\n' * 500}'
-            'The launch is Friday.\n'
+            'The launch is Friday. Tracker HP-412.\n'
             '${'Background narrative.\n' * 500}'
             'Undispatched ending.',
         recordedAt: DateTime.utc(2026),
@@ -39,8 +48,10 @@ void main() {
   });
 
   Future<AgentOutcome> search(
-    FutureOr<ModelResponse> Function(ModelRequest) script,
-  ) {
+    FutureOr<ModelResponse> Function(ModelRequest) script, {
+    HybridRetrievalCapability? hybrid,
+    RequestBudget? budget,
+  }) {
     final model = ai.defineModel(
       name: 'passage-test',
       fn: (request, _) async => script(request),
@@ -52,25 +63,280 @@ void main() {
         modelName: 'passage-test',
         locality: ModelLocality.synthetic,
         toolCalling: true,
-        maxContextCharacters: 6000,
+        maxContextCharacters: 12000,
       ),
       boundedPassages: true,
+      hybridRetrieval: hybrid,
     ).search(
       run: run,
       query: 'When is the launch?',
-      budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 15),
+      budget: budget ?? RequestBudget(maxModelCalls: 4, maxToolCalls: 15),
       allowedLocalities: {ModelLocality.synthetic},
     );
   }
+
+  Future<void> synthesizePages() async {
+    final writer = await MemoryRun.start(store, runId: 'page-writer');
+    await writer.readSource('source-1');
+    await writer.readPage('release-index');
+    await writer.readPage('release-details');
+    await writer.commit(
+      operationId: 'synthesize-release',
+      pages: [
+        PageDraft(
+          id: 'release-index',
+          title: 'Release notebook',
+          reason: 'Collect release notes',
+          blocks: [],
+          links: [PageLink(targetPageId: 'release-details')],
+        ),
+        PageDraft(
+          id: 'release-details',
+          title: 'Release details',
+          reason: 'Summarize release timing',
+          blocks: [
+            MemoryBlock(
+              id: 'timing',
+              heading: 'Launch',
+              body: 'Discussed the release schedule.',
+              evidence: [SourceRef(sourceId: 'source-1', revision: 1)],
+            ),
+          ],
+        ),
+      ],
+    );
+    await writer.finish();
+  }
+
+  Future<void> startInvestigation() async {
+    run = await MemoryRun.start(store, runId: 'mixed', readOnly: true);
+  }
+
+  for (final useEncoder in [false, true]) {
+    test('mixes lookup, pages and passages with encoder=$useEncoder', () async {
+      await synthesizePages();
+      final encoder = FixtureEncoder();
+      if (useEncoder) {
+        await buildEmbeddingBatch(store, 'serving', encoder);
+        await store.activateEmbeddingGeneration('serving');
+        await store.ingest(
+          SourceInput(
+            eventId: 'unindexed-event',
+            sourceId: 'unindexed',
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: 'Another topic.',
+            recordedAt: DateTime.utc(2026),
+            ingestedAt: DateTime.utc(2026),
+            finalized: true,
+          ),
+        );
+      }
+      await startInvestigation();
+      final budget = RequestBudget(
+        maxModelCalls: 6,
+        maxToolCalls: useEncoder ? 18 : 15,
+        maxEncodingCalls: useEncoder ? 1 : 0,
+      );
+      final result = await search(
+        (request) {
+          expect(
+            request.tools!.map((tool) => tool.name),
+            unorderedEquals([
+              ..._boundedTools,
+              if (useEncoder) 'agp_retrieve_sources',
+            ]),
+          );
+          final turns = request.messages.where((m) => m.role == Role.tool);
+          switch (turns.length) {
+            case 0:
+              return _batch([
+                fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0),
+                fixture.toolCall('agp_find_pages', {'query': 'notebook'}, 1),
+                if (useEncoder)
+                  fixture.toolCall('agp_retrieve_sources', {
+                    'query': 'shipment',
+                  }, 2),
+              ]);
+            case 1:
+              final results = turns.single.content;
+              final literal = results[0].toolResponse!.output as List;
+              expect((literal.single as Map)['source'], {
+                'type': 'source',
+                'id': 'source-1',
+                'revision': 1,
+              });
+              expect(literal.single, isNot(contains('input')));
+              expect(literal.single, isNot(contains('content')));
+              if (useEncoder) {
+                final hybrid = results[2].toolResponse!.output as Map;
+                expect(hybrid['mode'], 'hybrid');
+                expect(
+                  ((hybrid['hits'] as List).single as Map)['source'],
+                  (literal.single as Map)['source'],
+                );
+                expect((hybrid['coverage'] as Map)['complete'], isFalse);
+              }
+              final found = results[1].toolResponse!.output as List;
+              final page = found.single as Map;
+              expect(page['title'], 'Release notebook');
+              expect(page, isNot(contains('page')));
+              return fixture.toolCall('agp_read_page', {
+                'id': page['page_id'],
+              }, 3);
+            case 2:
+              final read =
+                  turns.last.content.single.toolResponse!.output as Map;
+              final links = (read['page'] as Map)['links'] as List;
+              return fixture.toolCall('agp_read_page', {
+                'id': (links.single as Map)['target_page_id'],
+              }, 4);
+            case 3:
+              final read =
+                  turns.last.content.single.toolResponse!.output as Map;
+              final blocks = (read['page'] as Map)['blocks'] as List;
+              final block = blocks.single as Map;
+              expect((block['evidence'] as List).single, {
+                'type': 'source',
+                'id': 'source-1',
+                'revision': 1,
+              });
+              return fixture.toolCall('agp_search_passages', {
+                'query': block['heading'],
+              }, 5);
+            case 4:
+              final found =
+                  turns.last.content.single.toolResponse!.output as Map;
+              expect(found['scan_limited'], isFalse);
+              final hit = (found['hits'] as List).single as Map;
+              expect(hit['text'], contains('The launch is Friday.'));
+              expect(hit['text'], isNot(contains('Undispatched')));
+              return fixture.toolCall('agp_expand_passage', {
+                'passage_id': hit['passage_id'],
+                'direction': 'after',
+              }, 6);
+            default:
+              final expanded =
+                  turns.last.content.single.toolResponse!.output as Map;
+              expect(expanded['text'], isNot(contains('Undispatched')));
+              final source = expanded['source'] as Map;
+              return fixture.answer(refs: [Map<String, Object>.from(source)]);
+          }
+        },
+        hybrid: useEncoder
+            ? HybridRetrievalCapability(
+                encoder: encoder,
+                generationId: 'serving',
+                locality: ModelLocality.synthetic,
+                maxQueryCharacters: 256,
+              )
+            : null,
+        budget: budget,
+      );
+      expect(result.failure, isNull);
+      expect(result.answer!.evidence.single.sourceId, 'source-1');
+      expect(result.answer!.evidence.single.revision, 1);
+      expect(result.encodingCalls, useEncoder ? 1 : 0);
+      expect(result.encodingCalls, budget.encodingCalls);
+      expect(result.encodingCalls, encoder.queries);
+      expect(result.toolCalls, useEncoder ? 7 : 6);
+      expect(result.toolCalls + result.internalOperations, budget.maxToolCalls);
+      expect(run.callsUsed, budget.maxToolCalls);
+      if (useEncoder) {
+        expect(result.retrievalCoverage.single!.eligible, 2);
+        expect(result.retrievalCoverage.single!.indexed, 1);
+      } else {
+        expect(result.retrievalCoverage, isEmpty);
+      }
+    });
+  }
+
+  test('page, literal and hybrid leads cannot authorize a citation', () async {
+    await synthesizePages();
+    final encoder = FixtureEncoder();
+    await startInvestigation();
+    final result = await search(
+      (request) {
+        final turns = request.messages.where((m) => m.role == Role.tool);
+        if (turns.isEmpty) {
+          return _batch([
+            fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0),
+            fixture.toolCall('agp_retrieve_sources', {'query': 'launch'}, 1),
+            fixture.toolCall('agp_read_page', {'id': 'release-details'}, 2),
+          ]);
+        }
+        final result = turns.single.content[1].toolResponse!.output as Map;
+        expect(result['mode'], 'lexical');
+        expect(result['coverage'], isNull);
+        expect(result['hits'], isNotEmpty);
+        return fixture.answer();
+      },
+      hybrid: HybridRetrievalCapability(
+        encoder: encoder,
+        generationId: 'unavailable',
+        locality: ModelLocality.synthetic,
+        maxQueryCharacters: 256,
+      ),
+    );
+    expect(result.failure, 'unread_evidence');
+    expect(result.toolCalls, 3);
+    expect(result.retrievalCoverage, [null]);
+    expect(result.encodingCalls, 0);
+    expect(
+      run.hasPassageEvidence(SourceRef(sourceId: 'source-1', revision: 1)),
+      isFalse,
+    );
+  });
+
+  test(
+    'a discovered source handle opens bounded evidence without repeating a keyword',
+    () async {
+      final result = await search((request) {
+        final turns = request.messages
+            .where((m) => m.role == Role.tool)
+            .toList();
+        if (turns.isEmpty) {
+          return fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0);
+        }
+        final last = turns.last.content.single.toolResponse!.output;
+        if (turns.length == 1) {
+          return fixture.toolCall('agp_expand_passage', {
+            'passage_id': ((last as List).single as Map)['passage_id'],
+          }, 1);
+        }
+        expect((last as Map)['text'], startsWith('Undispatched beginning.'));
+        expect((last['text'] as String).length, lessThanOrEqualTo(720));
+        return fixture.answer();
+      });
+      expect(result.failure, isNull);
+    },
+  );
+
+  test('a whole-original read is rejected before sibling dispatch', () async {
+    final result = await search(
+      (_) => _batch([
+        fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0),
+        fixture.toolCall('agp_read_source', {'id': 'source-1'}, 1),
+      ]),
+    );
+    expect(result.failure, 'unknown_tool');
+    expect(result.toolCalls, 0);
+  });
+
+  test('a forged hybrid request without a binding is rejected', () async {
+    final result = await search(
+      (_) => fixture.toolCall('agp_retrieve_sources', {'query': 'launch'}, 0),
+    );
+    expect(result.failure, 'unknown_tool');
+    expect(result.toolCalls, 0);
+    expect(result.encodingCalls, 0);
+  });
 
   test(
     'read-only model investigates a long original using exact bounded evidence',
     () async {
       final result = await search((request) {
-        expect(request.tools!.map((tool) => tool.name), [
-          'agp_search_passages',
-          'agp_expand_passage',
-        ]);
+        expect(request.tools!.map((tool) => tool.name), _boundedTools);
         final responses = request.messages
             .where((m) => m.role == Role.tool)
             .toList();
@@ -166,3 +432,11 @@ void main() {
     expect(result.answer, isNull);
   });
 }
+
+ModelResponse _batch(List<ModelResponse> responses) => ModelResponse(
+  finishReason: FinishReason.stop,
+  message: Message(
+    role: Role.model,
+    content: responses.expand((response) => response.message!.content).toList(),
+  ),
+);

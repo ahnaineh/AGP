@@ -1,0 +1,563 @@
+part of 'store.dart';
+
+typedef ContextSourceRef = ({String sourceId, int revision, bool historical});
+
+/// The host owns archive and policy checks. All reads must be read-only.
+/// [version] must advance on source or eligibility changes, including deletion.
+abstract interface class ContextEvidenceReader {
+  Future<int> version();
+
+  /// Confirm exact revision, historical mode, and current policy eligibility.
+  Future<bool> isEligible(ContextSourceRef ref);
+
+  /// Load a bounded excerpt for the requested revision, or return null.
+  /// Called only for explicitly selected fresh evidence, after eligibility.
+  Future<String?> readExcerpt(ContextSourceRef ref);
+}
+
+final class HistoricalAnswer {
+  HistoricalAnswer(
+    this.text, {
+    Iterable<ContextSourceRef> references = const [],
+  }) : references = List.unmodifiable(references);
+
+  final String text;
+  final List<ContextSourceRef> references;
+
+  /// Recognizes the v1/v2 desktop investigation envelope saved through PR14.
+  /// An uncited investigation has no source eligibility to revalidate.
+  static HistoricalAnswer? decodeInvestigation(String encoded) {
+    final value = jsonDecode(encoded);
+    if (value is! Map<String, Object?> ||
+        value['version'] is! int ||
+        (value['version'] != 1 && value['version'] != 2) ||
+        value['text'] is! String ||
+        value['evidence'] is! List<Object?>) {
+      return null;
+    }
+    final evidence = value['evidence'] as List<Object?>;
+    if (evidence.isEmpty) return null;
+    final references = <ContextSourceRef>[];
+    for (final entry in evidence) {
+      if (entry is! Map<String, Object?> ||
+          entry['type'] != 'source' ||
+          entry['id'] is! String ||
+          entry['revision'] is! int ||
+          (entry.containsKey('historical') && entry['historical'] is! bool)) {
+        return null;
+      }
+      references.add((
+        sourceId: entry['id'] as String,
+        revision: entry['revision'] as int,
+        historical: entry['historical'] == true,
+      ));
+    }
+    return HistoricalAnswer(value['text'] as String, references: references);
+  }
+}
+
+enum ContextFailure { cancelled, staleChat, staleEvidence, requestTooLarge }
+
+final class ChatContextException implements Exception {
+  const ChatContextException(this.failure);
+  final ContextFailure failure;
+
+  @override
+  String toString() => 'ChatContextException: ${failure.name}';
+}
+
+final class ContextLimits {
+  ContextLimits({
+    this.maxBytes = 16384,
+    this.maxHistoryTurns = 8,
+    this.maxAnswerBytes = 65536,
+    this.maxEvidenceChecks = 32,
+    this.maxFreshEvidence = 4,
+  }) {
+    if (maxBytes < 1 ||
+        maxBytes > 262144 ||
+        maxHistoryTurns < 0 ||
+        maxHistoryTurns > 32 ||
+        maxAnswerBytes < 1 ||
+        maxAnswerBytes > 262144 ||
+        maxEvidenceChecks < 0 ||
+        maxEvidenceChecks > 64 ||
+        maxFreshEvidence < 0 ||
+        maxFreshEvidence > 16) {
+      throw ArgumentError('Context limits are outside supported bounds');
+    }
+  }
+
+  /// Exact UTF-8 JSON bytes of [ChatContext.toJson].
+  final int maxBytes;
+
+  /// Number of most recent preceding submissions to inspect.
+  final int maxHistoryTurns;
+
+  /// Raw bytes to decode for any one successful journal answer.
+  final int maxAnswerBytes;
+
+  /// Absolute cap on distinct source eligibility probes per assembly.
+  final int maxEvidenceChecks;
+
+  /// Number of explicitly requested fresh evidence candidates to inspect.
+  final int maxFreshEvidence;
+}
+
+final class ContextRequest {
+  const ContextRequest._(
+    this.runId,
+    this.submissionId,
+    this.sequence,
+    this.text,
+  );
+
+  final String runId, submissionId, text;
+  final int sequence;
+
+  Map<String, Object?> toJson() => {
+    'runId': runId,
+    'submissionId': submissionId,
+    'sequence': sequence,
+    'text': text,
+  };
+}
+
+enum AnswerOmission { unavailable, unverifiedEvidence, budget }
+
+/// Provider-independent, untrusted conversation data. A terminal unsuccessful
+/// turn has only its original user request and status.
+final class PortableTurn {
+  const PortableTurn._(
+    this.request,
+    this.status, {
+    this.assistantText,
+    this.answerOmission,
+  });
+
+  final ContextRequest request;
+  final RunStatus status;
+  final String? assistantText;
+  final AnswerOmission? answerOmission;
+
+  Map<String, Object?> toJson() => {
+    'request': request.toJson(),
+    'status': status.name,
+    if (assistantText != null) 'assistantText': assistantText,
+    if (answerOmission != null) 'answerOmission': answerOmission!.name,
+  };
+}
+
+final class ContextEvidence {
+  const ContextEvidence._(this.ref, this.text);
+
+  final ContextSourceRef ref;
+  final String text;
+
+  Map<String, Object?> toJson() => {
+    'sourceId': ref.sourceId,
+    'revision': ref.revision,
+    'historical': ref.historical,
+    'text': text,
+  };
+}
+
+final class ChatContext {
+  ChatContext._({
+    required this.current,
+    required List<PortableTurn> history,
+    required List<ContextEvidence> freshEvidence,
+    required this.historyTruncated,
+    required this.serializedBytes,
+    required this._stamp,
+    required this._evidenceVersion,
+    required this._assembler,
+  }) : history = List.unmodifiable(history),
+       freshEvidence = List.unmodifiable(freshEvidence);
+
+  final ContextRequest current;
+  final List<PortableTurn> history;
+  final List<ContextEvidence> freshEvidence;
+
+  /// True when whole earlier turns were dropped. Individual answers have their
+  /// own omission markers, including for evidence that could not be verified.
+  final bool historyTruncated;
+  final int serializedBytes;
+  final _ChatStamp _stamp;
+  final int? _evidenceVersion;
+  final ChatContextAssembler _assembler;
+  String get branchId => _stamp.branchId;
+
+  /// Revalidate the journal and archive before using this working context.
+  Future<void> ensureCurrent({bool Function()? isCancelled}) =>
+      _assembler.ensureCurrent(this, isCancelled: isCancelled);
+
+  Map<String, Object?> toJson() => _contextJson(
+    current,
+    history.map((turn) => turn.toJson()),
+    freshEvidence.map((item) => item.toJson()),
+  );
+}
+
+Map<String, Object?> _contextJson(
+  ContextRequest current,
+  Iterable<Map<String, Object?>> history,
+  Iterable<Map<String, Object?>> evidence,
+) => {
+  'current': current.toJson(),
+  'history': history.toList(),
+  'freshEvidence': evidence.toList(),
+};
+
+int _jsonBytes(Object value) => utf8.encode(jsonEncode(value)).length;
+
+typedef _ChatStamp = ({String branchId, int head, WriterToken writer});
+typedef _StoredTurn = ({
+  ContextRequest request,
+  RunStatus status,
+  String? answer,
+  bool answerTooLarge,
+});
+
+/// Builds an ephemeral working context from durable chat and optional fresh
+/// archive reads. It does not load transcripts from past tool payloads.
+final class ChatContextAssembler {
+  ChatContextAssembler(this.store, {this.decodeAnswer, this.evidenceReader});
+
+  final ChatStore store;
+
+  /// Decode only recognized completed answer formats. Return null if unknown.
+  /// A plain answer with no references must be known to be portable without
+  /// verification. An investigation decoder must supply all of its citations.
+  final HistoricalAnswer? Function(String encoded)? decodeAnswer;
+  final ContextEvidenceReader? evidenceReader;
+
+  Future<ChatContext> assemble({
+    required WriterToken writer,
+    required String branchId,
+    required String runId,
+    ContextLimits? limits,
+    Iterable<ContextSourceRef> freshEvidenceRefs = const [],
+    bool Function()? isCancelled,
+  }) async {
+    final bounds = limits ?? ContextLimits();
+    void checkCancellation() => _checkContextCancellation(isCancelled);
+    checkCancellation();
+    final snapshot = await store._contextSnapshot(
+      writer: writer,
+      branchId: checkedId(branchId),
+      runId: checkedId(runId),
+      limits: bounds,
+      checkCancellation: checkCancellation,
+    );
+    checkCancellation();
+    var used = snapshot.emptyContextBytes;
+
+    final reader = evidenceReader;
+    int? evidenceVersion;
+    final eligibility = <ContextSourceRef, bool>{};
+    Future<bool> eligible(ContextSourceRef ref) async {
+      checkCancellation();
+      if (reader == null ||
+          ref.revision < 1 ||
+          ref.sourceId.length > 32768 ||
+          ref.sourceId.trim().isEmpty ||
+          ref.sourceId.contains('\u0000')) {
+        return false;
+      }
+      if (eligibility.containsKey(ref)) return eligibility[ref]!;
+      if (eligibility.length >= bounds.maxEvidenceChecks) return false;
+      evidenceVersion ??= await reader.version();
+      checkCancellation();
+      final result = await reader.isEligible(ref);
+      checkCancellation();
+      return eligibility[ref] = result;
+    }
+
+    final fresh = <ContextEvidence>[];
+    final seen = <ContextSourceRef>{};
+    // Explicit current evidence has first claim on space after the user request.
+    for (final ref in freshEvidenceRefs.take(bounds.maxFreshEvidence)) {
+      if (!seen.add(ref) || !await eligible(ref)) continue;
+      final text = await reader!.readExcerpt(ref);
+      checkCancellation();
+      if (text == null ||
+          text.length > bounds.maxBytes ||
+          text.trim().isEmpty) {
+        continue;
+      }
+      final item = ContextEvidence._(ref, text);
+      final bytes = _jsonBytes(item.toJson()) + (fresh.isEmpty ? 0 : 1);
+      if (used + bytes > bounds.maxBytes) continue;
+      fresh.add(item);
+      used += bytes;
+    }
+
+    final newestFirst = <PortableTurn>[];
+    for (final row in snapshot.previous) {
+      checkCancellation();
+      var turn = PortableTurn._(
+        row.request,
+        row.status,
+        answerOmission: row.status == RunStatus.succeeded
+            ? row.answerTooLarge
+                  ? AnswerOmission.budget
+                  : AnswerOmission.unavailable
+            : null,
+      );
+      final separator = newestFirst.isEmpty ? 0 : 1;
+      var bytes = _jsonBytes(turn.toJson()) + separator;
+      if (used + bytes > bounds.maxBytes) break;
+
+      HistoricalAnswer? answer;
+      try {
+        if (row.answer != null) answer = decodeAnswer?.call(row.answer!);
+      } on FormatException {
+        // Unknown or malformed completed answers remain in the durable journal.
+      }
+      if (answer != null && answer.text.trim().isNotEmpty) {
+        final withAnswer = PortableTurn._(
+          row.request,
+          row.status,
+          assistantText: answer.text,
+        );
+        final answerBytes = answer.text.length > bounds.maxBytes
+            ? bounds.maxBytes + 1
+            : _jsonBytes(withAnswer.toJson()) + separator;
+        if (used + answerBytes > bounds.maxBytes) {
+          turn = PortableTurn._(
+            row.request,
+            row.status,
+            answerOmission: AnswerOmission.budget,
+          );
+        } else {
+          var allEligible = answer.references.length <= 64;
+          if (allEligible) {
+            for (final ref in answer.references) {
+              if (!await eligible(ref)) {
+                allEligible = false;
+                break;
+              }
+            }
+          }
+          turn = allEligible
+              ? withAnswer
+              : PortableTurn._(
+                  row.request,
+                  row.status,
+                  answerOmission: AnswerOmission.unverifiedEvidence,
+                );
+        }
+        bytes = _jsonBytes(turn.toJson()) + separator;
+        if (used + bytes > bounds.maxBytes) break;
+      }
+      newestFirst.add(turn);
+      used += bytes;
+    }
+
+    final context = ChatContext._(
+      current: snapshot.current,
+      history: newestFirst.reversed.toList(),
+      freshEvidence: fresh,
+      historyTruncated:
+          snapshot.hasOlderTurns ||
+          newestFirst.length < snapshot.previous.length,
+      serializedBytes: used,
+      stamp: snapshot.stamp,
+      evidenceVersion: evidenceVersion,
+      assembler: this,
+    );
+    await ensureCurrent(context, isCancelled: isCancelled);
+    return context;
+  }
+
+  /// Recheck before dispatch/publication if the host has awaited other work.
+  /// A branch mutation, writer takeover, archive change, or cancellation
+  /// invalidates this context. No retries are performed here.
+  Future<void> ensureCurrent(
+    ChatContext context, {
+    bool Function()? isCancelled,
+  }) async {
+    await ensureEvidenceCurrent(context, isCancelled: isCancelled);
+    final current = await store._contextHead(
+      context._stamp.writer,
+      context.branchId,
+      context.current.runId,
+    );
+    _checkContextCancellation(isCancelled);
+    if (current != context._stamp.head) {
+      throw const ChatContextException(ContextFailure.staleChat);
+    }
+  }
+
+  /// Checks the archive fence independently. Can run in the publication hook
+  /// when the chat transaction already holds the branch's publication fence.
+  Future<void> ensureEvidenceCurrent(
+    ChatContext context, {
+    bool Function()? isCancelled,
+  }) async {
+    _checkContextCancellation(isCancelled);
+    if (!identical(context._assembler, this)) {
+      throw ArgumentError('Context belongs to another assembler');
+    }
+    if (context._evidenceVersion case final version?) {
+      if (await evidenceReader!.version() != version) {
+        _checkContextCancellation(isCancelled);
+        throw const ChatContextException(ContextFailure.staleEvidence);
+      }
+    }
+    _checkContextCancellation(isCancelled);
+  }
+}
+
+void _checkContextCancellation(bool Function()? isCancelled) {
+  if (isCancelled?.call() ?? false) {
+    throw const ChatContextException(ContextFailure.cancelled);
+  }
+}
+
+extension _ContextReads on ChatStore {
+  Future<void> _checkPublicationContext(
+    WriterToken writer,
+    RunRecord run,
+    ChatContext context,
+  ) async {
+    final stamp = context._stamp;
+    if (stamp.writer.storeId != writer.storeId ||
+        stamp.writer.epoch != writer.epoch ||
+        stamp.branchId != run.branchId ||
+        context.current.runId != run.id ||
+        (await branchHead(run.branchId)).sequence != stamp.head) {
+      throw const ChatContextException(ContextFailure.staleChat);
+    }
+  }
+
+  Future<int> _contextHead(
+    WriterToken writer,
+    String branchId,
+    String runId,
+  ) async {
+    final rows = await _rows(
+      '''
+SELECT b.head_sequence FROM branches b JOIN runs r ON r.branch_id=b.id
+JOIN writer w ON w.id=1
+WHERE b.id=? AND r.id=? AND r.status='running' AND r.deleted=0
+AND r.owner_epoch=w.epoch AND w.epoch=? AND w.owner=? AND w.store_id=?
+''',
+      [branchId, runId, writer.epoch, writer.owner, writer.storeId],
+    );
+    if (rows.isEmpty) {
+      throw const ChatContextException(ContextFailure.staleChat);
+    }
+    return rows.single.read<int>('head_sequence');
+  }
+
+  Future<
+    ({
+      _ChatStamp stamp,
+      ContextRequest current,
+      List<_StoredTurn> previous,
+      bool hasOlderTurns,
+      int emptyContextBytes,
+    })
+  >
+  _contextSnapshot({
+    required WriterToken writer,
+    required String branchId,
+    required String runId,
+    required ContextLimits limits,
+    required void Function() checkCancellation,
+  }) => _db.transaction(() async {
+    checkCancellation();
+    final head = await _contextHead(writer, branchId, runId);
+    checkCancellation();
+    final submission = await _one(
+      '''
+SELECT e.sequence,r.id,r.submission_id,r.request_text
+FROM events e JOIN runs r ON r.id=json_extract(e.payload,'\$.runId')
+WHERE e.branch_id=? AND json_extract(e.payload,'\$.runId')=? AND e.type='userSubmitted'
+''',
+      [branchId, runId],
+    );
+    final current = _contextRequest(submission);
+    final emptyContextBytes = _jsonBytes(_contextJson(current, [], []));
+    if (emptyContextBytes > limits.maxBytes) {
+      throw const ChatContextException(ContextFailure.requestTooLarge);
+    }
+    checkCancellation();
+    final rows = await _rows(
+      '''
+SELECT e.sequence,r.id,r.submission_id,r.request_text,r.status
+FROM events e JOIN runs r ON r.id=json_extract(e.payload,'\$.runId')
+WHERE e.branch_id=? AND e.type='userSubmitted' AND e.sequence<?
+ORDER BY e.sequence DESC LIMIT ?
+''',
+      [branchId, current.sequence, limits.maxHistoryTurns + 1],
+    );
+    final previous = <_StoredTurn>[];
+    for (final row in rows.take(limits.maxHistoryTurns)) {
+      checkCancellation();
+      final request = _contextRequest(row);
+      final status = RunStatus.values.byName(row.read<String>('status'));
+      final (answer, tooLarge) =
+          status == RunStatus.succeeded &&
+              request.text.length <= limits.maxBytes
+          ? await _contextAnswer(branchId, request.runId, limits.maxAnswerBytes)
+          : (null, false);
+      previous.add((
+        request: request,
+        status: status,
+        answer: answer,
+        answerTooLarge: tooLarge,
+      ));
+    }
+    return (
+      stamp: (branchId: branchId, head: head, writer: writer),
+      current: current,
+      previous: previous,
+      hasOlderTurns: rows.length > limits.maxHistoryTurns,
+      emptyContextBytes: emptyContextBytes,
+    );
+  });
+
+  ContextRequest _contextRequest(QueryRow row) => ContextRequest._(
+    row.read<String>('id'),
+    row.read<String>('submission_id'),
+    row.read<int>('sequence'),
+    row.read<String>('request_text'),
+  );
+
+  Future<(String?, bool)> _contextAnswer(
+    String branchId,
+    String runId,
+    int maxBytes,
+  ) async {
+    // Bound input even if a legacy writer streamed an arbitrarily long answer.
+    const maxChunks = 128;
+    final chunks = await _rows(
+      '''
+SELECT payload,payload_version FROM events
+WHERE branch_id=? AND json_extract(payload,'\$.runId')=? AND type='textAppended'
+ORDER BY sequence LIMIT ?
+''',
+      [branchId, runId, maxChunks + 1],
+    );
+    if (chunks.isEmpty) return (null, false);
+    if (chunks.length > maxChunks) return (null, true);
+    final buffer = StringBuffer();
+    var bytes = 0;
+    for (final chunk in chunks) {
+      final data =
+          ChatEventData.decode(
+                'textAppended',
+                chunk.read<String>('payload'),
+                chunk.read<int>('payload_version'),
+              )
+              as TextAppended;
+      bytes += utf8.encode(data.text).length;
+      if (bytes > maxBytes) return (null, true);
+      buffer.write(data.text);
+    }
+    return (buffer.toString(), false);
+  }
+}

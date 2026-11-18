@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'desktop_controller.dart';
+import 'desktop_embedding_dialog.dart';
+import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
 Future<void> main() async {
@@ -112,6 +114,11 @@ class _DesktopShellState extends State<DesktopShell>
       appBar: AppBar(
         title: const Text('AGP / Meeting notebook'),
         actions: [
+          IconButton(
+            onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
+            tooltip: 'Local embeddings',
+            icon: const Icon(Icons.manage_search),
+          ),
           TextButton.icon(
             onPressed: c.busy ? null : () => providerDialog(context, c),
             icon: const Icon(Icons.tune),
@@ -127,7 +134,7 @@ class _DesktopShellState extends State<DesktopShell>
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: SelectableText(
-          'Local workspace: ${c.directory.path}\nLexical search ready • Embeddings not configured • Capture and memory synthesis not connected',
+          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status} • Capture not connected',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ),
@@ -242,9 +249,21 @@ class _DesktopShellState extends State<DesktopShell>
         if (c.selectedMeeting case final meeting?)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: SelectableText(
-              '${meeting.id}\n${meeting.startedAt.toIso8601String()} • ${meeting.timezone}',
-              style: Theme.of(context).textTheme.bodySmall,
+            child: Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    '${meeting.id}\n${meeting.startedAt.toIso8601String()} • ${meeting.timezone}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => showMeetingAccount(context, c, meeting),
+                  child: const Text('Meeting account'),
+                ),
+              ],
             ),
           ),
         if (hits != null)
@@ -328,11 +347,11 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         const SizedBox(height: 8),
         const Text(
-          'Each question starts a fresh investigation across the archive. History is saved; cross-turn context is not connected yet.',
+          'Ask a new question or follow up on a recent turn. Each investigation checks the archive for current evidence.',
         ),
         const SizedBox(height: 8),
         const Text(
-          'Only Send contacts the selected provider. It may share transcript evidence and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
+          'Sending may share recent chat history and relevant transcript evidence with the selected provider and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
         ),
         const Divider(height: 24),
         Expanded(
@@ -431,7 +450,7 @@ class _DesktopShellState extends State<DesktopShell>
           maxLines: 5,
           maxLength: 4000,
           decoration: const InputDecoration(
-            labelText: 'Ask an independent question',
+            labelText: 'Ask a question or follow up',
             hintText: 'What did we decide about…?',
           ),
         ),
