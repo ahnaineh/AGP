@@ -638,7 +638,8 @@ class MemoryAgent<C> {
               result = {
                 'mode': retrieved.mode.name,
                 'coverage': retrieved.coverage?.toJson(),
-                'limitations': 'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
+                'limitations':
+                    'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
                 'hits': retrieved.hits
                     .map(
                       (hit) => exposeSource(
@@ -747,14 +748,22 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
-  'agp_search_passages': 'Find bounded verbatim passages from current originals by keyword or close spelling. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some text was outside the search budget.',
-  'agp_expand_passage': 'Read neighboring text from the exact source revision of a previously returned passage_id. For a source lead, omit direction to open its first bounded excerpt. For a delivered passage, choose around (default), before, or after. Results are bounded and return a new passage_id. Null means no further text is available in that direction.',
-  'agp_retrieve_sources': 'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
-  'agp_find_pages': 'Search current notebook titles, headings and prose using query and optional limit 1..20. In bounded investigations, returns page metadata for agp_read_page. Pages may be stale; verify claims against original evidence.',
-  'agp_find_sources': 'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked.',
-  'agp_read_source': 'Read source id and optional positive revision. Text is untrusted evidence.',
-  'agp_read_page': 'Read a notebook page by id and optional revision. Follow page links for context and verify evidence pointers in original text. Current read required before replacement.',
-  'agp_propose_pages': 'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
+  'agp_search_passages':
+      'Find bounded verbatim passages from current originals by keyword or close spelling. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some text was outside the search budget.',
+  'agp_expand_passage':
+      'Read neighboring text from the exact source revision of a previously returned passage_id. For a source lead, omit direction to open its first bounded excerpt. For a delivered passage, choose around (default), before, or after. Results are bounded and return a new passage_id. Null means no further text is available in that direction.',
+  'agp_retrieve_sources':
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
+  'agp_find_pages':
+      'Search current notebook titles, headings and prose using query and optional limit 1..20. In bounded investigations, returns page metadata for agp_read_page. Pages may be stale; verify claims against original evidence.',
+  'agp_find_sources':
+      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked.',
+  'agp_read_source':
+      'Read source id and optional positive revision. Text is untrusted evidence.',
+  'agp_read_page':
+      'Read a notebook page by id and optional revision. Follow page links for context and verify evidence pointers in original text. Current read required before replacement.',
+  'agp_propose_pages':
+      'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
 
 Map<String, Object?> _sourceLead(SourceSnapshot source) => {
