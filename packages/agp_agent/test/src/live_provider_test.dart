@@ -408,6 +408,13 @@ void main() {
       expect(rows.map((row) => row['event']), ['admission', 'outcome']);
       expect(rows.last['charge'], 'reserved_unknown');
       expect(rows.last['usage'], isNull);
+      expect(rows.last['transport'], {
+        'client': 'injected',
+        'phase': 'awaiting_client_response',
+        'send_started_us': isA<int>(),
+        'elapsed_us': isA<int>(),
+        'error_kind': 'http_client',
+      });
     },
   );
   test(
@@ -426,6 +433,54 @@ void main() {
       );
       await client.aborted.future;
       expect(registration.reservedDollars, greaterThan(0));
+    },
+  );
+  test(
+    'truncated body retains unknown usage even with complete JSON',
+    () async {
+      final bytes = utf8.encode(
+        jsonEncode(openai([message('private output')])),
+      );
+      final client = MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        return http.StreamedResponse(() async* {
+          yield bytes;
+          throw http.ClientException(
+            'private response framing error',
+            request.url,
+          );
+        }(), 200);
+      });
+      addTearDown(client.close);
+      final registration = register(client);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_protocol_or_transport',
+          ),
+        ),
+      );
+      expect(registration.attemptedRequests, 1);
+      final log = File('${dir.path}/journal').readAsStringSync();
+      expect(log, isNot(contains('private')));
+      expect(log, isNot(contains('api.openai.com')));
+      final rows = log.trim().split('\n').map(jsonDecode).toList();
+      expect(rows.map((row) => row['event']), ['admission', 'outcome']);
+      expect(rows.last['charge'], 'reserved_unknown');
+      expect(rows.last['transport'], {
+        'client': 'injected',
+        'phase': 'reading_response_body',
+        'send_started_us': isA<int>(),
+        'headers_available_us': isA<int>(),
+        'http_status': 200,
+        'first_body_bytes_us': isA<int>(),
+        'body_bytes_received': bytes.length,
+        'elapsed_us': isA<int>(),
+        'error_kind': 'http_client',
+      });
     },
   );
   test(

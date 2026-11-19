@@ -65,8 +65,9 @@ class RequestJournal {
 }
 
 /// One instance shared by main and child models/scenarios enforces the HTTP cap.
-/// Owned default clients are closed per request on timeout/cancellation. Injected
+/// Requests close their owned default client on timeout/cancellation. Injected
 /// clients receive AbortableRequest; their transport must honor abortTrigger.
+/// Neither action confirms socket teardown or remote cancellation.
 /// No retry middleware or redirects are permitted. No ambient secret discovery.
 class LiveModelRegistration {
   LiveModelRegistration({
@@ -209,20 +210,43 @@ class LiveModelRegistration {
       'reserved_total_usd': _reserved,
       'charge': 'reserved_unknown',
     });
-    final client = _client ?? http.Client();
+    final clock = Stopwatch()..start();
+    http.Client? ownedClient;
+    int? sendStartedUs, headersUs, httpStatus, firstBodyBytesUs, bodyCompleteUs;
+    var bodyBytesReceived = 0;
+    Map<String, Object?> transport({String? errorKind}) => {
+      'client': _client == null ? 'owned_default' : 'injected',
+      'elapsed_us': clock.elapsedMicroseconds,
+      'phase': bodyCompleteUs != null
+          ? 'response_body_complete'
+          : headersUs != null
+          ? 'reading_response_body'
+          : sendStartedUs != null
+          ? 'awaiting_client_response'
+          : 'before_send',
+      'send_started_us': ?sendStartedUs,
+      'headers_available_us': ?headersUs,
+      'http_status': ?httpStatus,
+      'first_body_bytes_us': ?firstBodyBytesUs,
+      if (headersUs != null) 'body_bytes_received': bodyBytesReceived,
+      'body_complete_us': ?bodyCompleteUs,
+      'error_kind': ?errorKind,
+    };
+
     final aborted = Completer<void>();
     final stopped = Completer<http.Response>();
     String? stopCode;
     void stop(String code) {
       stopCode ??= code;
       if (!aborted.isCompleted) aborted.complete();
-      if (_client == null) client.close();
+      ownedClient?.close();
       if (!stopped.isCompleted) stopped.completeError(AgentFailure(code));
     }
 
     final unlink = cancel?.onCancel(() => stop('cancelled'));
     Timer? timer;
     try {
+      final client = _client ?? (ownedClient = http.Client());
       final wire =
           http.AbortableRequest('POST', _endpoint, abortTrigger: aborted.future)
             ..followRedirects = false
@@ -241,10 +265,31 @@ class LiveModelRegistration {
       timer = timeLeft != null && timeLeft <= limits.timeout
           ? Timer(timeLeft, () => stop('deadline'))
           : Timer(limits.timeout, () => stop('provider_timeout'));
-      final response = await Future.any([
-        client.send(wire).then(http.Response.fromStream),
-        stopped.future,
-      ]);
+      Future<http.Response> receive() async {
+        sendStartedUs = clock.elapsedMicroseconds;
+        final incoming = await client.send(wire);
+        // An injected client can buffer and validate the whole response before
+        // returning. These times describe this interface, not network phases.
+        headersUs = clock.elapsedMicroseconds;
+        httpStatus = incoming.statusCode;
+        final body = await http.ByteStream(
+          incoming.stream.map((chunk) {
+            if (chunk.isNotEmpty) {
+              firstBodyBytesUs ??= clock.elapsedMicroseconds;
+              bodyBytesReceived += chunk.length;
+            }
+            return chunk;
+          }),
+        ).toBytes();
+        bodyCompleteUs = clock.elapsedMicroseconds;
+        return http.Response.bytes(
+          body,
+          incoming.statusCode,
+          headers: incoming.headers,
+        );
+      }
+
+      final response = await Future.any([stopped.future, receive()]);
       checkDeadline();
       if (response.statusCode != 200) {
         journal._append({
@@ -280,6 +325,7 @@ class LiveModelRegistration {
         'finish': result.finishReason.value,
         'usage': result.usage?.toJson(),
         'charge': 'reservation_retained',
+        'transport': transport(),
       });
       return result;
     } catch (e) {
@@ -291,12 +337,25 @@ class LiveModelRegistration {
         'attempt': attempt,
         'status': code,
         'charge': 'reserved_unknown',
+        'transport': transport(
+          errorKind: stopCode != null || e is AgentFailure
+              ? null
+              : switch (e) {
+                  HandshakeException() => 'tls_handshake',
+                  TlsException() => 'tls',
+                  SocketException() => 'socket',
+                  http.RequestAbortedException() => 'request_aborted',
+                  http.ClientException() => 'http_client',
+                  _ when bodyCompleteUs != null => 'response_protocol',
+                  _ => 'client_error',
+                },
+        ),
       });
       throw AgentFailure(code);
     } finally {
       timer?.cancel();
       unlink?.call();
-      if (_client == null) client.close();
+      ownedClient?.close();
     }
   }
 
