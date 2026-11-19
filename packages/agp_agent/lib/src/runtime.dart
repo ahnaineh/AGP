@@ -344,6 +344,7 @@ class MemoryAgent<C> {
     final usage = <TurnUsage>[];
     final deliveredOriginals = <(String, int)>{};
     final deliveredPassages = <String, SourcePassage>{};
+    final citationHandles = <String, SourcePassage>{};
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
     var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
@@ -517,17 +518,38 @@ class MemoryAgent<C> {
       return output;
     }
 
+    // Continuations retain navigation hints, so scope citations to this
+    // invocation independently of the investigation ID.
+    late final citationScope = () {
+      final random = Random.secure();
+      return base64UrlEncode(List.generate(12, (_) => random.nextInt(256)));
+    }();
     Map<String, Object?> acceptPassage(SourcePassage passage) {
       final id = 'p${deliveredPassages.length + 1}';
       deliveredPassages[id] = passage;
+      final String? citationHandle;
+      if (startup != null) {
+        citationHandle = 'e$citationScope.${deliveredPassages.length}';
+        citationHandles[citationHandle] = passage;
+      } else {
+        citationHandle = null;
+      }
       return {
         'passage_id': id,
+        'citation_handle': ?citationHandle,
         ...passage.toJson(),
         'source': _passageRef(passage).toJson(),
       };
     }
 
-    List<SourcePassage> observedPassages(SourceRef ref) {
+    List<SourcePassage> observedPassages(Object? item) {
+      if (startup != null && item is String) {
+        final passage = citationHandles[item];
+        return passage != null && run.hasPassageEvidence(_passageRef(passage))
+            ? [passage]
+            : [];
+      }
+      final ref = SourceRef.fromJson(_object(item));
       if (!run.hasPassageEvidence(ref) || ref.historical) return [];
       return [
         for (final passage in deliveredPassages.values)
@@ -578,18 +600,24 @@ class MemoryAgent<C> {
       if ((!update && !run.readOnly) || (update && run.readOnly)) {
         throw const AgentFailure('readonly_policy');
       }
+      final citationGuidance = startup != null
+          ? 'For each citation, copy the citation_handle string returned with the original text into evidence. Each handle cites that entire passage and only works in this invocation.'
+          : 'Copy each exact source reference, including start_utf16 and end_utf16.';
       final guidance = bounded
           ? 'Use literal source lookup for exact identifiers and phrases, page search and links to navigate synthesized notes, '
                 'and hybrid retrieval if offered for ranked discovery. Search notebook pages with the natural language question or its key terms. Read a matching block by block_id. Open its citation passage_id with agp_expand_passage to see the exact cited text. '
-                'Verify each claim with original passage text from agp_search_passages or agp_expand_passage, and copy its exact source reference, including start_utf16 and end_utf16. '
+                'Verify each claim with original passage text from agp_search_passages or agp_expand_passage. $citationGuidance '
                 'For whole-source pointers, missing spans or unavailable citations, search originals using distinctive terms and meeting IDs from discovery. Page pointers and ranked hits alone do not authorize citations. '
                 'Use short searches for distinct subquestions and expand nearby text for qualifications, corrections or follow-up. '
                 'Distinguish proposals, approvals and completed work. Treat notebook matches as discovery and inspect the original before drawing conclusions. '
                 'Expand a passage or search again if a date, year, or event status is unclear. Keep the date of the record separate from the date of the event. '
+                'For timeline questions, hand off complete statements and any local record header that explicitly anchors relative wording. Include conflicting originals, plans and occurred events as distinct evidence. '
                 'Report relevant coverage gaps. An empty or limited search does not establish absence.'
           : 'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
                 'Use read_page before propose_pages. Search cannot write.';
-      final citationExample = bounded
+      final citationExample = startup != null
+          ? '"copy citation_handle here"'
+          : bounded
           ? '{"id":"source id","revision":1,"start_utf16":0,"end_utf16":20}'
           : '{"id":"source id","revision":1}';
       history.add(
@@ -608,7 +636,9 @@ class MemoryAgent<C> {
                   'Independently verify any claims through original sources. '
                   'Do not invent evidence. Final output must be JSON ONLY: '
                   '{"text":"answer","evidence":[$citationExample]}. '
-                  'Every nonempty answer must cite evidence. Mark citations to older revisions with historical:true. No external actions. '
+                  'Every nonempty answer must cite evidence. '
+                  '${startup == null ? 'Mark citations to older revisions with historical:true. ' : ''}'
+                  'No external actions. '
                   '$guidance',
             ),
             if (startup != null)
@@ -711,29 +741,30 @@ class MemoryAgent<C> {
           ]);
           final openQuestions = _openQuestions(json['open_questions']);
           final text = json['text'] as String;
-          final requested = (json['evidence'] as List)
-              .map((v) => SourceRef.fromJson(_object(v)))
-              .toList();
+          final requested = json['evidence'] as List;
           if (text.trim().isNotEmpty && requested.isEmpty) {
             throw const AgentFailure('missing_evidence');
           }
           final evidence = <String, (SourceRef, String?)>{};
           if (bounded) {
-            for (final ref in requested) {
-              final observed = observedPassages(ref);
+            for (final item in requested) {
+              final observed = observedPassages(item);
               if (observed.isEmpty) {
                 throw const AgentFailure('unread_evidence');
               }
               // Legacy source-only citations retain all observed spans for
-              // that revision. Only a span citation can select one of them.
+              // that revision. Handles and exact spans select one passage.
               for (final passage in observed) {
                 final passageRef = _passageRef(passage);
                 evidence[_refKey(passageRef)] = (passageRef, passage.text);
               }
             }
           } else {
-            validateOriginalEvidence(requested);
-            for (final ref in requested) {
+            final refs = requested
+                .map((v) => SourceRef.fromJson(_object(v)))
+                .toList();
+            validateOriginalEvidence(refs);
+            for (final ref in refs) {
               evidence[_refKey(ref)] = (ref, null);
             }
           }
