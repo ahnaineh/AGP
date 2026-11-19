@@ -1,19 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:agp_transcription/agp_transcription.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
-typedef LocalWhisperSelection = ({
-  String executable,
-  String weights,
-  SpeechLanguage language,
-});
+import 'desktop_transcription_engines.dart';
 
 typedef TranscriptionProgress = ({
   int completed,
@@ -35,13 +29,13 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     required this.memory,
     required this.mediaRoot,
     required this.inspectMedia,
-    WhisperTransport Function(String executable, String weights)? transport,
-  }) : _transport = transport ?? _localTransport;
+    required this.engines,
+  });
 
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
-  final WhisperTransport Function(String executable, String weights) _transport;
+  final DesktopTranscriptionRegistry engines;
 
   Future<void>? _running;
   bool get isRunning => _running != null;
@@ -49,8 +43,6 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   bool get stopping => _stop;
   TranscriptionProgress? progress;
 
-  static const _windowSeconds = 25;
-  static const _decoderVersion = 'agp-pcm16-window-v1';
   static final _sessionId = RegExp(r'^capture-(\d+)-[a-f0-9]+$');
 
   Future<List<SavedCapture>> recordings() async {
@@ -81,11 +73,20 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     return recordings..sort((a, b) => b.startedAt.compareTo(a.startedAt));
   }
 
-  Future<void> transcribe(String captureId, LocalWhisperSelection selection) {
+  Future<void> transcribe(
+    String captureId,
+    DesktopTranscriptionSelection selection,
+  ) {
     if (isRunning) throw StateError('Local transcription is already running.');
     _stop = false;
     progress = null;
-    final run = _transcribe(captureId, selection).whenComplete(() {
+    final selected = (
+      engineId: selection.engineId,
+      modelId: selection.modelId,
+      language: selection.language,
+      options: Map<String, String>.unmodifiable(selection.options),
+    );
+    final run = _transcribe(captureId, selected).whenComplete(() {
       _running = null;
       _stop = false;
       notifyListeners();
@@ -112,7 +113,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
 
   Future<void> _transcribe(
     String captureId,
-    LocalWhisperSelection selection,
+    DesktopTranscriptionSelection selection,
   ) async {
     final startedAt = _startedAt(captureId);
     final catalog = await inspectMedia();
@@ -134,16 +135,10 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       return epoch != 0 ? epoch : left.startFrame.compareTo(right.startFrame);
     });
 
-    final executable = await _selectedFile(selection.executable);
+    final prepared = await engines.prepare(selection);
+    final binding = prepared.binding;
+    final decoder = prepared.checkpoint;
     if (_stop) return;
-    final weights = await _selectedFile(selection.weights);
-    final decoder = _digest([
-      _decoderVersion,
-      _windowSeconds,
-      executable.digest,
-      weights.digest,
-      selection.language.code,
-    ]);
     final meeting = Meeting(
       id: captureId,
       title: 'Recording • ${startedAt.toIso8601String()}',
@@ -153,13 +148,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     await memory.checkCaptureTranscription(captureId, decoder);
     if (_stop) return;
 
-    final adapter = WhisperTranscriptionAdapter(
-      transport: _transport(executable.file.path, weights.file.path),
-      modelId: 'whisper.cpp/multilingual',
-      modelRevision: decoder,
-      requireMultilingual: true,
-      maxAudioBytes: 44 + _windowSeconds * 16000 * 2,
-    );
+    final adapter = binding.adapter;
     final service = TranscriptionService([adapter]);
     final root = await mediaRoot.resolveSymbolicLinks();
     final total = entries.fold(
@@ -182,20 +171,23 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       final spec = entry.spec;
       final rate = spec.format.sampleRate;
       RandomAccessFile? pcm;
-      _FileIdentity? audio;
+      TranscriptionFileIdentity? audio;
       try {
         for (final (start, end) in _windows(entry)) {
           if (_stop) break;
           final windowId = '${spec.identity}/$start';
-          final fingerprint = _digest([
+          final fingerprint = transcriptionDigest([
             spec.toJson(),
             entry.sha256,
             entry.frames,
             start,
             end,
           ]);
+          await binding.checkConfiguration?.call();
           var receipt = await memory.readCaptureWindow(windowId, fingerprint);
           if (receipt != null) {
+            // A concurrent writer may have committed since the initial check.
+            await memory.checkCaptureTranscription(captureId, decoder);
             resumed++;
           } else {
             if (_stop) break;
@@ -208,7 +200,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
               if (!p.equals(path, await file.resolveSymbolicLinks())) {
                 throw const FormatException('The saved audio path changed.');
               }
-              audio = await _FileIdentity.read(file);
+              audio = await TranscriptionFileIdentity.read(file);
               if (audio.digest != entry.sha256 ||
                   await file.length() !=
                       44 + entry.frames! * spec.format.bytesPerFrame) {
@@ -219,22 +211,28 @@ final class DesktopTranscriptionController extends ChangeNotifier {
               pcm = await file.open();
             }
             final wav = await _readWindow(pcm, spec, start, end);
-            await executable.check();
-            await weights.check();
+            await binding.checkConfiguration?.call();
             await audio!.check();
             if (_stop) break;
             final window = await service.finalizeWindow(
               TranscriptionRequest(
-                model: adapter.model,
+                model: prepared.model,
                 audioId: spec.identity,
                 windowId: windowId,
                 language: selection.language,
                 openWav: () => Stream.value(wav),
               ),
             );
-            await executable.check();
-            await weights.check();
+            await binding.checkConfiguration?.call();
             await audio.check();
+            final durationMs =
+                (wav.length - 44) * 1000 ~/ (transcriptionSampleRate * 2);
+            if (window.segments.any((segment) => segment.endMs > durationMs)) {
+              throw const TranscriptionException(
+                TranscriptionFailure.invalidResult,
+                'The engine returned a timestamp outside the audio window.',
+              );
+            }
             final baseMs = (start * 1000 + rate - 1) ~/ rate;
             final ingestedAt = DateTime.now().toUtc();
             receipt = await memory.commitCaptureWindow(
@@ -301,58 +299,11 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       while (start < boundary) {
         final end = min(
           boundary,
-          start + _windowSeconds * spec.format.sampleRate,
+          start + transcriptionWindowSeconds * spec.format.sampleRate,
         );
         yield (start, end);
         start = end;
       }
-    }
-  }
-}
-
-WhisperTransport _localTransport(String executable, String weights) =>
-    WhisperCliTransport(executablePath: executable, modelPath: weights);
-
-String _digest(List<Object?> values) =>
-    sha256.convert(utf8.encode(jsonEncode(values))).toString();
-
-Future<_FileIdentity> _selectedFile(String path) async {
-  if (!p.isAbsolute(path)) {
-    throw ArgumentError(
-      'Select an installed Whisper executable and weights file.',
-    );
-  }
-  final file = File(await File(path).resolveSymbolicLinks());
-  return _FileIdentity.read(file);
-}
-
-final class _FileIdentity {
-  _FileIdentity(this.file, this.stat, this.digest);
-
-  final File file;
-  final FileStat stat;
-  final String digest;
-
-  static Future<_FileIdentity> read(File file) async {
-    final stat = await file.stat();
-    if (stat.type != FileSystemEntityType.file || stat.size == 0) {
-      throw const FormatException('Select existing, nonempty local files.');
-    }
-    final digest = await sha256.bind(file.openRead()).first;
-    final identity = _FileIdentity(file, stat, digest.toString());
-    await identity.check();
-    return identity;
-  }
-
-  Future<void> check() async {
-    final latest = await file.stat();
-    if (latest.type != stat.type ||
-        latest.size != stat.size ||
-        latest.modified != stat.modified ||
-        latest.changed != stat.changed) {
-      throw const FormatException(
-        'A selected file changed during transcription.',
-      );
     }
   }
 }
@@ -365,7 +316,7 @@ Future<Uint8List> _readWindow(
   int start,
   int end,
 ) async {
-  const targetRate = 16000;
+  const targetRate = transcriptionSampleRate;
   final format = spec.format;
   final frames = end - start;
   final byteCount = frames * format.bytesPerFrame;

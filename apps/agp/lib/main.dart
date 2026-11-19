@@ -18,6 +18,7 @@ import 'desktop_evidence.dart';
 import 'desktop_meeting_records.dart';
 import 'desktop_transcription_controller.dart';
 import 'desktop_transcription_dialog.dart';
+import 'desktop_transcription_engines.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -101,6 +102,7 @@ class _DesktopShellState extends State<DesktopShell>
         memory: c.memory,
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
+        engines: DesktopTranscriptionRegistry([whisperCppEngine()]),
       );
       unawaited(capture.connect());
     }
