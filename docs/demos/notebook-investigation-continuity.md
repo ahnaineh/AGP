@@ -14,6 +14,14 @@ The Memory agent also sees status counts for up to 20 recent synthesis jobs tied
 - Unknown, out-of-scope, or stale IDs return `investigation_unavailable` without dispatching a child or silently starting a new search. A change to a checked revision, source exclusion or deletion, policy change, or loss of the publishing turn can make an ID unavailable. Checkpoints without checked sources expire on any archive change. Starting fresh is a separate tool call.
 - Startup reads and revalidation use the existing archive and chat fences, cancellation, deadline, and shared tool budget. Model locality and source permissions are evaluated by the existing host and runtime policies.
 
+## Following up after a failed question
+
+In the [65bd84f HarborPulse replay](../../eval/chronology/run-65bd84f.md), the child proposed offsets it had never opened. The first turn saved a failure and no checkpoint. After reopening, the main assistant saw the failed user question, but notebook startup used only “Was that the original target?” The main assistant received an installation milestone briefing and delegated an installation search. The child received that focus without the earlier question about the demonstration.
+
+On bounded searches, short timing follow-ups such as “Was that the original target?” can use the immediately preceding visible failed user question when it fits within 512 UTF-8 bytes. The request already lives in the chat journal, so reopening requires no new record or migration. The main payload points to that request by its turn sequence. Both notebook startup queries use its text and the current question. The fresh child gets only those two questions for task scope. On this path the host omits the main model’s inferred search focus and referent labels, omits earlier investigation IDs and the update tool, and requires fresh original passages for a timeline answer. Failed answer drafts and passages from the failed run do not carry forward.
+
+This rule recognizes a small set of English timing questions. A self-contained question, a missing or oversized prior request, or a different preceding turn status uses the normal search path. The same bounded branch history and freshness checks apply, including turn deletion. Notebook selection remains lexical and can surface irrelevant blocks. The host does not determine whether the earlier question identifies a unique event or whether the model follows the indicated scope.
+
 ## Offline replay
 
 From `packages/agp_agent`, run:
@@ -24,3 +32,5 @@ dart test test/src/investigation_test.dart
 ```
 
 The demo publishes a synthetic notebook and then uses a scripted main model and Memory model to open an original and continue the same investigation. The desktop integration tests also close and reopen the stores, follow up with the returned ID through mocked OpenAI and Gemini transports, and verify renewed passage citations.
+
+From `apps/agp`, run `flutter test --no-pub test/desktop_notebook_investigation_test.dart`. An independent maintenance fixture creates a citation failure, closes and reopens the desktop stores, and inspects both serialized model payloads. The controls cover a named unrelated question, deletion, and an oversized prior question. The fixture checks context propagation and fresh citations with scripted responses. Live model behavior on HarborPulse remains unverified.

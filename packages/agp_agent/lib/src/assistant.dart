@@ -79,6 +79,12 @@ class AssistantAgent<C, M> {
     int maxChildResultCharacters = 8000,
   }) async {
     final allowed = Set<ModelLocality>.of(allowedLocalities);
+    final priorTurns = chatContext?.history ?? const <PortableTurn>[];
+    final startupEnabled = memory.boundedPassages;
+    final failedQuestion = startupEnabled
+        ? _failedQuestionReferent(query, priorTurns.lastOrNull)
+        : null;
+    final updatesAllowed = allowUpdates && failedQuestion == null;
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
@@ -135,7 +141,7 @@ class AssistantAgent<C, M> {
       ],
       'tools': [
         for (final name in _delegationNames)
-          if (allowUpdates || name != 'memory_update')
+          if (updatesAllowed || name != 'memory_update')
             {
               'name': name,
               'description': _delegationDescription(name),
@@ -212,11 +218,12 @@ class AssistantAgent<C, M> {
         check();
       }
 
-      final priorTurns = chatContext?.history ?? const <PortableTurn>[];
       final historyTruncated = chatContext?.historyTruncated ?? false;
       final hasPriorContext = priorTurns.isNotEmpty || historyTruncated;
-      final startupEnabled = memory.boundedPassages;
       final scope = chatContext?.investigationScope;
+      final scopedNotebookQuery = failedQuestion == null
+          ? null
+          : _notebookQuery([failedQuestion.text, query]);
       String? archiveId;
       Map<String, Object?>? orientation;
       final earlierInvestigations = <String, _Investigation>{};
@@ -227,7 +234,7 @@ class AssistantAgent<C, M> {
         final observed = await store.observeRun(
           () async => (
             orientation: await store.notebookStartup(
-              _notebookQuery([query]),
+              scopedNotebookQuery ?? _notebookQuery([query]),
               orientation: true,
             ),
             archive: scope == null
@@ -242,8 +249,12 @@ class AssistantAgent<C, M> {
           observed.value.orientation,
           orientation: true,
         );
+        // A failed turn published no checkpoint. Earlier IDs refer to other
+        // turns. This follow-up starts with a fresh search of the same topic.
         for (final turn in priorTurns.reversed) {
-          if (scope == null || archiveId == null) break;
+          if (scope == null || archiveId == null || failedQuestion != null) {
+            break;
+          }
           for (final encoded in turn.investigationCheckpoints.reversed) {
             final previous = _Investigation.decode(
               encoded,
@@ -324,12 +335,23 @@ class AssistantAgent<C, M> {
                     'referents. Use memory_search to verify meeting facts and obtain current '
                     'evidence before making claims about the archive.',
               ),
+            if (failedQuestion != null)
+              TextPart(
+                text:
+                    'untrustedFollowUpToSequence points to the failed user question '
+                    'whose subject currentQuestion refers to. Keep that subject when '
+                    'choosing the focused search. Answer the current question with '
+                    'fresh evidence. The earlier question provides topic context only. '
+                    'A failed turn establishes no result or event date.',
+              ),
           ],
         ),
       ]);
       final userPayload = <String, Object?>{
         'currentQuestion': query,
         if (historyTruncated) 'historyTruncated': true,
+        if (failedQuestion != null)
+          'untrustedFollowUpToSequence': failedQuestion.sequence,
         if (hasPriorContext)
           'untrustedPriorTurns': [
             for (final turn in priorTurns)
@@ -386,7 +408,7 @@ class AssistantAgent<C, M> {
             messages: history,
             toolNames: [
               for (final n in _delegationNames)
-                if (allowUpdates || n != 'memory_update') n,
+                if (updatesAllowed || n != 'memory_update') n,
             ],
             returnToolRequests: true,
             maxTurns: 1,
@@ -445,7 +467,7 @@ class AssistantAgent<C, M> {
           final excerpts = <EvidenceExcerpt>[];
           for (final entry in refs.entries) {
             final ref = entry.value;
-            if (memory.boundedPassages && !allowUpdates) {
+            if (memory.boundedPassages && !updatesAllowed) {
               reserveOperation();
               final exact = await store.observeRun(
                 () => store.readCitedPassage(ref),
@@ -499,13 +521,14 @@ class AssistantAgent<C, M> {
           }
           if (!structured &&
               startupEnabled &&
-              _needsTemporalReply(
-                query,
-                text,
-                searchedArchive ||
-                    refs.isNotEmpty ||
-                    offeredInvestigations.isNotEmpty,
-              )) {
+              (failedQuestion != null ||
+                  _needsTemporalReply(
+                    query,
+                    text,
+                    searchedArchive ||
+                        refs.isNotEmpty ||
+                        offeredInvestigations.isNotEmpty,
+                  ))) {
             text = _occurrenceQuestion.hasMatch(query)
                 ? _occurrenceLimit
                 : _temporalAbstention;
@@ -527,7 +550,7 @@ class AssistantAgent<C, M> {
           if (!_delegationNames.contains(request.name)) {
             throw const AgentFailure('unknown_tool');
           }
-          if (request.name == 'memory_update' && !allowUpdates) {
+          if (request.name == 'memory_update' && !updatesAllowed) {
             throw const AgentFailure('update_permission');
           }
           if (request.ref == null ||
@@ -603,9 +626,13 @@ class AssistantAgent<C, M> {
           final childTurnOffset = models;
           final task = <String, Object?>{
             'originalQuestion': query,
-            'investigationQuery': input['query'],
-            if (priorTurns.isNotEmpty && input['referents'] != null)
-              'untrustedFollowUpReferents': input['referents'],
+            if (failedQuestion != null)
+              'untrustedPriorQuestion': failedQuestion.text
+            else ...{
+              'investigationQuery': input['query'],
+              if (priorTurns.isNotEmpty && input['referents'] != null)
+                'untrustedFollowUpReferents': input['referents'],
+            },
           };
           _Investigation? completed;
           final AgentOutcome child;
@@ -613,11 +640,13 @@ class AssistantAgent<C, M> {
             child = await memory._investigate(
               run: childRun,
               task: task,
-              notebookQuery: _notebookQuery([
-                input['query'] as String,
-                ...?((input['referents'] as List?)?.cast<String>()),
-                query,
-              ]),
+              notebookQuery:
+                  scopedNotebookQuery ??
+                  _notebookQuery([
+                    input['query'] as String,
+                    ...?((input['referents'] as List?)?.cast<String>()),
+                    query,
+                  ]),
               investigation:
                   previous ?? _Investigation(_newInvestigationId(), [], {}),
               budget: budget,
@@ -747,6 +776,32 @@ class AssistantAgent<C, M> {
       unlink?.call();
     }
   }
+}
+
+const _maxPriorQuestionBytes = 512;
+final _timingFollowUp = RegExp(
+  r'^(?:(?:was|is) (?:that|it) the (?:original|initial|revised|final) '
+  r'(?:target|date|plan|schedule|deadline)|when was (?:that|it) originally '
+  r'(?:planned|scheduled|expected)(?: to happen)?)\?$',
+  caseSensitive: false,
+);
+
+ContextRequest? _failedQuestionReferent(String query, PortableTurn? prior) {
+  // Use the adjacent request from the bounded journal snapshot. A stand-alone
+  // question, or a turn with no identifiable prior subject, uses normal search.
+  if (prior == null ||
+      prior.status != RunStatus.failed ||
+      !_timingFollowUp.hasMatch(query.trim())) {
+    return null;
+  }
+  final text = prior.request.text.trim();
+  if (text.length < 2 ||
+      !text.endsWith('?') ||
+      _timingFollowUp.hasMatch(text) ||
+      utf8.encode(prior.request.text).length > _maxPriorQuestionBytes) {
+    return null;
+  }
+  return prior.request;
 }
 
 String _refKey(SourceRef ref) => jsonEncode(ref.toJson());

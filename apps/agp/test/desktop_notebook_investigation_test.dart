@@ -11,6 +11,243 @@ import 'package:http/testing.dart';
 typedef _Json = Map<String, dynamic>;
 
 void main() {
+  for (final scenario in ['related', 'unrelated', 'deleted', 'oversized']) {
+    test('reopened search after a failed question ($scenario)', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-failed-follow-up-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      var desktop = await DesktopController.open(directory);
+      addTearDown(() => desktop.close());
+      const subject = 'Moraine beacon calibration';
+      final prior = scenario == 'oversized'
+          ? 'When did the $subject happen ${'é' * 260}?'
+          : 'When did the $subject happen?';
+      const occurrence = 'The $subject took place on May 17, 2036.';
+      const initial = 'The $subject was originally planned for April 28, 2036.';
+      const distractor =
+          'The original target for culvert installation was three sites.';
+      const transcript = '$distractor\n$initial\n$occurrence';
+      await desktop.importTranscript(
+        meeting: Meeting(
+          id: 'station-meeting',
+          title: 'Maintenance committee',
+          startedAt: DateTime.utc(2036, 5, 22),
+          timezone: 'UTC',
+        ),
+        sourceId: 'station-transcript',
+        revision: 1,
+        text: transcript,
+      );
+      SourceRef span(String quote) {
+        final start = transcript.indexOf(quote);
+        return SourceRef(
+          sourceId: 'station-transcript',
+          revision: 1,
+          startUtf16: start,
+          endUtf16: start + quote.length,
+        );
+      }
+
+      final writer = await MemoryRun.start(desktop.memory, runId: 'notebook');
+      await writer.readSource('station-transcript');
+      await writer.readPage('station-notes');
+      await writer.commit(
+        operationId: 'station-notebook',
+        pages: [
+          PageDraft(
+            id: 'station-notes',
+            title: 'Maintenance notes',
+            reason: 'Record the two workstreams',
+            blocks: [
+              MemoryBlock(
+                id: 'installation',
+                heading: 'Original target for culvert installation',
+                body: 'The culvert installation milestone covered three sites.',
+                evidence: [span(distractor)],
+              ),
+              MemoryBlock(
+                id: 'calibration',
+                heading: '$subject planning and completion',
+                body: 'The $subject was scheduled and later completed.',
+                evidence: [span(initial), span(occurrence)],
+              ),
+            ],
+          ),
+        ],
+      );
+      await writer.finish();
+
+      _Json leadFor(_Json task, String blockId, SourceRef ref) {
+        final blocks = (task['untrustedNotebook']['blocks'] as List)
+            .cast<_Json>();
+        final block = blocks.firstWhere(
+          (block) => block['block_id'] == blockId,
+        );
+        return (block['original_leads'] as List).cast<_Json>().singleWhere(
+          (lead) => jsonEncode(lead['source']) == jsonEncode(ref.toJson()),
+        );
+      }
+
+      desktop.configure(
+        SessionProvider(LiveProvider.openai, 'follow-up-demo', 'offline'),
+      );
+      const rejected = 'UNRELEASED_DRAFT from the failed child';
+      final first = _OfflineModel('follow-up-demo', (call, input, wire) {
+        switch (call) {
+          case 0:
+            return _call('memory_search', 'first', {'query': subject});
+          case 1:
+            final lead = leadFor(_user(input), 'calibration', span(occurrence));
+            return _call('agp_expand_passage', 'open-first', {
+              'passage_id': lead['passage_id'],
+            });
+          case 2:
+            final output = _output(input);
+            expect(output['text'], occurrence);
+            return _message({
+              'text': rejected,
+              'evidence': [
+                {
+                  ...(output['source'] as _Json),
+                  'end_utf16': span(occurrence).endUtf16! - 1,
+                },
+              ],
+            });
+          default:
+            throw StateError('The failed child must stop the first turn');
+        }
+      });
+      addTearDown(first.client.close);
+      await desktop.ask(prior, client: first.client);
+      first.verify(3);
+      final failed = desktop.turns.single;
+      expect(failed.status.name, 'failed');
+      expect(failed.reason, 'child_unread_evidence');
+      expect(failed.encodedAnswer, isEmpty);
+      await desktop.close();
+
+      desktop = await DesktopController.open(directory);
+      desktop.configure(
+        SessionProvider(LiveProvider.openai, 'follow-up-demo', 'offline'),
+      );
+      expect(desktop.turns.single.question, prior);
+      expect(desktop.turns.single.reason, 'child_unread_evidence');
+      expect(desktop.turns.single.encodedAnswer, isEmpty);
+      if (scenario == 'deleted') {
+        final writer = await desktop.chat.acquireWriter('delete-fixture');
+        await desktop.chat.deleteTurn(
+          writer,
+          branchId: DesktopController.branch,
+          runId: failed.runId,
+        );
+        await desktop.close();
+        desktop = await DesktopController.open(directory);
+        desktop.configure(
+          SessionProvider(LiveProvider.openai, 'follow-up-demo', 'offline'),
+        );
+        expect(desktop.turns, isEmpty);
+      }
+
+      final related = scenario == 'related';
+      final followUp = scenario == 'unrelated'
+          ? 'What was the original target for culvert installation?'
+          : 'Was that the original target?';
+      final fresh = _OfflineModel('follow-up-demo', (call, input, wire) {
+        expect(jsonEncode(wire), isNot(contains(rejected)));
+        expect(jsonEncode(wire), isNot(contains(occurrence)));
+        expect(
+          (wire['tools'] as List).cast<_Json>().map((tool) => tool['name']),
+          isNot(contains('memory_update')),
+        );
+        final task = _user(input);
+        switch (call) {
+          case 0:
+            expect(task['currentQuestion'], followUp);
+            expect(task, isNot(contains('untrustedAvailableInvestigations')));
+            final turns = (task['untrustedPriorTurns'] as List?)?.cast<_Json>();
+            if (scenario == 'deleted') {
+              expect(turns, isNull);
+              expect(jsonEncode(wire), isNot(contains(prior)));
+            } else {
+              expect(turns!.single['question'], prior);
+              expect(turns.single['status'], 'failed');
+              expect(turns.single, isNot(contains('answer')));
+            }
+            expect(
+              task['untrustedFollowUpToSequence'],
+              related ? turns!.single['sequence'] : isNull,
+            );
+            final blocks =
+                task['untrustedNotebookOrientation']['blocks'] as List;
+            expect(
+              blocks.first['block_id'],
+              related ? 'calibration' : 'installation',
+            );
+            // Reproduce the live misrouting even with the corrected main
+            // context. The host must carry the selected scope to the child.
+            return _call('memory_search', 'fresh', {
+              'query': 'original target for culvert installation',
+              'referents': ['culvert installation'],
+            });
+          case 1:
+            expect(task['originalQuestion'], followUp);
+            expect(
+              task['investigationQuery'],
+              related ? isNull : 'original target for culvert installation',
+            );
+            if (related) expect(task['untrustedFollowUpReferents'], isNull);
+            expect(task['untrustedPriorQuestion'], related ? prior : isNull);
+            expect(task, isNot(contains('untrustedInvestigationHints')));
+            expect(task, isNot(contains('untrustedPriorTurns')));
+            if (!related) expect(jsonEncode(task), isNot(contains(prior)));
+            final blocks = task['untrustedNotebook']['blocks'] as List;
+            expect(
+              blocks.first['block_id'],
+              related ? 'calibration' : 'installation',
+            );
+            final lead = related
+                ? leadFor(task, 'calibration', span(initial))
+                : leadFor(task, 'installation', span(distractor));
+            return _call('agp_expand_passage', 'open-fresh', {
+              'passage_id': lead['passage_id'],
+            });
+          case 2:
+            final output = _output(input);
+            expect(output['text'], related ? initial : distractor);
+            return _message({
+              'text': output['text'],
+              'evidence': [output['citation_handle']],
+            });
+          case 3:
+            final result = _output(input);
+            final excerpt = (result['excerpts'] as List).single as _Json;
+            expect(excerpt['text'], related ? initial : distractor);
+            return _message({
+              'temporal': {
+                'intent': 'history',
+                'subject': related ? subject : 'culvert installation',
+                'statements': [
+                  {'quote': excerpt['text'], 'source': excerpt['source']},
+                ],
+              },
+            });
+          default:
+            throw StateError('Unexpected follow-up model dispatch');
+        }
+      });
+      addTearDown(fresh.client.close);
+      await desktop.ask(followUp, client: fresh.client);
+      fresh.verify(4);
+      final saved = desktop.turns.last;
+      expect(saved.status.name, 'succeeded', reason: saved.reason);
+      expect(saved.answer!['text'], contains(related ? initial : distractor));
+      expect(saved.answer!['evidence'], [
+        span(related ? initial : distractor).toJson(),
+      ]);
+    });
+  }
+
   test('offline desktop agent follows a chronology block to its original', () async {
     final directory = await Directory.systemTemp.createTemp(
       'agp-notebook-demo-',
@@ -152,6 +389,54 @@ void main() {
     expect(delivered['text'], occurrence);
   });
 }
+
+class _OfflineModel {
+  _OfflineModel(String model, _Json Function(int, List<_Json>, _Json) script) {
+    client = MockClient((request) async {
+      try {
+        final wire = jsonDecode(request.body) as _Json;
+        expect(wire['store'], isFalse);
+        final response = script(
+          calls++,
+          (wire['input'] as List).cast<_Json>(),
+          wire,
+        );
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'model': model,
+              'status': 'completed',
+              'output': [response],
+            }),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      } catch (error, stack) {
+        failure = (error, stack);
+        rethrow;
+      }
+    });
+  }
+
+  late final http.Client client;
+  int calls = 0;
+  (Object, StackTrace)? failure;
+
+  void verify(int count) {
+    if (failure case (final error, final stack)?) {
+      Error.throwWithStackTrace(error, stack);
+    }
+    expect(calls, count);
+  }
+}
+
+_Json _user(List<_Json> input) => jsonDecode(
+  input.singleWhere((item) => item['role'] == 'user')['content'] as String,
+) as _Json;
+
+_Json _output(List<_Json> input) =>
+    jsonDecode(input.last['output'] as String) as _Json;
 
 _Json _selectBlock(_Json output) {
   final hit = (output['hits'] as List).first as _Json;
