@@ -200,6 +200,37 @@ String _registerCitation(
   return id;
 }
 
+const _maxPriorQuestionBytes = 512;
+final _timingFollowUp = RegExp(
+  r'^(?:(?:and|so)\s+)?(?:(?:was|is)\s+(?:that|it|this)\s+the\s+'
+  r'(?:original|initial|revised|final)\s+(?:target|date|plan|schedule|deadline)|'
+  r'when\s+was\s+(?:that|it|this)\s+(?:originally|initially)\s+'
+  r'(?:planned|scheduled|expected)(?:\s+to\s+happen)?)\s*\?$',
+  caseSensitive: false,
+);
+final _ambiguousPriorQuestion = RegExp(
+  r'\b(?:it|that|this|they|those|these|both|either|or|versus|vs)\b',
+  caseSensitive: false,
+);
+
+ContextRequest? _priorQuestionReferent(PortableTurn? prior) {
+  // Only inspect the adjacent visible request in the bounded journal context.
+  // An answer, an older turn, or an explicit alternative cannot resolve it.
+  if (prior == null ||
+      (prior.status != RunStatus.succeeded &&
+          prior.status != RunStatus.failed)) {
+    return null;
+  }
+  final text = prior.request.text.trim();
+  if (text.length < 2 ||
+      text.indexOf('?') != text.length - 1 ||
+      _ambiguousPriorQuestion.hasMatch(text) ||
+      utf8.encode(prior.request.text).length > _maxPriorQuestionBytes) {
+    return null;
+  }
+  return prior.request;
+}
+
 String _notebookQuery(Iterable<String> parts) {
   // Search takes at most 12 significant terms. Give the focused query priority
   // while allowing labels and the original question to add distinct terms.

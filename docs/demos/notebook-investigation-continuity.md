@@ -14,13 +14,13 @@ The Memory agent also sees status counts for up to 20 recent synthesis jobs tied
 - Unknown, out-of-scope, or stale IDs return `investigation_unavailable` without dispatching a child or silently starting a new search. A change to a checked revision, source exclusion or deletion, policy change, or loss of the publishing turn can make an ID unavailable. Checkpoints without checked sources expire on any archive change. Starting fresh is a separate tool call.
 - Startup reads and revalidation use the existing archive and chat fences, cancellation, deadline, and shared tool budget. Model locality and source permissions are evaluated by the existing host and runtime policies.
 
-## Following up after a failed question
+## Keeping a timing follow-up on its subject
 
-In the [65bd84f HarborPulse replay](../../eval/chronology/run-65bd84f.md), the child proposed offsets it had never opened. The first turn saved a failure and no checkpoint. After reopening, the main assistant saw the failed user question, but notebook startup used only “Was that the original target?” The main assistant received an installation milestone briefing and delegated an installation search. The child received that focus without the earlier question about the demonstration.
+In the [failed-turn replay](../../eval/chronology/run-65bd84f.md) and the [successful-turn replay](../../eval/chronology/run-5309f6d.md), “Was that the original target?” drifted from a demonstration to an installation milestone after reopening chat.
 
-On bounded searches, short timing follow-ups such as “Was that the original target?” can use the immediately preceding visible failed user question when it fits within 512 UTF-8 bytes. The request already lives in the chat journal, so reopening requires no new record or migration. The main payload points to that request by its turn sequence. Both notebook startup queries use its text and the current question. The fresh child gets only those two questions for task scope. On this path the host omits the main model’s inferred search focus and referent labels, omits earlier investigation IDs and the update tool, and requires fresh original passages for a timeline answer. Failed answer drafts and passages from the failed run do not carry forward.
+For recognized English timing follow-ups, the bounded assistant now scopes both notebook lookups to the immediately preceding visible user question after a successful or failed turn. The investigator receives that question and the current follow-up; it must obtain current original evidence. The prior question identifies the subject and cannot establish a meeting fact.
 
-This rule recognizes a small set of English timing questions. A self-contained question, a missing or oversized prior request, or a different preceding turn status uses the normal search path. The same bounded branch history and freshness checks apply, including turn deletion. Notebook selection remains lexical and can surface irrelevant blocks. The host does not determine whether the earlier question identifies a unique event or whether the model follows the indicated scope.
+This is a conservative heuristic, not general reference resolution. The preceding question must fit the 512-byte limit and pass the wording checks. If it cannot be used, the host asks which event the user means without dispatching a model. Self-contained questions take the normal search path.
 
 ## Offline replay
 

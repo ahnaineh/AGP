@@ -81,10 +81,14 @@ class AssistantAgent<C, M> {
     final allowed = Set<ModelLocality>.of(allowedLocalities);
     final priorTurns = chatContext?.history ?? const <PortableTurn>[];
     final startupEnabled = memory.boundedPassages;
-    final failedQuestion = startupEnabled
-        ? _failedQuestionReferent(query, priorTurns.lastOrNull)
+    final isTimingFollowUp =
+        startupEnabled &&
+        chatContext != null &&
+        _timingFollowUp.hasMatch(query.trim());
+    final priorQuestion = isTimingFollowUp
+        ? _priorQuestionReferent(priorTurns.lastOrNull)
         : null;
-    final updatesAllowed = allowUpdates && failedQuestion == null;
+    final updatesAllowed = allowUpdates && !isTimingFollowUp;
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
@@ -220,12 +224,24 @@ class AssistantAgent<C, M> {
         check();
       }
 
+      if (isTimingFollowUp && priorQuestion == null) {
+        await fence();
+        return outcome(
+          answer: AssistantAnswer(
+            'Which event are you referring to?',
+            const [],
+          ),
+        );
+      }
+
       final historyTruncated = chatContext?.historyTruncated ?? false;
       final hasPriorContext = priorTurns.isNotEmpty || historyTruncated;
       final scope = chatContext?.investigationScope;
-      final scopedNotebookQuery = failedQuestion == null
+      // Rank by the user's named subject. Generic timing words and a
+      // model's proposed focus can rank a similarly named event ahead of it.
+      final scopedNotebookQuery = priorQuestion == null
           ? null
-          : _notebookQuery([failedQuestion.text, query]);
+          : _notebookQuery([priorQuestion.text]);
       String? archiveId;
       Map<String, Object?>? orientation;
       final earlierInvestigations = <String, _Investigation>{};
@@ -251,10 +267,12 @@ class AssistantAgent<C, M> {
           observed.value.orientation,
           orientation: true,
         );
-        // A failed turn published no checkpoint. Earlier IDs refer to other
-        // turns. This follow-up starts with a fresh search of the same topic.
         for (final turn in priorTurns.reversed) {
-          if (scope == null || archiveId == null || failedQuestion != null) {
+          if (scope == null || archiveId == null) break;
+          // A scoped follow-up can resume only the turn it refers to. A failed
+          // turn has no checkpoint, so the child will start a fresh search.
+          if (priorQuestion != null &&
+              turn.request.sequence != priorQuestion.sequence) {
             break;
           }
           for (final encoded in turn.investigationCheckpoints.reversed) {
@@ -341,14 +359,13 @@ class AssistantAgent<C, M> {
                     'referents. Use memory_search to verify meeting facts and obtain current '
                     'evidence before making claims about the archive.',
               ),
-            if (failedQuestion != null)
+            if (priorQuestion != null)
               TextPart(
                 text:
-                    'untrustedFollowUpToSequence points to the failed user question '
-                    'whose subject currentQuestion refers to. Keep that subject when '
-                    'choosing the focused search. Answer the current question with '
-                    'fresh evidence. The earlier question provides topic context only. '
-                    'A failed turn establishes no result or event date.',
+                    'untrustedFollowUpToSequence identifies the prior user question '
+                    'whose subject currentQuestion refers to. Keep that subject in '
+                    'the investigation and answer currentQuestion from freshly opened '
+                    'originals. The earlier question supplies topic context only.',
               ),
           ],
         ),
@@ -356,8 +373,8 @@ class AssistantAgent<C, M> {
       final userPayload = <String, Object?>{
         'currentQuestion': query,
         if (historyTruncated) 'historyTruncated': true,
-        if (failedQuestion != null)
-          'untrustedFollowUpToSequence': failedQuestion.sequence,
+        if (priorQuestion != null)
+          'untrustedFollowUpToSequence': priorQuestion.sequence,
         if (hasPriorContext)
           'untrustedPriorTurns': [
             for (final turn in priorTurns)
@@ -470,7 +487,7 @@ class AssistantAgent<C, M> {
           final needsTimeline =
               !legacyTimeline &&
               startupEnabled &&
-              (failedQuestion != null ||
+              (priorQuestion != null ||
                   (usesStatementIds &&
                       _authorizationQuestion.hasMatch(query)) ||
                   _needsTemporalReply(
@@ -660,8 +677,8 @@ class AssistantAgent<C, M> {
           final childTurnOffset = models;
           final task = <String, Object?>{
             'originalQuestion': query,
-            if (failedQuestion != null)
-              'untrustedPriorQuestion': failedQuestion.text
+            if (priorQuestion != null)
+              'untrustedPriorQuestion': priorQuestion.text
             else ...{
               'investigationQuery': input['query'],
               if (priorTurns.isNotEmpty && input['referents'] != null)
@@ -835,32 +852,6 @@ class AssistantAgent<C, M> {
       unlink?.call();
     }
   }
-}
-
-const _maxPriorQuestionBytes = 512;
-final _timingFollowUp = RegExp(
-  r'^(?:(?:was|is) (?:that|it) the (?:original|initial|revised|final) '
-  r'(?:target|date|plan|schedule|deadline)|when was (?:that|it) originally '
-  r'(?:planned|scheduled|expected)(?: to happen)?)\?$',
-  caseSensitive: false,
-);
-
-ContextRequest? _failedQuestionReferent(String query, PortableTurn? prior) {
-  // Use the adjacent request from the bounded journal snapshot. A stand-alone
-  // question, or a turn with no identifiable prior subject, uses normal search.
-  if (prior == null ||
-      prior.status != RunStatus.failed ||
-      !_timingFollowUp.hasMatch(query.trim())) {
-    return null;
-  }
-  final text = prior.request.text.trim();
-  if (text.length < 2 ||
-      !text.endsWith('?') ||
-      _timingFollowUp.hasMatch(text) ||
-      utf8.encode(prior.request.text).length > _maxPriorQuestionBytes) {
-    return null;
-  }
-  return prior.request;
 }
 
 String _refKey(SourceRef ref) => jsonEncode(ref.toJson());

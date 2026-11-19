@@ -11,22 +11,36 @@ import 'package:http/testing.dart';
 typedef _Json = Map<String, dynamic>;
 
 void main() {
-  for (final scenario in ['related', 'unrelated', 'deleted', 'oversized']) {
-    test('reopened search after a failed question ($scenario)', () async {
+  for (final (scenario, priorSucceeds) in [
+    ('related', false),
+    ('unrelated', false),
+    ('deleted', false),
+    ('oversized', false),
+    ('related', true),
+    ('resume', true),
+    ('unrelated', true),
+    ('deleted', true),
+    ('ambiguous', true),
+  ]) {
+    final status = priorSucceeds ? 'succeeded' : 'failed';
+    test('reopened follow-up after a $status turn ($scenario)', () async {
       final directory = await Directory.systemTemp.createTemp(
-        'agp-failed-follow-up-',
+        'agp-scoped-follow-up-',
       );
       addTearDown(() => directory.delete(recursive: true));
       var desktop = await DesktopController.open(directory);
       addTearDown(() => desktop.close());
       const subject = 'Moraine beacon calibration';
-      final prior = scenario == 'oversized'
-          ? 'When did the $subject happen ${'é' * 260}?'
-          : 'When did the $subject happen?';
+      const otherSubject = 'Marine beacon calibration';
+      final prior = switch (scenario) {
+        'oversized' => 'When did the $subject happen ${'é' * 260}?',
+        'ambiguous' => 'When did the $subject or the $otherSubject happen?',
+        _ => 'When did the $subject happen?',
+      };
       const occurrence = 'The $subject took place on May 17, 2036.';
       const initial = 'The $subject was originally planned for April 28, 2036.';
       const distractor =
-          'The original target for culvert installation was three sites.';
+          'The original target for the $otherSubject was March 9, 2036.';
       const transcript = '$distractor\n$initial\n$occurrence';
       await desktop.importTranscript(
         meeting: Meeting(
@@ -44,7 +58,8 @@ void main() {
         return SourceRef(
           sourceId: 'station-transcript',
           revision: 1,
-          startUtf16: start,
+          // Include the boundary so the writer can offer a complete sentence.
+          startUtf16: start == 0 ? 0 : start - 1,
           endUtf16: start + quote.length,
         );
       }
@@ -61,9 +76,9 @@ void main() {
             reason: 'Record the two workstreams',
             blocks: [
               MemoryBlock(
-                id: 'installation',
-                heading: 'Original target for culvert installation',
-                body: 'The culvert installation milestone covered three sites.',
+                id: 'other-calibration',
+                heading: 'Original target for the $otherSubject',
+                body: 'The $otherSubject had a provisional target.',
                 evidence: [span(distractor)],
               ),
               MemoryBlock(
@@ -93,6 +108,7 @@ void main() {
         SessionProvider(LiveProvider.openai, 'follow-up-demo', 'offline'),
       );
       const rejected = 'UNRELEASED_DRAFT from the failed child';
+      String? firstInvestigation;
       final first = _OfflineModel('follow-up-demo', (call, input, wire) {
         switch (call) {
           case 0:
@@ -104,7 +120,13 @@ void main() {
             });
           case 2:
             final output = _output(input);
-            expect(output['text'], occurrence);
+            expect(output['text'], '\n$occurrence');
+            if (priorSucceeds) {
+              return _message({
+                'text': occurrence,
+                'evidence': [output['citation_handle']],
+              });
+            }
             return _message({
               'text': rejected,
               'evidence': [
@@ -114,17 +136,27 @@ void main() {
                 },
               ],
             });
+          case 3:
+            expect(priorSucceeds, isTrue);
+            final result = _output(input);
+            firstInvestigation = result['investigation_id'] as String;
+            return _selectStatement(result, occurrence);
           default:
-            throw StateError('The failed child must stop the first turn');
+            throw StateError('Unexpected first turn model dispatch');
         }
       });
       addTearDown(first.client.close);
       await desktop.ask(prior, client: first.client);
-      first.verify(3);
-      final failed = desktop.turns.single;
-      expect(failed.status.name, 'failed');
-      expect(failed.reason, 'child_unread_evidence');
-      expect(failed.encodedAnswer, isEmpty);
+      first.verify(priorSucceeds ? 4 : 3);
+      final firstTurn = desktop.turns.single;
+      expect(firstTurn.status.name, status, reason: firstTurn.reason);
+      if (priorSucceeds) {
+        expect(firstTurn.answer!['text'], contains(occurrence));
+        expect(firstTurn.answer!['evidence'], [span(occurrence).toJson()]);
+      } else {
+        expect(firstTurn.reason, 'child_unread_evidence');
+        expect(firstTurn.encodedAnswer, isEmpty);
+      }
       await desktop.close();
 
       desktop = await DesktopController.open(directory);
@@ -132,14 +164,14 @@ void main() {
         SessionProvider(LiveProvider.openai, 'follow-up-demo', 'offline'),
       );
       expect(desktop.turns.single.question, prior);
-      expect(desktop.turns.single.reason, 'child_unread_evidence');
-      expect(desktop.turns.single.encodedAnswer, isEmpty);
+      expect(desktop.turns.single.status.name, status);
+      expect(desktop.turns.single.encodedAnswer, firstTurn.encodedAnswer);
       if (scenario == 'deleted') {
         final writer = await desktop.chat.acquireWriter('delete-fixture');
         await desktop.chat.deleteTurn(
           writer,
           branchId: DesktopController.branch,
-          runId: failed.runId,
+          runId: firstTurn.runId,
         );
         await desktop.close();
         desktop = await DesktopController.open(directory);
@@ -149,13 +181,20 @@ void main() {
         expect(desktop.turns, isEmpty);
       }
 
-      final related = scenario == 'related';
-      final followUp = scenario == 'unrelated'
-          ? 'What was the original target for culvert installation?'
-          : 'Was that the original target?';
+      final related = scenario == 'related' || scenario == 'resume';
+      final clarify = !related && scenario != 'unrelated';
+      final followUp = switch (scenario) {
+        'unrelated' => 'What was the original target for the $otherSubject?',
+        'resume' => 'When was this initially scheduled?',
+        _ => 'Was that the original target?',
+      };
       final fresh = _OfflineModel('follow-up-demo', (call, input, wire) {
         expect(jsonEncode(wire), isNot(contains(rejected)));
-        expect(jsonEncode(wire), isNot(contains(occurrence)));
+        expect(
+          clarify,
+          isFalse,
+          reason: 'An unresolved referent needs no search',
+        );
         expect(
           (wire['tools'] as List).cast<_Json>().map((tool) => tool['name']),
           isNot(contains('memory_update')),
@@ -164,57 +203,73 @@ void main() {
         switch (call) {
           case 0:
             expect(task['currentQuestion'], followUp);
-            expect(task, isNot(contains('untrustedAvailableInvestigations')));
-            final turns = (task['untrustedPriorTurns'] as List?)?.cast<_Json>();
-            if (scenario == 'deleted') {
-              expect(turns, isNull);
-              expect(jsonEncode(wire), isNot(contains(prior)));
-            } else {
-              expect(turns!.single['question'], prior);
-              expect(turns.single['status'], 'failed');
-              expect(turns.single, isNot(contains('answer')));
-            }
+            final turns = (task['untrustedPriorTurns'] as List).cast<_Json>();
+            expect(turns.single['question'], prior);
+            expect(turns.single['status'], status);
+            expect(
+              turns.single['answer'],
+              priorSucceeds ? contains(occurrence) : isNull,
+            );
+            expect(
+              task['untrustedAvailableInvestigations'],
+              priorSucceeds
+                  ? [
+                      {
+                        'investigation_id': firstInvestigation,
+                        'prior_turn': turns.single['sequence'],
+                      },
+                    ]
+                  : isNull,
+            );
             expect(
               task['untrustedFollowUpToSequence'],
-              related ? turns!.single['sequence'] : isNull,
+              related ? turns.single['sequence'] : isNull,
             );
             final blocks =
                 task['untrustedNotebookOrientation']['blocks'] as List;
             expect(
               blocks.first['block_id'],
-              related ? 'calibration' : 'installation',
+              related ? 'calibration' : 'other-calibration',
             );
             // Reproduce the live misrouting even with the corrected main
             // context. The host must carry the selected scope to the child.
             return _call('memory_search', 'fresh', {
-              'query': 'original target for culvert installation',
-              'referents': ['culvert installation'],
+              'query': 'original target for the $otherSubject',
+              if (related) 'referents': [otherSubject],
+              if (scenario == 'resume') 'investigation_id': firstInvestigation,
             });
           case 1:
             expect(task['originalQuestion'], followUp);
             expect(
               task['investigationQuery'],
-              related ? isNull : 'original target for culvert installation',
+              related ? isNull : 'original target for the $otherSubject',
             );
-            if (related) expect(task['untrustedFollowUpReferents'], isNull);
+            expect(task['untrustedFollowUpReferents'], isNull);
             expect(task['untrustedPriorQuestion'], related ? prior : isNull);
-            expect(task, isNot(contains('untrustedInvestigationHints')));
+            if (scenario == 'resume') {
+              final hints = task['untrustedInvestigationHints'] as _Json;
+              final checked = (hints['checked_passages'] as List).single;
+              expect(checked['source'], span(occurrence).toJson());
+            } else {
+              expect(task, isNot(contains('untrustedInvestigationHints')));
+            }
             expect(task, isNot(contains('untrustedPriorTurns')));
+            expect(jsonEncode(task), isNot(contains(occurrence)));
             if (!related) expect(jsonEncode(task), isNot(contains(prior)));
             final blocks = task['untrustedNotebook']['blocks'] as List;
             expect(
               blocks.first['block_id'],
-              related ? 'calibration' : 'installation',
+              related ? 'calibration' : 'other-calibration',
             );
             final lead = related
                 ? leadFor(task, 'calibration', span(initial))
-                : leadFor(task, 'installation', span(distractor));
+                : leadFor(task, 'other-calibration', span(distractor));
             return _call('agp_expand_passage', 'open-fresh', {
               'passage_id': lead['passage_id'],
             });
           case 2:
             final output = _output(input);
-            expect(output['text'], related ? initial : distractor);
+            expect(output['text'], related ? '\n$initial' : distractor);
             return _message({
               'text': output['text'],
               'evidence': [output['citation_handle']],
@@ -222,29 +277,28 @@ void main() {
           case 3:
             final result = _output(input);
             final excerpt = (result['excerpts'] as List).single as _Json;
-            expect(excerpt['text'], related ? initial : distractor);
-            return _message({
-              'temporal': {
-                'intent': 'history',
-                'subject': related ? subject : 'culvert installation',
-                'statements': [
-                  {'quote': excerpt['text'], 'source': excerpt['source']},
-                ],
-              },
-            });
+            expect(excerpt['text'], related ? '\n$initial' : distractor);
+            return _selectStatement(result, related ? initial : distractor);
           default:
             throw StateError('Unexpected follow-up model dispatch');
         }
       });
       addTearDown(fresh.client.close);
       await desktop.ask(followUp, client: fresh.client);
-      fresh.verify(4);
+      fresh.verify(clarify ? 0 : 4);
       final saved = desktop.turns.last;
       expect(saved.status.name, 'succeeded', reason: saved.reason);
-      expect(saved.answer!['text'], contains(related ? initial : distractor));
-      expect(saved.answer!['evidence'], [
-        span(related ? initial : distractor).toJson(),
-      ]);
+      if (clarify) {
+        expect(saved.answer!['text'], 'Which event are you referring to?');
+        expect(saved.answer!['evidence'], isEmpty);
+        expect(saved.answer, isNot(contains('investigationCheckpoints')));
+      } else {
+        expect(saved.answer!['text'], contains(related ? initial : distractor));
+        expect(saved.answer!['text'], isNot(contains(occurrence)));
+        expect(saved.answer!['evidence'], [
+          span(related ? initial : distractor).toJson(),
+        ]);
+      }
     });
   }
 
@@ -470,6 +524,16 @@ _Json _assistantAnswer(_Json output, _Json delivered) {
         {'quote': delivered['text'], 'source': delivered['source']},
       ],
     },
+  });
+}
+
+_Json _selectStatement(_Json output, String quote) {
+  final statement = (output['statements'] as List).cast<_Json>().singleWhere(
+    (statement) => statement['text'] == quote,
+  );
+  return _message({
+    'text': quote,
+    'evidence': [statement['id']],
   });
 }
 
