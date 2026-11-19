@@ -65,6 +65,7 @@ Future<AssistantOutcome> _run({
   bool compact = true,
   int contextBudget = 32000,
   void Function(_Json wire)? inspectWire,
+  bool archivedSpans = false,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   addTearDown(ai.shutdown);
@@ -75,8 +76,9 @@ Future<AssistantOutcome> _run({
   final journal = RequestJournal.create('${directory.path}/journal');
   addTearDown(journal.close);
 
-  // Preserve exact offsets, including overlapping archived spans. Text outside
-  // the handoff is inert padding and is never sent to either model.
+  // Preserve exact offsets, including overlapping spans. Archived handoffs
+  // lack outside context, so fill unknown regions with non-delimiter text.
+  // This keeps synthesized padding from certifying either excerpt edge.
   final contents = <String, String>{};
   final refs = <SourceRef>[];
   for (final span in spans) {
@@ -85,7 +87,7 @@ Future<AssistantOutcome> _run({
     final end = ref.endUtf16!;
     final current = contents[ref.sourceId] ?? '';
     contents[ref.sourceId] = current
-        .padRight(end)
+        .padRight(end, archivedSpans ? 'x' : ' ')
         .replaceRange(ref.startUtf16!, end, quote);
     refs.add(ref);
   }
@@ -102,7 +104,7 @@ Future<AssistantOutcome> _run({
         sourceId: entry.key,
         revision: 1,
         kind: SourceKind.transcript,
-        content: entry.value,
+        content: archivedSpans ? '${entry.value}x' : entry.value,
         recordedAt: DateTime.utc(2044, 6, 2),
         ingestedAt: DateTime.utc(2044, 6, 2),
         finalized: true,
@@ -413,13 +415,23 @@ void _frozen5309f6d() {
 
         final result = await _run(
           question: row['question'] as String,
-          compact: false, // Replay the immutable offer inventory and ordering.
+          compact: false,
           spans: (handoff['excerpts'] as List).cast<_Json>(),
+          archivedSpans: true,
           respond: (current) {
             final statements = (current['statements'] as List).cast<_Json>();
             _Json withoutId(_Json statement) =>
                 _Json.of(statement)..remove('id');
-            expect(statements.map(withoutId), offered.map(withoutId));
+            expect(statements.map(withoutId), [
+              ...offered.map(withoutId),
+              if (dispatch == 6)
+                {
+                  // The opening is clipped, but its next sentence is complete.
+                  'text':
+                      'Elena made the successful contact on January sixth, not me.',
+                  'excerpt_index': 0,
+                },
+            ]);
             final idMap = {
               for (final (index, statement) in offered.indexed)
                 statement['id']: statements[index]['id'],
@@ -488,6 +500,26 @@ void _frozen5309f6d() {
 void main() {
   _reportedSpeechTests();
   _frozen5309f6d();
+
+  test('renders a revised date from a selection with empty text', () async {
+    const quote = 'The Orion launch was approved for 2044-06-18.';
+    final spans = _convenientSpans([quote]);
+    final result = await _run(
+      question: 'What was the revised date for the Orion launch?',
+      spans: spans,
+      respond: (handoff) => _response({
+        'text': '',
+        'evidence': [_pick(handoff, quote)],
+      }),
+    );
+    expect(result.failure, isNull);
+    expect(
+      result.answer!.text,
+      'Reported authorization (authorized event date: 2044-06-18): “$quote”',
+    );
+    expect(result.answer!.evidence.single.toJson(), spans.single['source']);
+    expect(result.answer!.excerpts.single.toJson(), spans.single);
+  });
 
   test('marks the exact occurrence in overlapping Unicode excerpts', () async {
     const quote = 'The Fern drill took place on May 6 last year.';

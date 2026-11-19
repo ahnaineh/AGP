@@ -14,6 +14,7 @@ class SourcePassage {
     required this.end,
     required this.text,
     required this.hasMoreAfter,
+    required this.statementEdges,
     this.hasFuzzyMatch = false,
   });
 
@@ -23,6 +24,7 @@ class SourcePassage {
   final DateTime recordedAt;
   final String text;
   final bool hasMoreAfter, hasFuzzyMatch;
+  final SourceStatementEdges statementEdges;
   bool get hasMoreBefore => start > 0;
 
   Map<String, Object?> toJson() => {
@@ -378,13 +380,14 @@ extension PassageSearch on MemoryStore {
         end - start > _passageWidth + (withContext ? 0 : _expansionWidth)) {
       return null;
     }
-    // Cap UTF-8 bytes even for a citation far into a very long source.
+    // Include one code unit of lookahead for exact citations so a delimiter
+    // at the edge can be checked against the source. Keep the UTF-8 byte cap.
     final rows =
         await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
           math.min(
             _maxPassageSourceBytes,
             math.min(
-                  end + (withContext ? _passageWidth : 0),
+                  end + (withContext ? _passageWidth : 1),
                   _maxPassageSourceBytes,
                 ) *
                 3,
@@ -778,9 +781,74 @@ class _RankedWindow {
 }
 
 final _passageLineEnd = RegExp(r'\r\n|[\r\n\x85\u2028\u2029]');
+const _statementPunctuation = '.!?؟۔。！？';
+const _statementClosers = r'''"'”’»）)]''';
 final _passageStatementEnd = RegExp(
   r'''(?:[.!?؟۔]+["'”’»）)\]]*(?=\s|$)|[。！？]+["'”’»）)\]]*)''',
 );
+
+/// Statement boundaries verified against the source around a verbatim span.
+/// These flags do not disclose the text beyond the span.
+class SourceStatementEdges {
+  const SourceStatementEdges._({
+    required this.startsLine,
+    required this.startsStatement,
+    required this.endsDelimiter,
+    required this.reachesSourceEnd,
+  });
+
+  static final delimiters = RegExp(
+    '(?<lineBreak>${_passageLineEnd.pattern})|${_passageStatementEnd.pattern}',
+  );
+
+  final bool startsLine, startsStatement, endsDelimiter, reachesSourceEnd;
+
+  factory SourceStatementEdges.fromSource(
+    String text,
+    int start,
+    int end, {
+    bool sourceLimited = false,
+  }) {
+    var left = start;
+    while (left > 0) {
+      final previous = text[left - 1];
+      if (_passageLineEnd.hasMatch(previous) || previous.trim().isNotEmpty) {
+        break;
+      }
+      left--;
+    }
+    final startsLine =
+        left == 0 ||
+        (_passageLineEnd.hasMatch(text[left - 1]) &&
+            _endsDelimiter(text, left));
+    final reachesSourceEnd = end == text.length && !sourceLimited;
+    return SourceStatementEdges._(
+      startsLine: startsLine,
+      startsStatement: startsLine || _endsDelimiter(text, left),
+      endsDelimiter:
+          (reachesSourceEnd || end < text.length) && _endsDelimiter(text, end),
+      reachesSourceEnd: reachesSourceEnd,
+    );
+  }
+
+  static bool _endsDelimiter(String text, int end) {
+    if (end == 0) return false;
+    final previous = text[end - 1];
+    if (_passageLineEnd.hasMatch(previous)) {
+      return previous != '\r' || end == text.length || text[end] != '\n';
+    }
+    var start = end;
+    while (start > 0 && _statementClosers.contains(text[start - 1])) {
+      start--;
+    }
+    final punctuationEnd = start;
+    while (start > 0 && _statementPunctuation.contains(text[start - 1])) {
+      start--;
+    }
+    return start < punctuationEnd &&
+        _passageStatementEnd.matchAsPrefix(text, start)?.end == end;
+  }
+}
 
 int _precedingLineBreak(String text, int offset) {
   if (offset == 0) return offset;
@@ -958,6 +1026,12 @@ SourcePassage _makePassage(
   end: end,
   text: text.substring(start, end),
   hasMoreAfter: end < text.length || sourceLimited,
+  statementEdges: SourceStatementEdges.fromSource(
+    text,
+    start,
+    end,
+    sourceLimited: sourceLimited,
+  ),
   hasFuzzyMatch: hasFuzzyMatch,
 );
 

@@ -125,10 +125,14 @@ class TurnUsage {
 
 /// Verbatim text at a half-open UTF-16 span of an original source revision.
 class EvidenceExcerpt {
-  const EvidenceExcerpt._(this.source, this.text);
+  const EvidenceExcerpt._(this.source, this.text, this._statementEdges);
+
+  EvidenceExcerpt._fromPassage(SourceRef ref, SourcePassage passage)
+    : this._(ref, passage.text, passage.statementEdges);
 
   final SourceRef source;
   final String text;
+  final SourceStatementEdges _statementEdges;
 
   /// Returns null if the exact original or a valid scalar-aligned span is absent.
   static EvidenceExcerpt? fromSource(SourceRef ref, SourceSnapshot original) {
@@ -145,7 +149,11 @@ class EvidenceExcerpt {
         _splitsScalar(input.content, end)) {
       return null;
     }
-    return EvidenceExcerpt._(ref, input.content.substring(start, end));
+    return EvidenceExcerpt._(
+      ref,
+      input.content.substring(start, end),
+      SourceStatementEdges.fromSource(input.content, start, end),
+    );
   }
 
   Map<String, Object?> toJson() => {'source': source.toJson(), 'text': text};
@@ -960,7 +968,7 @@ class MemoryAgent<C> {
               if (passage == null || passage.text != deliveredText) {
                 throw const AgentFailure('unread_evidence');
               }
-              excerpts.add(EvidenceExcerpt._(ref, passage.text));
+              excerpts.add(EvidenceExcerpt._fromPassage(ref, passage));
               continue;
             }
             final key = _revisionKey(ref);

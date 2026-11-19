@@ -520,13 +520,12 @@ class AssistantAgent<C, M> {
               startupEnabled &&
               (priorQuestion != null ||
                   (usesStatementIds &&
-                      _authorizationQuestion.hasMatch(query)) ||
+                      (text.trim().isEmpty ||
+                          _authorizationQuestion.hasMatch(query))) ||
                   _needsTemporalReply(
                     query,
                     text,
-                    searchedArchive ||
-                        evidence.isNotEmpty ||
-                        offeredInvestigations.isNotEmpty,
+                    searchedArchive || evidence.isNotEmpty,
                   ));
           final timeline = needsTimeline && usesStatementIds
               ? _releaseStatements(query, selected, deliveredExcerpts.values)
@@ -571,7 +570,7 @@ class AssistantAgent<C, M> {
                   passage.text != deliveredExcerpts[entry.key]?.text) {
                 throw const AgentFailure('unread_evidence');
               }
-              excerpts.add(EvidenceExcerpt._(ref, passage.text));
+              excerpts.add(EvidenceExcerpt._fromPassage(ref, passage));
               continue;
             }
             final key = _revisionKey(ref);

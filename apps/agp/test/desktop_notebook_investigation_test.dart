@@ -21,6 +21,7 @@ void main() {
     ('related', true),
     ('resume', true),
     ('unrelated', true),
+    ('conversation with unused checkpoint', true),
     ('deleted', true),
     ('ambiguous', true),
   ]) {
@@ -168,6 +169,33 @@ void main() {
       expect(desktop.turns.single.question, prior);
       expect(desktop.turns.single.status.name, status);
       expect(desktop.turns.single.encodedAnswer, firstTurn.encodedAnswer);
+      if (scenario == 'conversation with unused checkpoint') {
+        const question = 'When is Christmas?';
+        const answer = 'Christmas is on December 25.';
+        final conversation = _OfflineModel('follow-up-demo', (call, input, _) {
+          expect(call, 0);
+          final task = _user(input);
+          expect(task['currentQuestion'], question);
+          expect(task['untrustedFollowUpToSequence'], isNull);
+          final turns = (task['untrustedPriorTurns'] as List).cast<_Json>();
+          expect(firstInvestigation, isNotNull);
+          expect(task['untrustedAvailableInvestigations'], [
+            {
+              'investigation_id': firstInvestigation,
+              'prior_turn': turns.single['sequence'],
+            },
+          ]);
+          return _message({'text': answer, 'evidence': <Object?>[]});
+        });
+        addTearDown(conversation.client.close);
+        await desktop.ask(question, client: conversation.client);
+        conversation.verify(1);
+        final saved = desktop.turns.last;
+        expect(saved.status.name, 'succeeded', reason: saved.reason);
+        expect(saved.answer!['text'], answer);
+        expect(saved.answer!['evidence'], isEmpty);
+        return;
+      }
       if (scenario == 'deleted') {
         final writer = await desktop.chat.acquireWriter('delete-fixture');
         await desktop.chat.deleteTurn(

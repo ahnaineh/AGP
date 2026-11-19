@@ -185,7 +185,7 @@ _ReleasedTemporal _renderTimeline(
   required bool asksOccurrence,
 }) {
   final originals = {
-    for (final excerpt in delivered) _refKey(excerpt.source): excerpt.text,
+    for (final excerpt in delivered) _refKey(excerpt.source): excerpt,
   };
   final selected = [
     for (final line in selections) ?_presentStatement(line, originals),
@@ -203,7 +203,10 @@ _ReleasedTemporal _renderTimeline(
   for (final group in byEvent.values) {
     final relevant = selected.where((line) => line.event == group.first.event);
     final occurred = group.where(
-      (line) => line.status == _TemporalStatus.occurred,
+      (line) =>
+          line.status == _TemporalStatus.occurred &&
+          _presentStatement(line, originals)?.status ==
+              _TemporalStatus.occurred,
     );
     final denials = group.where(
       (line) => line.status == _TemporalStatus.denied,
@@ -215,10 +218,16 @@ _ReleasedTemporal _renderTimeline(
               line.status == _TemporalStatus.denied,
         )) {
       if (dateConflict.isEmpty) dateConflict = _differentDates(occurred);
-      if (occurrenceConflict.isEmpty &&
-          occurred.isNotEmpty &&
-          denials.isNotEmpty) {
-        occurrenceConflict = [occurred.first, denials.first];
+      if (occurrenceConflict.isEmpty && denials.isNotEmpty) {
+        for (final report in occurred) {
+          final denial = denials
+              .where((line) => _contradictsOccurrence(report.date, line.date))
+              .firstOrNull;
+          if (denial != null) {
+            occurrenceConflict = [report, denial];
+            break;
+          }
+        }
       }
     }
     if (competing.isEmpty &&
@@ -290,29 +299,59 @@ final _qualificationCue = RegExp(
   r"(?:is|was|has been|remains|has|had|does|did|will) "
   r"(?:not\b|never\b|unconfirmed\b|uncertain\b|incorrect\b|wrong\b|false\b)|"
   r"(?:that|this|it) (?:isn|wasn|hasn|doesn|didn|won)['’]t\b|"
-  r"correction:|to be clear,|no,|"
+  r"correction:|no,|"
   r"(?:I|we) (?:cannot|can['’]t|could not|couldn['’]t) confirm\b)",
   caseSensitive: false,
 );
+final _clarificationPrefix = RegExp(r'^to be clear,\s*', caseSensitive: false);
 
 _TemporalStatement? _presentStatement(
   _TemporalStatement line,
-  Map<String, String> originals,
+  Map<String, EvidenceExcerpt> originals,
 ) {
-  if (!_reportedSpeech.hasMatch(line.quote)) return line;
-  final original = originals[_refKey(line.source)];
-  if (original == null) return null;
-  final start = original.indexOf(line.quote);
-  if (start < 0 || original.indexOf(line.quote, start + 1) >= 0) return null;
-  final end = start + line.quote.length;
+  final hearsay = _reportedSpeech.hasMatch(line.quote);
+  if (!hearsay && line.status != _TemporalStatus.occurred) return line;
+  final excerpt = originals[_refKey(line.source)];
+  final context = excerpt == null
+      ? null
+      : _immediateQualification(
+          line.quote,
+          excerpt,
+          hearsay: hearsay,
+          offset: hearsay ? null : line.start,
+        );
+  if (context == null) return hearsay ? null : line;
+  if (context.length > _maxStatementLength) return null;
+  return _TemporalStatement(
+    line.source,
+    context,
+    hearsay ? _TemporalStatus.reportedSpeech : _TemporalStatus.excerpt,
+    null,
+    null,
+  );
+}
+
+String? _immediateQualification(
+  String quote,
+  EvidenceExcerpt excerpt, {
+  required bool hearsay,
+  int? offset,
+}) {
+  final original = excerpt.text;
+  final start = offset ?? original.indexOf(quote);
+  if (start < 0 ||
+      (offset == null && original.indexOf(quote, start + 1) >= 0)) {
+    return null;
+  }
+  final end = start + quote.length;
   if (!'.!?'.contains(original[end - 1])) return null;
 
   // Pair only within this delivered excerpt. A new turn needs a visible
   // speaker label, and a blank line or metadata ends the local context.
-  final boundaries = _statementBoundary.allMatches(original, end).iterator;
+  final boundaries = _completeDelimiters(excerpt, end).iterator;
   if (!boundaries.moveNext()) return null;
   var followingStart = end;
-  final acrossLine = boundaries.current[0]!.endsWith('\n');
+  final acrossLine = boundaries.current.namedGroup('lineBreak') != null;
   if (acrossLine) {
     if (original.substring(end, boundaries.current.start).trim().isNotEmpty) {
       return null;
@@ -321,29 +360,34 @@ _TemporalStatement? _presentStatement(
     if (!boundaries.moveNext()) return null;
   }
   final following = boundaries.current;
-  if (following[0]!.endsWith('\n')) return null;
+  if (following.namedGroup('lineBreak') != null) return null;
   final next = original.substring(followingStart, following.end).trim();
-  final speaker = acrossLine ? _speakerLabel.matchAsPrefix(next) : null;
-  if (acrossLine && (speaker == null || _notSpeaker.hasMatch(speaker[1]!))) {
-    return null;
-  }
-  if (!_qualificationCue.hasMatch(next.substring(speaker?.end ?? 0))) {
+  final speaker = acrossLine ? _speakerPrefix(next) : null;
+  if (acrossLine && speaker == null) return null;
+  final clause = next.substring(speaker?.end ?? 0);
+  final clarification = _clarificationPrefix.firstMatch(clause);
+  if (!(hearsay && clarification != null) &&
+      !_qualificationCue.hasMatch(clause.substring(clarification?.end ?? 0))) {
     return null;
   }
 
   // Keep the speaker's literal prefix if the selection started mid-turn.
   final turnStart = start == 0 ? 0 : original.lastIndexOf('\n', start - 1) + 1;
-  final contextStart = _speakerLabel.matchAsPrefix(original, turnStart) == null
-      ? start
-      : turnStart;
-  if (following.end - contextStart > _maxStatementLength) return null;
-  return _TemporalStatement(
-    line.source,
-    original.substring(contextStart, following.end),
-    _TemporalStatus.reportedSpeech,
-    null,
-    null,
-  );
+  final startsTurn = turnStart > 0 || excerpt._statementEdges.startsLine;
+  final contextStart = startsTurn && _speakerPrefix(original, turnStart) != null
+      ? turnStart
+      : start;
+  return original.substring(contextStart, following.end);
+}
+
+bool _contradictsOccurrence(_EventDate? occurrence, _EventDate? denial) {
+  if (denial == null) return true;
+  return occurrence != null &&
+      occurrence.month == denial.month &&
+      occurrence.day == denial.day &&
+      (occurrence.year == null ||
+          denial.year == null ||
+          occurrence.year == denial.year);
 }
 
 List<_TemporalStatement> _differentDates(Iterable<_TemporalStatement> lines) {
@@ -413,6 +457,9 @@ class _TemporalStatement {
         '${status.label} (planned event date: $date)',
       (_TemporalStatus.excerpt, final date?) =>
         '${status.label} (date mentioned: $date)',
+      // A date-scoped denial retains its scope in the verbatim excerpt.
+      (_TemporalStatus.denied, _) when event != null =>
+        _TemporalStatus.excerpt.label,
       _ => status.label,
     };
     final record = anchor?.header;
@@ -459,10 +506,39 @@ final _nominalLabel = RegExp(
 final _clauseInLabel = RegExp(
   r'\b(?:if|unless|whether|that|when|said|says|told|claim(?:ed|s)?|reported|reports|'
   r'believed|believes|thought|assumed|suggested|stated|heard|might|could|would|should|'
-  r'alleged|allegedly|supposedly|denied|denies)\b',
+  r'alleged|allegedly|supposedly|denied|denies|never|not|'
+  r'suppos(?:e|ing)|imagin(?:e|ing)|assum(?:e|ing)|pretend|'
+  r'presume|consider|hypothetical(?:ly)?)\b',
   caseSensitive: false,
 );
-final _statementBoundary = RegExp(r'[.!?]+(?=\s|$)|\r?\n');
+Iterable<RegExpMatch> _completeDelimiters(
+  EvidenceExcerpt excerpt, [
+  int start = 0,
+]) => SourceStatementEdges.delimiters
+    .allMatches(excerpt.text, start)
+    .where(
+      (match) =>
+          match.end < excerpt.text.length ||
+          excerpt._statementEdges.endsDelimiter,
+    );
+
+Iterable<({int start, int end, bool newline})> _completeStatementEnds(
+  EvidenceExcerpt excerpt,
+) sync* {
+  var end = 0;
+  for (final match in _completeDelimiters(excerpt)) {
+    end = match.end;
+    yield (
+      start: match.start,
+      end: end,
+      newline: match.namedGroup('lineBreak') != null,
+    );
+  }
+  final length = excerpt.text.length;
+  if (excerpt._statementEdges.reachesSourceEnd && end < length) {
+    yield (start: length, end: length, newline: false);
+  }
+}
 
 _EventDate? _calendarDate(int? year, int month, int day) {
   if (year != null && (year < 1 || year > 9999)) return null;
@@ -510,7 +586,8 @@ class _TemporalStatements {
     };
     denied = RegExp(
       "^(?:correction: )?$event (?:(?:did not|didn[’']t) (?:happen|occur|take place)|"
-      "never (?:happened|occurred|took place)|was not (?:completed|held|carried out))\\.\$",
+      "never (?:happened|occurred|took place)|was not (?:completed|held|carried out))"
+      r"(?: on (.+))?\.$",
       caseSensitive: false,
     );
   }
@@ -524,22 +601,22 @@ class _TemporalStatements {
     final text = excerpt.text;
     var start = 0;
     var lineStart = 0;
-    var leftBoundary = excerpt.source.startUtf16 == 0;
+    var leftBoundary = excerpt._statementEdges.startsStatement;
+    var lineAligned = excerpt._statementEdges.startsLine;
     _RecordAnchor? record;
-    for (final end in _statementBoundary.allMatches(text)) {
+    for (final end in _completeStatementEnds(excerpt)) {
       final quote = text.substring(start, end.end).trim();
-      if (end[0]!.endsWith('\n')) {
+      if (end.newline) {
         final line = text.substring(lineStart, end.start).trim();
         if (line.isEmpty) record = null;
         if (line.toLowerCase().startsWith('recorded:')) {
           record = null;
           final raw = _recordHeader.firstMatch(line)?[1];
-          if (raw != null &&
-              (lineStart > 0 || excerpt.source.startUtf16 == 0)) {
+          if (raw != null && lineAligned) {
             final year = _parseTemporalDate(raw, null).$1?.year;
             if (year != null) record = (year: year, header: line, end: end.end);
           }
-        } else if (label.hasMatch(quote)) {
+        } else if (leftBoundary && label.hasMatch(quote)) {
           // A complete log line can remain useful without sentence punctuation.
           yield _TemporalStatement(
             excerpt.source,
@@ -550,20 +627,13 @@ class _TemporalStatements {
           );
         }
         lineStart = end.end;
-      } else if (label.hasMatch(quote)) {
+        lineAligned = true;
+      } else if (leftBoundary && label.hasMatch(quote)) {
         final local = record;
         final anchor = local != null && start - local.end <= 2048
             ? local
             : null;
-        yield leftBoundary
-            ? _classify(excerpt.source, quote, anchor)
-            : _TemporalStatement(
-                excerpt.source,
-                quote,
-                _TemporalStatus.excerpt,
-                null,
-                null,
-              );
+        yield _classify(excerpt.source, quote, anchor);
       }
       leftBoundary = true;
       start = end.end;
@@ -584,14 +654,20 @@ class _TemporalStatements {
           return _TemporalStatement(source, quote, entry.key, date, used);
         }
       }
-      if (denied.hasMatch(quote)) {
-        return _TemporalStatement(
-          source,
-          quote,
-          _TemporalStatus.denied,
-          null,
-          null,
-        );
+      if (denied.firstMatch(quote) case final match?) {
+        final tail = match[1];
+        final (date, used) = tail == null
+            ? (null, null)
+            : _parseTemporalDate(tail, anchor);
+        if (tail == null || date != null) {
+          return _TemporalStatement(
+            source,
+            quote,
+            _TemporalStatus.denied,
+            date,
+            used,
+          );
+        }
       }
       if (undatedOccurrence.hasMatch(quote)) {
         return _TemporalStatement(
@@ -727,21 +803,17 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
   }
 }
 
-// Split originals on sentence or line boundaries without manufacturing text.
-// After a clipped start, wait for the next line before offering statements.
+// Split originals on verified sentence, line or source boundaries.
 Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
   final text = excerpt.text;
-  final speakers = _speakerLabel.allMatches(text).map((m) => m[1]).toSet();
-  final hasSpeakers =
-      speakers.length > 1 || text.contains('\nSpeaker identity: ');
   var lineStart = 0;
   var start = 0;
-  var completeStart = excerpt.source.startUtf16 == 0;
+  var completeStart = excerpt._statementEdges.startsStatement;
+  var lineAligned = excerpt._statementEdges.startsLine;
   _RecordAnchor? record;
-  for (final end in _statementBoundary.allMatches(text)) {
+  for (final end in _completeStatementEnds(excerpt)) {
     final quote = text.substring(start, end.end).trim();
-    final newline = end[0]!.endsWith('\n');
-    if (newline) {
+    if (end.newline) {
       final line = text.substring(lineStart, end.start).trim();
       if (line.isEmpty || _recordMetadata.hasMatch(line)) {
         if (line.isEmpty ||
@@ -751,7 +823,7 @@ Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
         }
         if (_writerRecordDate.firstMatch(line) case final header?) {
           final year = _parseTemporalDate(header[1]!, null).$1?.year;
-          if (year != null && completeStart) {
+          if (year != null && lineAligned) {
             record = (year: year, header: line, end: end.end);
           }
         }
@@ -763,12 +835,10 @@ Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
         quote.isNotEmpty &&
         quote.length <= _maxStatementLength &&
         !_recordMetadata.hasMatch(quote)) {
-      final speaker = hasSpeakers && start == lineStart
-          ? _speakerLabel.matchAsPrefix(quote)
+      final speaker = lineAligned && start == lineStart
+          ? _speakerPrefix(quote)
           : null;
-      final clause = speaker == null || _notSpeaker.hasMatch(speaker[1]!)
-          ? quote
-          : quote.substring(speaker.end);
+      final clause = quote.substring(speaker?.end ?? 0);
       final local = record;
       final anchor = local != null && start - local.end <= 2048 ? local : null;
       yield _classifyWriterStatement(
@@ -779,10 +849,11 @@ Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
         text.indexOf(quote, start),
       );
     }
-    if (newline) {
+    if (end.newline) {
       lineStart = end.end;
-      completeStart = true;
+      lineAligned = true;
     }
+    completeStart = true;
     start = end.end;
   }
 }
@@ -795,10 +866,18 @@ final _writerRecordDate = RegExp(
 );
 final _speakerLabel = RegExp(r'^([A-Z][a-z]+): ', multiLine: true);
 final _notSpeaker = RegExp(
-  r'^(?:Draft|Example|Hypothetical|Scenario|Suppose|If|Unless|Assuming|'
+  r'^(?:Draft|Example|Hypothetical|Scenario|Suppose|Imagine|Assume|If|Unless|Assuming|'
+  r'Supposing|Imagining|Pretend|Presume|Consider|Hypothetically|'
   r'Proposed|Proposal|Tentative|Rumor|Unconfirmed|Unverified|Hypothesis|'
-  r'Assumption|Simulation|Question|Note)$',
+  r'Assumption|Simulation|Question|Note|Correction|Hearsay|Allegedly|Reportedly|'
+  r'Supposedly|Authorized|Approved|Meeting|Recorded|Topic)$',
 );
+
+Match? _speakerPrefix(String text, [int start = 0]) {
+  final match = _speakerLabel.matchAsPrefix(text, start);
+  return match == null || _notSpeaker.hasMatch(match[1]!) ? null : match;
+}
+
 final _eventBeforeStatus = RegExp(
   r'^(?:correction: )?(?:the )?(.+?) (?:took place|happened|occurred|'
   r'was (?:completed|held|carried out|authorized|approved|scheduled)|'
@@ -925,9 +1004,10 @@ _TemporalStatement _classifyWriterStatement(
   }
   if (_activeAuthorization.firstMatch(clause) case final match?
       when _eventLabel(match[1]!) && _eventLabel(match[2]!)) {
-    final (date, used) = _parseTemporalDate(match[3]!, anchor);
+    final (date, _) = _parseTemporalDate(match[3]!, anchor);
     if (date != null) {
-      return statement(_TemporalStatus.approved, date, used, match[2]);
+      // "On" can date the approval itself. Preserve the wording verbatim.
+      return statement(_TemporalStatus.approved, null, null, match[2]);
     }
   }
   if (_authorizedDate.firstMatch(clause) case final match?) {
