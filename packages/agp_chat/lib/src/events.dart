@@ -3,6 +3,15 @@ import 'dart:convert';
 /// Version 1 uses bounded JSON, not arbitrary Dart objects or provider state.
 const eventPayloadVersion = 1;
 const maxPayloadBytes = 65536;
+const maxPartialInvestigationPassages = 8;
+
+typedef InvestigationPassageRef = ({
+  String sourceId,
+  int revision,
+  int generation,
+  int startUtf16,
+  int endUtf16,
+});
 
 enum RunStatus {
   queued,
@@ -68,6 +77,27 @@ sealed class ChatEventData {
         str('reason'),
       ),
       'textAppended' => TextAppended(str('runId'), str('text')),
+      'partialInvestigationEvidence' => PartialInvestigationEvidence(
+        str('runId'),
+        value['policyVersion'] as int,
+        (value['passages'] as List<Object?>).map((entry) {
+          if (entry is! Map<String, Object?> ||
+              entry['sourceId'] is! String ||
+              entry['revision'] is! int ||
+              entry['generation'] is! int ||
+              entry['startUtf16'] is! int ||
+              entry['endUtf16'] is! int) {
+            throw const FormatException('Invalid investigation passage');
+          }
+          return (
+            sourceId: entry['sourceId'] as String,
+            revision: entry['revision'] as int,
+            generation: entry['generation'] as int,
+            startUtf16: entry['startUtf16'] as int,
+            endUtf16: entry['endUtf16'] as int,
+          );
+        }),
+      ),
       'turnDeleted' => TurnDeleted(str('runId')),
       'toolIntended' => ToolIntended(
         str('runId'),
@@ -149,6 +179,52 @@ final class TextAppended extends ChatEventData {
   Map<String, Object?> toJson() => {
     'runId': checkedId(runId),
     'text': checkedText(text, allowWhitespace: true),
+  };
+}
+
+/// Local references to current originals read before an investigation deadline.
+/// This event contains no source text or generated draft.
+final class PartialInvestigationEvidence extends ChatEventData {
+  PartialInvestigationEvidence(
+    this.runId,
+    this.policyVersion,
+    Iterable<InvestigationPassageRef> passages,
+  ) : passages = List.unmodifiable(passages) {
+    if (policyVersion < 1 ||
+        this.passages.isEmpty ||
+        this.passages.length > maxPartialInvestigationPassages ||
+        this.passages.toSet().length != this.passages.length ||
+        this.passages.any(
+          (ref) =>
+              ref.revision < 1 ||
+              ref.generation < 1 ||
+              ref.startUtf16 < 0 ||
+              ref.endUtf16 <= ref.startUtf16,
+        )) {
+      throw ArgumentError('Invalid partial investigation evidence');
+    }
+  }
+
+  final String runId;
+  final int policyVersion;
+  final List<InvestigationPassageRef> passages;
+
+  @override
+  String get type => 'partialInvestigationEvidence';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'policyVersion': policyVersion,
+    'passages': [
+      for (final ref in passages)
+        {
+          'sourceId': checkedText(ref.sourceId),
+          'revision': ref.revision,
+          'generation': ref.generation,
+          'startUtf16': ref.startUtf16,
+          'endUtf16': ref.endUtf16,
+        },
+    ],
   };
 }
 

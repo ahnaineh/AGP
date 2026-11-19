@@ -14,6 +14,14 @@ The Memory agent also sees status counts for up to 20 recent synthesis jobs tied
 - Unknown, out-of-scope, or stale IDs return `investigation_unavailable` without dispatching a child or silently starting a new search. A change to a checked revision, source exclusion or deletion, policy change, or loss of the publishing turn can make an ID unavailable. Checkpoints without checked sources expire on any archive change. Starting fresh is a separate tool call.
 - Startup reads and revalidation use the existing archive and chat fences, cancellation, deadline, and shared tool budget. Model locality and source permissions are evaluated by the existing host and runtime policies.
 
+## Keeping a timing follow-up on its subject
+
+In the [failed-turn replay](../../eval/chronology/run-65bd84f.md) and the [successful-turn replay](../../eval/chronology/run-5309f6d.md), “Was that the original target?” drifted from a demonstration to an installation milestone after reopening chat.
+
+For recognized English timing follow-ups, the bounded assistant now scopes both notebook lookups to the immediately preceding visible user question after a successful or failed turn. The investigator receives that question and the current follow-up; it must obtain current original evidence. The prior question identifies the subject and cannot establish a meeting fact.
+
+This is a conservative heuristic, not general reference resolution. The preceding question must fit the 512-byte limit and pass the wording checks. If it cannot be used, the host asks which event the user means without dispatching a model. Self-contained questions take the normal search path.
+
 ## Offline replay
 
 From `packages/agp_agent`, run:
@@ -24,3 +32,5 @@ dart test test/src/investigation_test.dart
 ```
 
 The demo publishes a synthetic notebook and then uses a scripted main model and Memory model to open an original and continue the same investigation. The desktop integration tests also close and reopen the stores, follow up with the returned ID through mocked OpenAI and Gemini transports, and verify renewed passage citations.
+
+From `apps/agp`, run `flutter test --no-pub test/desktop_notebook_investigation_test.dart`. An independent maintenance fixture creates a citation failure, closes and reopens the desktop stores, and inspects both serialized model payloads. The controls cover a named unrelated question, deletion, and an oversized prior question. The fixture checks context propagation and fresh citations with scripted responses. Live model behavior on HarborPulse remains unverified.

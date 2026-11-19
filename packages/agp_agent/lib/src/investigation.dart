@@ -17,9 +17,21 @@ enum _OpenQuestion {
   contradictions('contradictions'),
   attribution('attribution'),
   scope('scope'),
-  missingOriginal('missing_original');
+  missingOriginal('missing_original'),
+  initialTerms('initial_terms', 'the initial decision and its conditions'),
+  replacementTerms(
+    'replacement_terms',
+    'the replacement decision and its conditions',
+  ),
+  changedScope('changed_scope', 'how the scope changed'),
+  eventYear('event_year', 'the event year'),
+  decisionCoverage(
+    'decision_coverage',
+    'whether the selected originals cover both decisions and their scope',
+  );
 
-  const _OpenQuestion(this.label);
+  const _OpenQuestion(this.label, [this.decisionLimit]);
+  final String? decisionLimit;
   final String label;
 }
 
@@ -119,7 +131,7 @@ Set<_OpenQuestion> _openQuestions(Object? value) {
 Map<String, Object?> _startupNotebook(
   NotebookStartup startup, {
   required bool orientation,
-  Map<String, SourceRef>? citationLeads,
+  ({String scope, Map<String, SourceRef> leads})? citations,
 }) {
   final entries = <Map<String, Object?>>[];
   final cap = orientation ? 1400 : 5000;
@@ -148,13 +160,18 @@ Map<String, Object?> _startupNotebook(
         'block_id': id,
         'heading': block.heading,
         'body': block.body,
-        if (citationLeads != null)
+        if (citations != null)
           'original_leads': [
             for (final ref in block.evidence.take(4))
               {
                 'source': ref.toJson(),
                 if (ref.startUtf16 != null)
-                  'passage_id': _registerCitation(citationLeads, pending, ref),
+                  'passage_id': _registerCitation(
+                    citations.scope,
+                    citations.leads,
+                    pending,
+                    ref,
+                  ),
               },
           ],
         if (!orientation)
@@ -174,7 +191,7 @@ Map<String, Object?> _startupNotebook(
         output['limited'] = true;
         continue;
       }
-      citationLeads?.addAll(pending);
+      citations?.leads.addAll(pending);
       if (block.evidence.length > 4) output['limited'] = true;
     }
     if (selection.blockIds.length > (orientation ? 1 : 3)) {
@@ -185,14 +202,126 @@ Map<String, Object?> _startupNotebook(
 }
 
 String _registerCitation(
+  String scope,
   Map<String, SourceRef> existing,
   Map<String, SourceRef> pending,
   SourceRef ref,
 ) {
-  final id = 'c${existing.length + pending.length + 1}';
+  final id = 'c$scope.${existing.length + pending.length + 1}';
   pending[id] = ref;
   return id;
 }
+
+const _maxPriorQuestionBytes = 512;
+final _timingFollowUp = RegExp(
+  r'^(?:(?:and|so)\s+)?(?:(?:was|is)\s+(?:that|it|this)\s+the\s+'
+  r'(?:original|initial|revised|final)\s+(?:target|date|plan|schedule|deadline)|'
+  r'when\s+was\s+(?:that|it|this)\s+(?:originally|initially)\s+'
+  r'(?:planned|scheduled|expected)(?:\s+to\s+happen)?)\s*\?$',
+  caseSensitive: false,
+);
+final _ambiguousPriorQuestion = RegExp(
+  r'\b(?:it|that|this|they|those|these|both|either|or|versus|vs)\b',
+  caseSensitive: false,
+);
+
+ContextRequest? _priorQuestionReferent(PortableTurn? prior) {
+  // Only inspect the adjacent visible request in the bounded journal context.
+  // An answer, an older turn, or an explicit alternative cannot resolve it.
+  if (prior == null ||
+      (prior.status != RunStatus.succeeded &&
+          prior.status != RunStatus.failed)) {
+    return null;
+  }
+  final text = prior.request.text.trim();
+  if (text.length < 2 ||
+      text.indexOf('?') != text.length - 1 ||
+      _ambiguousPriorQuestion.hasMatch(text) ||
+      utf8.encode(prior.request.text).length > _maxPriorQuestionBytes) {
+    return null;
+  }
+  return prior.request;
+}
+
+final _namedOccurrence = RegExp(
+  r'^when (?:did|was) (?:the )?(.+?) '
+  r'(?:happen|occur|take place|held|completed|carried out)\?$',
+  caseSensitive: false,
+);
+final _namedDecisionQuestions = [
+  RegExp(
+    r'^(?:what|when) (?:was|is) the (?:original|initial) '
+    r'(?:target|date|plan|schedule) (?:for|of) (?:the )?(.+?)\?$',
+    caseSensitive: false,
+  ),
+  RegExp(
+    r'^how did (?:the )?(.+?) (?:target|date|plan|schedule) change\?$',
+    caseSensitive: false,
+  ),
+];
+final _decisionTopicAlternatives = RegExp(
+  r'\b(?:and|or|versus|vs)\b|[?,;]',
+  caseSensitive: false,
+);
+
+String? _namedDecisionTopic(String question, String? prior) {
+  final matches = prior != null && _timingFollowUp.hasMatch(question.trim())
+      ? [_namedOccurrence.firstMatch(prior.trim())]
+      : _namedDecisionQuestions.map(
+          (pattern) => pattern.firstMatch(question.trim()),
+        );
+  final topic = matches.nonNulls.firstOrNull?[1]?.trim();
+  // A compound question or a missing named subject keeps ordinary search.
+  return topic == null || _decisionTopicAlternatives.hasMatch(topic)
+      ? null
+      : topic;
+}
+
+// A writer-supplied label may confirm an independently identified subject.
+bool _referentsMatchDecision(
+  List<String>? labels,
+  String question,
+  String? prior,
+) {
+  if (labels == null || labels.isEmpty) return true;
+  final topic = _namedDecisionTopic(question, prior);
+  return topic != null &&
+      labels.length == 1 &&
+      _normalizedWording(labels.single) == _normalizedWording(topic);
+}
+
+// A writer can name a different event on an anaphoric follow-up. Require the
+// whole subject and ground every additional content word in the question.
+String? _scopedDecisionIntent(
+  String topic,
+  String question,
+  String investigation,
+) {
+  if (investigation.length > 256) return null;
+  final subject = _normalizedWording(topic);
+  final wording = _normalizedWording(investigation);
+  if (!_plainSubject.hasMatch(subject) ||
+      !_plainInvestigation.hasMatch(wording)) {
+    return null;
+  }
+  final phrase = ' $subject ';
+  final padded = ' ${wording.replaceAll('?', '')} ';
+  if (!padded.contains(phrase)) return null;
+  final modifiers = padded.replaceFirst(phrase, ' ').trim().split(' ').toSet()
+    ..removeAll({'', 'a', 'an', 'the', 'for', 'of'});
+  final questionWords = _normalizedWording(
+    question.replaceAll('?', ''),
+  ).split(' ').toSet();
+  return modifiers.isNotEmpty && questionWords.containsAll(modifiers)
+      ? wording
+      : null;
+}
+
+String _normalizedWording(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+final _plainSubject = RegExp(r'^\p{L}+(?: \p{L}+)*$', unicode: true);
+final _plainInvestigation = RegExp(r'^[\p{L} ]+\??$', unicode: true);
 
 String _notebookQuery(Iterable<String> parts) {
   // Search takes at most 12 significant terms. Give the focused query priority
@@ -233,6 +362,15 @@ questions. Reopen any span you rely on. Check related sources or search a
 different aspect before concluding. Hints confer no citation rights.
 You may include open_questions in your final JSON with up to four of:
 chronology, decision_status, later_changes, contradictions, attribution,
-scope, missing_original. Return an empty text and no evidence if no finding
+scope, missing_original, initial_terms, replacement_terms, changed_scope, event_year.
+For changing decisions review the initial terms, replacement terms and scope
+against the exact passages you will hand off. A calendar listing alone may
+omit the decision or its conditions. If one side is missing, open a different
+notebook lead or search outside the listing using its local event wording,
+old date, audience or restrictions. Verify that each refers to the same event,
+including qualifiers distinguishing parallel events. Preserve tentative and
+conditional language. If unresolved, include the corresponding gap labels. Return open_questions: []
+when you have reviewed the selected originals and have no remaining gaps.
+Return an empty text and no evidence if no finding
 can be supported. Do not return private reasoning or prose in open_questions.
 ''';

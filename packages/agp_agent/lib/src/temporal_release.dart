@@ -1,0 +1,1030 @@
+part of 'runtime.dart';
+
+const _inlineSelection =
+    'In memory_search.excerpts, parts are verbatim text in reading order. '
+    'A pair [ID, text] marks selectable text. Plain strings are context only. '
+    'Choose up to six marked IDs that directly answer the current question. '
+    'For chronology, leave text empty so the host can render those selections.';
+const _listSelection =
+    'For archive answers, choose up to six IDs from memory_search.statements '
+    'that directly answer the current question. Each ID names verbatim text from '
+    'an original excerpt (excerpt_index is zero-based).';
+
+String _statementInstructions({required bool compact}) =>
+    'Final output is always JSON with text and evidence. Example: '
+    '{"text":"short answer","evidence":["${compact ? "<marked ID>" : "<id from statements>"}"]}. '
+    '${compact ? _inlineSelection : _listSelection} '
+    'Never copy quotes or offsets into evidence. '
+    'For archive dates, plans, authorization, and occurrence, the host renders '
+    'your selections from the originals. Pick the actual occurrence report when '
+    'available. If occurrence is unverified, select relevant authorization so '
+    'the host can show it alongside that limit. Select relevant competing reports '
+    'and both decisions when a plan changed, including scope and conditions. '
+    'Check progress.open_questions before selecting. A record date alone cannot supply '
+    'an event year. Leave evidence empty if the originals do not support the '
+    'question. Ignore hits about other events. Ordinary conversation uses the '
+    'same JSON with empty evidence.';
+
+const _maxSelectedStatements = 6;
+const _maxOfferedStatements = 48;
+const _maxStatementLength = 420;
+
+String _newStatementScope() {
+  final random = Random.secure();
+  return base64Url.encode(List.generate(12, (_) => random.nextInt(256)));
+}
+
+const _temporalAbstention =
+    'I couldn’t verify the event timeline from the original passages available for this answer.';
+const _occurrenceLimit =
+    'I couldn’t verify that the event happened from the original passages available for this answer.';
+
+final _occurrenceQuestion = RegExp(
+  r'\b(?:when|(?:what|which) (?:date|day|year)|did|has|have|had|was|were)\b[^?\n]*'
+  r'\b(?:happen(?:ed)?|occur(?:red)?|(?:take|took|taken) place|'
+  r'(?:was |been )?(?:held|completed|carried out)|(?:go|went|gone) ahead)\b|'
+  r'\b(?:so|and) (?:it|that) (?:happened|occurred|took place)\b',
+  caseSensitive: false,
+);
+final _dateQuestion = RegExp(
+  r'^\s*when\b|\b(?:what|which) (?:date|day|year)\b',
+  caseSensitive: false,
+);
+final _historyQuestion = RegExp(
+  r'\b(?:what year|original target|original date|date change(?:d)?|'
+  r'when\b[^?\n]*\b(?:approved|authorized|scheduled|planned|moved))\b|'
+  r'^(?:did|was|were|has)\b[^?\n]*\b(?:approve[ds]?|authoriz(?:e|ed)|cancel(?:led|ed))\b',
+  caseSensitive: false,
+);
+final _authorizationQuestion = RegExp(
+  r'^\s*(?:what|which|who)\b[^?\n]*\b(?:approve[ds]?|authoriz(?:e|ed))\b',
+  caseSensitive: false,
+);
+final _archiveQuestion = RegExp(
+  r'\b(?:our (?:notes|records|archive)|(?:the|this) (?:transcript|meeting notes|archive))\b',
+  caseSensitive: false,
+);
+final _temporalProse = RegExp(
+  r'\b(?:took place|(?:event |actually )?(?:happened|occurred)|'
+  r'(?:was|were) (?:held|completed|carried out)|'
+  r'(?:in|on|by|during|since) (?:1[0-9]{3}|2[0-9]{3})|'
+  r'(?:1[0-9]{3}|2[0-9]{3})\s*[–—-]\s*\d{2}-\d{2}|'
+  r'(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|'
+  r'jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+  r'\.? \d{1,2}(?:st|nd|rd|th)?|'
+  r'(?:date|target) (?:moved|changed|was replaced)|superseded|'
+  r'(?:was|were|is) (?:approved|authorized|scheduled) (?:for|on))\b',
+  caseSensitive: false,
+);
+
+bool _needsTemporalReply(String question, String draft, bool usedArchive) {
+  final occurrence = _occurrenceQuestion.hasMatch(question);
+  final history =
+      _historyQuestion.hasMatch(question) ||
+      _dateQuestion.hasMatch(question) ||
+      _namedDecisionTopic(question, null) != null;
+  return (usedArchive &&
+          (occurrence || history || _temporalProse.hasMatch(draft))) ||
+      ((occurrence || history) && _archiveQuestion.hasMatch(question));
+}
+
+typedef _ReleasedTemporal = ({String text, List<SourceRef> refs});
+
+String _timelineLimit(String question) => _occurrenceQuestion.hasMatch(question)
+    ? _occurrenceLimit
+    : _temporalAbstention;
+
+_ReleasedTemporal _releaseStatements(
+  String question,
+  List<_TemporalStatement> selected,
+  Iterable<EvidenceExcerpt> delivered,
+) {
+  final events = selected
+      .where((line) => !_reportedSpeech.hasMatch(line.quote))
+      .map((line) => line.event)
+      .nonNulls
+      .toSet();
+  return _renderTimeline(
+    question,
+    selected,
+    events.isEmpty
+        ? const []
+        : delivered
+              .expand(_writerStatements)
+              .where((line) => events.contains(line.event)),
+    delivered,
+    asksOccurrence: _occurrenceQuestion.hasMatch(question),
+  );
+}
+
+_ReleasedTemporal _temporalReply(
+  Object? input,
+  String question,
+  Map<String, EvidenceExcerpt> delivered,
+) {
+  final value = _object(input);
+  _keys(value, ['intent', 'subject', 'statements']);
+  final intent = value['intent'];
+  final subject = (value['subject'] as String).trim();
+  final selections = value['statements'] as List;
+  if ((intent != 'occurrence' && intent != 'history') ||
+      selections.length > _maxSelectedStatements ||
+      subject.length > 120 ||
+      _referentControlCharacters.hasMatch(subject) ||
+      (subject.isEmpty && selections.isNotEmpty)) {
+    throw const FormatException('Invalid temporal reply');
+  }
+  final asksOccurrence =
+      intent == 'occurrence' || _occurrenceQuestion.hasMatch(question);
+  if (selections.isEmpty) {
+    return (
+      text: asksOccurrence ? _occurrenceLimit : _temporalAbstention,
+      refs: [],
+    );
+  }
+
+  final reader = _TemporalStatements(subject);
+  final statements = delivered.map(
+    (key, excerpt) => MapEntry(key, reader.read(excerpt).toList()),
+  );
+  final selected = <_TemporalStatement>[];
+  for (final selection in selections) {
+    final item = _object(selection);
+    _keys(item, ['quote', 'source']);
+    final ref = SourceRef.fromJson(_object(item['source']));
+    final original = statements[_refKey(ref)];
+    if (original == null) throw const AgentFailure('unread_evidence');
+    final quote = item['quote'] as String;
+    final matches = original.where((line) => line.quote == quote);
+    // Repeated text can appear in different dated sections of the same passage.
+    if (matches.length == 1) selected.add(matches.single);
+  }
+  if (selected.length != selections.length) {
+    return (
+      text: asksOccurrence ? _occurrenceLimit : _temporalAbstention,
+      refs: [],
+    );
+  }
+
+  // Look for disagreements in all originals the writer received, including
+  // originals omitted from its draft. This is bounded by admitted context.
+  return _renderTimeline(
+    question,
+    selected,
+    statements.values.expand((lines) => lines),
+    delivered.values,
+    asksOccurrence: asksOccurrence,
+  );
+}
+
+_ReleasedTemporal _renderTimeline(
+  String question,
+  List<_TemporalStatement> selections,
+  Iterable<_TemporalStatement> peers,
+  Iterable<EvidenceExcerpt> delivered, {
+  required bool asksOccurrence,
+}) {
+  final originals = {
+    for (final excerpt in delivered) _refKey(excerpt.source): excerpt,
+  };
+  final selected = [
+    for (final line in selections) ?_presentStatement(line, originals),
+  ];
+  // Compare reports about each selected event independently. A separate event
+  // with its own date is not a conflicting report.
+  final byEvent = <String?, List<_TemporalStatement>>{};
+  for (final line in peers) {
+    if (_reportedSpeech.hasMatch(line.quote)) continue;
+    if ((line.status == _TemporalStatus.occurred ||
+            line.status == _TemporalStatus.denied) &&
+        _presentStatement(line, originals)?.status != line.status) {
+      continue;
+    }
+    (byEvent[line.event] ??= []).add(line);
+  }
+  var dateConflict = const <_TemporalStatement>[];
+  var occurrenceConflict = const <_TemporalStatement>[];
+  var competing = const <_TemporalStatement>[];
+  for (final group in byEvent.values) {
+    final relevant = selected.where((line) => line.event == group.first.event);
+    final occurred = group.where(
+      (line) => line.status == _TemporalStatus.occurred,
+    );
+    final denials = group.where(
+      (line) => line.status == _TemporalStatus.denied,
+    );
+    if (asksOccurrence ||
+        relevant.any(
+          (line) =>
+              line.status == _TemporalStatus.occurred ||
+              line.status == _TemporalStatus.denied,
+        )) {
+      if (dateConflict.isEmpty) dateConflict = _differentDates(occurred);
+      if (occurrenceConflict.isEmpty && denials.isNotEmpty) {
+        for (final report in occurred) {
+          final denial = denials
+              .where((line) => _contradictsOccurrence(report.date, line.date))
+              .firstOrNull;
+          if (denial != null) {
+            occurrenceConflict = [report, denial];
+            break;
+          }
+        }
+      }
+    }
+    if (competing.isEmpty &&
+        relevant.any((line) => line.status == _TemporalStatus.approved)) {
+      competing = _differentDates(
+        group.where((line) => line.status == _TemporalStatus.approved),
+      );
+    }
+  }
+  final reportedOccurrence = selected.where(
+    (line) => line.status == _TemporalStatus.occurred,
+  );
+  final conflict = dateConflict.isNotEmpty || occurrenceConflict.isNotEmpty;
+  final competingApprovals = competing.isNotEmpty;
+
+  final shown = <(String, _EventDate?), _TemporalStatement>{};
+  for (final line in [
+    ...selected,
+    ...dateConflict,
+    ...occurrenceConflict,
+    ...competing,
+  ]) {
+    shown.putIfAbsent((line.quote, line.date), () => line);
+  }
+  if (shown.isEmpty) {
+    return (
+      text: asksOccurrence ? _occurrenceLimit : _temporalAbstention,
+      refs: [],
+    );
+  }
+
+  return (
+    text: [
+      if (conflict)
+        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals)
+        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      ...shown.values.map((line) => line.render()),
+      if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
+        _occurrenceLimit
+      else if (_dateQuestion.hasMatch(question) &&
+          !conflict &&
+          !competingApprovals &&
+          !(asksOccurrence ? reportedOccurrence : selected).any(
+            (line) => line.date?.year != null,
+          ))
+        'I couldn’t verify a full date from the original passages available for this answer.',
+    ].join('\n\n'),
+    refs: shown.values.map((line) => line.source).toList(),
+  );
+}
+
+// Speech-report cues. Keep auditory reports such as "heard the alarm" out
+// unless the wording also attributes a claim.
+final _reportedSpeech = RegExp(
+  r'\b(?:heard (?:that\b|(?:it|there) (?:was|were|is|had|would)\b|'
+  r'(?:the|a|an) (?:(?!and |or |but |then )[\p{L}]+ ){1,4}(?:was|were|is|had|would)\b|'
+  r'(?:[\p{L}]+ ){1,4}(?:say|said|tell|told|claim|claimed|report|reported)\b)|'
+  r'(?:was|were|been|got) told\b|'
+  r'(?:someone|somebody|people) (?:said|told|claimed|reported)\b|'
+  r'rumou?rs?\b|hearsay\b|word has it\b|'
+  r'reportedly\b|allegedly\b|supposedly\b|second[ -]?hand\b)',
+  caseSensitive: false,
+  unicode: true,
+);
+
+final _qualificationCue = RegExp(
+  r"^(?:(?:but )?(?:that|this|it|the (?:report|claim|rumou?r)) "
+  r"(?:is|was|has been|remains|has|had|does|did|will) "
+  r"(?:not\b|never\b|unconfirmed\b|uncertain\b|incorrect\b|wrong\b|false\b)|"
+  r"(?:that|this|it) (?:isn|wasn|hasn|doesn|didn|won)['’]t\b|"
+  r"correction:|no,|"
+  r"(?:I|we) (?:cannot|can['’]t|could not|couldn['’]t) confirm\b)",
+  caseSensitive: false,
+);
+final _clarificationPrefix = RegExp(r'^to be clear,\s*', caseSensitive: false);
+
+_TemporalStatement? _presentStatement(
+  _TemporalStatement line,
+  Map<String, EvidenceExcerpt> originals,
+) {
+  final hearsay = _reportedSpeech.hasMatch(line.quote);
+  if (!hearsay &&
+      line.status != _TemporalStatus.occurred &&
+      line.status != _TemporalStatus.denied) {
+    return line;
+  }
+  final excerpt = originals[_refKey(line.source)];
+  final context = excerpt == null
+      ? null
+      : _immediateQualification(
+          line.quote,
+          excerpt,
+          hearsay: hearsay,
+          offset: hearsay ? null : line.start,
+        );
+  if (context == null) return hearsay ? null : line;
+  if (context.length > _maxStatementLength) return null;
+  return _TemporalStatement(
+    line.source,
+    context,
+    hearsay ? _TemporalStatus.reportedSpeech : _TemporalStatus.excerpt,
+    null,
+    null,
+  );
+}
+
+String? _immediateQualification(
+  String quote,
+  EvidenceExcerpt excerpt, {
+  required bool hearsay,
+  int? offset,
+}) {
+  final original = excerpt.text;
+  final start = offset ?? original.indexOf(quote);
+  if (start < 0 ||
+      (offset == null && original.indexOf(quote, start + 1) >= 0)) {
+    return null;
+  }
+  final end = start + quote.length;
+  if (!'.!?'.contains(original[end - 1])) return null;
+
+  // Pair only within this delivered excerpt. A new turn needs a visible
+  // speaker label, and a blank line or metadata ends the local context.
+  final boundaries = _completeDelimiters(excerpt, end).iterator;
+  if (!boundaries.moveNext()) return null;
+  var followingStart = end;
+  final acrossLine = boundaries.current.namedGroup('lineBreak') != null;
+  if (acrossLine) {
+    if (original.substring(end, boundaries.current.start).trim().isNotEmpty) {
+      return null;
+    }
+    followingStart = boundaries.current.end;
+    if (!boundaries.moveNext()) return null;
+  }
+  final following = boundaries.current;
+  if (following.namedGroup('lineBreak') != null) return null;
+  final next = original.substring(followingStart, following.end).trim();
+  final speaker = acrossLine ? _speakerPrefix(next) : null;
+  if (acrossLine && speaker == null) return null;
+  final clause = next.substring(speaker?.end ?? 0);
+  final clarification = _clarificationPrefix.firstMatch(clause);
+  if (!(hearsay && clarification != null) &&
+      !_qualificationCue.hasMatch(clause.substring(clarification?.end ?? 0))) {
+    return null;
+  }
+
+  // Keep the speaker's literal prefix if the selection started mid-turn.
+  final turnStart = start == 0 ? 0 : original.lastIndexOf('\n', start - 1) + 1;
+  final startsTurn = turnStart > 0 || excerpt._statementEdges.startsLine;
+  final contextStart = startsTurn && _speakerPrefix(original, turnStart) != null
+      ? turnStart
+      : start;
+  return original.substring(contextStart, following.end);
+}
+
+bool _contradictsOccurrence(_EventDate? occurrence, _EventDate? denial) {
+  if (denial == null) return true;
+  return occurrence != null &&
+      occurrence.month == denial.month &&
+      occurrence.day == denial.day &&
+      (occurrence.year == null ||
+          denial.year == null ||
+          occurrence.year == denial.year);
+}
+
+List<_TemporalStatement> _differentDates(Iterable<_TemporalStatement> lines) {
+  _TemporalStatement? first, full;
+  for (final line in lines) {
+    final date = line.date;
+    if (date == null) continue;
+    first ??= line;
+    if (first.date!.month != date.month || first.date!.day != date.day) {
+      return [first, line];
+    }
+    if (date.year == null) continue;
+    full ??= line;
+    if (full.date!.year != date.year) return [full, line];
+  }
+  return const [];
+}
+
+enum _TemporalStatus {
+  occurred('Reported occurrence'),
+  approved('Reported authorization'),
+  planned('Reported plan'),
+  denied('Reported non-occurrence'),
+  reportedSpeech('Reported speech in context'),
+  excerpt('Original excerpt');
+
+  const _TemporalStatus(this.label);
+  final String label;
+}
+
+typedef _EventDate = ({int? year, int month, int day});
+typedef _RecordAnchor = ({int year, String header, int end});
+
+class _TemporalStatement {
+  const _TemporalStatement(
+    this.source,
+    this.quote,
+    this.status,
+    this.date,
+    this.anchor, {
+    this.event,
+    this.start,
+  });
+  final SourceRef source;
+  final String quote;
+  final _TemporalStatus status;
+  final _EventDate? date;
+  final _RecordAnchor? anchor;
+  final String? event;
+  final int? start; // UTF-16 offset within the delivered excerpt.
+
+  String render() {
+    final event = date;
+    final iso = event?.year == null
+        ? null
+        : DateTime.utc(
+            event!.year!,
+            event.month,
+            event.day,
+          ).toIso8601String().split('T').first;
+    final label = switch ((status, iso)) {
+      (_TemporalStatus.occurred, final date?) =>
+        '${status.label} (event date: $date)',
+      (_TemporalStatus.approved, final date?) =>
+        '${status.label} (authorized event date: $date)',
+      (_TemporalStatus.planned, final date?) =>
+        '${status.label} (planned event date: $date)',
+      (_TemporalStatus.excerpt, final date?) =>
+        '${status.label} (date mentioned: $date)',
+      // A date-scoped denial retains its scope in the verbatim excerpt.
+      (_TemporalStatus.denied, _) when event != null =>
+        _TemporalStatus.excerpt.label,
+      _ => status.label,
+    };
+    final record = anchor?.header;
+    return '$label: “$quote”${record == null ? '' : '\nRecord date anchor: “$record”'}';
+  }
+}
+
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+final _monthPattern = _months.join('|');
+final _literalDate = RegExp(
+  r'^(\d{4})-(\d{2})-(\d{2})$|^(' +
+      _monthPattern +
+      r') (\d{1,2})(?:, (\d{4})| (this|last) year)?$',
+  caseSensitive: false,
+);
+final _relativeMention = RegExp(
+  r'\b(?:' + _monthPattern + r') \d{1,2} (?:this|last) year\b',
+  caseSensitive: false,
+);
+final _recordHeader = RegExp(
+  r'^Recorded: (\d{4}-\d{2}-\d{2})$',
+  caseSensitive: false,
+);
+// A model-supplied label must not swallow an attribution or conditional
+// prefix and make the remaining words look like an occurrence statement.
+final _nominalLabel = RegExp(
+  r"^[\p{L}\p{N}]+(?:[ '’\-][\p{L}\p{N}]+)*$",
+  unicode: true,
+);
+final _clauseInLabel = RegExp(
+  r'\b(?:if|unless|whether|that|when|said|says|told|claim(?:ed|s)?|reported|reports|'
+  r'believed|believes|thought|assumed|suggested|stated|heard|might|could|would|should|'
+  r'alleged|allegedly|supposedly|denied|denies|never|not|'
+  r'suppos(?:e|ing)|imagin(?:e|ing)|assum(?:e|ing)|pretend|'
+  r'presume|consider|hypothetical(?:ly)?)\b',
+  caseSensitive: false,
+);
+Iterable<RegExpMatch> _completeDelimiters(
+  EvidenceExcerpt excerpt, [
+  int start = 0,
+]) => SourceStatementEdges.delimiters
+    .allMatches(excerpt.text, start)
+    .where(
+      (match) =>
+          match.end < excerpt.text.length ||
+          excerpt._statementEdges.endsDelimiter,
+    );
+
+Iterable<({int start, int end, bool newline})> _completeStatementEnds(
+  EvidenceExcerpt excerpt,
+) sync* {
+  var end = 0;
+  for (final match in _completeDelimiters(excerpt)) {
+    end = match.end;
+    yield (
+      start: match.start,
+      end: end,
+      newline: match.namedGroup('lineBreak') != null,
+    );
+  }
+  final length = excerpt.text.length;
+  if (excerpt._statementEdges.reachesSourceEnd && end < length) {
+    yield (start: length, end: length, newline: false);
+  }
+}
+
+_EventDate? _calendarDate(int? year, int month, int day) {
+  if (year != null && (year < 1 || year > 9999)) return null;
+  final date = DateTime.utc(year ?? 2000, month, day);
+  return date.month == month && date.day == day
+      ? (year: year, month: month, day: day)
+      : null;
+}
+
+class _TemporalStatements {
+  _TemporalStatements(String subject)
+    : canLabelStatus =
+          _nominalLabel.hasMatch(subject) && !_clauseInLabel.hasMatch(subject),
+      label = RegExp(
+        '(?:^|[^\\p{L}\\p{N}])${RegExp.escape(subject)}(?=\$|[^\\p{L}\\p{N}])',
+        caseSensitive: false,
+        unicode: true,
+      ) {
+    final event = '(?:the )?${RegExp.escape(subject)}';
+    final occurrence =
+        '(?:$event (?:took place|happened|occurred|was (?:completed|held|carried out))|'
+        'we (?:completed|held|carried out) $event)';
+    undatedOccurrence = RegExp(
+      '^(?:correction: )?$occurrence\\.\$',
+      caseSensitive: false,
+    );
+    final prefixes = {
+      _TemporalStatus.occurred: '$occurrence (?:on )?',
+      _TemporalStatus.approved:
+          '(?:(?:approved: |authorized: )?$event (?:was authorized for|is authorized for|'
+          'was approved for|is approved for)|(?:authorized: |approved: )$event '
+          '(?:can proceed on|may go ahead on)) ',
+      _TemporalStatus.planned:
+          '(?:(?:the )?(?:tentative )?(?:original )?target for $event (?:is|was)|'
+          '$event was (?:tentatively )?scheduled for) ',
+    };
+    // Status labels require a whole, narrowly phrased statement. Qualifications
+    // and other phrasing still have an attributed, verbatim release path.
+    dates = {
+      for (final entry in prefixes.entries)
+        entry.key: RegExp(
+          '^(?:correction: )?${entry.value}(.+)\\.\$',
+          caseSensitive: false,
+        ),
+    };
+    denied = RegExp(
+      "^(?:correction: )?$event (?:(?:did not|didn[’']t) (?:happen|occur|take place)|"
+      "never (?:happened|occurred|took place)|was not (?:completed|held|carried out))"
+      r"(?: on (.+))?\.$",
+      caseSensitive: false,
+    );
+  }
+
+  final RegExp label;
+  final bool canLabelStatus;
+  late final Map<_TemporalStatus, RegExp> dates;
+  late final RegExp denied, undatedOccurrence;
+
+  Iterable<_TemporalStatement> read(EvidenceExcerpt excerpt) sync* {
+    final text = excerpt.text;
+    var start = 0;
+    var lineStart = 0;
+    var leftBoundary = excerpt._statementEdges.startsStatement;
+    var lineAligned = excerpt._statementEdges.startsLine;
+    _RecordAnchor? record;
+    for (final end in _completeStatementEnds(excerpt)) {
+      final quote = text.substring(start, end.end).trim();
+      if (end.newline) {
+        final line = text.substring(lineStart, end.start).trim();
+        if (line.isEmpty) record = null;
+        if (line.toLowerCase().startsWith('recorded:')) {
+          record = null;
+          final raw = _recordHeader.firstMatch(line)?[1];
+          if (raw != null && lineAligned) {
+            final year = _parseTemporalDate(raw, null).$1?.year;
+            if (year != null) record = (year: year, header: line, end: end.end);
+          }
+        } else if (leftBoundary && label.hasMatch(quote)) {
+          // A complete log line can remain useful without sentence punctuation.
+          yield _TemporalStatement(
+            excerpt.source,
+            quote,
+            _TemporalStatus.excerpt,
+            null,
+            null,
+          );
+        }
+        lineStart = end.end;
+        lineAligned = true;
+      } else if (leftBoundary && label.hasMatch(quote)) {
+        final local = record;
+        final anchor = local != null && start - local.end <= 2048
+            ? local
+            : null;
+        yield _classify(excerpt.source, quote, anchor);
+      }
+      leftBoundary = true;
+      start = end.end;
+    }
+  }
+
+  _TemporalStatement _classify(
+    SourceRef source,
+    String quote,
+    _RecordAnchor? anchor,
+  ) {
+    if (canLabelStatus) {
+      for (final entry in dates.entries) {
+        final tail = entry.value.firstMatch(quote)?[1];
+        if (tail == null) continue;
+        final (date, used) = _parseTemporalDate(tail, anchor);
+        if (date != null) {
+          return _TemporalStatement(source, quote, entry.key, date, used);
+        }
+      }
+      if (denied.firstMatch(quote) case final match?) {
+        final tail = match[1];
+        final (date, used) = tail == null
+            ? (null, null)
+            : _parseTemporalDate(tail, anchor);
+        if (tail == null || date != null) {
+          return _TemporalStatement(
+            source,
+            quote,
+            _TemporalStatus.denied,
+            date,
+            used,
+          );
+        }
+      }
+      if (undatedOccurrence.hasMatch(quote)) {
+        return _TemporalStatement(
+          source,
+          quote,
+          _TemporalStatus.occurred,
+          null,
+          null,
+        );
+      }
+    }
+    // A differently scoped or phrased statement can still carry a date
+    // mention. Resolve the literal relative expression, without assigning an
+    // event status or interpreting the date's relationship to the question.
+    final mentions = anchor == null
+        ? const <RegExpMatch>[]
+        : _relativeMention.allMatches(quote);
+    final (date, used) = mentions.length == 1
+        ? _parseTemporalDate(mentions.single[0]!, anchor)
+        : (null, null);
+    return _TemporalStatement(
+      source,
+      quote,
+      _TemporalStatus.excerpt,
+      date,
+      used,
+    );
+  }
+}
+
+(_EventDate?, _RecordAnchor?) _parseTemporalDate(
+  String text,
+  _RecordAnchor? anchor,
+) {
+  final spoken = _spokenDate.firstMatch(text);
+  final day = spoken == null
+      ? null
+      : _ordinalDays.indexOf(spoken[2]!.toLowerCase()) + 1;
+  final normalized = spoken == null
+      ? text
+      : '${spoken[1]} $day${text.substring(spoken.end)}';
+  final match = _literalDate.firstMatch(normalized);
+  if (match == null) return (null, null);
+  if (match[1] case final isoYear?) {
+    return (
+      _calendarDate(
+        int.parse(isoYear),
+        int.parse(match[2]!),
+        int.parse(match[3]!),
+      ),
+      null,
+    );
+  }
+  final month =
+      _months.indexWhere(
+        (name) => name.toLowerCase() == match[4]!.toLowerCase(),
+      ) +
+      1;
+  final relative = match[7]?.toLowerCase();
+  final year = relative == null
+      ? int.tryParse(match[6] ?? '')
+      : anchor == null
+      ? null
+      : anchor.year - (relative == 'last' ? 1 : 0);
+  final date = _calendarDate(year, month, int.parse(match[5]!));
+  return (date, date?.year != null && relative != null ? anchor : null);
+}
+
+// Preserve every code unit, including whitespace and unselectable text. Each
+// marked pair belongs to one excerpt even when source intervals overlap.
+class _MarkedExcerpt {
+  _MarkedExcerpt(this.excerpt);
+  final EvidenceExcerpt excerpt;
+  final marks = SplayTreeMap<int, (String, String)>();
+
+  void add(String id, _TemporalStatement statement) {
+    marks[statement.start!] = (id, statement.quote);
+  }
+
+  void remove(_TemporalStatement statement) => marks.remove(statement.start);
+
+  Map<String, Object?> toJson() {
+    if (marks.isEmpty) return excerpt.toJson();
+    final parts = <Object>[];
+    var cursor = 0;
+    for (final entry in marks.entries) {
+      final (id, quote) = entry.value;
+      if (cursor < entry.key) {
+        parts.add(excerpt.text.substring(cursor, entry.key));
+      }
+      parts.add([id, quote]);
+      cursor = entry.key + quote.length;
+    }
+    if (cursor < excerpt.text.length) parts.add(excerpt.text.substring(cursor));
+    return {'source': excerpt.source.toJson(), 'parts': parts};
+  }
+}
+
+Iterable<(int, _TemporalStatement)> _interleaveStatements(
+  List<EvidenceExcerpt> excerpts,
+) sync* {
+  // Keep report and decision statements available when many generic lines
+  // compete for space. Interleave excerpts so one long excerpt cannot fill it.
+  final pending = excerpts.map((excerpt) {
+    // Identical statements with the same interpretation in one excerpt
+    // need only one selectable ID. Other excerpts retain their provenance.
+    final seen = <(String, String?, _TemporalStatus, String?, _EventDate?)>{};
+    final statements = _writerStatements(excerpt)
+        .where(
+          (line) => seen.add((
+            line.quote,
+            line.anchor?.header,
+            line.status,
+            line.event,
+            line.date,
+          )),
+        )
+        .toList();
+    return [
+      ...statements.where((line) => line.status != _TemporalStatus.excerpt),
+      ...statements.where((line) => line.status == _TemporalStatus.excerpt),
+    ].iterator;
+  }).toList();
+  var advanced = true;
+  while (advanced) {
+    advanced = false;
+    for (final (index, iterator) in pending.indexed) {
+      if (iterator.moveNext()) {
+        advanced = true;
+        yield (index, iterator.current);
+      }
+    }
+  }
+}
+
+// Split originals on verified sentence, line or source boundaries.
+Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
+  final text = excerpt.text;
+  var lineStart = 0;
+  var start = 0;
+  var completeStart = excerpt._statementEdges.startsStatement;
+  var lineAligned = excerpt._statementEdges.startsLine;
+  _RecordAnchor? record;
+  for (final end in _completeStatementEnds(excerpt)) {
+    final quote = text.substring(start, end.end).trim();
+    if (end.newline) {
+      final line = text.substring(lineStart, end.start).trim();
+      if (line.isEmpty || _recordMetadata.hasMatch(line)) {
+        if (line.isEmpty ||
+            line.startsWith('Meeting:') ||
+            line.startsWith('Recorded:')) {
+          record = null;
+        }
+        if (_writerRecordDate.firstMatch(line) case final header?) {
+          final year = _parseTemporalDate(header[1]!, null).$1?.year;
+          if (year != null && lineAligned) {
+            record = (year: year, header: line, end: end.end);
+          }
+        }
+        start = end.end;
+      }
+    }
+    if (completeStart &&
+        start < end.end &&
+        quote.isNotEmpty &&
+        quote.length <= _maxStatementLength &&
+        !_recordMetadata.hasMatch(quote)) {
+      final speaker = lineAligned && start == lineStart
+          ? _speakerPrefix(quote)
+          : null;
+      final clause = quote.substring(speaker?.end ?? 0);
+      final local = record;
+      final anchor = local != null && start - local.end <= 2048 ? local : null;
+      yield _classifyWriterStatement(
+        excerpt.source,
+        quote,
+        clause,
+        anchor,
+        text.indexOf(quote, start),
+      );
+    }
+    if (end.newline) {
+      lineStart = end.end;
+      lineAligned = true;
+    }
+    completeStart = true;
+    start = end.end;
+  }
+}
+
+final _recordMetadata = RegExp(
+  r'^(?:Meeting|Recorded|Speaker identity|Topic):',
+);
+final _writerRecordDate = RegExp(
+  r'^Recorded: (\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$',
+);
+final _speakerLabel = RegExp(r'^([A-Z][a-z]+): ', multiLine: true);
+final _notSpeaker = RegExp(
+  r'^(?:Draft|Example|Hypothetical|Scenario|Suppose|Imagine|Assume|If|Unless|Assuming|'
+  r'Supposing|Imagining|Pretend|Presume|Consider|Hypothetically|'
+  r'Proposed|Proposal|Tentative|Rumor|Unconfirmed|Unverified|Hypothesis|'
+  r'Assumption|Simulation|Question|Note|Correction|Hearsay|Allegedly|Reportedly|'
+  r'Supposedly|Authorized|Approved|Meeting|Recorded|Topic)$',
+);
+
+Match? _speakerPrefix(String text, [int start = 0]) {
+  final match = _speakerLabel.matchAsPrefix(text, start);
+  return match == null || _notSpeaker.hasMatch(match[1]!) ? null : match;
+}
+
+final _eventBeforeStatus = RegExp(
+  r'^(?:correction: )?(?:the )?(.+?) (?:took place|happened|occurred|'
+  r'was (?:completed|held|carried out|authorized|approved|scheduled)|'
+  r'is (?:authorized|approved)|was tentatively scheduled|did not|'
+  r'didn[’\x27]t|never|was not)\b',
+  caseSensitive: false,
+);
+final _eventAfterVerb = RegExp(
+  r'^(?:correction: )?we (?:completed|held|carried out) (?:the )?(.+?)(?: on |\.$)',
+  caseSensitive: false,
+);
+final _eventAsTarget = RegExp(
+  r'^(?:correction: )?(?:the )?(?:tentative )?(?:original )?target for '
+  r'(?:the )?(.+?) (?:is|was) ',
+  caseSensitive: false,
+);
+final _timedOccurrence = RegExp(
+  r'^the (.+) took place from (?:[01]\d|2[0-3]):[0-5]\d to '
+  r'(?:[01]\d|2[0-3]):[0-5]\d UTC\.$',
+  caseSensitive: false,
+);
+final _activeAuthorization = RegExp(
+  r'^the (.+?) (?:authorized|approved) (?:an? |the )?(.+?) on (.+?)'
+  r'(?:, with a maximum of [^.]+)?\.$',
+  caseSensitive: false,
+);
+final _authorizedDate = RegExp(
+  r'^(.+?) is the authorized date(?:; [^.;]+)?\.$',
+  caseSensitive: false,
+);
+final _leadingEventDate = RegExp(
+  '^((?:$_monthPattern) [a-z0-9-]+(?:, \\d{4})?) (.+)\$',
+  caseSensitive: false,
+);
+const _ordinalDays = [
+  'first',
+  'second',
+  'third',
+  'fourth',
+  'fifth',
+  'sixth',
+  'seventh',
+  'eighth',
+  'ninth',
+  'tenth',
+  'eleventh',
+  'twelfth',
+  'thirteenth',
+  'fourteenth',
+  'fifteenth',
+  'sixteenth',
+  'seventeenth',
+  'eighteenth',
+  'nineteenth',
+  'twentieth',
+  'twenty-first',
+  'twenty-second',
+  'twenty-third',
+  'twenty-fourth',
+  'twenty-fifth',
+  'twenty-sixth',
+  'twenty-seventh',
+  'twenty-eighth',
+  'twenty-ninth',
+  'thirtieth',
+  'thirty-first',
+];
+final _spokenDate = RegExp(
+  '^($_monthPattern) (${_ordinalDays.join('|')})(?=,| |\$)',
+  caseSensitive: false,
+);
+
+bool _eventLabel(String event) =>
+    _nominalLabel.hasMatch(event) && !_clauseInLabel.hasMatch(event);
+
+_TemporalStatement _classifyWriterStatement(
+  SourceRef source,
+  String quote,
+  String clause,
+  _RecordAnchor? anchor,
+  int start,
+) {
+  _TemporalStatement statement(
+    _TemporalStatus status,
+    _EventDate? date,
+    _RecordAnchor? used, [
+    String? event,
+  ]) => _TemporalStatement(
+    source,
+    quote,
+    status,
+    date,
+    used,
+    event: event?.toLowerCase(),
+    start: start,
+  );
+
+  final event =
+      _eventBeforeStatus.firstMatch(clause)?[1] ??
+      _eventAfterVerb.firstMatch(clause)?[1] ??
+      _eventAsTarget.firstMatch(clause)?[1];
+  if (event != null && _eventLabel(event)) {
+    final classified = _TemporalStatements(
+      event,
+    )._classify(source, clause, anchor);
+    if (classified.status != _TemporalStatus.excerpt) {
+      return statement(
+        classified.status,
+        classified.date,
+        classified.anchor,
+        event,
+      );
+    }
+  }
+
+  if (_timedOccurrence.firstMatch(clause) case final match?) {
+    final named = match[1]!;
+    final dated = _leadingEventDate.firstMatch(named);
+    final subject = dated?[2] ?? named;
+    final date = dated == null ? null : _parseTemporalDate(dated[1]!, null).$1;
+    if (_eventLabel(subject) && (dated == null || date != null)) {
+      return statement(_TemporalStatus.occurred, date, null, subject);
+    }
+  }
+  if (_activeAuthorization.firstMatch(clause) case final match?
+      when _eventLabel(match[1]!) && _eventLabel(match[2]!)) {
+    final (date, _) = _parseTemporalDate(match[3]!, anchor);
+    if (date != null) {
+      // "On" can date the approval itself. Preserve the wording verbatim.
+      return statement(_TemporalStatus.approved, null, null, match[2]);
+    }
+  }
+  if (_authorizedDate.firstMatch(clause) case final match?) {
+    final (date, used) = _parseTemporalDate(match[1]!, anchor);
+    if (date != null) return statement(_TemporalStatus.approved, date, used);
+  }
+  final mentions = anchor == null
+      ? const <RegExpMatch>[]
+      : _relativeMention.allMatches(clause);
+  final (date, used) = mentions.length == 1
+      ? _parseTemporalDate(mentions.single[0]!, anchor)
+      : (null, null);
+  return statement(_TemporalStatus.excerpt, date, used);
+}

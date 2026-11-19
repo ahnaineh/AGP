@@ -40,6 +40,14 @@ class SavedTurn {
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
+  PartialInvestigationEvidence? _partialEvidence;
+  List<SourceRef> get partialEvidence =>
+      status == RunStatus.failed && reason == 'deadline'
+      ? List.unmodifiable(
+          _partialEvidence?.passages.map(_partialSourceRef) ?? [],
+        )
+      : const [];
+
   Map<String, dynamic>? get answer {
     if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
@@ -90,6 +98,13 @@ class SavedTurn {
     };
   }
 }
+
+SourceRef _partialSourceRef(InvestigationPassageRef ref) => SourceRef(
+  sourceId: ref.sourceId,
+  revision: ref.revision,
+  startUtf16: ref.startUtf16,
+  endUtf16: ref.endUtf16,
+);
 
 final class _ArchiveEvidenceReader implements ContextEvidenceReader {
   _ArchiveEvidenceReader(this.memory);
@@ -157,6 +172,10 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforeProviderDispatch;
   @visibleForTesting
   Future<void> Function()? beforeAnswerCommit;
+  @visibleForTesting
+  Future<void> Function()? beforePartialEvidenceCommit;
+  @visibleForTesting
+  Duration investigationTimeout = const Duration(seconds: 90);
   static const branch = 'desktop-main';
 
   static Future<DesktopController> open(Directory directory) async {
@@ -252,6 +271,8 @@ class DesktopController extends ChangeNotifier {
         case RunChanged(:final runId, :final status, :final reason):
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
+        case final PartialInvestigationEvidence evidence:
+          byRun[evidence.runId]?._partialEvidence = evidence;
         case TurnDeleted(:final runId):
           byRun.remove(runId);
         default:
@@ -300,6 +321,49 @@ class DesktopController extends ChangeNotifier {
     }
     selectedSource = exact;
     notifyListeners();
+  }
+
+  /// Reopen a saved interrupted span only while its original and policy remain
+  /// current. Recheck the durable turn so stale UI callbacks cannot open it.
+  Future<SourcePassage> openPartialEvidence(String runId, SourceRef ref) async {
+    StateError unavailable() =>
+        StateError('This investigation passage is unavailable.');
+    final saved = await chat.readPartialEvidence(
+      branchId: branch,
+      runId: runId,
+    );
+    if (saved == null || ref.historical) throw unavailable();
+    final match = saved.passages
+        .where(
+          (candidate) =>
+              candidate.sourceId == ref.sourceId &&
+              candidate.revision == ref.revision &&
+              candidate.startUtf16 == ref.startUtf16 &&
+              candidate.endUtf16 == ref.endUtf16,
+        )
+        .firstOrNull;
+    if (match == null) throw unavailable();
+    try {
+      final observation = await memory.observeRun(() async {
+        final passage = await memory.readCitedPassage(ref);
+        if (passage == null || passage.generation != match.generation) {
+          throw unavailable();
+        }
+        return passage;
+      }, expectedPolicy: saved.policyVersion);
+      if (await chat.readPartialEvidence(branchId: branch, runId: runId) ==
+          null) {
+        throw unavailable();
+      }
+      await memory.observeRun(
+        () async => null,
+        expectedSequence: observation.sequence,
+        expectedPolicy: saved.policyVersion,
+      );
+      return observation.value;
+    } on MemoryException {
+      throw unavailable();
+    }
   }
 
   Future<void> importTranscript({
@@ -440,7 +504,11 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<void> ask(String question, {http.Client? client}) async {
+  Future<void> ask(
+    String question, {
+    http.Client? client,
+    bool primeDecisionSearch = true,
+  }) async {
     final config = configuration;
     if (_closing || busy || config == null) {
       throw StateError('Configure a provider first.');
@@ -488,6 +556,8 @@ class DesktopController extends ChangeNotifier {
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$id.jsonl'),
       );
+      final hybridRetrieval = await embeddings.capability();
+      final deadline = DateTime.now().add(investigationTimeout);
       final registration = LiveModelRegistration(
         ai: ai,
         provider: config.provider,
@@ -496,6 +566,7 @@ class DesktopController extends ChangeNotifier {
         journal: journal,
         client: client,
         limits: const ProviderLimits(maxRequests: 8),
+        deadline: deadline,
         beforeDispatch: () async {
           await beforeProviderDispatch?.call();
           try {
@@ -512,9 +583,9 @@ class DesktopController extends ChangeNotifier {
           }
         },
       );
-      final hybridRetrieval = await embeddings.capability();
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
+        primeDecisionSearch: primeDecisionSearch,
         hybridRetrieval: hybridRetrieval,
         ai: ai,
         model: registration.model,
@@ -543,7 +614,9 @@ class DesktopController extends ChangeNotifier {
             ),
             chatContext: context,
             cancel: cancellation.token,
-            deadline: DateTime.now().add(const Duration(seconds: 90)),
+            deadline: deadline,
+            retainInterruptedEvidence: true,
+            compactTemporalEvidence: true,
           );
       if (isCancelled()) {
         cancel();
@@ -587,6 +660,42 @@ class DesktopController extends ChangeNotifier {
             basedOn: context,
             beforeCommit: beforeAnswerCommit,
           ),
+          expectedSequence: archive.sequence,
+          expectedPolicy: archive.policyVersion,
+        );
+      } else if (result.interruptedPassages.isNotEmpty) {
+        await memory.withRunPublicationFence(
+          () async {
+            final confirmed = <InvestigationPassageRef>[];
+            for (final opened in result.interruptedPassages) {
+              final ref = (
+                sourceId: opened.source.sourceId,
+                revision: opened.source.revision,
+                generation: opened.generation,
+                startUtf16: opened.start,
+                endUtf16: opened.end,
+              );
+              final current = await memory.readCitedPassage(
+                _partialSourceRef(ref),
+              );
+              if (current?.generation != opened.generation ||
+                  current?.text != opened.text) {
+                throw const ChatContextException(ContextFailure.staleEvidence);
+              }
+              confirmed.add(ref);
+            }
+            await chat.failWithPartialEvidence(
+              _writer,
+              PartialInvestigationEvidence(
+                id,
+                archive.policyVersion,
+                confirmed,
+              ),
+              basedOn: context,
+              isCancelled: isCancelled,
+              beforeCommit: beforePartialEvidenceCommit,
+            );
+          },
           expectedSequence: archive.sequence,
           expectedPolicy: archive.policyVersion,
         );

@@ -1,0 +1,146 @@
+@@ 01
+Meeting: Signoff brief
+Recorded: 2039-11-26
+The original target for Maple launch was December 19, 2039.
+Public tours were part of the tentative plan.
+
+Meeting: Site decision
+Recorded: 2040-01-03
+We moved Maple launch to January 16, 2040.
+The replacement is an escorted walk for staff only.
+
+Meeting: Supplier release
+Recorded: 2040-01-09
+The original target for Maple delivery was January 8, 2040.
+Maple delivery moved to February 3, 2040 for warehouse crews only.
+@@ 02
+Meeting: Working group
+Recorded: 2037-12-29
+We proposed a public Quartz inspection for January 8, 2038.
+The schedule remained tentative.
+
+Meeting: Safety revision
+Recorded: 2038-01-03
+Quartz inspection was rescheduled to January 11 this year.
+The new plan admits badge holders only.
+
+Meeting: Pump contract
+Recorded: 2038-01-10
+The original target for Quartz delivery was January 8, 2038.
+Quartz delivery was rescheduled to January 11 this year for freight staff only.
+@@ 03
+Meeting: Decision log reconciliation
+Recorded: 2045-01-08T09:00:00.000Z
+The original target for Wren survey was December 30 last year.
+The initial format was a public demonstration.
+
+Meeting: Revised route
+Recorded: 2045-01-10
+The Wren survey target changed to February 5, 2045.
+The replacement limits access to a two-person safety crew.
+
+Meeting: Parallel task
+Recorded: 2045-01-11
+The original target for Wren installation was January 21, 2045.
+The Wren installation target changed to February 5, 2045.
+@@ 04
+Meeting: Range planning
+Recorded: 2042-12-28
+The initial target for Cedar trial was January 4.
+A public preview was tentatively planned.
+
+Meeting: Range relocation
+Recorded: 2043-01-01
+We replaced the Cedar trial target with February 2, 2043.
+The revised scope is a closed equipment check.
+
+Meeting: Nearby unrelated record
+Recorded: 2043-01-02
+Cedar purchase was originally planned for January 4, 2043.
+The Cedar purchase target changed to February 2, 2043.
+@@ 05
+Meeting: Archived notes
+Recorded: 2034-12-31
+
+Meeting: Undated excerpt
+The original target for Brine rehearsal was January 9 this year.
+It was tentatively open to visitors.
+
+Meeting: Broader planning
+Recorded: 2035-01-03
+Brine recording was rescheduled to January 15, 2035.
+Its original target was December 29, 2034.
+@@ 06
+Meeting: Initial setup
+Recorded: 2048-12-08
+We initially planned the Finch exercise for December 21, 2048.
+The tentative exercise was open to observers.
+
+Meeting: Approval
+Recorded: 2048-12-12
+The Finch exercise was approved for December 21, 2048.
+
+Meeting: Standby contingency
+Recorded: 2048-12-18
+The Finch exercise might move to January 9, 2049 if the road floods.
+This is a fallback only.
+
+Meeting: Superseding decision
+Recorded: 2048-12-20
+We moved the Finch exercise to January 12, 2049.
+The replacement format limits entry to the crew.
+
+Meeting: Closeout
+Recorded: 2049-01-14
+The Finch exercise took place on January 12, 2049.
+@@ 07
+Meeting: Parallel activity only
+Recorded: 2041-12-20
+The original target for Aspen installation was December 28, 2041.
+We moved Aspen installation to January 10, 2042.
+The change applies only to installation.
+@@ 08
+Meeting: Equipment purchase
+Recorded: 2036-03-10
+We measured the battery in a closed lab.
+The generator is ready for calibration.
+@@ 09
+Meeting: Original event planning
+Recorded: 2046-01-05
+The original target for Sable expo was January 18, 2046.
+Visitors could join the open-room demonstration.
+
+Meeting: Scope switch
+Recorded: 2046-01-12
+Sable expo was rescheduled to January 30, 2046.
+The replacement is a closed accessibility review.
+
+Meeting: More recent calendar notes
+Recorded: 2046-02-01
+We reconfirmed the original target for Sable expo for internal reporting.
+This refers to the archival record.
+@@ 10
+Meeting: Proposal
+Recorded: 2031-08-01
+The original target for Opal tour was August 17, 2031.
+A public route had been proposed.
+
+Meeting: Schedule amendment
+Recorded: 2031-08-06
+The room is limited to council delegates.
+Consequently, October 21, 2031 is now the board's calendar date for the Opal tour.
+@@ 11
+Meeting: First proposal
+Recorded: 2033-12-10
+The original target for Reed drill was December 20, 2033.
+Staff expected a public rehearsal.
+
+Meeting: North campus
+Recorded: 2034-01-05
+We moved the North Reed drill to January 11, 2034.
+The North campus team is separate from the South campus team.
+
+Meeting: South campus
+Recorded: 2034-01-06
+We moved the South Reed drill to January 12, 2034.
+South access is limited to staff.

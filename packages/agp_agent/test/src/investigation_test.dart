@@ -86,6 +86,7 @@ void main() {
   ModelResponse cite(
     Map<dynamic, dynamic> source, {
     bool openQuestion = false,
+    bool temporal = false,
   }) => ModelResponse(
     finishReason: FinishReason.stop,
     message: Message(
@@ -93,8 +94,18 @@ void main() {
       content: [
         TextPart(
           text: jsonEncode({
-            'text': 'Launch was targeted for Friday.',
-            'evidence': [source],
+            if (temporal)
+              'temporal': {
+                'intent': 'history',
+                'subject': 'launch',
+                'statements': [
+                  {'quote': 'Planning: The launch is Friday.', 'source': source},
+                ],
+              }
+            else ...{
+              'text': 'Launch was targeted for Friday.',
+              'evidence': [source],
+            },
             if (openQuestion) 'open_questions': ['later_changes'],
           }),
         ),
@@ -155,7 +166,7 @@ void main() {
         }
         if (outputs.length == 3) {
           mainResults.addAll(outputs);
-          return cite(outputs.last['evidence'][0] as Map);
+          return cite(outputs.last['evidence'][0] as Map, temporal: true);
         }
         return fixture.toolCall('memory_search', {
           'query': 'launch',

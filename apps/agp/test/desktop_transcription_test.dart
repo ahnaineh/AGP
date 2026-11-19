@@ -5,9 +5,11 @@ import 'dart:typed_data';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_transcription_controller.dart';
+import 'package:agp/desktop_transcription_engines.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:agp_transcription/agp_transcription.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _session = 'capture-1795000000000000-a1';
@@ -17,26 +19,28 @@ void main() {
   late Directory root;
   late Directory media;
   late Directory workspace;
-  late LocalWhisperSelection selection;
+  late DesktopTranscriptionSelection selection;
+  late File exe;
+  late File weights;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('agp-transcription-test-');
     media = Directory('${root.path}/media');
     workspace = Directory('${root.path}/workspace');
-    final exe = await File('${root.path}/cli').writeAsString('fixture cli');
-    final model = await File('${root.path}/model')
-        .writeAsString('fixture weights');
+    exe = await File('${root.path}/cli').writeAsString('fixture cli');
+    weights = await File('${root.path}/model').writeAsString('fixture weights');
     selection = (
-      executable: exe.path,
-      weights: model.path,
+      engineId: 'whisper.cpp',
+      modelId: 'whisper.cpp/multilingual',
       language: SpeechLanguage.autoDetect,
+      options: {'executable': exe.path, 'weights': weights.path},
     );
   });
 
   tearDown(() => root.delete(recursive: true));
 
   test(
-    'resumes finalized windows and indexes independent epoch times',
+    'resumes finalized windows with the legacy checkpoint and independent epoch times',
     () async {
       const samples = [(1000, -500), (200, 800), (800, 1000), (-500, -500)];
       final library = await MediaLibrary.open(libraryRoot: media);
@@ -106,11 +110,15 @@ void main() {
             memory: memory,
             mediaRoot: media,
             inspectMedia: () => _catalog(media),
-            transport: (executable, weights) {
-              expect(executable, selection.executable);
-              expect(weights, selection.weights);
-              return fake;
-            },
+            engines: DesktopTranscriptionRegistry([
+              whisperCppEngine(
+                transport: (executable, model) {
+                  expect(executable, exe.path);
+                  expect(model, weights.path);
+                  return fake;
+                },
+              ),
+            ]),
           );
 
       var desktop = await DesktopController.open(workspace);
@@ -123,6 +131,22 @@ void main() {
           throwsA(isA<TranscriptionException>()),
         );
         expect(controller.progress?.completed, 2);
+        // A checkpoint produced by the pre-registry desktop build still resumes.
+        final legacyKey = sha256.convert(
+          utf8.encode(
+            jsonEncode([
+              'agp-pcm16-window-v1',
+              25,
+              sha256.convert(await exe.readAsBytes()).toString(),
+              sha256.convert(await weights.readAsBytes()).toString(),
+              'auto',
+            ]),
+          ),
+        );
+        await desktop.memory.checkCaptureTranscription(
+          _session,
+          legacyKey.toString(),
+        );
         expect((await desktop.memory.findSources('checkpoint')).length, 1);
       } finally {
         controller.dispose();
@@ -191,12 +215,201 @@ void main() {
           ))?.input.content,
           first.content,
         );
-        await File(selection.weights).writeAsString('other weights');
+        await weights.writeAsString('other weights');
         await expectLater(
           controller.transcribe(_session, selection),
           throwsA(isA<MemoryException>()),
         );
         expect(calls.length, 6);
+      } finally {
+        controller.dispose();
+        await desktop.close();
+      }
+    },
+  );
+
+  test(
+    'an injected engine uses the same durable job and exact binding',
+    () async {
+      final library = await MediaLibrary.open(libraryRoot: media);
+      try {
+        await _write(
+          library,
+          'microphone',
+          'part-1',
+          seconds: 2,
+          values: (50, 50),
+          gap: _rate,
+        );
+      } finally {
+        await library.close();
+      }
+
+      final attempts = <String>[];
+      var fail = true;
+      var remotePreparations = 0;
+      var revision = 'fixture-revision';
+      DesktopTranscriptionEngine fixture(
+        String id, {
+        TranscriptionLocality locality = TranscriptionLocality.sameMachine,
+      }) => DesktopTranscriptionEngine(
+        id: id,
+        label: id,
+        locality: locality,
+        models: const [
+          (id: 'batch', label: 'Batch', languages: SpeechLanguage.values),
+          (id: 'other', label: 'Other model', languages: SpeechLanguage.values),
+        ],
+        fields: const [(id: 'preset', label: 'Preset', isFile: false)],
+        prepare: (selected) async {
+          if (locality == TranscriptionLocality.remote) remotePreparations++;
+          return DesktopEngineBinding(
+            configurationFingerprint: selected.options['preset']!,
+            adapter: _FixtureAdapter(
+              model: (
+                provider: id,
+                model: selected.modelId,
+                revision: revision,
+                locality: locality,
+              ),
+              run: (request) async* {
+                expect(request.model.provider, 'fixture');
+                expect(request.language, SpeechLanguage.english);
+                final wav = (await request.openWav().toList()).single;
+                expect(wav.length, 44 + 16000 * 2);
+                expect(
+                  ByteData.sublistView(Uint8List.fromList(wav))
+                      .getUint32(24, Endian.little),
+                  16000,
+                );
+                attempts.add(request.windowId);
+                yield TranscriptSegment(
+                  ordinal: 0,
+                  text: 'fixturewindow',
+                  startMs: 20,
+                  endMs: 100,
+                  finality: SegmentFinality.finalized,
+                );
+                if (fail && attempts.length == 2) {
+                  throw const TranscriptionException(
+                    TranscriptionFailure.inferenceFailed,
+                    'Synthetic failure after emitting a final segment',
+                  );
+                }
+              },
+            ),
+          );
+        },
+      );
+      final engines = DesktopTranscriptionRegistry([
+        fixture('fixture'),
+        fixture('other-fixture'),
+        fixture('remote', locality: TranscriptionLocality.remote),
+      ]);
+      DesktopTranscriptionSelection select({
+        String engine = 'fixture',
+        String model = 'batch',
+        SpeechLanguage language = SpeechLanguage.english,
+        String preset = 'original',
+      }) => (
+        engineId: engine,
+        modelId: model,
+        language: language,
+        options: {'preset': preset},
+      );
+      DesktopTranscriptionController controllerFor(MemoryStore memory) =>
+          DesktopTranscriptionController(
+            memory: memory,
+            mediaRoot: media,
+            inspectMedia: () => _catalog(media),
+            engines: engines,
+          );
+
+      var desktop = await DesktopController.open(workspace);
+      var controller = controllerFor(desktop.memory);
+      try {
+        expect(engines.localEngines.map((engine) => engine.id), [
+          'fixture',
+          'other-fixture',
+        ]);
+        await expectLater(
+          controller.transcribe(_session, select(engine: 'remote')),
+          throwsA(
+            isA<TranscriptionException>().having(
+              (error) => error.failure,
+              'failure',
+              TranscriptionFailure.policyDenied,
+            ),
+          ),
+        );
+        expect(remotePreparations, 0);
+        expect(attempts, isEmpty);
+        await expectLater(
+          controller.transcribe(_session, select()),
+          throwsA(
+            isA<TranscriptionException>().having(
+              (error) => error.failure,
+              'failure',
+              TranscriptionFailure.inferenceFailed,
+            ),
+          ),
+        );
+        expect(controller.progress?.completed, 1);
+      expect(remotePreparations, 0);
+        expect((await desktop.memory.findSources('fixturewindow')).length, 1);
+      } finally {
+        controller.dispose();
+        await desktop.close();
+      }
+
+      fail = false;
+      desktop = await DesktopController.open(workspace);
+      controller = controllerFor(desktop.memory);
+      try {
+        final before = await desktop.memory.sequence;
+        final conflict = throwsA(
+          isA<MemoryException>().having(
+            (error) => error.code,
+            'code',
+            'idempotency_conflict',
+          ),
+        );
+        for (final changed in [
+          select(engine: 'other-fixture'),
+          select(model: 'other'),
+          select(language: SpeechLanguage.arabic),
+          select(preset: 'changed'),
+        ]) {
+          await expectLater(controller.transcribe(_session, changed), conflict);
+        }
+        revision = 'changed-revision';
+        await expectLater(controller.transcribe(_session, select()), conflict);
+        expect(attempts.length, 2);
+        expect(await desktop.memory.sequence, before);
+        revision = 'fixture-revision';
+
+        await controller.transcribe(_session, select());
+        expect(controller.progress, (
+          completed: 2,
+          total: 2,
+          resumed: 1,
+          segments: 2,
+        ));
+        expect(attempts, [
+          '$_session/microphone/initial/part-1/0',
+          '$_session/microphone/initial/part-1/$_rate',
+          '$_session/microphone/initial/part-1/$_rate',
+        ]);
+        final sources = (await desktop.memory.findSources('fixturewindow'))
+            .map((row) => row.input);
+        expect(sources.map((source) => (source.startMs, source.endMs)), [
+          (20, 100),
+          (1020, 1100),
+        ]);
+        expect(
+          sources.every((source) => source.attribution == 'unknown'),
+          isTrue,
+        );
       } finally {
         controller.dispose();
         await desktop.close();
@@ -273,17 +486,22 @@ void main() {
       memory: memory,
       mediaRoot: media,
       inspectMedia: () => _catalog(media),
-      transport: (_, _) => _Transport(
-        (_, language) =>
-            _report(language, text: 'Not committed', multilingual: false),
-      ),
+      engines: DesktopTranscriptionRegistry([
+        whisperCppEngine(
+          transport: (_, _) => _Transport(
+            (_, language) =>
+                _report(language, text: 'Not committed', multilingual: false),
+          ),
+        ),
+      ]),
     );
     try {
       await expectLater(
         controller.transcribe(_session, (
-          executable: selection.executable,
-          weights: selection.weights,
+          engineId: selection.engineId,
+          modelId: selection.modelId,
           language: SpeechLanguage.english,
+          options: selection.options,
         )),
         throwsA(
           isA<TranscriptionException>().having(
@@ -318,6 +536,18 @@ String _report(
       },
   ],
 });
+
+final class _FixtureAdapter implements TranscriptionAdapter {
+  _FixtureAdapter({required this.model, required this.run});
+
+  @override
+  final TranscriptionModel model;
+  final Stream<TranscriptSegment> Function(TranscriptionRequest) run;
+
+  @override
+  Stream<TranscriptSegment> transcribe(TranscriptionRequest request) =>
+      run(request);
+}
 
 final class _Transport implements WhisperTransport {
   _Transport(this.response);

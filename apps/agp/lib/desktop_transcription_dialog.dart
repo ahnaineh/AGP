@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_transcription_controller.dart';
+import 'desktop_transcription_engines.dart';
 
 Future<void> showDesktopTranscription(
   BuildContext context,
@@ -32,26 +33,21 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
   DesktopTranscriptionController get controller => widget.controller;
   late final _recordings = controller.recordings();
   String? _captureId;
-  XFile? _executable;
-  XFile? _weights;
-  SpeechLanguage _language = SpeechLanguage.autoDetect;
+  DesktopTranscriptionEngine? _engine;
+  DesktopSpeechModel? _model;
+  SpeechLanguage? _language;
+  final _options = <String, String>{};
   String? _error;
   String? _status;
   bool _pending = false;
 
-  Future<void> _pickFile({required bool executable}) async {
+  Future<void> _pickFile(String fieldId) async {
     setState(() => _pending = true);
     try {
       final file = await openFile();
       if (file != null && mounted) {
         setState(() {
-          if (executable) {
-            _executable = file;
-          } else {
-            _weights = file;
-          }
-          _error = null;
-          _status = null;
+          _setOption(fieldId, file.path);
         });
       }
     } catch (_) {
@@ -61,29 +57,34 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
     }
   }
 
-  Future<void> _run(String captureId) async {
+  void _setOption(String fieldId, String value) {
+    _options[fieldId] = value;
+    _error = null;
+    _status = null;
+  }
+
+  Future<void> _run(
+    String captureId,
+    DesktopTranscriptionSelection selection,
+  ) async {
     setState(() {
       _error = null;
       _status = null;
       _pending = true;
     });
     try {
-      await controller.transcribe(captureId, (
-        executable: _executable!.path,
-        weights: _weights!.path,
-        language: _language,
-      ));
+      await controller.transcribe(captureId, selection);
       final progress = controller.progress;
       _status = progress == null || progress.completed < progress.total
           ? 'Stopped. Completed windows are saved.'
           : progress.segments == 0
-          ? 'Finished. Whisper returned no transcript segments.'
+          ? 'Finished. The engine returned no transcript segments.'
           : '${progress.segments} timestamped segments produced for memory search.';
     } on TranscriptionException catch (error) {
       _error = error.message;
     } on MemoryException catch (error) {
       _error = error.code == 'idempotency_conflict'
-          ? 'This recording already has a checkpoint. Resume with the original executable, weights and language, and unchanged saved media.'
+          ? 'This recording already has a checkpoint. Resume with the original engine, model, settings and language, and unchanged saved media.'
           : 'Could not save the current transcript window.';
     } on FileSystemException {
       _error =
@@ -137,6 +138,38 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
                   (recording) => recording.id == _captureId,
                   orElse: () => recordings.first,
                 );
+                final engines = controller.engines.localEngines;
+                if (engines.isEmpty) {
+                  return const Text(
+                    'No local transcription engine is available.',
+                  );
+                }
+                final engine =
+                    _engine ?? (engines.length == 1 ? engines.single : null);
+                final models = engine?.models ?? [];
+                final model =
+                    _model ?? (models.length == 1 ? models.single : null);
+                final languages = model?.languages ?? [];
+                final language =
+                    _language ??
+                    (languages.contains(SpeechLanguage.autoDetect)
+                        ? SpeechLanguage.autoDetect
+                        : languages.firstOrNull);
+                final selection =
+                    engine != null &&
+                        model != null &&
+                        language != null &&
+                        engine.fields.every(
+                          (field) =>
+                              _options[field.id]?.trim().isNotEmpty == true,
+                        )
+                    ? (
+                        engineId: engine.id,
+                        modelId: model.id,
+                        language: language,
+                        options: _options,
+                      )
+                    : null;
                 final progress = controller.progress;
                 return Column(
                   mainAxisSize: MainAxisSize.min,
@@ -177,47 +210,95 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
                       '${capture.gaps == 0 ? '' : ' · ${capture.gaps} recorded discontinuities'}',
                     ),
                     const SizedBox(height: 16),
-                    _fileRow(
-                      'Whisper.cpp executable',
-                      _executable,
-                      executable: true,
-                    ),
-                    _fileRow(
-                      'Multilingual weights',
-                      _weights,
-                      executable: false,
-                    ),
-                    DropdownButtonFormField<SpeechLanguage>(
-                      initialValue: _language,
+                    DropdownButtonFormField<DesktopTranscriptionEngine>(
+                      initialValue: engine,
                       decoration: const InputDecoration(
-                        labelText: 'Spoken language',
+                        labelText: 'Speech engine',
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: SpeechLanguage.autoDetect,
-                          child: Text('Detect per window'),
-                        ),
-                        DropdownMenuItem(
-                          value: SpeechLanguage.english,
-                          child: Text('English'),
-                        ),
-                        DropdownMenuItem(
-                          value: SpeechLanguage.arabic,
-                          child: Text('Arabic'),
-                        ),
+                      items: [
+                        for (final available in engines)
+                          DropdownMenuItem(
+                            value: available,
+                            child: Text(available.label),
+                          ),
                       ],
-                      onChanged: _pending
+                      onChanged: _pending || engines.length == 1
                           ? null
                           : (value) => setState(() {
-                              _language = value!;
-                              _status = null;
-                              _error = null;
+                              _engine = value;
+                              _resetModel(null);
                             }),
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'AGP runs the selected executable on this computer and saves the transcript to local memory search.',
-                    ),
+                    if (models.length > 1) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<DesktopSpeechModel>(
+                        key: ValueKey(engine!.id),
+                        initialValue: model,
+                        decoration: const InputDecoration(
+                          labelText: 'Speech model',
+                        ),
+                        items: [
+                          for (final available in models)
+                            DropdownMenuItem(
+                              value: available,
+                              child: Text(available.label),
+                            ),
+                        ],
+                        onChanged: _pending
+                            ? null
+                            : (value) => setState(() => _resetModel(value)),
+                      ),
+                    ],
+                    if (engine != null && model != null) ...[
+                      for (final field in engine.fields)
+                        Padding(
+                          key: ValueKey((engine.id, model.id, field.id)),
+                          padding: const EdgeInsets.only(top: 12),
+                          child: field.isFile
+                              ? _fileRow(field)
+                              : TextFormField(
+                                  enabled: !_pending,
+                                  initialValue: _options[field.id],
+                                  decoration: InputDecoration(
+                                    labelText: field.label,
+                                  ),
+                                  onChanged: (value) => setState(
+                                    () => _setOption(field.id, value),
+                                  ),
+                                ),
+                        ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<SpeechLanguage>(
+                        key: ValueKey((engine.id, model.id)),
+                        initialValue: language,
+                        decoration: const InputDecoration(
+                          labelText: 'Spoken language',
+                        ),
+                        items: [
+                          for (final supported in languages)
+                            DropdownMenuItem(
+                              value: supported,
+                              child: Text(switch (supported) {
+                                SpeechLanguage.autoDetect =>
+                                  'Detect per window',
+                                SpeechLanguage.english => 'English',
+                                SpeechLanguage.arabic => 'Arabic',
+                              }),
+                            ),
+                        ],
+                        onChanged: _pending
+                            ? null
+                            : (value) => setState(() {
+                                _language = value;
+                                _status = null;
+                                _error = null;
+                              }),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Audio is processed on this computer and the transcript is saved to local memory search.',
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     if (controller.isRunning)
                       Column(
@@ -232,7 +313,7 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
                             liveRegion: true,
                             child: Text(
                               progress == null
-                                  ? 'Checking local files…'
+                                  ? 'Preparing local transcription…'
                                   : '${progress.completed} of ${progress.total} windows complete'
                                         '${progress.resumed == 0 ? '' : ' · ${progress.resumed} reused'}',
                             ),
@@ -253,10 +334,9 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
                       Semantics(liveRegion: true, child: Text(status)),
                     if (!controller.isRunning)
                       FilledButton(
-                        onPressed:
-                            _pending || _executable == null || _weights == null
+                        onPressed: _pending || selection == null
                             ? null
-                            : () => _run(capture.id),
+                            : () => _run(capture.id, selection),
                         child: const Text('Transcribe locally'),
                       ),
                   ],
@@ -282,18 +362,25 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
     ),
   );
 
-  Widget _fileRow(String label, XFile? file, {required bool executable}) =>
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(label),
-        subtitle: Text(
-          file?.path ?? 'Choose an installed file',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: OutlinedButton(
-          onPressed: _pending ? null : () => _pickFile(executable: executable),
-          child: const Text('Browse'),
-        ),
-      );
+  void _resetModel(DesktopSpeechModel? model) {
+    _model = model;
+    _language = null;
+    _options.clear();
+    _error = null;
+    _status = null;
+  }
+
+  Widget _fileRow(DesktopSpeechField field) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(field.label),
+    subtitle: Text(
+      _options[field.id] ?? 'Choose an installed file',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: OutlinedButton(
+      onPressed: _pending ? null : () => _pickFile(field.id),
+      child: const Text('Browse'),
+    ),
+  );
 }

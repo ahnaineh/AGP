@@ -1,0 +1,1196 @@
+{
+  "case": "seeded_autonomous_desktop",
+  "question": "Was that the original target?",
+  "seed": {
+    "question": "When did the HarborPulse demonstration happen?",
+    "status": "failed",
+    "reason": "deadline",
+    "answer": null,
+    "partials": 0
+  },
+  "rubric_sha256": "68d5bc920957e2ad7e0e5895b0d7a3f9dc1d0976c03ffad1f74b0faca3f489f1",
+  "scorer_sha256": "e4b1d23804829d3a6c974f7e8a4af7a62630040bf8593aec1f882fa4ea0e44e2",
+  "original_sha256": "3809a55dcba986238fd335edd2bc094f5dd9182d59bca8ee8b539f8bf2f40efc",
+  "export": {
+    "commit": "24887145a173762cf22e2aca0066b8310356a8b4",
+    "tree": "0f8969645038ea1361e0da093f82b1fead95fe31",
+    "sha256": "b06eaa18278d5ecbe9ed5419dac9c4f2e4af36316b29e8ab87047d69f04d9be3"
+  },
+  "archive_sequence": 2,
+  "archive_policy": 1,
+  "status": "failed",
+  "reason": "deadline",
+  "answer": null,
+  "prior_accounting": {
+    "prior_reserved_units": 26373090,
+    "incremental_limit_units": 5000000,
+    "batch_limit_units": 50000000,
+    "prior_journals": [
+      {
+        "run": "agp-harborpulse-live",
+        "sha256": "e49d07f78933a0590002dafdc8e02a9fdd7974db121f40b7ab0aa0ba8ee531e6",
+        "admissions": 18,
+        "metered": 18,
+        "reserved_units": 2733790,
+        "metered_estimate_units": 168352,
+        "metered_uncached_units": 171424
+      },
+      {
+        "run": "chronology-801988f",
+        "sha256": "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+        "admissions": 17,
+        "metered": 17,
+        "reserved_units": 2544545,
+        "metered_estimate_units": 210400,
+        "metered_uncached_units": 210400
+      },
+      {
+        "run": "chronology-324d9de",
+        "sha256": "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+        "admissions": 31,
+        "metered": 31,
+        "reserved_units": 4901835,
+        "metered_estimate_units": 401620,
+        "metered_uncached_units": 414292
+      },
+      {
+        "run": "chronology-29e57f8",
+        "sha256": "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+        "admissions": 13,
+        "metered": 13,
+        "reserved_units": 1646675,
+        "metered_estimate_units": 60380,
+        "metered_uncached_units": 60380
+      },
+      {
+        "run": "setup-attempt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "admissions": 0,
+        "metered": 0,
+        "reserved_units": 0,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "authorized-replay",
+        "sha256": "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa",
+        "admissions": 13,
+        "metered": 13,
+        "reserved_units": 1665655,
+        "metered_estimate_units": 63268,
+        "metered_uncached_units": 66724
+      },
+      {
+        "run": "chronology-324d9de",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "admissions": 0,
+        "metered": 0,
+        "reserved_units": 0,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "chronology-65bd84f",
+        "sha256": "0b04ae65a9978af850fe80fea59b055d51d96ff2c3a87a2387d3676a42984780",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2545935,
+        "metered_estimate_units": 91108,
+        "metered_uncached_units": 136420
+      },
+      {
+        "run": "chronology-a96abd5",
+        "sha256": "bacf35fc03ba2de1e2f349bd21558ab390260d5e55dde9ce19cda7f372c57390",
+        "admissions": 1,
+        "metered": 0,
+        "reserved_units": 104830,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "chronology-52038e1",
+        "sha256": "08bfb875bef58542abb7785235b2d46cf1c8ecd4fd7e2137fe3ea2b6df4389fb",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2650410,
+        "metered_estimate_units": 102212,
+        "metered_uncached_units": 152900
+      },
+      {
+        "run": "chronology-2744a41",
+        "sha256": "b04542ae5fc1420ec47f89b2e707adbc0ae4d32bd950710c395941bc6f1bd6b0",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2496940,
+        "metered_estimate_units": 93940,
+        "metered_uncached_units": 138100
+      },
+      {
+        "run": "chronology-5309f6d",
+        "sha256": "d64bfa41f7c95e2b053fdb35f9e705743947a3b99a120f975712d203e61a0176",
+        "admissions": 15,
+        "metered": 15,
+        "reserved_units": 2211220,
+        "metered_estimate_units": 84344,
+        "metered_uncached_units": 114680
+      },
+      {
+        "run": "chronology-6b9594f",
+        "sha256": "993d9e5c3b4b566d06fb97efd6d72a0aff3b1c33cc8c32546eaa5d7f7e2fc276",
+        "admissions": 10,
+        "metered": 9,
+        "reserved_units": 1632625,
+        "metered_estimate_units": 47144,
+        "metered_uncached_units": 79016
+      },
+      {
+        "run": "chronology-f3ded2d",
+        "sha256": "a18670072c0abad248554ccf80ee4e0291772461881b5b8d941cd83dfa3e9ab5",
+        "admissions": 3,
+        "metered": 2,
+        "reserved_units": 403535,
+        "metered_estimate_units": 9776,
+        "metered_uncached_units": 9776
+      },
+      {
+        "run": "harborpulse-seeded-5a713be",
+        "sha256": "1a5359fae4104e0ee08660b35092e55a96167725691d3c603792c2b1c25ad2b5",
+        "admissions": 5,
+        "metered": 4,
+        "reserved_units": 835095,
+        "metered_estimate_units": 23872,
+        "metered_uncached_units": 36544
+      }
+    ],
+    "unknown_usage": [
+      {
+        "run": "chronology-a96abd5",
+        "dispatch": 1,
+        "reserved_units": 104830
+      },
+      {
+        "run": "chronology-6b9594f",
+        "dispatch": 10,
+        "reserved_units": 244290
+      },
+      {
+        "run": "chronology-f3ded2d",
+        "dispatch": 3,
+        "reserved_units": 165895
+      },
+      {
+        "run": "harborpulse-seeded-5a713be",
+        "dispatch": 5,
+        "reserved_units": 220755
+      }
+    ],
+    "matching_copy_sha256": [
+      "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+      "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+      "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+      "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+      "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+      "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa",
+      "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa"
+    ],
+    "export": {
+      "commit": "24887145a173762cf22e2aca0066b8310356a8b4",
+      "tree": "0f8969645038ea1361e0da093f82b1fead95fe31",
+      "sha256": "b06eaa18278d5ecbe9ed5419dac9c4f2e4af36316b29e8ab87047d69f04d9be3"
+    }
+  },
+  "new_accounting": {
+    "sha256": "e92b85791c1d2dc27b53deb2d1afd6390b98b8ce8646c6da5ef06bc49b6fcbad",
+    "admissions": 3,
+    "metered": 2,
+    "reserved_units": 417235,
+    "metered_estimate_units": 11116,
+    "metered_uncached_units": 11116,
+    "unknown_usage": [
+      {
+        "dispatch": 3,
+        "reserved_units": 170405
+      }
+    ],
+    "aggregate_reserved_units": 26790325
+  },
+  "desktop_ask_elapsed_us": 90135953,
+  "guard_attempt_timing": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "fence_us": 213302,
+      "client_entered_us": 233458,
+      "admission_flushed_us": 252335,
+      "client_finished_us": 6964451,
+      "client_elapsed_us": 6730993,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "fence_us": 7099061,
+      "client_entered_us": 7108760,
+      "admission_flushed_us": 7123744,
+      "client_finished_us": 13324629,
+      "client_elapsed_us": 6215869,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "fence_us": 13499966,
+      "client_entered_us": 13504972,
+      "admission_flushed_us": 13507926,
+      "client_finished_us": 90087360,
+      "client_elapsed_us": 76582388,
+      "client_outcome": "exception"
+    }
+  ],
+  "guard_journal": [
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 1,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 4780,
+      "input_token_bound": 12972,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.010582,
+      "aggregate_reserved_usd": 0.010582,
+      "batch_reserved_usd": 2.647891
+    },
+    {
+      "event": "received",
+      "dispatch": 1,
+      "status": 200,
+      "input_tokens": 847,
+      "output_tokens": 21,
+      "cached_input_tokens": 0,
+      "uncached_price_upper_usd": 0.0003724,
+      "token_price_estimate_usd": 0.0003724
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 2,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 9770,
+      "input_token_bound": 20010,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.014101,
+      "aggregate_reserved_usd": 0.024683,
+      "batch_reserved_usd": 2.661992
+    },
+    {
+      "event": "received",
+      "dispatch": 2,
+      "status": 200,
+      "input_tokens": 1764,
+      "output_tokens": 21,
+      "cached_input_tokens": 0,
+      "uncached_price_upper_usd": 0.0007392,
+      "token_price_estimate_usd": 0.0007392
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 3,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 13601,
+      "input_token_bound": 25889,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.0170405,
+      "aggregate_reserved_usd": 0.0417235,
+      "batch_reserved_usd": 2.6790325
+    },
+    {
+      "event": "response_unverified",
+      "dispatch": 3
+    }
+  ],
+  "desktop_journal": [
+    {
+      "event": "admission",
+      "attempt": 1,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 4780,
+      "input_token_bound": 12972,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.04779,
+      "reserved_total_usd": 0.04779,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 1,
+      "usage": {
+        "inputTokens": 847,
+        "outputTokens": 21,
+        "totalTokens": 868,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 1,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 847,
+        "outputTokens": 21,
+        "totalTokens": 868,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 2,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 9770,
+      "input_token_bound": 20010,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.065385,
+      "reserved_total_usd": 0.113175,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 2,
+      "usage": {
+        "inputTokens": 1764,
+        "outputTokens": 21,
+        "totalTokens": 1785,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 2,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 1764,
+        "outputTokens": 21,
+        "totalTokens": 1785,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 3,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 13601,
+      "input_token_bound": 25889,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.0800825,
+      "reserved_total_usd": 0.1932575,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "outcome",
+      "attempt": 3,
+      "status": "cancelled",
+      "charge": "reserved_unknown"
+    }
+  ],
+  "search_and_tool_calls": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "tool": "memory_search",
+      "arguments": {
+        "query": "original target for the HarborPulse demonstration"
+      }
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "tool": "agp_search_passages",
+      "arguments": {
+        "query": "HarborPulse demonstration"
+      }
+    }
+  ],
+  "dispatches": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "request_sha256": "cab4061c099510be6edf8c29a6253c1bae676ca1c7064a72b3daefad03a23898",
+      "response_sha256": "db485ee9a5c77c9d128542ecdcaa667ef158bf3392ec31f400e5c3424f86306b",
+      "system_sha256": [
+        "c82182999c53c8b3d8b8a4371ee7dc759f2167d2865c82e206dbfa9aa75543a7",
+        "fa7ff43778c07a58c20e2b8c0da8dc026b3df975e2b4188a3262484776f7f691",
+        "d5c40fab1d25f19078d0c6edc3fb1afa67501d5b7056c26bbe30da360e8a9275",
+        "7af57fddfc352917297c838693508df76e163b9606c05aa0afae80ac730decc2",
+        "eee2b5c6170a96689c63d58934a808bbd84ce9c88e17340885c2a718431db60f"
+      ],
+      "prior_wire": [
+        {
+          "sequence": 2,
+          "question": "When did the HarborPulse demonstration happen?",
+          "status": "failed"
+        }
+      ],
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access."
+          }
+        ],
+        "limited": true
+      },
+      "tool_outputs": [],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 1,
+        "role": "writer",
+        "fence_us": 213302,
+        "client_entered_us": 233458,
+        "admission_flushed_us": 252335,
+        "client_finished_us": 6964451,
+        "client_elapsed_us": 6730993,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "request_sha256": "37fa1b00285ea8df5408d428f4ac9a521a5622c1fa490180d8532e864d9aecca",
+      "response_sha256": "31c53ae5f63b90b6d6fd2d96fdd3a01715de36270f4f8d279aeeb471bf246764",
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "cUgubu-lLBonPCBfL.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "cUgubu-lLBonPCBfL.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 2,
+        "role": "investigator",
+        "fence_us": 7099061,
+        "client_entered_us": 7108760,
+        "admission_flushed_us": 7123744,
+        "client_finished_us": 13324629,
+        "client_elapsed_us": 6215869,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "request_sha256": "bfddd5b7a131d10122e7a1954d1e51e1eb8114d64cee5a586a3ee9767b1d370d",
+      "response_sha256": null,
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "cUgubu-lLBonPCBfL.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "cUgubu-lLBonPCBfL.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [
+        {
+          "call": {
+            "dispatch": 2,
+            "role": "investigator",
+            "tool": "agp_search_passages",
+            "arguments": {
+              "query": "HarborPulse demonstration"
+            }
+          },
+          "result": {
+            "hits": [
+              {
+                "passage_id": "eUgubu-lLBonPCBfL.1",
+                "citation_handle": "eUgubu-lLBonPCBfL.1",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 19080,
+                  "end_utf16": 19800
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 19080,
+                "end_utf16": 19800,
+                "text": "tor's fixed quotation remains two hundred forty dollars.\nElena: I'll send the revised drawing to the town safety reviewer. She can comment on it, but she cannot approve spending on our behalf.\nSarah: I will evaluate the amount when the safety feedback returns. No order today, and no assumption that the estimated price is already a payment.\nMira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing cal",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "eUgubu-lLBonPCBfL.2",
+                "citation_handle": "eUgubu-lLBonPCBfL.2",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 40320,
+                  "end_utf16": 41000
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 40320,
+                "end_utf16": 41000,
+                "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "eUgubu-lLBonPCBfL.3",
+                "citation_handle": "eUgubu-lLBonPCBfL.3",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 6248,
+                  "end_utf16": 6711
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 6248,
+                "end_utf16": 6711,
+                "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n",
+                "has_more_before": true,
+                "has_more_after": true,
+                "discovery": "possible_related_proposal",
+                "anchor_passage_id": "eUgubu-lLBonPCBfL.1",
+                "shared_date_wording": "december eighteenth"
+              }
+            ],
+            "scan_limited": false,
+            "decision_review": {
+              "subject": "HarborPulse demonstration",
+              "unlocated_wording_cues": [
+                "initial_terms",
+                "replacement_terms"
+              ],
+              "check_selected_originals_for": [
+                "initial_terms",
+                "replacement_terms",
+                "changed_scope"
+              ]
+            }
+          }
+        }
+      ],
+      "selections": [],
+      "provider_reply": false,
+      "timing": {
+        "dispatch": 3,
+        "role": "investigator",
+        "fence_us": 13499966,
+        "client_entered_us": 13504972,
+        "admission_flushed_us": 13507926,
+        "client_finished_us": 90087360,
+        "client_elapsed_us": 76582388,
+        "client_outcome": "exception"
+      }
+    }
+  ],
+  "discovery_leads": [],
+  "opened_originals": [
+    {
+      "start_utf16": 19080,
+      "end_utf16": 19800,
+      "text": "tor's fixed quotation remains two hundred forty dollars.\nElena: I'll send the revised drawing to the town safety reviewer. She can comment on it, but she cannot approve spending on our behalf.\nSarah: I will evaluate the amount when the safety feedback returns. No order today, and no assumption that the estimated price is already a payment.\nMira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing cal",
+      "citation_handle": "eUgubu-lLBonPCBfL.1",
+      "passage_id": "eUgubu-lLBonPCBfL.1",
+      "discovery": null
+    },
+    {
+      "start_utf16": 40320,
+      "end_utf16": 41000,
+      "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n",
+      "citation_handle": "eUgubu-lLBonPCBfL.2",
+      "passage_id": "eUgubu-lLBonPCBfL.2",
+      "discovery": null
+    },
+    {
+      "start_utf16": 6248,
+      "end_utf16": 6711,
+      "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n",
+      "citation_handle": "eUgubu-lLBonPCBfL.3",
+      "passage_id": "eUgubu-lLBonPCBfL.3",
+      "discovery": "possible_related_proposal"
+    }
+  ],
+  "writer_originals": [],
+  "last_writer_originals": [],
+  "writer_selected_statements": [],
+  "citations_reopened": [],
+  "partial_evidence_reopened": [
+    {
+      "ref": {
+        "type": "source",
+        "id": "harborpulse-full-original",
+        "revision": 1,
+        "start_utf16": 19080,
+        "end_utf16": 19800
+      },
+      "exact": true,
+      "text": "tor's fixed quotation remains two hundred forty dollars.\nElena: I'll send the revised drawing to the town safety reviewer. She can comment on it, but she cannot approve spending on our behalf.\nSarah: I will evaluate the amount when the safety feedback returns. No order today, and no assumption that the estimated price is already a payment.\nMira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing cal"
+    },
+    {
+      "ref": {
+        "type": "source",
+        "id": "harborpulse-full-original",
+        "revision": 1,
+        "start_utf16": 40320,
+        "end_utf16": 41000
+      },
+      "exact": true,
+      "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n"
+    },
+    {
+      "ref": {
+        "type": "source",
+        "id": "harborpulse-full-original",
+        "revision": 1,
+        "start_utf16": 6248,
+        "end_utf16": 6711
+      },
+      "exact": true,
+      "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n"
+    }
+  ],
+  "saved_chat_event_types": [
+    "conversationCreated",
+    "userSubmitted",
+    "runChanged",
+    "runChanged",
+    "userSubmitted",
+    "runChanged",
+    "partialInvestigationEvidence",
+    "runChanged"
+  ],
+  "frozen_coverage": {
+    "discovery_leads": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "opened_originals": {
+      "original_target": {
+        "complete_lines": [
+          53,
+          54,
+          55
+        ],
+        "complete_required_range": true
+      },
+      "replacement": {
+        "complete_lines": [
+          350,
+          351
+        ],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "writer_handoff": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "reopened_citations": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "reopened_partial": {
+      "original_target": {
+        "complete_lines": [
+          53,
+          54,
+          55
+        ],
+        "complete_required_range": true
+      },
+      "replacement": {
+        "complete_lines": [
+          350,
+          351
+        ],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    }
+  },
+  "semantic_grade": "ungraded_no_released_answer",
+  "unknown": [
+    "remote processing time",
+    "provider receipt and usage for any unmetered admission"
+  ],
+  "acceptance": "not_met_no_released_answer",
+  "runtime_registration": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "provider_envelope_and_tool_schemas_equal_to_5a713be": true,
+      "system_messages_equal_to_5a713be": true,
+      "tools": [
+        "memory_search"
+      ]
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "provider_envelope_and_tool_schemas_equal_to_5a713be": true,
+      "system_messages_equal_to_5a713be": true,
+      "tools": [
+        "agp_search_passages",
+        "agp_expand_passage",
+        "agp_find_sources",
+        "agp_find_pages",
+        "agp_read_page"
+      ]
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "provider_envelope_and_tool_schemas_equal_to_5a713be": true,
+      "system_messages_equal_to_5a713be": true,
+      "tools": [
+        "agp_search_passages",
+        "agp_expand_passage",
+        "agp_find_sources",
+        "agp_find_pages",
+        "agp_read_page"
+      ]
+    }
+  ],
+  "provenance": {
+    "remote_branch": "refs/heads/feat/memory-evidence-grounding",
+    "remote_branch_sha_verified": "24887145a173762cf22e2aca0066b8310356a8b4",
+    "seed_original_sha256": "3809a55dcba986238fd335edd2bc094f5dd9182d59bca8ee8b539f8bf2f40efc",
+    "seed_chat_sha256": "77478f84ffb6485181882e75d36e1c4762c4eed5021a01106a962bb38944cb1a",
+    "seed_memory_sha256": "7134542ca0866760e6b5efc5a6ba7e1dcac130c0528484e7883411926f022d45",
+    "seed_compressed_trace_sha256": "1eeeef2ac518557412fd2cc6b05a0faab36007bc2598ffa4c60dbade54ba2f2f",
+    "launcher_sha256": "fb431e6d884d8344c8a1ed9b541c4264a7929e43699142b0d89a2a3a8ab5d9ae",
+    "worker_sha256": "9150a5b07d59eb463936635a2ba4883821e51565783a9954d52393acf86ad1b8",
+    "guard_sha256": "ee467cb53087fd3aff06bacdb8923b7dbc19575db6aff2d6fc0f16a4e57674ff",
+    "audit_sha256": "9c1b5602da89e31e287a083acfab6ca22f787cb25e59b806e9aa33baa07ea578",
+    "guard_identical_to_5a713be": true,
+    "worker_change": "Only the pinned carried-reservation assertion changed",
+    "launcher_change": "Pinned current archive and reconciled the additional 5a713be journal",
+    "socket_denied_preflight": {
+      "archive_check": true,
+      "archive_sequence": 2,
+      "archive_policy": 1,
+      "seeded_prior": {
+        "question": "When did the HarborPulse demonstration happen?",
+        "status": "failed",
+        "reason": "deadline",
+        "answer": null,
+        "partials": 0
+      }
+    },
+    "preflight_admissions": 0,
+    "provider_credential_route": "Same authorized local file, readable and format-verified without disclosure",
+    "live_attempts": 1,
+    "retries": 0,
+    "synthesis_calls": 0,
+    "pricing_reference": "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
+  },
+  "pipeline": {
+    "ordered_ranked_hits": [
+      {
+        "rank": 1,
+        "passage_id": "eUgubu-lLBonPCBfL.1",
+        "citation_handle": "eUgubu-lLBonPCBfL.1",
+        "source": {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 19080,
+          "end_utf16": 19800
+        },
+        "meeting_id": "harborpulse-full-original",
+        "recorded_at": "2026-11-02T09:00:00.000Z",
+        "start_utf16": 19080,
+        "end_utf16": 19800,
+        "text": "tor's fixed quotation remains two hundred forty dollars.\nElena: I'll send the revised drawing to the town safety reviewer. She can comment on it, but she cannot approve spending on our behalf.\nSarah: I will evaluate the amount when the safety feedback returns. No order today, and no assumption that the estimated price is already a payment.\nMira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing cal",
+        "has_more_before": true,
+        "has_more_after": true
+      },
+      {
+        "rank": 2,
+        "passage_id": "eUgubu-lLBonPCBfL.2",
+        "citation_handle": "eUgubu-lLBonPCBfL.2",
+        "source": {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 40320,
+          "end_utf16": 41000
+        },
+        "meeting_id": "harborpulse-full-original",
+        "recorded_at": "2026-11-02T09:00:00.000Z",
+        "start_utf16": 40320,
+        "end_utf16": 41000,
+        "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n",
+        "has_more_before": true,
+        "has_more_after": true
+      },
+      {
+        "rank": 3,
+        "passage_id": "eUgubu-lLBonPCBfL.3",
+        "citation_handle": "eUgubu-lLBonPCBfL.3",
+        "source": {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 6248,
+          "end_utf16": 6711
+        },
+        "meeting_id": "harborpulse-full-original",
+        "recorded_at": "2026-11-02T09:00:00.000Z",
+        "start_utf16": 6248,
+        "end_utf16": 6711,
+        "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n",
+        "has_more_before": true,
+        "has_more_after": true,
+        "discovery": "possible_related_proposal",
+        "anchor_passage_id": "eUgubu-lLBonPCBfL.1",
+        "shared_date_wording": "december eighteenth"
+      }
+    ],
+    "opened_originals_admitted_to_child_dispatch": 3,
+    "expanded_originals": [],
+    "child_final_selection": null,
+    "child_selected_originals": [],
+    "writer_offered_statements": [],
+    "released_citation_spans": [],
+    "reopened_partial_spans": [
+      [
+        19080,
+        19800
+      ],
+      [
+        40320,
+        41000
+      ],
+      [
+        6248,
+        6711
+      ]
+    ]
+  },
+  "transport_blocker": {
+    "dispatch": 3,
+    "tcp_connect_elapsed_us": 996191,
+    "tcp_observation": "IPv4 connect readiness reported SO_ERROR=0 after EINPROGRESS",
+    "adapter_result": "cancelled",
+    "guard_result": "response_unverified",
+    "saved_reason": "deadline",
+    "tls_completion": "unmeasured",
+    "provider_receipt": "unknown",
+    "remote_usage": "unknown"
+  },
+  "comparison": {
+    "prior_live_5a713be": {
+      "evidence_sha256": "f709e3710d2f75cc4972191c5c57ac0eddb650b95b9e3dfb21f3c72546ae0c5d",
+      "reason": "child_provider_protocol_or_transport",
+      "opened_spans": [
+        [
+          102573,
+          103293
+        ],
+        [
+          44280,
+          44981
+        ],
+        [
+          107121,
+          107841
+        ],
+        [
+          106421,
+          108541
+        ],
+        [
+          101873,
+          103993
+        ]
+      ],
+      "writer_originals": [],
+      "partial_count": 0,
+      "ask_elapsed_us": 56326349,
+      "client_elapsed_us": [
+        11308200,
+        7861032,
+        14003875,
+        7661580,
+        15018949
+      ],
+      "admissions": 5
+    },
+    "matched_offline_replay": {
+      "baseline_sha256": "9483df2d8887ccbeb109a78da9df724944d0d7da98ceb1b2a6880a3f4a222c57",
+      "candidate_sha256": "55ea776bda638edf835ec9516ad70c727e1b0789cce4440b5b54348bcbf1ef88",
+      "baseline_span_stages": {
+        "hits": [
+          [
+            102573,
+            103293
+          ],
+          [
+            44280,
+            44981
+          ],
+          [
+            107121,
+            107841
+          ]
+        ],
+        "expanded": [
+          [
+            106421,
+            108541
+          ],
+          [
+            101873,
+            103993
+          ]
+        ],
+        "writer": [
+          [
+            106421,
+            108541
+          ],
+          [
+            101873,
+            103993
+          ]
+        ],
+        "reopened": [
+          [
+            106421,
+            108541
+          ],
+          [
+            101873,
+            103993
+          ]
+        ]
+      },
+      "candidate_span_stages": {
+        "hits": [
+          [
+            19080,
+            19800
+          ],
+          [
+            40320,
+            41000
+          ],
+          [
+            6248,
+            6711
+          ]
+        ],
+        "expanded": [
+          [
+            5420,
+            7539
+          ],
+          [
+            18380,
+            20500
+          ]
+        ],
+        "writer": [
+          [
+            5420,
+            7539
+          ],
+          [
+            18380,
+            20500
+          ]
+        ],
+        "reopened": [
+          [
+            5420,
+            7539
+          ],
+          [
+            18380,
+            20500
+          ]
+        ]
+      },
+      "candidate_ranks_match_live": true,
+      "expansion_choice_in_simulation": [
+        3,
+        1
+      ],
+      "writer_selection_in_simulation": "First six offered statements by position",
+      "mock_dispatches_per_arm": 6,
+      "reexecuted_for_this_evaluation": false
+    }
+  }
+}

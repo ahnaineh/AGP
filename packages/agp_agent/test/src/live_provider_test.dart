@@ -382,6 +382,42 @@ void main() {
     },
   );
   test(
+    'unverified transport failure retains reservation without retry',
+    () async {
+      var sends = 0;
+      final client = MockClient((_) async {
+        sends++;
+        throw http.ClientException('connection closed before response');
+      });
+      addTearDown(client.close);
+      final registration = register(client);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_protocol_or_transport',
+          ),
+        ),
+      );
+      expect(sends, 1);
+      final rows = (await File(
+        '${dir.path}/journal',
+      ).readAsLines()).map(jsonDecode).toList();
+      expect(rows.map((row) => row['event']), ['admission', 'outcome']);
+      expect(rows.last['charge'], 'reserved_unknown');
+      expect(rows.last['usage'], isNull);
+      expect(rows.last['transport'], {
+        'client': 'injected',
+        'phase': 'awaiting_client_response',
+        'send_started_us': isA<int>(),
+        'elapsed_us': isA<int>(),
+        'error_kind': 'http_client',
+      });
+    },
+  );
+  test(
     'timeout aborts injected cooperative request and retains charge',
     () async {
       final client = _AbortingClient();
@@ -399,6 +435,88 @@ void main() {
       expect(registration.reservedDollars, greaterThan(0));
     },
   );
+  test(
+    'truncated body retains unknown usage even with complete JSON',
+    () async {
+      final bytes = utf8.encode(
+        jsonEncode(openai([message('private output')])),
+      );
+      final client = MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        return http.StreamedResponse(() async* {
+          yield bytes;
+          throw http.ClientException(
+            'private response framing error',
+            request.url,
+          );
+        }(), 200);
+      });
+      addTearDown(client.close);
+      final registration = register(client);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_protocol_or_transport',
+          ),
+        ),
+      );
+      expect(registration.attemptedRequests, 1);
+      final log = File('${dir.path}/journal').readAsStringSync();
+      expect(log, isNot(contains('private')));
+      expect(log, isNot(contains('api.openai.com')));
+      final rows = log.trim().split('\n').map(jsonDecode).toList();
+      expect(rows.map((row) => row['event']), ['admission', 'outcome']);
+      expect(rows.last['charge'], 'reserved_unknown');
+      expect(rows.last['transport'], {
+        'client': 'injected',
+        'phase': 'reading_response_body',
+        'send_started_us': isA<int>(),
+        'headers_available_us': isA<int>(),
+        'http_status': 200,
+        'first_body_bytes_us': isA<int>(),
+        'body_bytes_received': bytes.length,
+        'elapsed_us': isA<int>(),
+        'error_kind': 'http_client',
+      });
+    },
+  );
+  test(
+    'a shared deadline crossed at the dispatch fence prevents admission',
+    () async {
+      var reachedFence = false;
+      var dispatched = false;
+      final client = MockClient((_) async {
+        dispatched = true;
+        return http.Response('unexpected', 500);
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+        journal: journal,
+        modelName: 'offline',
+        client: client,
+        deadline: DateTime.now().add(const Duration(milliseconds: 100)),
+        beforeDispatch: () async {
+          reachedFence = true;
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        },
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>().having((e) => e.code, 'code', 'deadline')),
+      );
+      expect(reachedFence, isTrue);
+      expect(dispatched, isFalse);
+      expect(registration.attemptedRequests, 0);
+      expect(File('${dir.path}/journal').lengthSync(), 0);
+    },
+  );
+
   test('cancellation prevents subsequent requests', () async {
     final controller = CancellationController();
     final client = _AbortingClient();

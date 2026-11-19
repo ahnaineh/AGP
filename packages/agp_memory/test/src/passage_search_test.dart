@@ -95,6 +95,197 @@ void main() {
   );
 
   test(
+    'a ranked match opens its whole exchange within record boundaries',
+    () async {
+      final introduction = '${'q' * 958}\r\n';
+      const context =
+          'Maya: The indoor tour is a short walk for crew only.\r\n'
+          '  Attendance depends on the supervisor signing off.\r\n'
+          'Lee: Replace the previous proposal with the indoor tour.\r\n'
+          'Sam: Keep it provisional until both exits are inspected.\r\n';
+      final original =
+          '${introduction}Meeting: Indoor review\r\n$context'
+          'Meeting: Public tour\r\nJo: The lobby is open to everyone.';
+      await store.ingest(source('review', original));
+      final hit = (await store.searchPassages('replace')).hits.single;
+      expect(hit.text, '\r\nMeeting: Indoor review\r\n$context');
+      final ref = SourceRef(
+        sourceId: hit.source.sourceId,
+        revision: hit.source.revision,
+        startUtf16: hit.start,
+        endUtf16: hit.end,
+      );
+      expect(hit.text, original.substring(hit.start, hit.end));
+      expect((await store.readCitedPassage(ref))?.text, hit.text);
+      await store.ingest(
+        source('review', 'The record was withdrawn.', revision: 2),
+      );
+      expect(await store.readCitedPassage(ref), isNull);
+    },
+  );
+
+  test(
+    'long turns recover complete mixed-script statements when they fit',
+    () async {
+      final original =
+          '${'無' * 1000}。作業員だけ。لوحة 📻 контроль approved only indoors. '
+          'Unless the exit is blocked! ${'文字' * 900}。';
+      await store.ingest(source('long-turn', original));
+      final hit = (await store.searchPassages('контроль approved')).hits.single;
+      expect(
+        hit.text,
+        '作業員だけ。لوحة 📻 контроль approved only indoors. Unless the exit is blocked!',
+      );
+      expect(hit.text, original.substring(hit.start, hit.end));
+      expect(hit.hasMoreBefore && hit.hasMoreAfter, isTrue);
+    },
+  );
+
+  test('window can move right to include a complete qualification', () async {
+    final setup = 'Intro:${'q' * 1100}\n\n';
+    final context =
+        'A: We reschedule the tour pending access approval.\n'
+        'B: ${'Operations will inspect the access route. ' * 10}\n'
+        'C: Indoor access only, if both doors are staffed.\n';
+    final original = '$setup$context\nMeeting: Separate plans\nNew agenda.';
+    await store.ingest(source('review', original));
+
+    final hit = (await store.searchPassages('reschedule')).hits.single;
+    expect(hit.text, '\n$context');
+    expect(hit.text, original.substring(hit.start, hit.end));
+    expect(hit.end - hit.start, lessThanOrEqualTo(720));
+  });
+
+  test('oversized unfinished turns retain only known matched tokens', () async {
+    final original =
+        '${'x' * (256 * 1024 - ' gate 📻 permit'.length - 2)}'
+        ' gate 📻 permits';
+    await store.ingest(source('truncated', original));
+    final partial = await store.searchPassages('gate');
+    final hit = partial.hits.single;
+    expect(partial.scanLimited, isTrue);
+    expect(hit.hasMoreAfter, isTrue);
+    expect(hit.text, contains(' gate 📻'));
+    expect(hit.text, original.substring(hit.start, hit.end));
+    expect(hit.end - hit.start, lessThanOrEqualTo(720));
+    expect((await store.searchPassages('permit')).hits, isEmpty);
+  });
+
+  test('related proposal requires unique in-scope current evidence', () async {
+    const topic = 'Aster survey';
+    const listing =
+        'Meeting: Aster-planning\nLogbook: May fifth in our calendar as the first survey target.';
+    const proposal = 'I suggest the public survey on May fifth.';
+    final pad = '\n${'Equipment inventory.\n' * 80}';
+    Future<void> record(String body, int revision) async {
+      await store.ingest(source('archive', body, revision: revision));
+    }
+
+    Future<PassageSearchResult> search() =>
+        store.searchPassages('logbook', decisionTopic: topic);
+    // Physical prefix has a listing only. Later originals may contain the old proposal.
+    await record(listing, 1);
+    expect((await search()).relatedProposal, isNull);
+    final current = [
+      'Meeting: Aster-workshop\nRecorded: 2057-04-01\n$proposal\nOpen to volunteers.',
+      'Meeting: Birch-planning\n$proposal',
+      'Meeting: Aster-planning\nI suggest the private backup survey on May fifth.',
+      'I suggest the survey on May fifth last year.',
+      'I suggest the survey on May fifth for the coastal team.',
+      'I suggest a return on May fifth before the survey date.',
+      'We never proposed the survey on May fifth.',
+      listing,
+    ].join(pad);
+    await record(current, 2);
+    final run = await MemoryRun.start(store, runId: 'correct', readOnly: true);
+    final related = (await run.searchPassages(
+      'logbook',
+      decisionTopic: topic,
+    )).relatedProposal!;
+    final lead = related.passage;
+    expect(related.anchor.text, contains(listing.split('\n').last));
+    expect(lead.text, contains('Open to volunteers.'));
+    expect(lead.text, isNot(contains('2057')));
+    expect(run.hasPassageEvidence(lead.source), isTrue);
+    await record(
+      current.replaceFirst(proposal, 'This entry was withdrawn.'),
+      3,
+    );
+    expect((await search()).relatedProposal, isNull);
+    expect(await store.expandPassage(lead), isNull);
+    await expectLater(
+      run.expandPassage(lead),
+      throwsA(
+        isA<MemoryException>().having(
+          (e) => e.code,
+          'code',
+          'context_conflict',
+        ),
+      ),
+    );
+    await record(
+      '$current${pad}Meeting: Aster-research\n$proposal\nStaff only.',
+      4,
+    );
+    expect((await search()).relatedProposal, isNull);
+  });
+
+  test(
+    'decision windows reopen and respect revision, exclusion and scope',
+    () async {
+      const topic = 'Delta rehearsal';
+      const proposal =
+          'The original target for Delta rehearsal was December 29 last year.';
+      const changed = 'We moved Delta rehearsal to January 4, 2037.';
+      await store.ingest(
+        source(
+          'proposal',
+          '💧 Intro\nMeeting: Planning\nRecorded: 2037-01-02\n'
+              '$proposal\nThe tentative format allowed visitors.\n',
+        ),
+      );
+      await store.ingest(source('change', '$changed\nOnly staff may attend.'));
+      Future<PassageSearchResult> search({String? meeting}) =>
+          store.searchPassages(
+            'original target $topic',
+            decisionTopic: topic,
+            meetingId: meeting,
+          );
+      final found = await search();
+      expect(found.decisionPassages.map((hit) => hit.source.sourceId), [
+        'proposal',
+        'change',
+      ]);
+      expect(
+        found.hits.first.text,
+        contains('Recorded: 2037-01-02\n$proposal'),
+      );
+      final refs = <SourceRef>[
+        for (final hit in found.decisionPassages)
+          SourceRef(
+            sourceId: hit.source.sourceId,
+            revision: hit.source.revision,
+            startUtf16: hit.start,
+            endUtf16: hit.end,
+          ),
+      ];
+      for (final (index, ref) in refs.indexed) {
+        expect(
+          (await store.readCitedPassage(ref))?.text,
+          found.hits[index].text,
+        );
+      }
+      expect((await search(meeting: 'other')).hits, isEmpty);
+      await store.ingest(source('change', 'Draft withdrawn.', revision: 2));
+      expect(await store.readCitedPassage(refs.last), isNull);
+      expect((await search()).decisionPassages, hasLength(1));
+      await store.excludeSource('proposal', operationId: 'exclude-proposal');
+      expect(await store.readCitedPassage(refs.first), isNull);
+      expect((await search()).hits, isEmpty);
+    },
+  );
+
+  test(
     'scanning signals a bounded tail and supports the full desktop import cap',
     () async {
       final long = 'x' * (256 * 1024 - 24);

@@ -16,6 +16,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
+
 Map<String, Object?> call(String name, Map<String, Object?> args, String id) =>
     {
       'type': 'function_call',
@@ -203,7 +205,7 @@ void main() {
             } else {
               expect(output['investigation_id'], investigationId);
             }
-            expect(output['excerpts'], [
+            expect(readWriterHandoff(output)['excerpts'], [
               {'source': passage['source'], 'text': passage['text']},
             ]);
           }

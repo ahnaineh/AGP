@@ -1,0 +1,1494 @@
+{
+  "classification": "offline scripted writer selections through production desktop release",
+  "tested_revision": "90550ee",
+  "recorded_revision": "ff23f01",
+  "recorded_evidence_sha256": "c642d3af306afec35b59937eeaf78433eaac9b99d01810cfcd22bb6c45701f72",
+  "recorded_response": "unverified; historical answer ungraded",
+  "external_provider_dispatches": 0,
+  "arms": {
+    "baseline": {
+      "child_result_characters": 8000
+    },
+    "candidate": {
+      "child_result_characters": 12000
+    },
+    "compact": {
+      "child_result_characters": 8000
+    }
+  },
+  "cases": {
+    "harbor": {
+      "baseline": {
+        "handoff_characters": 7939,
+        "request_bytes": 13411,
+        "offer_count": 18,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope",
+          "superseded",
+          "conditions"
+        ],
+        "selectable_facets": [
+          "initial_public_scope"
+        ],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": false
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_public_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_public_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “John: The November twenty-first calibration follow-up remains canceled.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_public_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_public_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6,
+        "opened_originals_rechecked": [
+          [
+            19545,
+            20109
+          ],
+          [
+            40058,
+            40705
+          ],
+          [
+            6248,
+            6711
+          ],
+          [
+            18767,
+            20887
+          ],
+          [
+            39322,
+            41441
+          ]
+        ],
+        "same_normalized_writer_request": "all fields except invocation-bound IDs"
+      },
+      "candidate": {
+        "handoff_characters": 11938,
+        "request_bytes": 17690,
+        "offer_count": 46,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope",
+          "superseded",
+          "conditions"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope",
+          "superseded",
+          "conditions"
+        ],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": false
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ],
+              [
+                18767,
+                20887
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “The later target remains conditional on safety, permits, and tested equipment.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “John: The November twenty-first calibration follow-up remains canceled.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ],
+              [
+                18767,
+                20887
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “The later target remains conditional on safety, permits, and tested equipment.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6,
+        "opened_originals_rechecked": [
+          [
+            19545,
+            20109
+          ],
+          [
+            40058,
+            40705
+          ],
+          [
+            6248,
+            6711
+          ],
+          [
+            18767,
+            20887
+          ],
+          [
+            39322,
+            41441
+          ]
+        ],
+        "same_normalized_writer_request": "all fields except invocation-bound IDs and statement offers"
+      },
+      "compact": {
+        "handoff_characters": 7035,
+        "request_bytes": 12692,
+        "offer_count": 48,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope",
+          "superseded",
+          "conditions"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope",
+          "superseded",
+          "conditions"
+        ],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": false
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                18767,
+                20887
+              ],
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “The later target remains conditional on safety, permits, and tested equipment.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “John: The November twenty-first calibration follow-up remains canceled.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                18767,
+                20887
+              ],
+              [
+                39322,
+                41441
+              ]
+            ],
+            "released": "Original excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “The later target remains conditional on safety, permits, and tested equipment.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope",
+              "superseded",
+              "conditions"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6,
+        "opened_originals_rechecked": [
+          [
+            19545,
+            20109
+          ],
+          [
+            40058,
+            40705
+          ],
+          [
+            6248,
+            6711
+          ],
+          [
+            18767,
+            20887
+          ],
+          [
+            39322,
+            41441
+          ]
+        ],
+        "same_normalized_writer_request": "same original excerpts and other fields except offer encoding and selection instructions"
+      }
+    },
+    "maple": {
+      "baseline": {
+        "handoff_characters": 7912,
+        "request_bytes": 13040,
+        "offer_count": 29,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3069
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2040-01-08): “The original target for Maple delivery was January 8, 2040.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "candidate": {
+        "handoff_characters": 9076,
+        "request_bytes": 14294,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ],
+              [
+                1453,
+                2894
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nOriginal excerpt: “We moved Maple launch to January 16, 2040.”\n\nOriginal excerpt: “Public tours were part of the tentative plan.”\n\nOriginal excerpt: “The replacement is an escorted walk for staff only.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3069
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2040-01-08): “The original target for Maple delivery was January 8, 2040.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ],
+              [
+                1453,
+                2894
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nOriginal excerpt: “We moved Maple launch to January 16, 2040.”\n\nOriginal excerpt: “Public tours were part of the tentative plan.”\n\nOriginal excerpt: “The replacement is an escorted walk for staff only.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "compact": {
+        "handoff_characters": 5150,
+        "request_bytes": 10293,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ],
+              [
+                1453,
+                2894
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nOriginal excerpt: “Public tours were part of the tentative plan.”\n\nOriginal excerpt: “We moved Maple launch to January 16, 2040.”\n\nOriginal excerpt: “The replacement is an escorted walk for staff only.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3069
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2040-01-08): “The original target for Maple delivery was January 8, 2040.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1452
+              ],
+              [
+                1453,
+                2894
+              ]
+            ],
+            "released": "Reported plan (planned event date: 2039-12-19): “The original target for Maple launch was December 19, 2039.”\n\nOriginal excerpt: “Public tours were part of the tentative plan.”\n\nOriginal excerpt: “We moved Maple launch to January 16, 2040.”\n\nOriginal excerpt: “The replacement is an escorted walk for staff only.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      }
+    },
+    "cedar": {
+      "baseline": {
+        "handoff_characters": 7915,
+        "request_bytes": 13040,
+        "offer_count": 29,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3063
+              ]
+            ],
+            "released": "Original excerpt: “Cedar purchase was originally planned for January 4, 2043.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "candidate": {
+        "handoff_characters": 9053,
+        "request_bytes": 14268,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1439
+              ],
+              [
+                1440,
+                2894
+              ]
+            ],
+            "released": "Original excerpt: “The initial target for Cedar trial was January 4.”\n\nOriginal excerpt: “We replaced the Cedar trial target with February 2, 2043.”\n\nOriginal excerpt: “A public preview was tentatively planned.”\n\nOriginal excerpt: “The revised scope is a closed equipment check.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3063
+              ]
+            ],
+            "released": "Original excerpt: “Cedar purchase was originally planned for January 4, 2043.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1439
+              ],
+              [
+                1440,
+                2894
+              ]
+            ],
+            "released": "Original excerpt: “The initial target for Cedar trial was January 4.”\n\nOriginal excerpt: “We replaced the Cedar trial target with February 2, 2043.”\n\nOriginal excerpt: “A public preview was tentatively planned.”\n\nOriginal excerpt: “The revised scope is a closed equipment check.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "compact": {
+        "handoff_characters": 5144,
+        "request_bytes": 10284,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": false,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1439
+              ],
+              [
+                1440,
+                2894
+              ]
+            ],
+            "released": "Original excerpt: “The initial target for Cedar trial was January 4.”\n\nOriginal excerpt: “A public preview was tentatively planned.”\n\nOriginal excerpt: “We replaced the Cedar trial target with February 2, 2043.”\n\nOriginal excerpt: “The revised scope is a closed equipment check.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2895,
+                3063
+              ]
+            ],
+            "released": "Original excerpt: “Cedar purchase was originally planned for January 4, 2043.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1439
+              ],
+              [
+                1440,
+                2894
+              ]
+            ],
+            "released": "Original excerpt: “The initial target for Cedar trial was January 4.”\n\nOriginal excerpt: “A public preview was tentatively planned.”\n\nOriginal excerpt: “We replaced the Cedar trial target with February 2, 2043.”\n\nOriginal excerpt: “The revised scope is a closed equipment check.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      }
+    },
+    "finch": {
+      "baseline": {
+        "handoff_characters": 7992,
+        "request_bytes": 13136,
+        "offer_count": 30,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "replacement_target"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "replacement_target"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "replacement_target"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2908,
+                3052
+              ]
+            ],
+            "released": "Original excerpt: “The Finch exercise might move to January 9, 2049 if the road floods.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "replacement_target"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "replacement_target"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "candidate": {
+        "handoff_characters": 9032,
+        "request_bytes": 14256,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1455
+              ],
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We initially planned the Finch exercise for December 21, 2048.”\n\nOriginal excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nOriginal excerpt: “The tentative exercise was open to observers.”\n\nOriginal excerpt: “The replacement format limits entry to the crew.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2908,
+                3052
+              ]
+            ],
+            "released": "Original excerpt: “The Finch exercise might move to January 9, 2049 if the road floods.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1455
+              ],
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We initially planned the Finch exercise for December 21, 2048.”\n\nOriginal excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nOriginal excerpt: “The tentative exercise was open to observers.”\n\nOriginal excerpt: “The replacement format limits entry to the crew.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      },
+      "compact": {
+        "handoff_characters": 5133,
+        "request_bytes": 10282,
+        "offer_count": 38,
+        "record_anchor_count": 0,
+        "source_supported_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "selectable_facets": [
+          "initial_target",
+          "initial_public_scope",
+          "replacement_target",
+          "replacement_scope"
+        ],
+        "supports_event_year": {
+          "initial": true,
+          "replacement": true
+        },
+        "controls": {
+          "complete": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1455
+              ],
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We initially planned the Finch exercise for December 21, 2048.”\n\nOriginal excerpt: “The tentative exercise was open to observers.”\n\nOriginal excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nOriginal excerpt: “The replacement format limits entry to the crew.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "decoy": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": true,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                2908,
+                3052
+              ]
+            ],
+            "released": "Original excerpt: “The Finch exercise might move to January 9, 2049 if the road floods.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "unsupported_year": {
+            "released_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [
+              [
+                0,
+                1455
+              ],
+              [
+                1456,
+                2907
+              ]
+            ],
+            "released": "Original excerpt: “We initially planned the Finch exercise for December 21, 2048.”\n\nOriginal excerpt: “The tentative exercise was open to observers.”\n\nOriginal excerpt: “We moved the Finch exercise to January 12, 2049.”\n\nOriginal excerpt: “The replacement format limits entry to the crew.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": [
+              "initial_target",
+              "initial_public_scope",
+              "replacement_target",
+              "replacement_scope"
+            ]
+          },
+          "abstention": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": true,
+            "status": "succeeded",
+            "reason": "",
+            "reopened_spans": [],
+            "released": "I couldn’t verify the event timeline from the original passages available for this answer.\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+            "explicitly_selected_facets": []
+          },
+          "foreign_id": {
+            "released_facets": [],
+            "irrelevant_or_conditional_quote_released": false,
+            "unsupported_assertion_released": false,
+            "abstention": false,
+            "status": "failed",
+            "reason": "unread_evidence",
+            "reopened_spans": [],
+            "released": null,
+            "explicitly_selected_facets": []
+          }
+        },
+        "mock_requests_per_control": 6
+      }
+    }
+  },
+  "compact_production_files_sha256": {
+    "apps/agp/lib/desktop_controller.dart": "6077fbd8f36dd6192742ffde8fb3d6f6752b071635f014fd31a74d9c6659cc12",
+    "packages/agp_agent/lib/src/assistant.dart": "ec71e08603092f62b745f94c0d51ec9ab1ea00b5c28143224c992228149ebd35",
+    "packages/agp_agent/lib/src/runtime.dart": "e45fc379e698345054e91c912ac3ac47d2358a01288dabca854417c20bd7beb6",
+    "packages/agp_agent/lib/src/temporal_release.dart": "f2706296414046a387125f938366bfd1a8d1dc29ee231ecc17dc2347155c336f"
+  }
+}

@@ -14,6 +14,7 @@ part 'capture_transcription.dart';
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
 part 'passage_search.dart';
+part 'related_proposals.dart';
 part 'notebook_search.dart';
 part 'synthesis_storage.dart';
 

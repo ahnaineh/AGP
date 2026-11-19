@@ -14,6 +14,7 @@ class SourcePassage {
     required this.end,
     required this.text,
     required this.hasMoreAfter,
+    required this.statementEdges,
     this.hasFuzzyMatch = false,
   });
 
@@ -23,6 +24,7 @@ class SourcePassage {
   final DateTime recordedAt;
   final String text;
   final bool hasMoreAfter, hasFuzzyMatch;
+  final SourceStatementEdges statementEdges;
   bool get hasMoreBefore => start > 0;
 
   Map<String, Object?> toJson() => {
@@ -38,11 +40,21 @@ class SourcePassage {
   };
 }
 
+typedef RelatedProposal = ({
+  SourcePassage passage,
+  SourcePassage anchor,
+  String sharedDate,
+});
+
 class PassageSearchResult {
   PassageSearchResult._(
     List<SourcePassage> hits, {
     required this.scanLimited,
     this.notebookPassage,
+    this.relatedProposal,
+    this.decisionPassages = const [],
+    this.initialCandidate,
+    this.replacementCandidate,
   }) : hits = List.unmodifiable(hits);
 
   final List<SourcePassage> hits;
@@ -50,6 +62,15 @@ class PassageSearchResult {
 
   /// The original reached via notebook discovery, if one was selected.
   final SourcePassage? notebookPassage;
+
+  /// Independent original with matching local date and event wording.
+  /// A discovery lead, without a claim of event identity or chronology.
+  final RelatedProposal? relatedProposal;
+
+  /// Original windows ranked for proposal or replacement wording.
+  final List<SourcePassage> decisionPassages;
+  // Both cues may fall within a single delivered window.
+  final SourcePassage? initialCandidate, replacementCandidate;
 }
 
 const _passageWidth = 720;
@@ -74,11 +95,17 @@ extension PassageSearch on MemoryStore {
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
   /// search can reserve its last slot for one nonoverlapping cited original.
+  /// A named [decisionTopic] can prioritize one original proposal window and
+  /// one change window within the same scan and hit limit. With [outside],
+  /// both lexical and notebook results skip overlaps with that original.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
     String? meetingId,
     bool includeNotebook = false,
+    String? decisionTopic,
+    String? rankingIntent,
+    SourcePassage? outside,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
@@ -91,7 +118,21 @@ extension PassageSearch on MemoryStore {
     final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
-    final matches = <({SourcePassage passage, int score})>[];
+    final decision = outside == null && limit > 1 && decisionTopic != null
+        ? _DecisionPassages.forTopic(decisionTopic)
+        : null;
+    final related = decision == null ? null : _RelatedProposals(decisionTopic!);
+    // Intent can rerank eligible lexical windows. The original query still
+    // determines candidate eligibility, notebook lookup and scope.
+    final intentTerms =
+        decision != null &&
+            rankingIntent != null &&
+            rankingIntent.length <= 256 &&
+            meetingId == null
+        ? _passageTerms(rankingIntent).where((t) => !terms.contains(t))
+        : const <String>[];
+    final modifiers = intentTerms.take(12 - terms.length).toSet();
+    final matches = <_RankedWindow>[];
     final tokenScores = <String, ({int term, int score})?>{};
     var charactersLeft = _maxScanCharacters;
     var sourcesLeft = _maxScanSources;
@@ -120,8 +161,25 @@ extension PassageSearch on MemoryStore {
         final sourceLimited = byteLimited || end < raw.length;
         scanLimited |= sourceLimited;
         final source = raw.substring(0, end);
+        related?.consider(row, source, sourceLimited);
+        decision?.consider(row, source, sourceLimited);
+        final lexical = _rankPassages(
+          row,
+          source,
+          sourceLimited,
+          terms,
+          tokenScores,
+        );
         matches.addAll(
-          _rankPassages(row, source, sourceLimited, terms, tokenScores),
+          modifiers.isEmpty
+              ? lexical
+              : _rankDecisionIntent(
+                  lexical,
+                  source,
+                  decisionTopic!,
+                  modifiers,
+                  related!,
+                ),
         );
       }
       if (rows.length < pageSize) break;
@@ -135,20 +193,27 @@ extension PassageSearch on MemoryStore {
       return id != 0 ? id : a.passage.start.compareTo(b.passage.start);
     });
 
-    final hits = <SourcePassage>[];
+    final decisionPassages = decision?.select() ?? const <SourcePassage>[];
+    final hits = [...decisionPassages];
+    final lexicalHits = <SourcePassage, _RankedWindow>{};
+    final excluded = [?outside];
     for (final candidate in matches) {
-      if (_overlapsPassage(candidate.passage, hits)) continue;
-      hits.add(candidate.passage);
       if (hits.length == limit) break;
+      if (_overlapsPassage(candidate.passage, excluded) ||
+          _overlapsPassage(candidate.passage, hits)) {
+        continue;
+      }
+      hits.add(candidate.passage);
+      lexicalHits[candidate.passage] = candidate;
     }
 
     SourcePassage? notebookPassage;
     if (includeNotebook &&
-        limit > 1 &&
+        limit > math.max(1, decisionPassages.length) &&
         meetingId == null &&
         terms.length > 1 &&
         !terms.any(_containsNumber.hasMatch)) {
-      final protectedHits = hits.take(limit - 1);
+      final protectedHits = [?outside, ...hits.take(limit - 1)];
       final (candidate, limited) = await _notebookPassage(
         query,
         terms,
@@ -162,10 +227,59 @@ extension PassageSearch on MemoryStore {
         notebookPassage = candidate;
       }
     }
+    // Only spend a backfill slot. Keep the opening used to derive the
+    // pivot and directly ranked decisions. The last backfill can be a notebook hit.
+    RelatedProposal? proposal;
+    SourcePassage? proposalPivot;
+    if (!scanLimited && decision?._initial == null && related != null) {
+      final index = hits.lastIndexWhere((p) => !decisionPassages.contains(p));
+      if (hits.length < limit || index >= 0) {
+        final retained = [...hits];
+        if (hits.length == limit) retained.removeAt(index);
+        final found = related.fromOpenings(retained, hits);
+        if (found != null) {
+          proposal = found.proposal;
+          proposalPivot = found.pivot;
+          if (hits.length == limit) {
+            final displaced = hits.removeAt(index);
+            if (displaced == notebookPassage) notebookPassage = null;
+          }
+          hits.add(proposal.passage);
+        }
+      }
+    }
+    // Keep ranking, slot selection and discovery based on their original
+    // windows. Only change what is opened for a selected lexical hit.
+    for (var i = 0; i < hits.length; i++) {
+      final selected = hits[i];
+      final ranked = lexicalHits[selected];
+      if (ranked == null) continue;
+      final relatedAnchor = identical(selected, proposal?.anchor);
+      final opening = ranked.withContext([
+        ...excluded,
+        for (var j = 0; j < hits.length; j++)
+          if (j != i) hits[j],
+      ], pivot: relatedAnchor ? proposalPivot : null);
+      hits[i] = opening;
+      if (proposal != null && relatedAnchor) {
+        proposal = (
+          passage: proposal.passage,
+          anchor: opening,
+          sharedDate: proposal.sharedDate,
+        );
+      }
+    }
     return PassageSearchResult._(
       hits,
       scanLimited: scanLimited,
       notebookPassage: notebookPassage,
+      relatedProposal: proposal,
+      decisionPassages: List.unmodifiable(decisionPassages),
+      initialCandidate: decision?.covering(decision._initial, decisionPassages),
+      replacementCandidate: decision?.covering(
+        decision._replacement,
+        decisionPassages,
+      ),
     );
   });
 
@@ -266,13 +380,14 @@ extension PassageSearch on MemoryStore {
         end - start > _passageWidth + (withContext ? 0 : _expansionWidth)) {
       return null;
     }
-    // Cap UTF-8 bytes even for a citation far into a very long source.
+    // Include one code unit of lookahead for exact citations so a delimiter
+    // at the edge can be checked against the source. Keep the UTF-8 byte cap.
     final rows =
         await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
           math.min(
             _maxPassageSourceBytes,
             math.min(
-                  end + (withContext ? _passageWidth : 0),
+                  end + (withContext ? _passageWidth : 1),
                   _maxPassageSourceBytes,
                 ) *
                 3,
@@ -372,6 +487,7 @@ bool _overlapsPassage(SourcePassage passage, Iterable<SourcePassage> hits) =>
     hits.any(
       (hit) =>
           hit.source.sourceId == passage.source.sourceId &&
+          hit.source.revision == passage.source.revision &&
           hit.start < passage.end &&
           passage.start < hit.end,
     );
@@ -483,7 +599,53 @@ List<String> _passageTerms(String query) {
   return (meaningful.isEmpty ? words : meaningful).take(12).toList();
 }
 
-Iterable<({SourcePassage passage, int score})> _rankPassages(
+// A standalone recording header also starts a new record.
+final _decisionRecordHeader = RegExp(
+  r'^Meeting:[ \t]*([^\r\n]*)(?:\r?\nRecorded:[^\r\n]*)?|^Recorded:[^\r\n]*',
+  multiLine: true,
+);
+
+// Lexical windows arrive in offset order. A project-qualified meeting header
+// permits local event shorthand until the next record. Cross-record windows
+// and unrelated lexical matches retain their ordinary score.
+Iterable<_RankedWindow> _rankDecisionIntent(
+  Iterable<_RankedWindow> windows,
+  String source,
+  String subject,
+  Set<String> modifiers,
+  _RelatedProposals related,
+) sync* {
+  final named = RegExp(
+    r'(?:^|[.!?:]\s*|\b(?:the|a|an|our|for)\s+)' +
+        RegExp.escape(subject) +
+        r'\b',
+    multiLine: true,
+    caseSensitive: false,
+  );
+  final headers = _decisionRecordHeader.allMatches(source).iterator;
+  var next = headers.moveNext() ? headers.current : null;
+  var projectRecord = false;
+  for (final window in windows) {
+    final passage = window.passage;
+    while (next != null && next.start <= passage.start) {
+      projectRecord = related.project.hasMatch(next[1] ?? '');
+      next = headers.moveNext() ? headers.current : null;
+    }
+    final scoped =
+        (next == null || next.start >= passage.end) &&
+        (named.hasMatch(passage.text) ||
+            (projectRecord &&
+                related.shorthand?.hasMatch(passage.text) == true));
+    // Each distinct exact modifier has the weight of one exact lexical term.
+    final bonus = scoped
+        ? _passageVocabulary(passage.text).intersection(modifiers).length * 32
+        : 0;
+    window.score += bonus;
+    yield window;
+  }
+}
+
+Iterable<_RankedWindow> _rankPassages(
   QueryRow row,
   String text,
   bool sourceLimited,
@@ -492,6 +654,8 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
 ) sync* {
   final anchors = <({int start, int end, int term, int score})>[];
   for (final token in _passageWord.allMatches(text)) {
+    // A scan cut at the end of a token cannot establish an exact word.
+    if (sourceLimited && token.end == text.length) break;
     final word = token[0]!.toLowerCase();
     if (!tokenScores.containsKey(word)) {
       tokenScores[word] = _matchPassageWord(word, terms);
@@ -521,16 +685,23 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
     if (first == anchors.length) break;
     final best = List<int>.filled(terms.length, 0);
     var count = 0;
+    var matchEnd = 0;
     for (var i = first; i < anchors.length && anchors[i].start < end; i++) {
       final anchor = anchors[i];
       if (anchor.end <= end) {
         best[anchor.term] = math.max(best[anchor.term], anchor.score);
         count++;
+        matchEnd = anchor.end;
       }
     }
     if (count > 0) {
       final relevance = best.fold<int>(0, (sum, score) => sum + score);
-      yield (
+      yield _RankedWindow(
+        row: row,
+        text: text,
+        sourceLimited: sourceLimited,
+        matchStart: anchors[first].start,
+        matchEnd: matchEnd,
         passage: _makePassage(
           row,
           text,
@@ -544,6 +715,255 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
     }
     if (end == text.length) break;
   }
+}
+
+class _RankedWindow {
+  _RankedWindow({
+    required this.row,
+    required this.text,
+    required this.sourceLimited,
+    required this.matchStart,
+    required this.matchEnd,
+    required this.passage,
+    required this.score,
+  });
+
+  final QueryRow row;
+  final String text;
+  final bool sourceLimited;
+  final int matchStart, matchEnd;
+  final SourcePassage passage;
+  int score;
+
+  SourcePassage withContext(
+    Iterable<SourcePassage> neighbors, {
+    SourcePassage? pivot,
+  }) {
+    // The original clause that justified a related-proposal slot must
+    // remain visible alongside the lexical matches in its opening.
+    final first = pivot == null
+        ? matchStart
+        : math.min(matchStart, pivot.start);
+    final last = pivot == null ? matchEnd : math.max(matchEnd, pivot.end);
+    var lower = 0;
+    var upper = text.length;
+    for (final other in neighbors) {
+      if (other.source.sourceId != passage.source.sourceId ||
+          other.source.revision != passage.source.revision) {
+        continue;
+      }
+      if (other.end <= first) lower = math.max(lower, other.end);
+      if (other.start >= last) upper = math.min(upper, other.start);
+    }
+    final (start, end) = _contextWindow(
+      text,
+      first,
+      last,
+      lower: lower,
+      upper: upper,
+      sourceLimited: sourceLimited,
+    );
+    // Downstream readers can verify a complete first turn from a literal
+    // preceding line break. Include it when the span has room.
+    final lineBreak = _precedingLineBreak(text, start);
+    final from = lineBreak >= lower && end - lineBreak <= _passageWidth
+        ? lineBreak
+        : start;
+    return _makePassage(
+      row,
+      text,
+      from,
+      end,
+      sourceLimited: sourceLimited,
+      hasFuzzyMatch: passage.hasFuzzyMatch,
+    );
+  }
+}
+
+final _passageLineEnd = RegExp(r'\r\n|[\r\n\x85\u2028\u2029]');
+const _statementPunctuation = '.!?؟۔。！？';
+const _statementClosers = r'''"'”’»）)]''';
+final _passageStatementEnd = RegExp(
+  r'''(?:[.!?؟۔]+["'”’»）)\]]*(?=\s|$)|[。！？]+["'”’»）)\]]*)''',
+);
+
+/// Statement boundaries verified against the source around a verbatim span.
+/// These flags do not disclose the text beyond the span.
+class SourceStatementEdges {
+  const SourceStatementEdges._({
+    required this.startsLine,
+    required this.startsStatement,
+    required this.endsDelimiter,
+    required this.reachesSourceEnd,
+  });
+
+  static final delimiters = RegExp(
+    '(?<lineBreak>${_passageLineEnd.pattern})|${_passageStatementEnd.pattern}',
+  );
+
+  final bool startsLine, startsStatement, endsDelimiter, reachesSourceEnd;
+
+  factory SourceStatementEdges.fromSource(
+    String text,
+    int start,
+    int end, {
+    bool sourceLimited = false,
+  }) {
+    var left = start;
+    while (left > 0) {
+      final previous = text[left - 1];
+      if (_passageLineEnd.hasMatch(previous) || previous.trim().isNotEmpty) {
+        break;
+      }
+      left--;
+    }
+    final startsLine =
+        left == 0 ||
+        (_passageLineEnd.hasMatch(text[left - 1]) &&
+            _endsDelimiter(text, left));
+    final reachesSourceEnd = end == text.length && !sourceLimited;
+    return SourceStatementEdges._(
+      startsLine: startsLine,
+      startsStatement: startsLine || _endsDelimiter(text, left),
+      endsDelimiter:
+          (reachesSourceEnd || end < text.length) && _endsDelimiter(text, end),
+      reachesSourceEnd: reachesSourceEnd,
+    );
+  }
+
+  static bool _endsDelimiter(String text, int end) {
+    if (end == 0) return false;
+    final previous = text[end - 1];
+    if (_passageLineEnd.hasMatch(previous)) {
+      return previous != '\r' || end == text.length || text[end] != '\n';
+    }
+    var start = end;
+    while (start > 0 && _statementClosers.contains(text[start - 1])) {
+      start--;
+    }
+    final punctuationEnd = start;
+    while (start > 0 && _statementPunctuation.contains(text[start - 1])) {
+      start--;
+    }
+    return start < punctuationEnd &&
+        _passageStatementEnd.matchAsPrefix(text, start)?.end == end;
+  }
+}
+
+int _precedingLineBreak(String text, int offset) {
+  if (offset == 0) return offset;
+  final before = offset - 1;
+  if (_passageLineEnd.matchAsPrefix(text, before)?.end != offset) return offset;
+  return _contextBoundary(text, before);
+}
+
+(int, int) _contextWindow(
+  String text,
+  int matchStart,
+  int matchEnd, {
+  required int lower,
+  required int upper,
+  required bool sourceLimited,
+}) {
+  // Inspect at most one window of context on each side. A local slice or a
+  // truncated source does not itself establish a turn or statement boundary.
+  final origin = _contextBoundary(
+    text,
+    math.max(lower, matchStart - _passageWidth),
+    forward: true,
+  );
+  final limit = _contextBoundary(
+    text,
+    math.min(upper, matchEnd + _passageWidth),
+  );
+  final local = text.substring(origin, limit);
+  final first = matchStart - origin;
+  final last = matchEnd - origin;
+  final completeEnd = limit == text.length && !sourceLimited;
+  var blockStart = 0;
+  var blockEnd = local.length;
+  final lines = <int>[];
+  var lineStart = 0;
+  var knownStart = origin == 0 || _precedingLineBreak(text, origin) != origin;
+  if (knownStart) lines.add(0);
+  for (final lineBreak in _passageLineEnd.allMatches(local)) {
+    if (sourceLimited &&
+        limit == text.length &&
+        lineBreak.end == local.length &&
+        local.codeUnitAt(lineBreak.start) == 0x0d &&
+        lineBreak.end - lineBreak.start == 1) {
+      break; // The scan may have stopped between CR and LF.
+    }
+    if (knownStart &&
+        local.substring(lineStart, lineBreak.start).trim().isEmpty) {
+      if (lineBreak.end <= first) blockStart = lineBreak.end;
+      if (lineStart >= last) blockEnd = math.min(blockEnd, lineStart);
+    }
+    lines.add(lineBreak.end);
+    lineStart = lineBreak.end;
+    knownStart = true;
+  }
+  if (completeEnd) lines.add(local.length);
+  for (final header in _decisionRecordHeader.allMatches(local)) {
+    if (header.start <= first) blockStart = math.max(blockStart, header.start);
+    if (header.start >= last) blockEnd = math.min(blockEnd, header.start);
+  }
+
+  final center = (first + last - _passageWidth) ~/ 2;
+  final preferred = center
+      .clamp(blockStart, math.max(blockStart, blockEnd - _passageWidth))
+      .toInt();
+  (int, int)? aligned(List<int> edges) {
+    (int, int)? best;
+    num bestDistance = double.infinity;
+    var right = 0;
+    for (final start in edges) {
+      if (start < blockStart) continue;
+      if (start > first) break;
+      while (right + 1 < edges.length &&
+          edges[right + 1] <= math.min(blockEnd, start + _passageWidth)) {
+        right++;
+      }
+      final end = edges[right];
+      if (end < last) continue;
+      final distance =
+          (start - preferred).abs() +
+          (end - math.min(blockEnd, preferred + _passageWidth)).abs();
+      if (distance < bestDistance) {
+        best = (origin + start, origin + end);
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  final wholeTurns = aligned(lines);
+  if (wholeTurns != null) return wholeTurns;
+  for (final statement in _passageStatementEnd.allMatches(local)) {
+    if (statement.end < local.length || completeEnd) {
+      lines.add(statement.end);
+    }
+  }
+  lines.sort();
+  final wholeStatements = aligned(lines);
+  if (wholeStatements != null) return wholeStatements;
+
+  final start = _contextBoundary(text, origin + preferred, forward: true);
+  final end = _contextBoundary(
+    text,
+    math.min(origin + blockEnd, start + _passageWidth),
+  );
+  return (start, end);
+}
+
+int _contextBoundary(String text, int offset, {bool forward = false}) {
+  if (offset > 0 &&
+      offset < text.length &&
+      text.codeUnitAt(offset - 1) == 0x0d &&
+      text.codeUnitAt(offset) == 0x0a) {
+    return offset + (forward ? 1 : -1);
+  }
+  return _passageBoundary(text, offset, forward: forward);
 }
 
 ({int term, int score})? _matchPassageWord(String word, List<String> terms) {
@@ -606,6 +1026,12 @@ SourcePassage _makePassage(
   end: end,
   text: text.substring(start, end),
   hasMoreAfter: end < text.length || sourceLimited,
+  statementEdges: SourceStatementEdges.fromSource(
+    text,
+    start,
+    end,
+    sourceLimited: sourceLimited,
+  ),
   hasFuzzyMatch: hasFuzzyMatch,
 );
 
@@ -618,3 +1044,162 @@ int _lineBoundary(String text, int offset) {
 
 int _passageBoundary(String text, int offset, {bool forward = false}) =>
     _scalarBoundary(text, offset) ? offset : offset + (forward ? 1 : -1);
+
+// Decision cues are for ranking original text. They do not assert status,
+// pair an event across aliases, or supply an event year.
+final _conditionalDecision = RegExp(
+  r'\b(?:if|unless|might|could|would|fallback|standby)\b',
+  caseSensitive: false,
+);
+const _decisionMonth =
+    r'(?:January|February|March|April|May|June|July|August|September|October|November|December)';
+final _decisionDate = RegExp(
+  r'\b(?:\d{4}-\d{2}-\d{2}|' + _decisionMonth + r' \d{1,2})\b',
+  caseSensitive: false,
+);
+final _relativeDecisionDate = RegExp(
+  r'\b' + _decisionMonth + r' \d{1,2} (?:this|last) year\b',
+  caseSensitive: false,
+);
+final _recordedDecisionHeader = RegExp(
+  r'^Recorded: \d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$',
+);
+final _decisionMetadata = RegExp(
+  r'^(?:Meeting|Recorded|Speaker identity|Topic):',
+);
+
+typedef _DecisionMatch = ({SourcePassage passage, bool dated});
+
+class _DecisionPassages {
+  _DecisionPassages(this.initial, this.replacement);
+
+  static _DecisionPassages? forTopic(String topic) {
+    if (topic.length > 256) return null;
+    final words = _passageWord
+        .allMatches(topic)
+        .map((word) => word[0]!)
+        .toList();
+    if (words.length < 2 || words.length > 8) return null;
+    final subject = '(?:the )?${words.map(RegExp.escape).join(r'\s+')}';
+    // Restrict the subject of the decision to the requested phrase. A
+    // qualified name containing it can denote a parallel event.
+    const clauseStart = r'(?:^|:\s+|[.!?]\s+)';
+    return _DecisionPassages(
+      RegExp(
+        r'\b(?:original|initial|first) (?:target|date) for '
+        '$subject (?:is|was)\\b|'
+        r'\b(?:originally|initially) (?:planned|scheduled) '
+        '$subject for\\b|'
+        '$clauseStart$subject was (?:originally|initially) (?:planned|scheduled) for\\b|'
+        r'\bproposed (?:(?:a|an) )?(?:(?:public|private|tentative|restricted) )?'
+        '$subject (?:for|on)\\b',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'\b(?:moved|rescheduled|replaced) '
+        '$subject(?: target| date)? (?:to|with)\\b|'
+        '$clauseStart$subject (?:(?:target|date) changed|'
+        '(?:was )?(?:moved|rescheduled)) to\\b',
+        caseSensitive: false,
+      ),
+    );
+  }
+
+  final RegExp initial, replacement;
+  _DecisionMatch? _initial, _replacement;
+
+  SourcePassage? covering(_DecisionMatch? match, List<SourcePassage> selected) {
+    if (match == null) return null;
+    final candidate = match.passage;
+    return selected.firstWhere(
+      (p) =>
+          p.source.sourceId == candidate.source.sourceId &&
+          p.start <= candidate.start &&
+          p.end >= candidate.end,
+    );
+  }
+
+  List<SourcePassage> select() {
+    final first = _initial?.passage;
+    final later = _replacement?.passage;
+    if (first == null) return [?later];
+    if (later == null || first.source.sourceId != later.source.sourceId) {
+      return [first, ?later];
+    }
+    if (first.start <= later.start && later.end <= first.end) return [first];
+    if (later.start <= first.start && first.end <= later.end) return [later];
+    return [first, later];
+  }
+
+  void consider(QueryRow row, String text, bool limited) {
+    int? header;
+    var previousStart = 0;
+    var start = 0;
+    while (start < text.length) {
+      final newline = text.indexOf('\n', start);
+      if (newline == -1 && limited) break;
+      final end = newline < 0 ? text.length : newline + 1;
+      final line = text.substring(start, end).trim();
+      if (line.isEmpty ||
+          line.startsWith('Meeting:') ||
+          line.startsWith('Recorded:')) {
+        header = _recordedDecisionHeader.hasMatch(line) ? start : null;
+        previousStart = end;
+      } else if (_decisionMetadata.hasMatch(line)) {
+        previousStart = end;
+      } else if (line.length <= _passageWidth) {
+        final changed =
+            replacement.hasMatch(line) && !_conditionalDecision.hasMatch(line);
+        if (changed || initial.hasMatch(line)) {
+          final nextNewline = text.indexOf('\n', end);
+          final nextEnd = nextNewline == -1
+              ? (limited ? end : text.length)
+              : nextNewline + 1;
+          final next = text.substring(end, nextEnd).trim();
+          final windowEnd =
+              next.isEmpty ||
+                  _decisionMetadata.hasMatch(next) ||
+                  nextEnd - start >= _passageWidth
+              ? end
+              : nextEnd;
+          final anchor = header;
+          final windowStart =
+              anchor != null &&
+                  windowEnd - anchor < _passageWidth &&
+                  _relativeDecisionDate.hasMatch(line)
+              ? anchor
+              : windowEnd - previousStart < _passageWidth
+              ? previousStart
+              : start;
+          // Include the preceding newline when possible so the consumer can
+          // see a complete first line even inside a larger imported archive.
+          final from = windowStart == 0 ? 0 : windowStart - 1;
+          if (windowEnd - from <= _passageWidth) {
+            final candidate = (
+              passage: _makePassage(
+                row,
+                text,
+                from,
+                windowEnd,
+                sourceLimited: limited,
+              ),
+              dated: _decisionDate.hasMatch(line),
+            );
+            final current = changed ? _replacement : _initial;
+            if (current == null || (!current.dated && candidate.dated)) {
+              if (changed) {
+                _replacement = candidate;
+              } else {
+                _initial = candidate;
+              }
+            }
+          }
+        }
+        previousStart = start;
+      } else {
+        previousStart = end;
+      }
+      start = end;
+    }
+  }
+}

@@ -162,6 +162,13 @@ by a **successful child in this invocation**. Current heads and exact active
 revisions are checked again, followed by an atomic snapshot release fence,
 including for uncited replies. No provenance survives into another invocation.
 
+For bounded investigations, the assistant also accepts a temporal reply
+with an occurrence or history intent, a literal event label and exact
+statements selected from delivered original excerpts. The host renders
+attributed reports, keeps recording dates separate from event dates and
+surfaces recognized disagreements before citation reopening and final release.
+See the [temporal release contract and offline comparison](../../eval/chronology/diagnostic/temporal-release.md).
+
 The complete main history is pinned to the store sequence and policy observed
 at entry. Charged snapshot fences run before every main model dispatch, before
 and after child work, after main generation, and at final release. **Any semantic
