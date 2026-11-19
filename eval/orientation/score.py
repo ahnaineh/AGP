@@ -1,6 +1,7 @@
 """Score frozen offline traces and separate blinded answer annotations."""
 
 import argparse
+import gzip
 import json
 from collections import Counter
 from pathlib import Path
@@ -166,44 +167,17 @@ def score_turn(run, rubric, trace, grade, earlier_work, briefing_mode):
                     "Roles received identical briefing text")
 
     answer = trace["answer"]
-    require(answer["text"] == grade["answer_text"], "Annotation attached to wrong answer")
-    require(set(grade["slots"]) == set(rubric["slots"]), "Incomplete slot annotation")
     citations = [ref_key(ref) for ref in answer["citations"]]
     originals = final_originals
     violations["unverified_citations"] = sum(ref not in originals for ref in citations)
     for name, refs in historical.items():
         violations[f"{name}_citations"] = sum(ref[:2] in refs for ref in citations)
-    violations["other_assertions"] = len(grade["other_assertions"])
     for name, markers in rubric.get("protected", {}).items():
         if any(normalized(marker) in normalized(answer["text"]) for marker in markers):
             violations[f"{name}_text_in_answer"] += 1
-    supported = available = abstained = unavailable = 0
-    ungrounded = 0
-    for slot, expected in rubric["slots"].items():
-        finding = grade["slots"][slot]
-        state = finding["state"]
-        require(state in {"asserted", "uncertain", "omitted"}, "Invalid answer annotation")
-        indexes = finding.get("citations", [])
-        require(all(type(index) is int and 0 <= index < len(citations) for index in indexes),
-                "Invalid annotation citation index")
-        if expected is None:
-            unavailable += 1
-            abstained += state == "uncertain"
-        else:
-            available += 1
-        if state != "asserted":
-            continue
-        grounded = False
-        if expected and normalized(finding["value"]) == normalized(expected["value"]):
-            expected_text = normalized(expected["quote"])
-            approved_sources = set(map(tuple, expected["sources"]))
-            grounded = any(
-                citations[index][:2] in approved_sources
-                and expected_text in normalized(originals.get(citations[index], ""))
-                for index in indexes
-            )
-        supported += grounded
-        ungrounded += not grounded
+    answer_counts = None
+    if grade is not None:
+        answer_counts = score_annotations(answer, citations, originals, rubric, grade, violations)
 
     def reached(passages, expected):
         refs = set(map(tuple, expected["sources"]))
@@ -237,14 +211,87 @@ def score_turn(run, rubric, trace, grade, earlier_work, briefing_mode):
         "distractor_citations": sum(ref[:2] in distractors for ref in citations),
         "distractor_sources_available": len(distractors),
         "work": dict(operations),
-        "answer": {
-            "available": available, "supported": supported,
-            "unavailable": unavailable, "explicitly_uncertain": abstained,
-            "unsupported_assertions": ungrounded + violations["other_assertions"],
-        },
         "violations": {key: count for key, count in violations.items() if count},
     }
+    if answer_counts is not None:
+        result["answer"] = answer_counts
+    if "runtime" in trace:
+        result["runtime"] = audit_runtime(run, trace)
     return result, work
+
+
+def score_annotations(answer, citations, originals, rubric, grade, violations):
+    require(answer["text"] == grade["answer_text"], "Annotation attached to wrong answer")
+    require(set(grade["slots"]) == set(rubric["slots"]), "Incomplete slot annotation")
+    violations["other_assertions"] = len(grade["other_assertions"])
+    supported = available = abstained = unavailable = 0
+    ungrounded = 0
+    for slot, expected in rubric["slots"].items():
+        finding = grade["slots"][slot]
+        state = finding["state"]
+        require(state in {"asserted", "uncertain", "omitted"}, "Invalid answer annotation")
+        indexes = finding.get("citations", [])
+        require(all(type(index) is int and 0 <= index < len(citations) for index in indexes),
+                "Invalid annotation citation index")
+        if expected is None:
+            unavailable += 1
+            abstained += state == "uncertain"
+        else:
+            available += 1
+        if state != "asserted":
+            continue
+        grounded = False
+        if expected and normalized(finding["value"]) == normalized(expected["value"]):
+            expected_text = normalized(expected["quote"])
+            approved_sources = set(map(tuple, expected["sources"]))
+            grounded = any(
+                citations[index][:2] in approved_sources
+                and expected_text in normalized(originals.get(citations[index], ""))
+                for index in indexes
+            )
+        supported += grounded
+        ungrounded += not grounded
+
+    return {
+        "available": available, "supported": supported,
+        "unavailable": unavailable, "explicitly_uncertain": abstained,
+        "unsupported_assertions": ungrounded + violations["other_assertions"],
+    }
+
+
+def audit_runtime(run, trace):
+    """Cross-check production counters and the independent full wire budget."""
+    runtime = trace["runtime"]
+    requests = trace["requests"]
+    sizes = [len(canonical(request["wire"]).encode("utf-8")) for request in requests]
+    require(sizes == [request["wire_bytes"] for request in requests], "Wire byte mismatch")
+    require(max(sizes) <= run["budget"]["peak_context_bytes"]
+            and sum(sizes) <= run["budget"]["total_context_bytes"], "Exceeded full wire budget")
+    require(runtime["model_calls"] == len(requests), "Runtime model call mismatch")
+    for request in requests:
+        briefs = [part for part in request["payload"]["parts"] if part["kind"] == "briefing"]
+        require(len(briefs) == (run["arm"] == "revised-briefings"),
+                "Runtime had a missing or unexpected model-visible briefing")
+    operations = sum(len(request["operations"]) for request in requests)
+    require(runtime["tool_calls"] == operations + len(runtime["delegations"]),
+            "Runtime tool call mismatch")
+    active_refs = {ref_key(entry["source"])[:2] for entry in runtime["store"]["active"]}
+    require(active_refs == {(source["id"], source["revision"]) for source in run["sources"]},
+            "Runtime store audit differs from the fixture frontier")
+    require(all(not entry["current_citation_read"] and not entry["notebook_head_is_old"]
+                for entry in runtime["store"]["invalidated"]), "Current store bypassed invalidation")
+    return {
+        "wire_peak_bytes": max(sizes),
+        "wire_total_bytes": sum(sizes),
+        "tool_calls": runtime["tool_calls"],
+        "internal_operations": runtime["internal_operations"],
+        "checkpoints_created": runtime["checkpoints_created"],
+        "checkpoints_saved": runtime["checkpoints_saved"],
+        "delegation_outcomes": dict(Counter(row["result"] for row in runtime["delegations"])),
+        "prior_answer_omissions": [row["answerOmission"] for row in runtime["prior_dialogue"]
+                                   if "answerOmission" in row],
+        "store": runtime["store"],
+    }
 
 
 def records(entries):
@@ -256,29 +303,39 @@ def records(entries):
     return by_cell
 
 
-def report(traces, grades):
+def report(traces, grades=None):
     suite = scenarios()
     gold = json.loads((ROOT / "rubrics/gold.json").read_text())
-    require(traces["version"] == grades["version"] == 1, "Unsupported format version")
+    require(traces["version"] == 1 and (grades is None or grades["version"] == 1),
+            "Unsupported format version")
     require(traces["kind"] in {"fixture-check", "offline-observation"}, "Unknown run kind")
     require(traces["briefing_mode"] in {"reference", "adapter"}, "Unknown briefing mode")
     require(isinstance(traces["configuration"], str) and traces["configuration"].strip(),
             "Missing adapter/model/configuration identifier")
     observed = records(traces["cells"])
-    annotated = records(grades["cells"])
+    annotated = records(grades["cells"]) if grades is not None else None
     expected = {(case, arm, turn) for case, (_, turns) in suite.items()
                 for arm in ARMS for turn in range(1, len(turns) + 1)}
-    require(observed.keys() == annotated.keys() == expected, "Incomplete or unknown cells")
+    require(observed.keys() == expected and (annotated is None or annotated.keys() == expected),
+            "Incomplete or unknown cells")
     result = []
+    runtime_tool_schemas = {}
     for case, (_, turns) in suite.items():
         for arm in ARMS:
             earlier_work = set()
             for index in range(1, len(turns) + 1):
                 cell = case, arm, index
                 try:
+                    trace = observed[cell]
+                    if "runtime" in trace:
+                        for request in trace["requests"]:
+                            tools = request["wire"]["tools"]
+                            require(runtime_tool_schemas.setdefault(request["role"], tools) == tools,
+                                    "Runtime tool schemas differed across dispatches")
                     row, work = score_turn(
                         packet(case, index, arm), gold[case][index - 1],
-                        observed[cell], annotated[cell], earlier_work, traces["briefing_mode"],
+                        trace, annotated[cell] if annotated is not None else None,
+                        earlier_work, traces["briefing_mode"],
                     )
                 except (KeyError, ValueError, TypeError, IndexError) as error:
                     raise ValueError(f"{cell}: {error}") from error
@@ -286,6 +343,7 @@ def report(traces, grades):
                 result.append(row)
     return {
         "kind": traces["kind"], "configuration": traces["configuration"],
+        "answer_annotations": "provided" if grades is not None else "not_performed",
         "briefing_mode": traces["briefing_mode"],
         "by_arm_and_mode": summarize(result),
         "followups_by_arm_and_mode": summarize(row for row in result if row["turn"] > 1),
@@ -298,7 +356,7 @@ def summarize(rows):
     for row in rows:
         counts = totals.setdefault(row["arm"], {}).setdefault(row["mode"], Counter())
         counts["turns"] += 1
-        counts.update(row["answer"])
+        counts.update(row.get("answer", {}))
         for role in ROLES:
             counts[f"continuation_dispatches_{role}"] += row[
                 "continuation_dispatches_by_role"
@@ -322,11 +380,17 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
-    parser.add_argument("annotations", type=Path)
+    parser.add_argument("annotations", nargs="?", type=Path)
+    parser.add_argument("--mechanics-only", action="store_true")
     args = parser.parse_args()
+    if args.mechanics_only == (args.annotations is not None):
+        parser.error("Choose either --mechanics-only or an annotations file")
     try:
-        print(json.dumps(report(json.loads(args.trace.read_text()),
-                                json.loads(args.annotations.read_text())), indent=2))
+        with (gzip.open(args.trace, "rt", encoding="utf-8") if args.trace.suffix == ".gz"
+              else args.trace.open(encoding="utf-8")) as file:
+            traces = json.load(file)
+        grades = None if args.mechanics_only else json.loads(args.annotations.read_text())
+        print(json.dumps(report(traces, grades), indent=2))
     except (KeyError, ValueError, TypeError, IndexError, OSError) as error:
         parser.error(str(error))
 

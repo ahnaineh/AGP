@@ -12,7 +12,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 eval/orientation/prepare.py waterline-before 1
 PYTHONDONTWRITEBYTECODE=1 python3 eval/orientation/score.py TRACE.json ANNOTATIONS.json
 ```
 
-The first command checks fixtures and the scoring contract with hand-built traces. The second emits one adapter input as JSON. The third requires a complete matrix from an adapter or fixture check. `fixture-check` reports are tests of the harness. `offline-observation` reports require recorded offline dispatches and separate answer annotations. No runtime trace or model result ships with this harness.
+The first command checks fixtures and the scoring contract with hand-built traces. The second emits one adapter input as JSON. The third requires a complete trace matrix and a separate annotation file. Pass `--mechanics-only` in place of the annotation file to audit evidence delivery, visibility, operations and budgets without answer grades.
+
+See [the AGP runtime replay](runtime-report.md) for the completed offline matrix, reproduction commands, and results.
 
 ## What the report measures
 
@@ -32,7 +34,7 @@ The report includes per-turn observations so that treatment differences can be i
 3. Use each role's packet guidance verbatim. Follow-up guidance is a second assistant part. For the third arm choose one `briefing_mode` for the full run. `reference` uses the supplied deterministic role-specific synthesis of current project, meeting, and topic metadata. It reads prior questions for scope and uses no transcript facts, fixed fixture answers, or rubric. `adapter` replaces the reference with the adapter's role-specific synthesis from eligible archive and run state. Log any synthesis model dispatch in the third arm against the same budget. If a model made a briefing off-turn for this evaluation, charge the dispatches to the first turn that uses it. Keep briefs and prior state as leads. A valid citation still requires the final writer's original excerpt.
 4. Enforce the same per-turn ceilings of 12 model requests, 12,000 bytes for any one request, and 48,000 bytes summed over all requests across roles. Charge guidance, briefing, dialogue, tool schemas, previous tool results, metadata, continuations, and any model-facing wrapper text. Each recorded dispatch counts, including synthesis and retries. The offline unit is canonical UTF-8 JSON for the visible `payload` with audit-only `origins` removed. Canonical serialization sorts keys and uses compact separators without ASCII escaping. These are matched ceilings, with no padding. Actual use is reported. The measure is distinct from model-specific token accounting.
 
-For the in-progress AGP runtime adapter, translate `untrustedNotebookOrientation` and the investigator's `untrustedNotebook` to role briefing parts. Translate prior checkpoint labels and `untrustedInvestigationHints` to continuation parts. Use `investigation_id` to identify the underlying checkpoint, with stable operation targets in the trace. Keep the continuation capability common across arms and omit briefing payloads from the first two. A run using the application's new prompt wording needs a separately frozen evaluation input profile. The included scorer verifies the exact wording in this directory.
+For the AGP runtime adapter, translate `untrustedNotebookOrientation` and the investigator's `untrustedNotebook` to role briefing parts. Translate prior checkpoint labels and `untrustedInvestigationHints` to continuation parts. Use `investigation_id` to identify the underlying checkpoint, with stable operation targets in the trace. Keep the continuation capability common across arms and omit briefing payloads from the first two. A run using the application's new prompt wording needs a separately frozen evaluation input profile. The included scorer verifies the exact wording in this directory.
 
 ### Trace
 

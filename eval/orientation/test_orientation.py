@@ -249,6 +249,12 @@ class OrientationChecks(unittest.TestCase):
         for arm in ARMS:
             self.assertEqual(result["by_arm_and_mode"][arm]["fresh"]["turns"], 7)
             self.assertEqual(result["by_arm_and_mode"][arm]["continued"]["turns"], 3)
+        mechanics = report(traces)
+        self.assertEqual(mechanics["answer_annotations"], "not_performed")
+        self.assertEqual(len(mechanics["cells"]), 30)
+        for graded, observed in zip(result["cells"], mechanics["cells"], strict=True):
+            self.assertEqual(observed, {key: value for key, value in graded.items()
+                                        if key != "answer"})
         traces["cells"].pop()
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             report(traces, grades)

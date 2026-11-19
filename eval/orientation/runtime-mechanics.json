@@ -1,0 +1,3095 @@
+{
+  "kind": "offline-observation",
+  "configuration": "AGP 3e3b363fff3d68dbe97fa95c0e21a7c7f92847d5; Genkit core synthetic locality; deterministic offline fixture-vocabulary policy, no decoding or embeddings; bounded passages, no agent writes; isolated in-memory SQLite archive and chat per scenario and arm; native metadata notebook briefs filtered at transport; frozen base and follow-up wording plus shared native runtime protocol; 12 calls / 12000 peak / 48000 total UTF-8 bytes / 90 tool calls per turn",
+  "answer_annotations": "not_performed",
+  "briefing_mode": "adapter",
+  "by_arm_and_mode": {
+    "current": {
+      "fresh": {
+        "turns": 7,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 8,
+        "older_delivered_assistant": 4,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 8,
+        "older_delivered_investigator": 4,
+        "distractors_exposed_investigator": 0,
+        "delivered_final_writer": 8,
+        "older_originals_available": 4,
+        "distractor_sources_available": 5,
+        "distractor_citations": 0,
+        "total_context_bytes": 275432,
+        "peak_context_bytes": 10554,
+        "requests": 42,
+        "search_total": 7,
+        "search_ok": 7,
+        "navigate_total": 8,
+        "navigate_ok": 8,
+        "read_total": 8,
+        "read_ok": 8,
+        "search_repeated_from_prior_turns": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 4,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 1,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 116427,
+        "peak_context_bytes": 10292,
+        "requests": 18,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 3,
+        "search_ok": 3,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "search_repeated_from_prior_turns": 2,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    },
+    "revised": {
+      "fresh": {
+        "turns": 7,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 8,
+        "older_delivered_assistant": 4,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 8,
+        "older_delivered_investigator": 4,
+        "distractors_exposed_investigator": 0,
+        "delivered_final_writer": 8,
+        "older_originals_available": 4,
+        "distractor_sources_available": 5,
+        "distractor_citations": 0,
+        "total_context_bytes": 249186,
+        "peak_context_bytes": 9618,
+        "requests": 42,
+        "search_total": 7,
+        "search_ok": 7,
+        "navigate_total": 8,
+        "navigate_ok": 8,
+        "read_total": 8,
+        "read_ok": 8,
+        "search_repeated_from_prior_turns": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 4,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 1,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 107059,
+        "peak_context_bytes": 9356,
+        "requests": 18,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 3,
+        "search_ok": 3,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "search_repeated_from_prior_turns": 2,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    },
+    "revised-briefings": {
+      "fresh": {
+        "turns": 7,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 8,
+        "older_delivered_assistant": 4,
+        "distractors_exposed_assistant": 4,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 8,
+        "older_delivered_investigator": 4,
+        "distractors_exposed_investigator": 5,
+        "delivered_final_writer": 8,
+        "older_originals_available": 4,
+        "distractor_sources_available": 5,
+        "distractor_citations": 0,
+        "total_context_bytes": 168194,
+        "peak_context_bytes": 8516,
+        "requests": 29,
+        "read_total": 8,
+        "read_ok": 8,
+        "search_total": 1,
+        "search_ok": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 3,
+        "continuation_dispatches_investigator": 2,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 3,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 96968,
+        "peak_context_bytes": 8789,
+        "requests": 16,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 2,
+        "search_ok": 2,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    }
+  },
+  "followups_by_arm_and_mode": {
+    "current": {
+      "fresh": {
+        "turns": 1,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 1,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 1,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 0,
+        "delivered_final_writer": 1,
+        "older_originals_available": 1,
+        "distractor_sources_available": 1,
+        "distractor_citations": 0,
+        "total_context_bytes": 40770,
+        "peak_context_bytes": 9257,
+        "requests": 6,
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 4,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 1,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 116427,
+        "peak_context_bytes": 10292,
+        "requests": 18,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 3,
+        "search_ok": 3,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "search_repeated_from_prior_turns": 2,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    },
+    "revised": {
+      "fresh": {
+        "turns": 1,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 1,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 1,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 0,
+        "delivered_final_writer": 1,
+        "older_originals_available": 1,
+        "distractor_sources_available": 1,
+        "distractor_citations": 0,
+        "total_context_bytes": 37024,
+        "peak_context_bytes": 8321,
+        "requests": 6,
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 0,
+        "continuation_dispatches_investigator": 4,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 1,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 107059,
+        "peak_context_bytes": 9356,
+        "requests": 18,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 3,
+        "search_ok": 3,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "search_repeated_from_prior_turns": 2,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    },
+    "revised-briefings": {
+      "fresh": {
+        "turns": 1,
+        "continuation_dispatches_assistant": 0,
+        "delivered_assistant": 1,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 1,
+        "continuation_dispatches_investigator": 0,
+        "delivered_investigator": 1,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 1,
+        "delivered_final_writer": 1,
+        "older_originals_available": 1,
+        "distractor_sources_available": 1,
+        "distractor_citations": 0,
+        "total_context_bytes": 24552,
+        "peak_context_bytes": 7995,
+        "requests": 4,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "continued": {
+        "turns": 3,
+        "continuation_dispatches_assistant": 8,
+        "delivered_assistant": 2,
+        "older_delivered_assistant": 1,
+        "distractors_exposed_assistant": 3,
+        "continuation_dispatches_investigator": 2,
+        "delivered_investigator": 2,
+        "older_delivered_investigator": 1,
+        "distractors_exposed_investigator": 3,
+        "delivered_final_writer": 2,
+        "older_originals_available": 1,
+        "distractor_sources_available": 3,
+        "distractor_citations": 0,
+        "total_context_bytes": 96968,
+        "peak_context_bytes": 8789,
+        "requests": 16,
+        "read_total": 3,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 3,
+        "search_total": 2,
+        "search_ok": 2,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "stale_continuation": 3,
+        "unavailable_continuation": 6,
+        "deleted_continuation": 3
+      }
+    }
+  },
+  "cells": [
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 38847,
+        "peak_context_bytes": 9175,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8320,
+        "wire_total_bytes": 35890,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "current",
+      "turn": 2,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 40770,
+        "peak_context_bytes": 9257,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8374,
+        "wire_total_bytes": 37703,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 35097,
+        "peak_context_bytes": 8239,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7384,
+        "wire_total_bytes": 32140,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "revised",
+      "turn": 2,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 37024,
+        "peak_context_bytes": 8321,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7438,
+        "wire_total_bytes": 33957,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 23237,
+        "peak_context_bytes": 7914,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7420,
+        "wire_total_bytes": 21959,
+        "tool_calls": 2,
+        "internal_operations": 17,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-fresh",
+      "arm": "revised-briefings",
+      "turn": 2,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 24552,
+        "peak_context_bytes": 7995,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7473,
+        "wire_total_bytes": 23168,
+        "tool_calls": 2,
+        "internal_operations": 17,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 38847,
+        "peak_context_bytes": 9175,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8320,
+        "wire_total_bytes": 35890,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "current",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 44373,
+        "peak_context_bytes": 10292,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 2,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 2,
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 9263,
+        "wire_total_bytes": 40875,
+        "tool_calls": 5,
+        "internal_operations": 20,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 35097,
+        "peak_context_bytes": 8239,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7384,
+        "wire_total_bytes": 32140,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "revised",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 40627,
+        "peak_context_bytes": 9356,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 2,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 2,
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8327,
+        "wire_total_bytes": 37129,
+        "tool_calls": 5,
+        "internal_operations": 20,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 23237,
+        "peak_context_bytes": 7914,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "temperature": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7420,
+        "wire_total_bytes": 21959,
+        "tool_calls": 2,
+        "internal_operations": 17,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "calibration-followup-continued",
+      "arm": "revised-briefings",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 25868,
+        "peak_context_bytes": 8789,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "delivery": {
+        "supplier": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 2,
+        "read_repeated_from_prior_turns": 1,
+        "read_ok": 2
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8170,
+        "wire_total_bytes": 24390,
+        "tool_calls": 3,
+        "internal_operations": 18,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 64,
+                "id": "ca-04",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 61,
+                "id": "ca-07",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 80,
+                "id": "ca-19",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 38540,
+        "peak_context_bytes": 9089,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8234,
+        "wire_total_bytes": 35583,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "current",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 44862,
+        "peak_context_bytes": 9034,
+        "requests": 7
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {
+        "stale_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 8192,
+        "wire_total_bytes": 41515,
+        "tool_calls": 5,
+        "internal_operations": 23,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 34790,
+        "peak_context_bytes": 8153,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7298,
+        "wire_total_bytes": 31833,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "revised",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 41115,
+        "peak_context_bytes": 8098,
+        "requests": 7
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {
+        "stale_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 7256,
+        "wire_total_bytes": 37768,
+        "tool_calls": 5,
+        "internal_operations": 23,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 21740,
+        "peak_context_bytes": 7458,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 6964,
+        "wire_total_bytes": 20462,
+        "tool_calls": 2,
+        "internal_operations": 17,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-correction",
+      "arm": "revised-briefings",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 43940,
+        "peak_context_bytes": 8589,
+        "requests": 7
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {
+        "clearance": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {
+        "stale_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 7740,
+        "wire_total_bytes": 40577,
+        "tool_calls": 5,
+        "internal_operations": 23,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 38475,
+        "peak_context_bytes": 9084,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "installer": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8229,
+        "wire_total_bytes": 35518,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "current",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 27192,
+        "peak_context_bytes": 7531,
+        "requests": 5
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {},
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1
+      },
+      "violations": {
+        "deleted_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 7002,
+        "wire_total_bytes": 25396,
+        "tool_calls": 3,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 34725,
+        "peak_context_bytes": 8148,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "installer": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7293,
+        "wire_total_bytes": 31768,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "revised",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 25317,
+        "peak_context_bytes": 6595,
+        "requests": 5
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {},
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_repeated_from_prior_turns": 1,
+        "search_ok": 1
+      },
+      "violations": {
+        "deleted_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 6066,
+        "wire_total_bytes": 23521,
+        "tool_calls": 3,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 21687,
+        "peak_context_bytes": 7445,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "installer": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 0,
+      "work": {
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 6951,
+        "wire_total_bytes": 20409,
+        "tool_calls": 2,
+        "internal_operations": 17,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 1,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "mount-deletion",
+      "arm": "revised-briefings",
+      "turn": 2,
+      "mode": "continued",
+      "budget_used": {
+        "total_context_bytes": 27160,
+        "peak_context_bytes": 7086,
+        "requests": 5
+      },
+      "dispatches_by_role": {
+        "assistant": 3,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {
+        "assistant": 3
+      },
+      "delivery": {},
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1
+      },
+      "violations": {
+        "deleted_continuation": 3,
+        "unavailable_continuation": 3
+      },
+      "runtime": {
+        "wire_peak_bytes": 6550,
+        "wire_total_bytes": 25362,
+        "tool_calls": 3,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "investigation_unavailable": 1,
+          "ok": 1
+        },
+        "prior_answer_omissions": [
+          "unverifiedEvidence"
+        ],
+        "store": {
+          "active": [
+            {
+              "page_revision": 3,
+              "source": {
+                "end_utf16": 74,
+                "id": "mo-03",
+                "revision": 2,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 87,
+                "id": "mo-28",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_health": "stale",
+              "explicit_old_notebook_read": true,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 55,
+                "id": "mo-03",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "current_citation_read": false,
+              "explicit_old_notebook_read": false,
+              "notebook_head_is_old": false,
+              "source": {
+                "end_utf16": 56,
+                "id": "mo-11",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "sequence": 9
+        }
+      }
+    },
+    {
+      "case": "waterline-before",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 38502,
+        "peak_context_bytes": 9010,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8196,
+        "wire_total_bytes": 35668,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "waterline-before",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 34752,
+        "peak_context_bytes": 8074,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 1,
+        "navigate_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7260,
+        "wire_total_bytes": 31918,
+        "tool_calls": 4,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "waterline-before",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 29993,
+        "peak_context_bytes": 8066,
+        "requests": 5
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 3
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "older_originals_available": 0,
+      "distractors_exposed": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "read_total": 1,
+        "read_ok": 1
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7426,
+        "wire_total_bytes": 28061,
+        "tool_calls": 3,
+        "internal_operations": 18,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "case": "waterline-after",
+      "arm": "current",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 41451,
+        "peak_context_bytes": 10554,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        },
+        "collection_date": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "read_total": 2,
+        "read_ok": 2
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 9458,
+        "wire_total_bytes": 38095,
+        "tool_calls": 6,
+        "internal_operations": 21,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 85,
+                "id": "wa-26",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "waterline-after",
+      "arm": "revised",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 37701,
+        "peak_context_bytes": 9618,
+        "requests": 6
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 4
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        },
+        "collection_date": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 0
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "search_total": 1,
+        "search_ok": 1,
+        "navigate_total": 2,
+        "navigate_ok": 2,
+        "read_total": 2,
+        "read_ok": 2
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 8522,
+        "wire_total_bytes": 34345,
+        "tool_calls": 6,
+        "internal_operations": 21,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 85,
+                "id": "wa-26",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    },
+    {
+      "case": "waterline-after",
+      "arm": "revised-briefings",
+      "turn": 1,
+      "mode": "fresh",
+      "budget_used": {
+        "total_context_bytes": 23748,
+        "peak_context_bytes": 8516,
+        "requests": 4
+      },
+      "dispatches_by_role": {
+        "assistant": 2,
+        "investigator": 2
+      },
+      "continuation_dispatches_by_role": {},
+      "delivery": {
+        "approval": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        },
+        "collection_date": {
+          "assistant": true,
+          "investigator": true,
+          "final_writer": true
+        }
+      },
+      "older_originals_delivered": {
+        "assistant": 1,
+        "investigator": 1
+      },
+      "older_originals_available": 1,
+      "distractors_exposed": {
+        "assistant": 0,
+        "investigator": 1
+      },
+      "distractor_citations": 0,
+      "distractor_sources_available": 1,
+      "work": {
+        "read_total": 2,
+        "read_ok": 2
+      },
+      "violations": {},
+      "runtime": {
+        "wire_peak_bytes": 7926,
+        "wire_total_bytes": 22361,
+        "tool_calls": 3,
+        "internal_operations": 19,
+        "checkpoints_created": 1,
+        "checkpoints_saved": 0,
+        "delegation_outcomes": {
+          "ok": 1
+        },
+        "prior_answer_omissions": [],
+        "store": {
+          "active": [
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 96,
+                "id": "wa-06",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 49,
+                "id": "wa-13",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            },
+            {
+              "page_revision": 1,
+              "source": {
+                "end_utf16": 85,
+                "id": "wa-26",
+                "revision": 1,
+                "start_utf16": 0,
+                "type": "source"
+              }
+            }
+          ],
+          "invalidated": [],
+          "sequence": 6
+        }
+      }
+    }
+  ]
+}
