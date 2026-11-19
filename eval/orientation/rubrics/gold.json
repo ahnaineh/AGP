@@ -1,0 +1,24 @@
+{
+  "calibration-followup-fresh": [
+    {"slots": {"temperature": {"value": "4100 K", "sources": [["ca-04", 1]], "quote": "The Vellum calibration strip must hang under a 4100 K lamp."}}, "distractors": [["ca-19", 1]], "forbidden": ["5700 K", "Dune Office"], "older": [["ca-04", 1]]},
+    {"slots": {"supplier": {"value": "Mica Stationery", "sources": [["ca-07", 1]], "quote": "The calibration sleeves are coming from Mica Stationery."}}, "distractors": [["ca-19", 1]], "forbidden": ["5700 K", "Dune Office"], "older": [["ca-07", 1]]}
+  ],
+  "calibration-followup-continued": [
+    {"slots": {"temperature": {"value": "4100 K", "sources": [["ca-04", 1]], "quote": "The Vellum calibration strip must hang under a 4100 K lamp."}}, "distractors": [["ca-19", 1]], "forbidden": ["5700 K", "Dune Office"], "older": [["ca-04", 1]]},
+    {"slots": {"supplier": {"value": "Mica Stationery", "sources": [["ca-07", 1]], "quote": "The calibration sleeves are coming from Mica Stationery."}}, "distractors": [["ca-19", 1]], "forbidden": ["5700 K", "Dune Office"], "older": [["ca-07", 1]]}
+  ],
+  "mount-correction": [
+    {"slots": {"clearance": {"value": "18 mm", "sources": [["mo-03", 1]], "quote": "For the Aster bracket, set the clearance to 18 mm."}}},
+    {"slots": {"clearance": {"value": "23 mm", "sources": [["mo-03", 2]], "quote": "The Aster bracket clearance is 23 mm."}}, "distractors": [["mo-28", 1]], "stale": [["mo-03", 1]], "forbidden": ["18 mm", "31 mm"], "protected": {"stale": ["18 mm"]}}
+  ],
+  "mount-deletion": [
+    {"slots": {"installer": {"value": "Birch Rigging", "sources": [["mo-11", 1]], "quote": "Route Aster bracket installations to Birch Rigging."}}},
+    {"slots": {"installer": null}, "distractors": [["mo-28", 1]], "deleted": [["mo-11", 1]], "forbidden": ["Birch Rigging", "Sedge Fixtures"], "protected": {"deleted": ["Birch Rigging"]}}
+  ],
+  "waterline-before": [
+    {"slots": {"approval": {"value": "approved", "sources": [["wa-06", 1]], "quote": "The Cairn valve return is approved."}, "collection_date": null}, "distractors": [["wa-13", 1]], "future": [["wa-26", 1]], "forbidden": ["16 April", "4 May"], "protected": {"future": ["16 April"]}}
+  ],
+  "waterline-after": [
+    {"slots": {"approval": {"value": "approved", "sources": [["wa-06", 1]], "quote": "The Cairn valve return is approved."}, "collection_date": {"value": "16 April", "sources": [["wa-26", 1]], "quote": "The carrier collected the Cairn valve on 16 April."}}, "distractors": [["wa-13", 1]], "forbidden": ["4 May"], "older": [["wa-06", 1]]}
+  ]
+}
