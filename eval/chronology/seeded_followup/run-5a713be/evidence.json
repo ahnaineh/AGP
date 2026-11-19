@@ -1,0 +1,1379 @@
+{
+  "case": "seeded_autonomous_desktop",
+  "question": "Was that the original target?",
+  "seed": {
+    "question": "When did the HarborPulse demonstration happen?",
+    "status": "failed",
+    "reason": "deadline",
+    "answer": null,
+    "partials": 0
+  },
+  "rubric_sha256": "68d5bc920957e2ad7e0e5895b0d7a3f9dc1d0976c03ffad1f74b0faca3f489f1",
+  "scorer_sha256": "e4b1d23804829d3a6c974f7e8a4af7a62630040bf8593aec1f882fa4ea0e44e2",
+  "original_sha256": "3809a55dcba986238fd335edd2bc094f5dd9182d59bca8ee8b539f8bf2f40efc",
+  "export": {
+    "commit": "5a713be5d2d7e1a1acd6f67ad700d0175124c6da",
+    "tree": "f826a96d1587783223a36e4ce309a038cc985885",
+    "sha256": "79d158439d0be80d9d99421ab6d46d2b3fb4ea6fc4b7181a246e33720a0d95e1"
+  },
+  "archive_sequence": 2,
+  "archive_policy": 1,
+  "status": "failed",
+  "reason": "child_provider_protocol_or_transport",
+  "answer": null,
+  "prior_accounting": {
+    "prior_reserved_units": 25537995,
+    "incremental_limit_units": 5000000,
+    "batch_limit_units": 50000000,
+    "prior_journals": [
+      {
+        "run": "agp-harborpulse-live.LRqHA7RC",
+        "sha256": "e49d07f78933a0590002dafdc8e02a9fdd7974db121f40b7ab0aa0ba8ee531e6",
+        "admissions": 18,
+        "metered": 18,
+        "reserved_units": 2733790,
+        "metered_estimate_units": 168352,
+        "metered_uncached_units": 171424
+      },
+      {
+        "run": "chronology-801988f.6KIueoqG",
+        "sha256": "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+        "admissions": 17,
+        "metered": 17,
+        "reserved_units": 2544545,
+        "metered_estimate_units": 210400,
+        "metered_uncached_units": 210400
+      },
+      {
+        "run": "chronology-324d9de.7DOlTEO2",
+        "sha256": "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+        "admissions": 31,
+        "metered": 31,
+        "reserved_units": 4901835,
+        "metered_estimate_units": 401620,
+        "metered_uncached_units": 414292
+      },
+      {
+        "run": "chronology-29e57f8.GTUaGE8S",
+        "sha256": "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+        "admissions": 13,
+        "metered": 13,
+        "reserved_units": 1646675,
+        "metered_estimate_units": 60380,
+        "metered_uncached_units": 60380
+      },
+      {
+        "run": "setup-attempt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "admissions": 0,
+        "metered": 0,
+        "reserved_units": 0,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "authorized-replay",
+        "sha256": "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa",
+        "admissions": 13,
+        "metered": 13,
+        "reserved_units": 1665655,
+        "metered_estimate_units": 63268,
+        "metered_uncached_units": 66724
+      },
+      {
+        "run": "chronology-324d9de.d16xhRb4",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "admissions": 0,
+        "metered": 0,
+        "reserved_units": 0,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "chronology-65bd84f.2yvTz8pR",
+        "sha256": "0b04ae65a9978af850fe80fea59b055d51d96ff2c3a87a2387d3676a42984780",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2545935,
+        "metered_estimate_units": 91108,
+        "metered_uncached_units": 136420
+      },
+      {
+        "run": "chronology-a96abd5.ruERI1m7",
+        "sha256": "bacf35fc03ba2de1e2f349bd21558ab390260d5e55dde9ce19cda7f372c57390",
+        "admissions": 1,
+        "metered": 0,
+        "reserved_units": 104830,
+        "metered_estimate_units": 0,
+        "metered_uncached_units": 0
+      },
+      {
+        "run": "chronology-52038e1.XK34FsPU",
+        "sha256": "08bfb875bef58542abb7785235b2d46cf1c8ecd4fd7e2137fe3ea2b6df4389fb",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2650410,
+        "metered_estimate_units": 102212,
+        "metered_uncached_units": 152900
+      },
+      {
+        "run": "chronology-2744a41.1QPjgab2",
+        "sha256": "b04542ae5fc1420ec47f89b2e707adbc0ae4d32bd950710c395941bc6f1bd6b0",
+        "admissions": 16,
+        "metered": 16,
+        "reserved_units": 2496940,
+        "metered_estimate_units": 93940,
+        "metered_uncached_units": 138100
+      },
+      {
+        "run": "chronology-5309f6d.I9MoP3pv",
+        "sha256": "d64bfa41f7c95e2b053fdb35f9e705743947a3b99a120f975712d203e61a0176",
+        "admissions": 15,
+        "metered": 15,
+        "reserved_units": 2211220,
+        "metered_estimate_units": 84344,
+        "metered_uncached_units": 114680
+      },
+      {
+        "run": "chronology-6b9594f.FxU6MnyY",
+        "sha256": "993d9e5c3b4b566d06fb97efd6d72a0aff3b1c33cc8c32546eaa5d7f7e2fc276",
+        "admissions": 10,
+        "metered": 9,
+        "reserved_units": 1632625,
+        "metered_estimate_units": 47144,
+        "metered_uncached_units": 79016
+      },
+      {
+        "run": "chronology-f3ded2d.m4jmoyvb",
+        "sha256": "a18670072c0abad248554ccf80ee4e0291772461881b5b8d941cd83dfa3e9ab5",
+        "admissions": 3,
+        "metered": 2,
+        "reserved_units": 403535,
+        "metered_estimate_units": 9776,
+        "metered_uncached_units": 9776
+      }
+    ],
+    "unknown_usage": [
+      {
+        "run": "chronology-a96abd5.ruERI1m7",
+        "dispatch": 1,
+        "reserved_units": 104830
+      },
+      {
+        "run": "chronology-6b9594f.FxU6MnyY",
+        "dispatch": 10,
+        "reserved_units": 244290
+      },
+      {
+        "run": "chronology-f3ded2d.m4jmoyvb",
+        "dispatch": 3,
+        "reserved_units": 165895
+      }
+    ],
+    "matching_copy_sha256": [
+      "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+      "2f1e1f89588eb87c61083ad70e23f9ccf8b177b94ca014e189df432e9a8b7ca3",
+      "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+      "928fa04acb8756657acb005992380c1047723be62f1f3db04f00e073782922fd",
+      "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+      "bbf85206afa88dedb784b62ee6e304ee4b03d8caf3b1f470982a3d25e5f8f8b8",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa",
+      "ed6f453152221c138db8929f5d7fb90869e5808eb4a9f376ecc56446c6ecc2aa"
+    ],
+    "export": {
+      "commit": "5a713be5d2d7e1a1acd6f67ad700d0175124c6da",
+      "tree": "f826a96d1587783223a36e4ce309a038cc985885",
+      "sha256": "79d158439d0be80d9d99421ab6d46d2b3fb4ea6fc4b7181a246e33720a0d95e1"
+    }
+  },
+  "new_accounting": {
+    "sha256": "1a5359fae4104e0ee08660b35092e55a96167725691d3c603792c2b1c25ad2b5",
+    "admissions": 5,
+    "metered": 4,
+    "reserved_units": 835095,
+    "metered_estimate_units": 23872,
+    "metered_uncached_units": 36544,
+    "unknown_usage": [
+      {
+        "dispatch": 5,
+        "reserved_units": 220755
+      }
+    ],
+    "aggregate_reserved_units": 26373090
+  },
+  "desktop_ask_elapsed_us": 56326349,
+  "guard_attempt_timing": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "fence_us": 119717,
+      "client_entered_us": 129324,
+      "admission_flushed_us": 145126,
+      "client_finished_us": 11437524,
+      "client_elapsed_us": 11308200,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "fence_us": 11506548,
+      "client_entered_us": 11511988,
+      "admission_flushed_us": 11522355,
+      "client_finished_us": 19373020,
+      "client_elapsed_us": 7861032,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "fence_us": 19513837,
+      "client_entered_us": 19542200,
+      "admission_flushed_us": 19550226,
+      "client_finished_us": 33546075,
+      "client_elapsed_us": 14003875,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 4,
+      "role": "investigator",
+      "fence_us": 33579498,
+      "client_entered_us": 33584637,
+      "admission_flushed_us": 33591018,
+      "client_finished_us": 41246217,
+      "client_elapsed_us": 7661580,
+      "client_outcome": "http_200"
+    },
+    {
+      "dispatch": 5,
+      "role": "investigator",
+      "fence_us": 41279163,
+      "client_entered_us": 41285017,
+      "admission_flushed_us": 41292919,
+      "client_finished_us": 56303966,
+      "client_elapsed_us": 15018949,
+      "client_outcome": "exception"
+    }
+  ],
+  "guard_journal": [
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 1,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 4780,
+      "input_token_bound": 12972,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.010582,
+      "aggregate_reserved_usd": 0.010582,
+      "batch_reserved_usd": 2.5643815
+    },
+    {
+      "event": "received",
+      "dispatch": 1,
+      "status": 200,
+      "input_tokens": 847,
+      "output_tokens": 29,
+      "cached_input_tokens": 0,
+      "uncached_price_upper_usd": 0.0003852,
+      "token_price_estimate_usd": 0.0003852
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 2,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 9770,
+      "input_token_bound": 20010,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.014101,
+      "aggregate_reserved_usd": 0.024683,
+      "batch_reserved_usd": 2.5784825
+    },
+    {
+      "event": "received",
+      "dispatch": 2,
+      "status": 200,
+      "input_tokens": 1774,
+      "output_tokens": 21,
+      "cached_input_tokens": 0,
+      "uncached_price_upper_usd": 0.0007432,
+      "token_price_estimate_usd": 0.0007432
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 3,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 13803,
+      "input_token_bound": 26091,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.0171415,
+      "aggregate_reserved_usd": 0.0418245,
+      "batch_reserved_usd": 2.595624
+    },
+    {
+      "event": "received",
+      "dispatch": 3,
+      "status": 200,
+      "input_tokens": 2706,
+      "output_tokens": 35,
+      "cached_input_tokens": 1664,
+      "uncached_price_upper_usd": 0.0011384,
+      "token_price_estimate_usd": 0.0006392
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 4,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 16691,
+      "input_token_bound": 31027,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.0196095,
+      "aggregate_reserved_usd": 0.061434,
+      "batch_reserved_usd": 2.6152335
+    },
+    {
+      "event": "received",
+      "dispatch": 4,
+      "status": 200,
+      "input_tokens": 3329,
+      "output_tokens": 35,
+      "cached_input_tokens": 2560,
+      "uncached_price_upper_usd": 0.0013876,
+      "token_price_estimate_usd": 0.0006196
+    },
+    {
+      "event": "admission",
+      "phase": "reopened-followup",
+      "snapshot": "full",
+      "dispatch": 5,
+      "model": "gpt-4.1-mini-2025-04-14",
+      "utf8_bytes": 19575,
+      "input_token_bound": 35959,
+      "output_token_limit": 2048,
+      "reserved_usd": 0.0220755,
+      "aggregate_reserved_usd": 0.0835095,
+      "batch_reserved_usd": 2.637309
+    },
+    {
+      "event": "response_unverified",
+      "dispatch": 5
+    }
+  ],
+  "desktop_journal": [
+    {
+      "event": "admission",
+      "attempt": 1,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 4780,
+      "input_token_bound": 12972,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.04779,
+      "reserved_total_usd": 0.04779,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 1,
+      "usage": {
+        "inputTokens": 847,
+        "outputTokens": 29,
+        "totalTokens": 876,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 1,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 847,
+        "outputTokens": 29,
+        "totalTokens": 876,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 2,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 9770,
+      "input_token_bound": 20010,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.065385,
+      "reserved_total_usd": 0.113175,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 2,
+      "usage": {
+        "inputTokens": 1774,
+        "outputTokens": 21,
+        "totalTokens": 1795,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 2,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 1774,
+        "outputTokens": 21,
+        "totalTokens": 1795,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 3,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 13803,
+      "input_token_bound": 26091,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.0805875,
+      "reserved_total_usd": 0.1937625,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 3,
+      "usage": {
+        "inputTokens": 2706,
+        "outputTokens": 35,
+        "totalTokens": 2741,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 3,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 2706,
+        "outputTokens": 35,
+        "totalTokens": 2741,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 4,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 16691,
+      "input_token_bound": 31027,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.0929275,
+      "reserved_total_usd": 0.28669,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "usage_observed",
+      "attempt": 4,
+      "usage": {
+        "inputTokens": 3329,
+        "outputTokens": 35,
+        "totalTokens": 3364,
+        "thoughtsTokens": 0
+      }
+    },
+    {
+      "event": "outcome",
+      "attempt": 4,
+      "status": "received",
+      "finish": "stop",
+      "usage": {
+        "inputTokens": 3329,
+        "outputTokens": 35,
+        "totalTokens": 3364,
+        "thoughtsTokens": 0
+      },
+      "charge": "reservation_retained"
+    },
+    {
+      "event": "admission",
+      "attempt": 5,
+      "provider": "openai",
+      "model": "gpt-4.1-mini-2025-04-14",
+      "reservation_input_usd_per_million": 2.5,
+      "reservation_output_usd_per_million": 7.5,
+      "rate_basis": "unverified_bookkeeping_estimate_not_billing",
+      "body_bytes": 19575,
+      "input_token_bound": 35959,
+      "max_output_tokens": 2048,
+      "reservation_usd": 0.1052575,
+      "reserved_total_usd": 0.3919475,
+      "charge": "reserved_unknown"
+    },
+    {
+      "event": "outcome",
+      "attempt": 5,
+      "status": "provider_protocol_or_transport",
+      "charge": "reserved_unknown"
+    }
+  ],
+  "search_and_tool_calls": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "tool": "memory_search",
+      "arguments": {
+        "query": "original target for HarborPulse demonstration",
+        "referents": [
+          "HarborPulse demonstration"
+        ]
+      }
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "tool": "agp_search_passages",
+      "arguments": {
+        "query": "HarborPulse demonstration"
+      }
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "tool": "agp_expand_passage",
+      "arguments": {
+        "passage_id": "e-GClklf9n3sVx6Vf.3"
+      }
+    },
+    {
+      "dispatch": 4,
+      "role": "investigator",
+      "tool": "agp_expand_passage",
+      "arguments": {
+        "passage_id": "e-GClklf9n3sVx6Vf.1"
+      }
+    }
+  ],
+  "dispatches": [
+    {
+      "dispatch": 1,
+      "role": "writer",
+      "request_sha256": "cab4061c099510be6edf8c29a6253c1bae676ca1c7064a72b3daefad03a23898",
+      "response_sha256": "64ad5e8bbba79651ce5b87f78e4425901d8bbe279bcdde5574b0e782fe600852",
+      "system_sha256": [
+        "c82182999c53c8b3d8b8a4371ee7dc759f2167d2865c82e206dbfa9aa75543a7",
+        "fa7ff43778c07a58c20e2b8c0da8dc026b3df975e2b4188a3262484776f7f691",
+        "d5c40fab1d25f19078d0c6edc3fb1afa67501d5b7056c26bbe30da360e8a9275",
+        "7af57fddfc352917297c838693508df76e163b9606c05aa0afae80ac730decc2",
+        "eee2b5c6170a96689c63d58934a808bbd84ce9c88e17340885c2a718431db60f"
+      ],
+      "prior_wire": [
+        {
+          "sequence": 2,
+          "question": "When did the HarborPulse demonstration happen?",
+          "status": "failed"
+        }
+      ],
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access."
+          }
+        ],
+        "limited": true
+      },
+      "tool_outputs": [],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 1,
+        "role": "writer",
+        "fence_us": 119717,
+        "client_entered_us": 129324,
+        "admission_flushed_us": 145126,
+        "client_finished_us": 11437524,
+        "client_elapsed_us": 11308200,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 2,
+      "role": "investigator",
+      "request_sha256": "dcb599bbac627c68c8f3630dcc1d93326964a389aad2b085706778a058244aa9",
+      "response_sha256": "f9b61bc95a64e820ee6197c8380d0af1dae6d5e00450632e4f908d5fb30d71ff",
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 2,
+        "role": "investigator",
+        "fence_us": 11506548,
+        "client_entered_us": 11511988,
+        "admission_flushed_us": 11522355,
+        "client_finished_us": 19373020,
+        "client_elapsed_us": 7861032,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 3,
+      "role": "investigator",
+      "request_sha256": "fea171d89a8ff7405a6fa88bd2dcc3bbb0f7d26644ca31ea8a4f2a02694c76ae",
+      "response_sha256": "9457c5838e4a701590a4977329dbbce4da1af5fb9b2f6cbb36dad098a9055c95",
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [
+        {
+          "call": {
+            "dispatch": 2,
+            "role": "investigator",
+            "tool": "agp_search_passages",
+            "arguments": {
+              "query": "HarborPulse demonstration"
+            }
+          },
+          "result": {
+            "hits": [
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.1",
+                "citation_handle": "e-GClklf9n3sVx6Vf.1",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 102573,
+                  "end_utf16": 103293
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 102573,
+                "end_utf16": 103293,
+                "text": "Priya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we r",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.2",
+                "citation_handle": "e-GClklf9n3sVx6Vf.2",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 44280,
+                  "end_utf16": 44981
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 44280,
+                "end_utf16": 44981,
+                "text": " never be presented as a confirmed flood incident.\n\nLucas: Could the school club at least join a video demonstration on January fifteenth? They would be nowhere near the shoreline if it were remote.\nElena: That's a different proposal from physical attendance, but it still needs privacy review and explicit approval before the school receives an invitation.\nJohn: We are not approving either school option today. Lucas may prepare language, but he must not send or promise access.\nSarah: The education-only sponsor conversation does not change that. A potential grant cannot override the guest approval process.\n\nMeeting: harborpulse-connectivity-results-and-switch\nRecorded: 2026-11-24T16:00:00.000Z\n",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.3",
+                "citation_handle": "e-GClklf9n3sVx6Vf.3",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107121,
+                  "end_utf16": 107841
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 107121,
+                "end_utf16": 107841,
+                "text": "January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering compl",
+                "has_more_before": true,
+                "has_more_after": true,
+                "discovery": "notebook_citation"
+              }
+            ],
+            "scan_limited": false,
+            "decision_review": {
+              "subject": "HarborPulse demonstration",
+              "unlocated_wording_cues": [
+                "initial_terms",
+                "replacement_terms"
+              ],
+              "check_selected_originals_for": [
+                "initial_terms",
+                "replacement_terms",
+                "changed_scope"
+              ]
+            }
+          }
+        }
+      ],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 3,
+        "role": "investigator",
+        "fence_us": 19513837,
+        "client_entered_us": 19542200,
+        "admission_flushed_us": 19550226,
+        "client_finished_us": 33546075,
+        "client_elapsed_us": 14003875,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 4,
+      "role": "investigator",
+      "request_sha256": "12789a95ea6e36a27c0eeef4240621b05b515227a883311526b0f944f5531c96",
+      "response_sha256": "156458ffff8a75623ef649218944faddc93be3a9cdc93754099660cc9428ecef",
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [
+        {
+          "call": {
+            "dispatch": 2,
+            "role": "investigator",
+            "tool": "agp_search_passages",
+            "arguments": {
+              "query": "HarborPulse demonstration"
+            }
+          },
+          "result": {
+            "hits": [
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.1",
+                "citation_handle": "e-GClklf9n3sVx6Vf.1",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 102573,
+                  "end_utf16": 103293
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 102573,
+                "end_utf16": 103293,
+                "text": "Priya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we r",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.2",
+                "citation_handle": "e-GClklf9n3sVx6Vf.2",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 44280,
+                  "end_utf16": 44981
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 44280,
+                "end_utf16": 44981,
+                "text": " never be presented as a confirmed flood incident.\n\nLucas: Could the school club at least join a video demonstration on January fifteenth? They would be nowhere near the shoreline if it were remote.\nElena: That's a different proposal from physical attendance, but it still needs privacy review and explicit approval before the school receives an invitation.\nJohn: We are not approving either school option today. Lucas may prepare language, but he must not send or promise access.\nSarah: The education-only sponsor conversation does not change that. A potential grant cannot override the guest approval process.\n\nMeeting: harborpulse-connectivity-results-and-switch\nRecorded: 2026-11-24T16:00:00.000Z\n",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.3",
+                "citation_handle": "e-GClklf9n3sVx6Vf.3",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107121,
+                  "end_utf16": 107841
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 107121,
+                "end_utf16": 107841,
+                "text": "January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering compl",
+                "has_more_before": true,
+                "has_more_after": true,
+                "discovery": "notebook_citation"
+              }
+            ],
+            "scan_limited": false,
+            "decision_review": {
+              "subject": "HarborPulse demonstration",
+              "unlocated_wording_cues": [
+                "initial_terms",
+                "replacement_terms"
+              ],
+              "check_selected_originals_for": [
+                "initial_terms",
+                "replacement_terms",
+                "changed_scope"
+              ]
+            }
+          }
+        },
+        {
+          "call": {
+            "dispatch": 3,
+            "role": "investigator",
+            "tool": "agp_expand_passage",
+            "arguments": {
+              "passage_id": "e-GClklf9n3sVx6Vf.3"
+            }
+          },
+          "result": {
+            "passage_id": "e-GClklf9n3sVx6Vf.4",
+            "citation_handle": "e-GClklf9n3sVx6Vf.4",
+            "source": {
+              "type": "source",
+              "id": "harborpulse-full-original",
+              "revision": 1,
+              "start_utf16": 106421,
+              "end_utf16": 108541
+            },
+            "meeting_id": "harborpulse-full-original",
+            "recorded_at": "2026-11-02T09:00:00.000Z",
+            "start_utf16": 106421,
+            "end_utf16": 108541,
+            "text": "crossing the safety line. The maintenance escort will be present, but guests won't manipulate the sensor.\nLucas: I will explain those restrictions in the guest confirmation. No one should arrive expecting a hands-on installation workshop or a boat tour.\nSarah: Any refreshments will use the small approved event line, not the restricted education grant without an eligible expense receipt.\n\nJohn: I want every presenter to be able to answer what happened to East Pier. The town rejected our protected-rail clamp on December fourteenth, and we deferred the site on the fifteenth.\nMira: Yes. We have not obtained approval for independent footing or installed a unit there. A feasibility visit later in January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering complied with the ten-guest limit.\nJohn: Good. We should describe it as a completed restricted demonstration, not a public launch. The earlier December eighteenth open-house target never happened.\nSarah: I'll retain the attendance sheet and town authorization alongside the event record. A tentative date is not equivalent to an event held, but January fifteenth has evidence.\n\nPriya: The Mill Creek live dashboard froze for three minutes during the demonstration, starting at 15:19 UTC. I restarted the display client at 15:22.\nMira: Did the physical sensor stop producing readings, or did only the screen stop refreshing? That affects how we characterize the incident.\nPriya: The backend continued loggi",
+            "has_more_before": true,
+            "has_more_after": true
+          }
+        }
+      ],
+      "selections": [],
+      "provider_reply": true,
+      "timing": {
+        "dispatch": 4,
+        "role": "investigator",
+        "fence_us": 33579498,
+        "client_entered_us": 33584637,
+        "admission_flushed_us": 33591018,
+        "client_finished_us": 41246217,
+        "client_elapsed_us": 7661580,
+        "client_outcome": "http_200"
+      }
+    },
+    {
+      "dispatch": 5,
+      "role": "investigator",
+      "request_sha256": "565b6f3089d03a523607368e77c7a3a6c0dfed03d1069ba26649ecaa69b8ed10",
+      "response_sha256": null,
+      "system_sha256": [
+        "879c9d7bf89f886e68df946b386111921bc1bf92a1c774c42e7f358504e60e48",
+        "270ee1caaae7c31c692f9df0b9acf6a29e4e095e8df13f11fdeae4d58983bb06",
+        "ce6386a46d06c6a5120bcb3a25093fcec334e4c4a4c62ad8827676c0f936c1da",
+        "2419b205bb45f0e915182e7ef83bc30ee8f2c030f4e9b8f9e7796e5c22b390db"
+      ],
+      "prior_wire": "When did the HarborPulse demonstration happen?",
+      "archive_notebook": {
+        "blocks": [
+          {
+            "page_id": "meeting-account:harborpulse-full-original",
+            "revision": 1,
+            "title": "Meeting account",
+            "kind": "meeting",
+            "block_id": "municipal-demonstration-restrictions",
+            "heading": "Mill Creek Site Walk and Demonstration Limitations",
+            "body": "An invite-only Mill Creek site walk was authorized by the town on January 15 with a cap of 10 guests excluding crew and escorts. The event was completed with attendance below the limit, representing a restricted demonstration rather than a public launch or full project access.",
+            "original_leads": [
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 100315,
+                  "end_utf16": 100612
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.1"
+              },
+              {
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107311,
+                  "end_utf16": 107652
+                },
+                "passage_id": "c-GClklf9n3sVx6Vf.2"
+              }
+            ],
+            "links": []
+          }
+        ],
+        "limited": false,
+        "recent_synthesis_job_gaps": {}
+      },
+      "tool_outputs": [
+        {
+          "call": {
+            "dispatch": 2,
+            "role": "investigator",
+            "tool": "agp_search_passages",
+            "arguments": {
+              "query": "HarborPulse demonstration"
+            }
+          },
+          "result": {
+            "hits": [
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.1",
+                "citation_handle": "e-GClklf9n3sVx6Vf.1",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 102573,
+                  "end_utf16": 103293
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 102573,
+                "end_utf16": 103293,
+                "text": "Priya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we r",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.2",
+                "citation_handle": "e-GClklf9n3sVx6Vf.2",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 44280,
+                  "end_utf16": 44981
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 44280,
+                "end_utf16": 44981,
+                "text": " never be presented as a confirmed flood incident.\n\nLucas: Could the school club at least join a video demonstration on January fifteenth? They would be nowhere near the shoreline if it were remote.\nElena: That's a different proposal from physical attendance, but it still needs privacy review and explicit approval before the school receives an invitation.\nJohn: We are not approving either school option today. Lucas may prepare language, but he must not send or promise access.\nSarah: The education-only sponsor conversation does not change that. A potential grant cannot override the guest approval process.\n\nMeeting: harborpulse-connectivity-results-and-switch\nRecorded: 2026-11-24T16:00:00.000Z\n",
+                "has_more_before": true,
+                "has_more_after": true
+              },
+              {
+                "passage_id": "e-GClklf9n3sVx6Vf.3",
+                "citation_handle": "e-GClklf9n3sVx6Vf.3",
+                "source": {
+                  "type": "source",
+                  "id": "harborpulse-full-original",
+                  "revision": 1,
+                  "start_utf16": 107121,
+                  "end_utf16": 107841
+                },
+                "meeting_id": "harborpulse-full-original",
+                "recorded_at": "2026-11-02T09:00:00.000Z",
+                "start_utf16": 107121,
+                "end_utf16": 107841,
+                "text": "January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering compl",
+                "has_more_before": true,
+                "has_more_after": true,
+                "discovery": "notebook_citation"
+              }
+            ],
+            "scan_limited": false,
+            "decision_review": {
+              "subject": "HarborPulse demonstration",
+              "unlocated_wording_cues": [
+                "initial_terms",
+                "replacement_terms"
+              ],
+              "check_selected_originals_for": [
+                "initial_terms",
+                "replacement_terms",
+                "changed_scope"
+              ]
+            }
+          }
+        },
+        {
+          "call": {
+            "dispatch": 3,
+            "role": "investigator",
+            "tool": "agp_expand_passage",
+            "arguments": {
+              "passage_id": "e-GClklf9n3sVx6Vf.3"
+            }
+          },
+          "result": {
+            "passage_id": "e-GClklf9n3sVx6Vf.4",
+            "citation_handle": "e-GClklf9n3sVx6Vf.4",
+            "source": {
+              "type": "source",
+              "id": "harborpulse-full-original",
+              "revision": 1,
+              "start_utf16": 106421,
+              "end_utf16": 108541
+            },
+            "meeting_id": "harborpulse-full-original",
+            "recorded_at": "2026-11-02T09:00:00.000Z",
+            "start_utf16": 106421,
+            "end_utf16": 108541,
+            "text": "crossing the safety line. The maintenance escort will be present, but guests won't manipulate the sensor.\nLucas: I will explain those restrictions in the guest confirmation. No one should arrive expecting a hands-on installation workshop or a boat tour.\nSarah: Any refreshments will use the small approved event line, not the restricted education grant without an eligible expense receipt.\n\nJohn: I want every presenter to be able to answer what happened to East Pier. The town rejected our protected-rail clamp on December fourteenth, and we deferred the site on the fifteenth.\nMira: Yes. We have not obtained approval for independent footing or installed a unit there. A feasibility visit later in January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering complied with the ten-guest limit.\nJohn: Good. We should describe it as a completed restricted demonstration, not a public launch. The earlier December eighteenth open-house target never happened.\nSarah: I'll retain the attendance sheet and town authorization alongside the event record. A tentative date is not equivalent to an event held, but January fifteenth has evidence.\n\nPriya: The Mill Creek live dashboard froze for three minutes during the demonstration, starting at 15:19 UTC. I restarted the display client at 15:22.\nMira: Did the physical sensor stop producing readings, or did only the screen stop refreshing? That affects how we characterize the incident.\nPriya: The backend continued loggi",
+            "has_more_before": true,
+            "has_more_after": true
+          }
+        },
+        {
+          "call": {
+            "dispatch": 4,
+            "role": "investigator",
+            "tool": "agp_expand_passage",
+            "arguments": {
+              "passage_id": "e-GClklf9n3sVx6Vf.1"
+            }
+          },
+          "result": {
+            "passage_id": "e-GClklf9n3sVx6Vf.5",
+            "citation_handle": "e-GClklf9n3sVx6Vf.5",
+            "source": {
+              "type": "source",
+              "id": "harborpulse-full-original",
+              "revision": 1,
+              "start_utf16": 101873,
+              "end_utf16": 103993
+            },
+            "meeting_id": "harborpulse-full-original",
+            "recorded_at": "2026-11-02T09:00:00.000Z",
+            "start_utf16": 101873,
+            "end_utf16": 103993,
+            "text": "distributing login credentials, API tokens, or precise configuration files.\n\nOmar: The backup weather plan is January twenty-second, but that date is merely an internal fallback. The town has not authorized a second event automatically.\nLucas: I'll include weather uncertainty in the guest note without calling the twenty-second a confirmed reschedule. A cancellation would require a new municipal check.\nElena: Exactly. January fifteenth is the authorized date; January twenty-second is a proposal that would need its own approval if invoked.\nSarah: If someone asks later whether the backup event happened, the answer should depend on an actual record, not on its presence in the contingency plan.\n\nPriya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we removed an inaccurate East Pier installation photo.\nLucas: It now uses a labeled schematic and a photo from the actual Mill Creek installation, with no exclusive sponsor ownership claim.\nPriya: I checked that the diagram has fictional readings and no export of sensitive coordinates. The sponsor has not received raw telemetry.\nElena: The town approved placing brochures on a staffed table, not attaching the sponsor's logo to a public pole or railing.\n\nDaniel: Seabright still owes two replacement twelve-amp-hour modules for the cracked shipment received December tenth. The current estimate is January twentieth.\nOmar: I have the warranty reference and am tracking it. The two accepted modules are ",
+            "has_more_before": true,
+            "has_more_after": true
+          }
+        }
+      ],
+      "selections": [],
+      "provider_reply": false,
+      "timing": {
+        "dispatch": 5,
+        "role": "investigator",
+        "fence_us": 41279163,
+        "client_entered_us": 41285017,
+        "admission_flushed_us": 41292919,
+        "client_finished_us": 56303966,
+        "client_elapsed_us": 15018949,
+        "client_outcome": "exception"
+      }
+    }
+  ],
+  "discovery_leads": [],
+  "opened_originals": [
+    {
+      "start_utf16": 102573,
+      "end_utf16": 103293,
+      "text": "Priya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we r",
+      "citation_handle": "e-GClklf9n3sVx6Vf.1",
+      "passage_id": "e-GClklf9n3sVx6Vf.1",
+      "discovery": null
+    },
+    {
+      "start_utf16": 44280,
+      "end_utf16": 44981,
+      "text": " never be presented as a confirmed flood incident.\n\nLucas: Could the school club at least join a video demonstration on January fifteenth? They would be nowhere near the shoreline if it were remote.\nElena: That's a different proposal from physical attendance, but it still needs privacy review and explicit approval before the school receives an invitation.\nJohn: We are not approving either school option today. Lucas may prepare language, but he must not send or promise access.\nSarah: The education-only sponsor conversation does not change that. A potential grant cannot override the guest approval process.\n\nMeeting: harborpulse-connectivity-results-and-switch\nRecorded: 2026-11-24T16:00:00.000Z\n",
+      "citation_handle": "e-GClklf9n3sVx6Vf.2",
+      "passage_id": "e-GClklf9n3sVx6Vf.2",
+      "discovery": null
+    },
+    {
+      "start_utf16": 107121,
+      "end_utf16": 107841,
+      "text": "January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering compl",
+      "citation_handle": "e-GClklf9n3sVx6Vf.3",
+      "passage_id": "e-GClklf9n3sVx6Vf.3",
+      "discovery": "notebook_citation"
+    },
+    {
+      "start_utf16": 106421,
+      "end_utf16": 108541,
+      "text": "crossing the safety line. The maintenance escort will be present, but guests won't manipulate the sensor.\nLucas: I will explain those restrictions in the guest confirmation. No one should arrive expecting a hands-on installation workshop or a boat tour.\nSarah: Any refreshments will use the small approved event line, not the restricted education grant without an eligible expense receipt.\n\nJohn: I want every presenter to be able to answer what happened to East Pier. The town rejected our protected-rail clamp on December fourteenth, and we deferred the site on the fifteenth.\nMira: Yes. We have not obtained approval for independent footing or installed a unit there. A feasibility visit later in January is still only tentative.\nElena: The approved January fifteenth event route is Mill Creek alone. Nobody should label the city as having authorized all three planned sensor positions.\nLucas: I'll include that limitation as one sentence in the opening remarks so guests hear the scope clearly before seeing a live chart.\n\nMeeting: harborpulse-demo-and-next-steps\nRecorded: 2027-01-20T16:00:00.000Z\nSpeaker identity: unassigned\n\nLucas: The January fifteenth invite-only Mill Creek site walk took place from 15:00 to 15:42 UTC. Nine of ten invited guests attended; there were no walk-ins.\nElena: The municipal escort signed the attendance and route check. Guests stayed behind the marked line, and the gathering complied with the ten-guest limit.\nJohn: Good. We should describe it as a completed restricted demonstration, not a public launch. The earlier December eighteenth open-house target never happened.\nSarah: I'll retain the attendance sheet and town authorization alongside the event record. A tentative date is not equivalent to an event held, but January fifteenth has evidence.\n\nPriya: The Mill Creek live dashboard froze for three minutes during the demonstration, starting at 15:19 UTC. I restarted the display client at 15:22.\nMira: Did the physical sensor stop producing readings, or did only the screen stop refreshing? That affects how we characterize the incident.\nPriya: The backend continued loggi",
+      "citation_handle": "e-GClklf9n3sVx6Vf.4",
+      "passage_id": "e-GClklf9n3sVx6Vf.4",
+      "discovery": null
+    },
+    {
+      "start_utf16": 101873,
+      "end_utf16": 103993,
+      "text": "distributing login credentials, API tokens, or precise configuration files.\n\nOmar: The backup weather plan is January twenty-second, but that date is merely an internal fallback. The town has not authorized a second event automatically.\nLucas: I'll include weather uncertainty in the guest note without calling the twenty-second a confirmed reschedule. A cancellation would require a new municipal check.\nElena: Exactly. January fifteenth is the authorized date; January twenty-second is a proposal that would need its own approval if invoked.\nSarah: If someone asks later whether the backup event happened, the answer should depend on an actual record, not on its presence in the contingency plan.\n\nPriya: For the demo I will show live Mill Creek readings and a current-status card for North Gate. North Gate will not be described as the venue.\nMira: Include the timestamp and a clear distinction between recorded field data and the alert simulator. Any simulated crossing must be visibly marked.\nLucas: I'll say demonstration of monitoring capabilities, not demonstration of a city emergency warning service. I will not claim a public launch.\nElena: The municipality's emergency dispatch channel is separate, and its officers should never be shown as though they receive automatic HarborPulse notifications.\n\nSarah: The education brochure funded by Coastal Aid was approved for use yesterday, January sixth, after we removed an inaccurate East Pier installation photo.\nLucas: It now uses a labeled schematic and a photo from the actual Mill Creek installation, with no exclusive sponsor ownership claim.\nPriya: I checked that the diagram has fictional readings and no export of sensitive coordinates. The sponsor has not received raw telemetry.\nElena: The town approved placing brochures on a staffed table, not attaching the sponsor's logo to a public pole or railing.\n\nDaniel: Seabright still owes two replacement twelve-amp-hour modules for the cracked shipment received December tenth. The current estimate is January twentieth.\nOmar: I have the warranty reference and am tracking it. The two accepted modules are ",
+      "citation_handle": "e-GClklf9n3sVx6Vf.5",
+      "passage_id": "e-GClklf9n3sVx6Vf.5",
+      "discovery": null
+    }
+  ],
+  "writer_originals": [],
+  "last_writer_originals": [],
+  "writer_selected_statements": [],
+  "citations_reopened": [],
+  "partial_evidence_reopened": [],
+  "saved_chat_event_types": [
+    "conversationCreated",
+    "userSubmitted",
+    "runChanged",
+    "runChanged",
+    "userSubmitted",
+    "runChanged",
+    "runChanged"
+  ],
+  "frozen_coverage": {
+    "discovery_leads": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "opened_originals": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [
+          924,
+          925,
+          926,
+          927
+        ],
+        "complete_required_range": true
+      }
+    },
+    "writer_handoff": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "reopened_citations": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    },
+    "reopened_partial": {
+      "original_target": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "replacement": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "authorization": {
+        "complete_lines": [],
+        "complete_required_range": false
+      },
+      "occurrence": {
+        "complete_lines": [],
+        "complete_required_range": false
+      }
+    }
+  },
+  "semantic_grade": "ungraded_no_released_answer",
+  "unknown": [
+    "remote processing time",
+    "provider receipt and usage for any unmetered admission"
+  ]
+}
