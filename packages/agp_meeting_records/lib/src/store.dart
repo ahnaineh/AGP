@@ -69,6 +69,23 @@ final class MeetingRecords {
     ]);
   }
 
+  Set<String> recordingIds() => {
+    for (final row in _db.select('SELECT id FROM recordings'))
+      row['id'] as String,
+  };
+
+  /// Register a recording or extend its duration as more media is validated.
+  /// Keep prior bounds so saved intervals remain readable after media loss.
+  void extendRecording(String recordingId, {required int durationMs}) {
+    _checkId(recordingId);
+    if (durationMs <= 0) throw ArgumentError.value(durationMs, 'durationMs');
+    _db.execute(
+      'INSERT INTO recordings VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET '
+      'duration_ms = MAX(recordings.duration_ms, excluded.duration_ms)',
+      [recordingId, durationMs],
+    );
+  }
+
   RecordingMembership readMembership(String recordingId) {
     _duration(recordingId);
     return _membership(recordingId);

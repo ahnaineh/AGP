@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_meeting_records.dart';
 import 'package:agp/desktop_meeting_records_controller.dart';
 import 'package:agp_media/agp_media.dart';
@@ -8,6 +9,8 @@ import 'package:agp_meeting_records/agp_meeting_records.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import '../tool/fixtures/organizer_media.dart';
 
 void main() {
   late Directory workspace;
@@ -219,6 +222,128 @@ void main() {
     },
   );
 
+  test(
+    'groups persisted rollover by capture and reopens edits and gaps',
+    () async {
+      final rollingWorkspace = Directory(p.join(workspace.path, 'rolling'));
+      await seedOrganizerWorkspace(rollingWorkspace);
+      final host = await DesktopCaptureHost.open(rollingWorkspace);
+      addTearDown(host.close);
+      final rolling = DesktopMeetingRecordsController(
+        workspace: rollingWorkspace,
+        inspectMedia: host.inspectMedia,
+      );
+      final archive = await rolling.meeting('Archive review');
+
+      final recordings = await rolling.recordings();
+      expect(
+        recordings.where((item) => item.canChoose).map((item) => item.id),
+        [captureId, legacyId],
+      );
+      expect(
+        recordings.singleWhere((item) => item.id == oldChunkId).canChoose,
+        isFalse,
+      );
+      final capture = recordings.first;
+      expect(capture.durationMs, 60250);
+      final [micTrack, playbackTrack] = capture.tracks;
+      expect(micTrack.run.trackId, 'microphone');
+      expect(micTrack.ranges.map((range) => range.startFrame), [
+        0,
+        chunkFrames,
+        2 * chunkFrames,
+      ]);
+      expect(micTrack.endFrame, 2 * chunkFrames + 12000);
+      expect(micTrack.gap, isNull);
+      expect(playbackTrack.run.trackId, 'playbackStream');
+      expect(playbackTrack.endFrame, chunkFrames);
+      expect(playbackTrack.gap?.reason, 'captureUnclosed');
+      expect(playbackTrack.gap?.durationMicroseconds, isNull);
+
+      final interval = RecordingInterval(29000, 31000);
+      expect(
+        micTrack
+            .coverage(interval)
+            .map(
+              (range) =>
+                  (range.spec.segmentId, range.startFrame, range.endFrame),
+            ),
+        [('part-1', 1392000, 1440000), ('part-2', 1440000, 1488000)],
+      );
+      expect(
+        playbackTrack
+            .coverage(interval)
+            .map(
+              (range) =>
+                  (range.spec.segmentId, range.startFrame, range.endFrame),
+            ),
+        [('part-1', 1392000, 1440000)],
+      );
+      expect(playbackTrack.coverage(RecordingInterval(30000, 31000)), isEmpty);
+
+      await rolling.createMeeting('Rollover review');
+      await expectLater(
+        rolling.saveIntervals(
+          meetingId: 'Rollover review',
+          recording: capture,
+          expectedRevision: 0,
+          intervals: [RecordingInterval(60000, 61000)],
+        ),
+        throwsArgumentError,
+      );
+      await rolling.saveIntervals(
+        meetingId: 'Rollover review',
+        recording: capture,
+        expectedRevision: 0,
+        intervals: [interval],
+      );
+      await host.close();
+
+      final reopenedHost = await DesktopCaptureHost.open(rollingWorkspace);
+      addTearDown(reopenedHost.close);
+      final reopened = DesktopMeetingRecordsController(
+        workspace: rollingWorkspace,
+        inspectMedia: reopenedHost.inspectMedia,
+      );
+      final saved = await reopened.meeting('Rollover review');
+      expect(saved.recordings.single.recordingId, captureId);
+      expect(saved.recordings.single.interval, interval);
+      final restoredArchive = await reopened.meeting('Archive review');
+      expect(restoredArchive.recordings, archive.recordings);
+      expect(restoredArchive.segments, archive.segments);
+      expect(restoredArchive.segments.map((span) => span.track?.personId), [
+        'Alex',
+        'Alex',
+      ]);
+
+      // Remove a middle WAV and leave the later file intact. Its frames must
+      // never be pulled forward to fill the now-unknown part of the track.
+      final middle = File(
+        p.join(
+          reopenedHost.mediaRoot.path,
+          micTrack.ranges[1].spec.relativePath,
+        ),
+      );
+      final moved = await middle.rename('${middle.path}.offline');
+      final degraded = (await reopened.recordings()).first;
+      expect(degraded.id, captureId);
+      expect(degraded.durationMs, 30000);
+      final missing = degraded.tracks.first;
+      expect(missing.endFrame, chunkFrames);
+      expect(missing.gap?.reason, 'mediaUnavailable');
+      expect(missing.coverage(interval).map((range) => range.spec.segmentId), [
+        'part-1',
+      ]);
+      expect(
+        (await reopened.meeting('Rollover review')).recordings,
+        saved.recordings,
+      );
+      await moved.rename(middle.path);
+      expect((await reopened.recordings()).first.durationMs, 60250);
+      await reopenedHost.close();
+    },
+  );
+
   testWidgets(
     'groups finalized recordings and exposes distinct speaker actions',
     (tester) async {
@@ -374,10 +499,10 @@ Future<void> _write(MediaLibrary library, SegmentSpec spec, int frames) async {
   await writer.finalize();
 }
 
-Future<List<RecoveryEntry>> _inventory(Directory media) async {
+Future<MediaCatalog> _inventory(Directory media) async {
   final library = await MediaLibrary.open(libraryRoot: media);
   try {
-    return await library.reconcile();
+    return await library.reconcileCatalog();
   } finally {
     await library.close();
   }

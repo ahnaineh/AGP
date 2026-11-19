@@ -4,6 +4,7 @@ import 'package:agp_meeting_records/agp_meeting_records.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_meeting_records_controller.dart';
+import 'desktop_recording_media.dart';
 
 /// Opens the organizer using the host's reconciled media entries.
 final class DesktopMeetingRecordsButton extends StatelessWidget {
@@ -134,7 +135,7 @@ final class _DesktopMeetingRecordsPageState
   }
 
   Future<void> _chooseRecording(MeetingSnapshot meeting) async {
-    final recordings = _media.values.toList(growable: false);
+    final recordings = _media.values.where((item) => item.canChoose).toList();
     final chosen = await showDialog<FinalizedMeetingRecording>(
       context: context,
       builder: (context) => AlertDialog(
@@ -148,7 +149,12 @@ final class _DesktopMeetingRecordsPageState
               final recording = recordings[index];
               return ListTile(
                 title: Text(recording.name),
-                subtitle: Text('${_seconds(recording.durationMs)} s'),
+                subtitle: Text(
+                  recording.isCapture
+                      ? '${_seconds(recording.durationMs)} s of known audio · '
+                            '${recording.tracks.length} track timelines'
+                      : '${_seconds(recording.durationMs)} s',
+                ),
                 onTap: () => Navigator.pop(context, recording),
               );
             },
@@ -195,7 +201,7 @@ final class _DesktopMeetingRecordsPageState
     final confirmed = await _confirm(
       context,
       title: 'Remove recording from meeting?',
-      body: 'This removes its intervals from this meeting. The WAV, transcript, and other meetings are kept.',
+      body: 'This removes its intervals from this meeting. Audio, transcript, and other meetings are kept.',
       action: 'Remove from meeting',
     );
     if (!confirmed) return;
@@ -378,7 +384,7 @@ final class _DesktopMeetingRecordsPageState
     final spans = meeting.segments
         .where((span) => span.source.recordingId == recordingId)
         .toList(growable: false);
-    final rows = <Object>[];
+    final rows = <Object>[...?recording?.tracks];
     var spanIndex = 0;
     for (final slice in intervals) {
       final firstSpan = spanIndex;
@@ -390,6 +396,7 @@ final class _DesktopMeetingRecordsPageState
         ..add((slice: slice, hasSegments: firstSpan < spanIndex))
         ..addAll(spans.getRange(firstSpan, spanIndex));
     }
+    final hasChoices = _media.values.any((item) => item.canChoose);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -399,7 +406,7 @@ final class _DesktopMeetingRecordsPageState
           runSpacing: 8,
           children: [
             OutlinedButton.icon(
-              onPressed: _busy || _media.isEmpty
+              onPressed: _busy || !hasChoices
                   ? null
                   : () => _chooseRecording(meeting),
               icon: const Icon(Icons.add_link),
@@ -422,7 +429,7 @@ final class _DesktopMeetingRecordsPageState
           ],
         ),
         const SizedBox(height: 8),
-        if (!_mediaUnavailable && _media.isEmpty)
+        if (!_mediaUnavailable && !hasChoices)
           const Text('No finalized recordings are available.'),
         if (recordingId == null)
           const Text('This meeting has no recordings yet.')
@@ -435,7 +442,7 @@ final class _DesktopMeetingRecordsPageState
           ),
           if (recording == null && !_mediaUnavailable)
             const Text(
-              'This WAV is unavailable. Saved intervals and transcript are shown below.',
+              'Audio is unavailable. Saved intervals and transcript are shown below.',
             ),
           const SizedBox(height: 8),
           Expanded(
@@ -443,6 +450,7 @@ final class _DesktopMeetingRecordsPageState
               key: ValueKey((meeting.meetingId, recordingId)),
               itemCount: rows.length,
               itemBuilder: (context, index) => switch (rows[index]) {
+                final RecordingAudioTrack track => _audioTrackTile(track),
                 (
                   slice: final RecordingSlice slice,
                   hasSegments: final bool hasSegments,
@@ -453,11 +461,11 @@ final class _DesktopMeetingRecordsPageState
                       'Interval ${_range(slice.interval)}',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    subtitle: hasSegments
-                        ? null
-                        : const Text(
-                            'No transcript segments in this interval.',
-                          ),
+                    subtitle: _intervalDetails(
+                      recording,
+                      slice.interval,
+                      hasSegments: hasSegments,
+                    ),
                   ),
                 final MeetingSegment segment => _segmentTile(meeting, segment),
                 _ => throw StateError('Unexpected timeline row'),
@@ -467,6 +475,51 @@ final class _DesktopMeetingRecordsPageState
         ],
       ],
     );
+  }
+
+  Widget _audioTrackTile(RecordingAudioTrack track) {
+    final end = track.endFrame;
+    final gap = track.gap;
+    final coverage = end == 0
+        ? 'No known audio'
+        : '${_frameRange(0, end)} across ${_wavs(track.ranges.length)}';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(_audioTrackName(track)),
+      subtitle: Text(
+        [
+          coverage,
+          if (gap?.reason == 'epochUnmapped')
+            'This epoch has no position on the recording timeline.'
+          else if (gap != null)
+            gap.durationMicroseconds == null
+                ? 'Unknown-length gap from frame ${gap.beforeFrame}.'
+                : 'Gap from frame ${gap.beforeFrame} (${gap.durationMicroseconds} µs).',
+        ].join('\n'),
+      ),
+    );
+  }
+
+  Widget? _intervalDetails(
+    FinalizedMeetingRecording? recording,
+    RecordingInterval interval, {
+    required bool hasSegments,
+  }) {
+    final lines = <String>[
+      if (!hasSegments) 'No transcript segments in this interval.',
+      if (recording != null && interval.endMs > recording.durationMs)
+        'This saved interval extends beyond currently known audio.',
+    ];
+    for (final track in recording?.tracks ?? const <RecordingAudioTrack>[]) {
+      final ranges = track.coverage(interval).toList();
+      if (ranges.isEmpty) continue;
+      lines.add(
+        '${_audioTrackName(track)} · '
+        '${_frameRange(ranges.first.startFrame, ranges.last.endFrame)} '
+        'across ${_wavs(ranges.length)}',
+      );
+    }
+    return lines.isEmpty ? null : Text(lines.join('\n'));
   }
 
   Widget _segmentTile(MeetingSnapshot meeting, MeetingSegment segment) {
@@ -528,6 +581,20 @@ final class _DesktopMeetingRecordsPageState
     );
   }
 }
+
+String _audioTrackName(RecordingAudioTrack track) {
+  final name = switch (track.run.trackId) {
+    'microphone' => 'Microphone',
+    'playbackStream' => 'App playback',
+    final id => id,
+  };
+  return track.run.epochId == 'initial' ? name : '$name (${track.run.epochId})';
+}
+
+String _frameRange(int start, int end) =>
+    end == start + 1 ? 'frame $start' : 'frames $start–${end - 1}';
+
+String _wavs(int count) => count == 1 ? '1 WAV' : '$count WAVs';
 
 enum _SpeakerAction { span, confirm, clear }
 
@@ -598,7 +665,12 @@ final class _IntervalsDialogState extends State<_IntervalsDialog> {
             overflow: TextOverflow.ellipsis,
           ),
           Text(
-            'Times start at 0 s for this WAV. Duration ${_seconds(widget.recording.durationMs)} s. Use up to three decimal places.',
+            widget.recording.isCapture
+                ? 'Use up to three decimal places, through '
+                      '${_seconds(widget.recording.durationMs)} s of known audio. '
+                      'Tracks start at their own frame 0 and may end at different times.'
+                : 'Times start at 0 s for this WAV. Duration '
+                      '${_seconds(widget.recording.durationMs)} s. Use up to three decimal places.',
           ),
           const SizedBox(height: 12),
           Flexible(

@@ -6,35 +6,9 @@ import 'package:agp_meeting_records/agp_meeting_records.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
-typedef InspectMeetingMedia = Future<List<RecoveryEntry>> Function();
+import 'desktop_recording_media.dart';
 
-/// One finalized WAV, with an independent timeline starting at its first frame.
-final class FinalizedMeetingRecording {
-  const FinalizedMeetingRecording._(this.spec, this.durationMs);
-
-  final SegmentSpec spec;
-  final int durationMs;
-
-  String get id => spec.identity;
-  String get name => spec.relativePath;
-
-  static FinalizedMeetingRecording? fromEntry(RecoveryEntry entry) {
-    final frames = entry.frames;
-    if ((entry.state != RecoveryState.ready &&
-            entry.state != RecoveryState.recovered) ||
-        frames == null ||
-        frames <= 0) {
-      return null;
-    }
-
-    // Round up to keep the final fractional millisecond in the usable range.
-    final rate = entry.spec.format.sampleRate;
-    return FinalizedMeetingRecording._(
-      entry.spec,
-      (frames * 1000 + rate - 1) ~/ rate,
-    );
-  }
-}
+typedef InspectMeetingMedia = Future<MediaCatalog?> Function();
 
 /// Adapts the capture host's reconciled inventory to the versioned store.
 /// Media remains owned by the capture host. Each store operation owns its
@@ -48,11 +22,15 @@ final class DesktopMeetingRecordsController {
   final String databasePath;
   final InspectMeetingMedia inspectMedia;
 
-  Future<List<FinalizedMeetingRecording>> recordings() async =>
-      (await inspectMedia())
-          .map(FinalizedMeetingRecording.fromEntry)
-          .nonNulls
-          .toList(growable: false);
+  Future<List<FinalizedMeetingRecording>> recordings() async {
+    final catalog = await inspectMedia();
+    if (catalog == null) return const [];
+    final registered = await _withStore(
+      databasePath,
+      (store) => store.recordingIds(),
+    );
+    return FinalizedMeetingRecording.fromCatalog(catalog, registered);
+  }
 
   Future<List<String>> meetingIds() => _withStore(
     databasePath,
@@ -195,6 +173,10 @@ void _registerRecording(
   MeetingRecords store,
   FinalizedMeetingRecording recording,
 ) {
+  if (recording.isCapture) {
+    store.extendRecording(recording.id, durationMs: recording.durationMs);
+    return;
+  }
   if (_registeredMembership(store, recording.id) != null) return;
   try {
     store.createRecording(recording.id, durationMs: recording.durationMs);

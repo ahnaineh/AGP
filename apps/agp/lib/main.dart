@@ -153,8 +153,7 @@ class _DesktopShellState extends State<DesktopShell>
           if (widget.capture case final capture?)
             DesktopMeetingRecordsButton(
               workspace: c.directory,
-              inspectMedia: () async =>
-                  (await capture.inspectMedia())?.segments ?? [],
+              inspectMedia: capture.inspectMedia,
             ),
           IconButton(
             onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
