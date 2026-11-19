@@ -17,6 +17,8 @@ dependencies:
     path: ../../packages/agp_memory_embeddings
   agp_capture_linux:
     path: ../../packages/agp_capture_linux
+  agp_meeting_records:
+    path: ../../packages/agp_meeting_records
   agp_media:
     path: ../../packages/agp_media
   agp_chat:

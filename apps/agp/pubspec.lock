@@ -36,6 +36,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  agp_meeting_records:
+    dependency: "direct main"
+    description:
+      path: "../../packages/agp_meeting_records"
+      relative: true
+    source: path
+    version: "0.1.0"
   agp_memory:
     dependency: "direct main"
     description:

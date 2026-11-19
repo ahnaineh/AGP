@@ -15,6 +15,7 @@ import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
 import 'desktop_evidence.dart';
+import 'desktop_meeting_records.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -149,6 +150,12 @@ class _DesktopShellState extends State<DesktopShell>
       appBar: AppBar(
         title: const Text('AGP / Meeting notebook'),
         actions: [
+          if (widget.capture case final capture?)
+            DesktopMeetingRecordsButton(
+              workspace: c.directory,
+              inspectMedia: () async =>
+                  (await capture.inspectMedia())?.segments ?? [],
+            ),
           IconButton(
             onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
             tooltip: 'Local embeddings',
