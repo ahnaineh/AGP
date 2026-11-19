@@ -457,6 +457,7 @@ class MemoryAgent<C> {
     }
 
     final citationLeads = <String, SourceRef>{};
+    final openedCitationLeads = <String, String>{};
 
     Object? exposeNotebookPage(PageSnapshot? snapshot, String? blockId) {
       if (snapshot == null) return null;
@@ -551,7 +552,7 @@ class MemoryAgent<C> {
 
     List<SourcePassage> observedPassages(Object? item) {
       if (item is String) {
-        final passage = deliveredPassages[item];
+        final passage = deliveredPassages[openedCitationLeads[item] ?? item];
         return passage != null && run.hasPassageEvidence(_passageRef(passage))
             ? [passage]
             : [];
@@ -993,9 +994,14 @@ class MemoryAgent<C> {
             case 'agp_expand_passage':
               if (citationLeads[input['passage_id']] case final citation?) {
                 final passage = await run.openCitedPassage(citation);
-                result = passage == null
-                    ? {'status': 'citation_unavailable'}
-                    : acceptPassage(passage);
+                if (passage == null) {
+                  result = {'status': 'citation_unavailable'};
+                } else {
+                  final opened = acceptPassage(passage);
+                  openedCitationLeads[input['passage_id'] as String] =
+                      opened['passage_id'] as String;
+                  result = opened;
+                }
                 break;
               }
               final lead = leads[input['passage_id']];

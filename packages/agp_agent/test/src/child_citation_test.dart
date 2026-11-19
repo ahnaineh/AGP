@@ -781,6 +781,24 @@ void main() {
     );
   });
 
+  test('a notebook lead can cite the exact original it opened', () async {
+    final handoffs = <_Json>[];
+    late _Json opened;
+    final result = await run((task, outputs) {
+      final lead = notebookLead(task);
+      if (outputs.isEmpty) {
+        return _call('agp_expand_passage', {'passage_id': lead});
+      }
+      opened = outputs.single;
+      expect(opened['passage_id'], isNot(lead));
+      return _cite([lead]);
+    }, handoffs: handoffs);
+    expect(result.failure, isNull);
+    final excerpt = (handoffs.single['excerpts'] as List).single as _Json;
+    expect(excerpt['source'], opened['source']);
+    expect(excerpt['text'], opened['text']);
+  });
+
   for (final expandedOnly in [false, true]) {
     test(
       'canonical handoff: ${expandedOnly ? 'expansion only' : 'search and expansion'}',
