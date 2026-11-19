@@ -15,6 +15,10 @@ dependencies:
     path: ../../packages/agp_local_embeddings
   agp_memory_embeddings:
     path: ../../packages/agp_memory_embeddings
+  agp_capture_linux:
+    path: ../../packages/agp_capture_linux
+  agp_media:
+    path: ../../packages/agp_media
   agp_chat:
     path: ../../packages/agp_chat
   genkit: 1.0.1

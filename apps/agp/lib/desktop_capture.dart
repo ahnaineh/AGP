@@ -18,6 +18,12 @@ final class DesktopMeetingOffer {
   final bool verifiedJoined;
 }
 
+final class DesktopCaptureFailure implements Exception {
+  const DesktopCaptureFailure(this.message);
+
+  final String message;
+}
+
 enum DesktopCaptureState { idle, starting, recording, stopping }
 
 /// A null offer means an explicit manual start outside the detector flow.
@@ -33,6 +39,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     required this._stop,
     required this._autoStart,
     required this._preferenceError,
+    required this._routesReady,
   });
 
   static const _linuxChannel = MethodChannel(
@@ -45,6 +52,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     required File preferences,
     required StartDesktopCapture start,
     required StopDesktopCapture stop,
+    bool routesReady = true,
   }) async {
     var autoStart = false;
     String? preferenceError;
@@ -65,6 +73,7 @@ final class DesktopCaptureController extends ChangeNotifier {
       stop: stop,
       autoStart: autoStart,
       preferenceError: preferenceError,
+      routesReady: routesReady,
     );
   }
 
@@ -83,6 +92,7 @@ final class DesktopCaptureController extends ChangeNotifier {
   bool _endedDuringStart = false;
   bool _linuxConnected = false;
   bool _autoStart;
+  bool _routesReady;
   bool _savingPreference = false;
   String? _preferenceError;
   String? _captureError;
@@ -95,9 +105,18 @@ final class DesktopCaptureController extends ChangeNotifier {
   bool get autoStart => _autoStart;
   bool get savingPreference => _savingPreference;
   bool get canStart =>
-      !_disposed && !_exiting && state == DesktopCaptureState.idle;
+      !_disposed &&
+      !_exiting &&
+      _routesReady &&
+      state == DesktopCaptureState.idle;
   bool get canStop =>
       !_disposed && !_exiting && state == DesktopCaptureState.recording;
+
+  void setRoutesReady(bool ready) {
+    if (_disposed || _routesReady == ready) return;
+    _routesReady = ready;
+    notifyListeners();
+  }
 
   Future<void> connectLinux() async {
     if (!Platform.isLinux || _linuxConnected || _disposed) return;
@@ -151,7 +170,7 @@ final class DesktopCaptureController extends ChangeNotifier {
       _joinedSeen = false;
     }
     if (_consumed) return;
-    if (!canStart) {
+    if (_exiting || state != DesktopCaptureState.idle) {
       _consumed = true;
       return;
     }
@@ -166,8 +185,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     final joinedNow = detected.verifiedJoined && !_joinedSeen;
     _joinedSeen |= detected.verifiedJoined;
     _offer = detected;
-    _captureError = null;
-    if (_autoStart && !_savingPreference && joinedNow) {
+    if (_autoStart && !_savingPreference && joinedNow && canStart) {
       unawaited(acceptOffer(detected.occurrenceId));
       return;
     }
@@ -221,6 +239,8 @@ final class DesktopCaptureController extends ChangeNotifier {
       _state = DesktopCaptureState.idle;
       _captureError = message;
       notifyListeners();
+    } else if (state == DesktopCaptureState.stopping) {
+      _captureError = message;
     }
   }
 
@@ -254,9 +274,11 @@ final class DesktopCaptureController extends ChangeNotifier {
       _state = pending == DesktopCaptureState.starting && _endedDuringStart
           ? DesktopCaptureState.idle
           : success;
-    } catch (_) {
+    } catch (error) {
       _state = failure;
-      _captureError = failureMessage;
+      _captureError = error is DesktopCaptureFailure
+          ? error.message
+          : failureMessage;
     } finally {
       _operation = null;
       done.complete();
@@ -320,6 +342,8 @@ final class DesktopCaptureController extends ChangeNotifier {
         'canStart': canStart,
         'canStop': canStop,
       });
+    } on PlatformException {
+      // In-app actions remain usable if the native bridge fails.
     } on MissingPluginException {
       // Flutter tests and non-runner hosts still have the in-app controls.
     }

@@ -125,6 +125,25 @@ void main() {
     expect(starts, [_joined]);
   });
 
+  test(
+    'route readiness gates manual and offered capture without replaying a join',
+    () async {
+      await capture.setAutoStart(true);
+      capture.setRoutesReady(false);
+      capture.observe(_joined);
+      await capture.startManual();
+      await capture.acceptOffer('first');
+      expect(capture.offer, _joined);
+      expect(starts, isEmpty);
+
+      capture.setRoutesReady(true);
+      capture.observe(_joined);
+      expect(starts, isEmpty);
+      await capture.acceptOffer('first');
+      expect(starts, [_joined]);
+    },
+  );
+
   test('withdrawal and replacement invalidate earlier offer actions', () async {
     capture.observe(_joined);
     capture.withdrawOffer('first');

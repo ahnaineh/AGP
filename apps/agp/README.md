@@ -30,6 +30,11 @@ Keep the entire `bundle` directory together, including `data` and `lib`. The exe
 4. Ask a specific question or follow up on an earlier turn. Send permits remote processing of recent conversation context and relevant transcript evidence. The assistant can delegate to the existing read-only MemoryAgent. Requests use the selected adapter only, with no retry/fallback. Open citation chips to inspect the exact original revision.
 5. A correction reuses the meeting/source identities, increments the source revision by one and requires a reason. Existing meeting metadata is immutable. Previous source revisions and saved answers remain inspectable. Opening an old citation warns if a newer head exists; unavailable sources cannot be opened as valid citations.
 
+For audio recording, use **Audio routes** in **Meetings & evidence** and save
+a microphone, an app playback stream, or both. After stopping, open **Saved
+media** to inspect the local tracks. See [Linux capture and tray controls](../../docs/subsystems/capture/desktop-tray.md)
+for requirements and a private-graph verification run.
+
 ## Contracts and intermediate boundaries
 
 - Platform `getApplicationSupportDirectory()/workspace-v1` owns separate `memory.sqlite`, `chat.sqlite`, an OS writer lock and per-investigation metadata journals. Linux workspace permissions are restricted to the owner. The desktop checks the schema of an existing memory database in read-only mode before opening it for migrations. The selected text file is only read; canonical imported text lives in SQLite. No repository-relative runtime data or source manifest is created. There is no at-rest encryption/backup/deletion UI yet.
@@ -40,7 +45,7 @@ Keep the entire `bundle` directory together, including `data` and `lib`. The exe
 - Every question shares at most 8 model calls and 100 operations across parent and children. Saved answers show the model tool calls and internal operations charged to that combined limit. Investigations have a 90-second deadline and a 32,000-character context bound. The adapter caps each HTTP request at a 60,000-byte body and 2,048 output tokens. Cancellation aborts the owned HTTP client and can stop answer publication up to the SQLite commit. Provider-side completion and charges may still occur. Journals contain metadata only. Dollar estimates in the journal are unverified bookkeeping. The enforced limits are based on requests and tokens.
 - The transport checks chat and archive freshness before each provider request. Publication holds the archive sequence/policy fence while the chat transaction checks the current run and journal head. Saved answers are explicitly historical outputs. Empty-citation conversational replies are marked as unverified meeting evidence. Valid citation provenance does not establish that every model claim is true.
 - OpenAI Responses and Gemini GenerateContent remain narrow adapters. Explicit model IDs do not guarantee model access or compatibility. OpenAI aliases may resolve to their dated snapshot; foreign model identities fail closed. Unsupported output/protocols surface as clear failures, not invented answers. No model-quality claim or live-provider validation was made during this implementation.
-- PR9 media storage is present on the base, but recording/capture/transcription are not connected. No microphone is opened. Local inference, continuous synthesis, insights/actions, full context management and the rest of the roadmap remain separate unfinished milestones.
+- Linux capture uses explicitly saved PipeWire routes and writes independent WAV tracks to the workspace media catalog. Native playback presence can offer capture. Transcription remains separate from desktop recording.
 
 ## Offline validation
 

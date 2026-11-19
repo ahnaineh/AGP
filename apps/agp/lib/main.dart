@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -9,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_capture_host.dart';
+import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
 import 'desktop_evidence.dart';
@@ -22,7 +25,16 @@ Future<void> main() async {
     final controller = await DesktopController.open(
       Directory(p.join(support.path, 'workspace-v1')),
     );
-    runApp(AgpApp(controller: controller));
+    final DesktopCaptureHost? capture;
+    try {
+      capture = Platform.isLinux
+          ? await DesktopCaptureHost.open(controller.directory)
+          : null;
+    } catch (_) {
+      await controller.close();
+      rethrow;
+    }
+    runApp(AgpApp(controller: controller, capture: capture));
   } catch (_) {
     runApp(
       const MaterialApp(
@@ -39,8 +51,9 @@ Future<void> main() async {
 }
 
 class AgpApp extends StatelessWidget {
-  const AgpApp({super.key, required this.controller});
+  const AgpApp({super.key, required this.controller, this.capture});
   final DesktopController controller;
+  final DesktopCaptureHost? capture;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'AGP • Meeting notebook',
@@ -56,13 +69,14 @@ class AgpApp extends StatelessWidget {
         border: OutlineInputBorder(),
       ),
     ),
-    home: DesktopShell(controller: controller),
+    home: DesktopShell(controller: controller, capture: capture),
   );
 }
 
 class DesktopShell extends StatefulWidget {
-  const DesktopShell({super.key, required this.controller});
+  const DesktopShell({super.key, required this.controller, this.capture});
   final DesktopController controller;
+  final DesktopCaptureHost? capture;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -72,15 +86,35 @@ class _DesktopShellState extends State<DesktopShell>
   final question = TextEditingController();
   final search = TextEditingController();
   List<SourceSnapshot>? hits;
+  Future<AppExitResponse>? _exitAttempt;
   DesktopController get c => widget.controller;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.capture case final capture?) unawaited(capture.connect());
   }
 
   @override
-  Future<AppExitResponse> didRequestAppExit() async {
+  Future<AppExitResponse> didRequestAppExit() =>
+      _exitAttempt ??= _prepareExit();
+
+  Future<AppExitResponse> _prepareExit() async {
+    if (widget.capture case final capture?) {
+      final binding = WidgetsBinding.instance;
+      final previous = binding.lifecycleState;
+      // Suppress new Flutter frames while GTK is preparing to tear down the
+      // renderer. Native capture updates and finalization can still finish.
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      if (!await capture.controls.prepareToExit()) {
+        binding.handleAppLifecycleStateChanged(
+          previous ?? AppLifecycleState.resumed,
+        );
+        _exitAttempt = null;
+        return AppExitResponse.cancel;
+      }
+      await capture.close();
+    }
     await c.close();
     return AppExitResponse.exit;
   }
@@ -135,7 +169,7 @@ class _DesktopShellState extends State<DesktopShell>
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: SelectableText(
-          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status} • Capture not connected',
+          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status}',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ),
@@ -192,6 +226,8 @@ class _DesktopShellState extends State<DesktopShell>
             ),
           ],
         ),
+        if (widget.capture case final capture?)
+          DesktopCapturePanel(controller: capture.controls, host: capture),
         const SizedBox(height: 12),
         TextField(
           controller: search,

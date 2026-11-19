@@ -33,6 +33,7 @@ struct CaptureTray {
   GDBusProxy* watcher = nullptr;
   bool indicator_connected = false;
   bool ready = false;
+  bool can_start = false;
   bool hidden_to_tray = false;
   bool quitting_from_tray = false;
   std::string state = "idle";
@@ -172,7 +173,7 @@ void MakeOverlay(CaptureTray* tray) {
                            }), tray);
   g_signal_connect_swapped(tray->primary, "clicked",
                            G_CALLBACK(+[](CaptureTray* self) {
-                             if (!self->offer_id.empty()) {
+                             if (!self->offer_id.empty() && self->can_start) {
                                self->SendOfferAction("acceptOffer");
                              } else if (self->state == "recording") {
                                self->Send("stop");
@@ -277,6 +278,7 @@ void Update(CaptureTray* tray, FlValue* args) {
   }
   tray->state = ReadString(args, "state");
   tray->offer_id = ReadString(args, "offerId");
+  tray->can_start = ReadBool(args, "canStart");
   const bool has_offer = !tray->offer_id.empty();
   const bool recording = tray->state == "recording";
   const bool starting = tray->state == "starting";
@@ -308,6 +310,7 @@ void Update(CaptureTray* tray, FlValue* args) {
                    ? std::string("Meeting joined in ") + application + "."
                    : std::string(application) + " may be in a meeting.";
     }
+    if (!tray->can_start) detail += " Choose audio routes in the notebook.";
   }
   g_autofree char* heading = g_markup_printf_escaped("<b>%s</b>", status);
   gtk_label_set_markup(GTK_LABEL(tray->heading), heading);
@@ -315,16 +318,18 @@ void Update(CaptureTray* tray, FlValue* args) {
   gtk_widget_set_visible(tray->detail, !detail.empty());
   gtk_widget_set_visible(tray->dismiss, has_offer);
   gtk_button_set_label(GTK_BUTTON(tray->primary),
-                       has_offer ? "Start capture" : recording ? "Stop capture" : "Open notebook");
+                       has_offer && tray->can_start ? "Start capture"
+                       : recording ? "Stop capture" : "Open notebook");
   auto* style = gtk_widget_get_style_context(tray->primary);
   gtk_style_context_remove_class(style, GTK_STYLE_CLASS_SUGGESTED_ACTION);
   gtk_style_context_remove_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
-  if (has_offer) gtk_style_context_add_class(style, GTK_STYLE_CLASS_SUGGESTED_ACTION);
+  if (has_offer && tray->can_start) {
+    gtk_style_context_add_class(style, GTK_STYLE_CLASS_SUGGESTED_ACTION);
+  }
   if (recording) gtk_style_context_add_class(style, GTK_STYLE_CLASS_DESTRUCTIVE_ACTION);
   gtk_widget_set_visible(tray->primary, !starting && !stopping);
   gtk_widget_set_sensitive(tray->primary,
-                           has_offer ? ReadBool(args, "canStart")
-                                     : !recording || ReadBool(args, "canStop"));
+                           !recording || ReadBool(args, "canStop"));
   ShowOverlay(tray->overlay);
 }
 
