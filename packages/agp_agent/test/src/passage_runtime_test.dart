@@ -466,29 +466,58 @@ void main() {
     );
   });
 
-  test(
-    'a discovered source handle opens bounded evidence without repeating a keyword',
-    () async {
-      final result = await search((request) {
-        final turns = request.messages
-            .where((m) => m.role == Role.tool)
-            .toList();
-        if (turns.isEmpty) {
-          return fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0);
+  for (final open in [false, true]) {
+    test(
+      'a ranked source handle requires opening the original before citing (open: $open)',
+      () async {
+        final result = await search((request) {
+          final turns = request.messages
+              .where((m) => m.role == Role.tool)
+              .toList();
+          if (turns.isEmpty) {
+            return fixture.toolCall('agp_find_sources', {'query': 'HP-412'}, 0);
+          }
+          final last = turns.last.content.single.toolResponse!.output;
+          final delivery =
+              (turns.length == 1 ? (last as List).single : last)
+                  as Map<String, dynamic>;
+          if (turns.length == 1) {
+            expect(delivery, isNot(contains('text')));
+            if (open) {
+              return fixture.toolCall('agp_expand_passage', {
+                'passage_id': delivery['passage_id'],
+              }, 1);
+            }
+          } else {
+            expect((delivery['text'] as String).length, lessThanOrEqualTo(720));
+          }
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                TextPart(
+                  text: jsonEncode({
+                    'text': 'Original evidence.',
+                    'evidence': [delivery['passage_id']],
+                  }),
+                ),
+              ],
+            ),
+          );
+        });
+        expect(result.failure, open ? isNull : 'unread_evidence');
+        if (open) {
+          expect(
+            result.answer!.excerpts.single.text,
+            startsWith('Undispatched beginning.'),
+          );
+        } else {
+          expect(result.answer, isNull);
         }
-        final last = turns.last.content.single.toolResponse!.output;
-        if (turns.length == 1) {
-          return fixture.toolCall('agp_expand_passage', {
-            'passage_id': ((last as List).single as Map)['passage_id'],
-          }, 1);
-        }
-        expect((last as Map)['text'], startsWith('Undispatched beginning.'));
-        expect((last['text'] as String).length, lessThanOrEqualTo(720));
-        return fixture.answer();
-      });
-      expect(result.failure, isNull);
-    },
-  );
+      },
+    );
+  }
 
   test('a whole-original read is rejected before sibling dispatch', () async {
     final result = await search(

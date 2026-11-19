@@ -119,7 +119,7 @@ Set<_OpenQuestion> _openQuestions(Object? value) {
 Map<String, Object?> _startupNotebook(
   NotebookStartup startup, {
   required bool orientation,
-  Map<String, SourceRef>? citationLeads,
+  ({String scope, Map<String, SourceRef> leads})? citations,
 }) {
   final entries = <Map<String, Object?>>[];
   final cap = orientation ? 1400 : 5000;
@@ -148,13 +148,18 @@ Map<String, Object?> _startupNotebook(
         'block_id': id,
         'heading': block.heading,
         'body': block.body,
-        if (citationLeads != null)
+        if (citations != null)
           'original_leads': [
             for (final ref in block.evidence.take(4))
               {
                 'source': ref.toJson(),
                 if (ref.startUtf16 != null)
-                  'passage_id': _registerCitation(citationLeads, pending, ref),
+                  'passage_id': _registerCitation(
+                    citations.scope,
+                    citations.leads,
+                    pending,
+                    ref,
+                  ),
               },
           ],
         if (!orientation)
@@ -174,7 +179,7 @@ Map<String, Object?> _startupNotebook(
         output['limited'] = true;
         continue;
       }
-      citationLeads?.addAll(pending);
+      citations?.leads.addAll(pending);
       if (block.evidence.length > 4) output['limited'] = true;
     }
     if (selection.blockIds.length > (orientation ? 1 : 3)) {
@@ -185,11 +190,12 @@ Map<String, Object?> _startupNotebook(
 }
 
 String _registerCitation(
+  String scope,
   Map<String, SourceRef> existing,
   Map<String, SourceRef> pending,
   SourceRef ref,
 ) {
-  final id = 'c${existing.length + pending.length + 1}';
+  final id = 'c$scope.${existing.length + pending.length + 1}';
   pending[id] = ref;
   return id;
 }

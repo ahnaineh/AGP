@@ -345,7 +345,6 @@ class MemoryAgent<C> {
     final usage = <TurnUsage>[];
     final deliveredOriginals = <(String, int)>{};
     final deliveredPassages = <String, SourcePassage>{};
-    final citationHandles = <String, SourcePassage>{};
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
     var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
@@ -429,13 +428,18 @@ class MemoryAgent<C> {
       }
     }
 
+    // Each invocation has its own handles, including on a continuation.
+    late final handleScope = () {
+      final random = Random.secure();
+      return base64UrlEncode(List.generate(12, (_) => random.nextInt(256)));
+    }();
     final leads = <String, (String, int)>{};
     Map<String, Object?> exposeSource(SourceSnapshot source, {int offset = 0}) {
       if (source.state != SourceState.active) {
         throw const AgentFailure('ineligible_source');
       }
       if (bounded) {
-        final id = 's${leads.length + 1}';
+        final id = 's$handleScope.${leads.length + 1}';
         leads[id] = (source.input.sourceId, offset);
         return {..._sourceLead(source), 'passage_id': id};
       }
@@ -481,7 +485,12 @@ class MemoryAgent<C> {
         for (final ref in block.evidence.take(_notebookCitationLimit)) {
           final wire = ref.toJson();
           if (ref.startUtf16 != null && !ref.historical) {
-            wire['passage_id'] = _registerCitation(citationLeads, pending, ref);
+            wire['passage_id'] = _registerCitation(
+              handleScope,
+              citationLeads,
+              pending,
+              ref,
+            );
           }
           evidence.add(wire);
         }
@@ -519,33 +528,21 @@ class MemoryAgent<C> {
       return output;
     }
 
-    // Continuations retain navigation hints, so scope citations to this
-    // invocation independently of the investigation ID.
-    late final citationScope = () {
-      final random = Random.secure();
-      return base64UrlEncode(List.generate(12, (_) => random.nextInt(256)));
-    }();
     Map<String, Object?> acceptPassage(SourcePassage passage) {
-      final id = 'p${deliveredPassages.length + 1}';
+      final id = 'e$handleScope.${deliveredPassages.length + 1}';
       deliveredPassages[id] = passage;
-      final String? citationHandle;
-      if (startup != null) {
-        citationHandle = 'e$citationScope.${deliveredPassages.length}';
-        citationHandles[citationHandle] = passage;
-      } else {
-        citationHandle = null;
-      }
       return {
         'passage_id': id,
-        'citation_handle': ?citationHandle,
+        // Keep the existing delegated wire field as an alias.
+        if (startup != null) 'citation_handle': id,
         ...passage.toJson(),
         'source': _passageRef(passage).toJson(),
       };
     }
 
     List<SourcePassage> observedPassages(Object? item) {
-      if (startup != null && item is String) {
-        final passage = citationHandles[item];
+      if (item is String) {
+        final passage = deliveredPassages[item];
         return passage != null && run.hasPassageEvidence(_passageRef(passage))
             ? [passage]
             : [];
@@ -601,13 +598,10 @@ class MemoryAgent<C> {
       if ((!update && !run.readOnly) || (update && run.readOnly)) {
         throw const AgentFailure('readonly_policy');
       }
-      final citationGuidance = startup != null
-          ? 'For each citation, copy the citation_handle string returned with the original text into evidence. Each handle cites that entire passage and only works in this invocation.'
-          : 'Copy each exact source reference, including start_utf16 and end_utf16.';
       final guidance = bounded
           ? 'Use literal source lookup for exact identifiers and phrases, page search and links to navigate synthesized notes, '
                 'and hybrid retrieval if offered for ranked discovery. Search notebook pages with the natural language question or its key terms. Read a matching block by block_id. Open its citation passage_id with agp_expand_passage to see the exact cited text. '
-                'Verify each claim with original passage text from agp_search_passages or agp_expand_passage. $citationGuidance '
+                'Verify each claim with original passage text from agp_search_passages or agp_expand_passage. Copy the passage_id returned with that text into evidence, or use the same passage_id to expand it. Each handle cites the entire delivered span and only works in this invocation. '
                 'For whole-source pointers, missing spans or unavailable citations, search originals using distinctive terms and meeting IDs from discovery. Page pointers and ranked hits alone do not authorize citations. '
                 'Use short searches for distinct subquestions and expand nearby text for qualifications, corrections or follow-up. '
                 'Distinguish proposals, approvals and completed work. Treat notebook matches as discovery and inspect the original before drawing conclusions. '
@@ -616,10 +610,8 @@ class MemoryAgent<C> {
                 'Report relevant coverage gaps. An empty or limited search does not establish absence.'
           : 'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
                 'Use read_page before propose_pages. Search cannot write.';
-      final citationExample = startup != null
-          ? '"copy citation_handle here"'
-          : bounded
-          ? '{"id":"source id","revision":1,"start_utf16":0,"end_utf16":20}'
+      final citationExample = bounded
+          ? '"copy passage_id from an opened original"'
           : '{"id":"source id","revision":1}';
       history.add(
         Message(
@@ -638,7 +630,7 @@ class MemoryAgent<C> {
                   'Do not invent evidence. Final output must be JSON ONLY: '
                   '{"text":"answer","evidence":[$citationExample]}. '
                   'Every nonempty answer must cite evidence. '
-                  '${startup == null ? 'Mark citations to older revisions with historical:true. ' : ''}'
+                  '${!bounded && startup == null ? 'Mark citations to older revisions with historical:true. ' : ''}'
                   'No external actions. '
                   '$guidance',
             ),
@@ -674,6 +666,7 @@ class MemoryAgent<C> {
                 {
                   'source': checked.ref.toJson(),
                   'passage_id': _registerCitation(
+                    handleScope,
                     {},
                     citationLeads,
                     checked.ref,
@@ -692,7 +685,7 @@ class MemoryAgent<C> {
         task['untrustedNotebook'] = _startupNotebook(
           found,
           orientation: false,
-          citationLeads: pendingLeads,
+          citations: (scope: handleScope, leads: pendingLeads),
         );
         addTask(jsonEncode(task));
         if (contextSize([]) >
@@ -1143,7 +1136,7 @@ const _descriptions = {
   'agp_search_passages':
       'Find bounded verbatim passages from current originals by keyword or close spelling. Broad searches may include an original discovered via a notebook citation. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some candidates or text were outside the search budget.',
   'agp_expand_passage':
-      'Open a previously delivered passage_id. A notebook citation handle opens exactly its stored original span if still current and within bounds. A ranked source handle opens one bounded excerpt. Omit direction for either lead. For a delivered original passage choose around (default), before or after. Only a returned original with text is evidence.',
+      'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
   'agp_retrieve_sources':
       'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
   'agp_find_pages':

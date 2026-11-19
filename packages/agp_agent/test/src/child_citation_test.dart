@@ -60,6 +60,8 @@ void main() {
     FutureOr<_Json> Function(_Json task, List<_Json> results) child, {
     int searches = 1,
     bool continueInvestigation = false,
+    String question = 'Summarize the launch notes.',
+    String investigationQuery = 'launch',
     required List<_Json> handoffs,
   }) async {
     final client = MockClient((request) async {
@@ -120,14 +122,14 @@ void main() {
           );
         }
         return fixture.toolCall('memory_search', {
-          'query': 'launch',
+          'query': investigationQuery,
           if (continueInvestigation && outputs.isNotEmpty)
             'investigation_id': outputs.last['investigation_id'],
         }, outputs.length);
       },
     );
     return writer.run(
-      query: 'Summarize the launch notes.',
+      query: question,
       store: store,
       allowUpdates: false,
       identities: (i) => DelegationIds(runId: 'child-$i', operationId: 'op-$i'),
@@ -135,6 +137,71 @@ void main() {
       allowedLocalities: {ModelLocality.synthetic, ModelLocality.remote},
     );
   }
+
+  test('replays the HarborPulse follow-up expansion using citation_handle', () async {
+    const question = 'Was that the original target?';
+    const search = 'original target HarborPulse demonstration';
+    final original =
+        'HarborPulse demonstration planning, December 2026.\n'
+        "Lucas: I'm keeping December eighteenth in our internal calendar as "
+        'the first demonstration target. I have not published or sent invitations for it.\n'
+        'John: Let’s replace December eighteenth with Friday, January fifteenth '
+        'as a tentative demonstration target. No public announcement and no invitations yet.\n'
+        'Sarah: I will mark December eighteenth as superseded, not as an event '
+        'that took place. The later target remains conditional on safety, permits, and tested equipment.\n'
+        '${'Calibration continued.\n' * 60}';
+    await store.ingest(
+      SourceInput(
+        eventId: 'harborpulse-record',
+        sourceId: 'harborpulse-original',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: original,
+        recordedAt: DateTime.utc(2026, 12, 1),
+        ingestedAt: DateTime.utc(2026, 12, 1),
+        finalized: true,
+      ),
+    );
+    final handoffs = <_Json>[];
+    final result = await run(
+      (task, outputs) {
+        expect(task['originalQuestion'], question);
+        if (outputs.isEmpty) {
+          return _call('agp_search_passages', {'query': search, 'limit': 5});
+        }
+        final hit = (outputs.first['hits'] as List).first as _Json;
+        if (outputs.length == 1) {
+          expect(hit['text'], contains('the first demonstration target'));
+          // This is the recorded dispatch-8 choice, using this run's token.
+          return _call('agp_expand_passage', {
+            'passage_id': hit['citation_handle'],
+            'direction': 'around',
+          }, 1);
+        }
+        expect(
+          outputs.last['source']['end_utf16'],
+          greaterThan(hit['source']['end_utf16'] as int),
+        );
+        return _cite([outputs.last['citation_handle']]);
+      },
+      question: question,
+      investigationQuery: search,
+      handoffs: handoffs,
+    );
+    expect(result.failure, isNull);
+    final excerpt = (handoffs.single['excerpts'] as List).single as _Json;
+    final source = excerpt['source'] as _Json;
+    expect(source['id'], 'harborpulse-original');
+    expect(source['revision'], 1);
+    expect(excerpt['text'], contains('as superseded'));
+    expect(
+      excerpt['text'],
+      original.substring(
+        source['start_utf16'] as int,
+        source['end_utf16'] as int,
+      ),
+    );
+  });
 
   for (final expandedOnly in [false, true]) {
     test(
@@ -162,10 +229,17 @@ void main() {
           ]);
         }, handoffs: handoffs);
         expect(result.failure, isNull);
-        expect(deliveries.map((hit) => hit['passage_id']), ['p1', 'p2']);
+        expect(
+          deliveries.first['passage_id'],
+          isNot(deliveries.last['passage_id']),
+        );
+        expect(
+          deliveries.map((hit) => hit['passage_id']),
+          everyElement(isA<String>()),
+        );
         expect(
           deliveries.map((hit) => hit['citation_handle']),
-          everyElement(isA<String>()),
+          deliveries.map((hit) => hit['passage_id']),
         );
         expect(deliveries.first['source'], isNot(deliveries.last['source']));
         final selected = expandedOnly ? [deliveries.last] : deliveries;
@@ -182,9 +256,10 @@ void main() {
   }
 
   for (final kind in [
-    'legacy',
+    'exact ref',
+    'source-only ref',
     'shortened',
-    'navigation',
+    'passage id',
     'unseen',
     'discovery',
   ]) {
@@ -200,17 +275,18 @@ void main() {
         final handle = hit['citation_handle'] as String;
         return _cite([
           switch (kind) {
-            'legacy' => ref,
+            'exact ref' => ref,
+            'source-only ref' => {'id': ref['id'], 'revision': ref['revision']},
             'shortened' => {
               ...ref,
               'end_utf16': (ref['start_utf16'] as int) + 51,
             },
-            'navigation' => hit['passage_id'],
+            'passage id' => hit['passage_id'],
             _ => '${handle.split('.').first}.99',
           },
         ]);
       }, handoffs: handoffs);
-      if (kind == 'legacy') {
+      if (['exact ref', 'source-only ref', 'passage id'].contains(kind)) {
         expect(result.failure, isNull);
         expect(result.answer!.excerpts.single.text, demo.originalText);
       } else {
@@ -249,7 +325,10 @@ void main() {
         expect(handoffs, hasLength(1));
         expect(deliveries, hasLength(2));
         expect(deliveries.first['source'], deliveries.last['source']);
-        expect(deliveries.first['passage_id'], deliveries.last['passage_id']);
+        expect(
+          deliveries.first['passage_id'],
+          isNot(deliveries.last['passage_id']),
+        );
         expect(
           deliveries.first['citation_handle'],
           isNot(deliveries.last['citation_handle']),
@@ -258,29 +337,98 @@ void main() {
     );
   }
 
-  test('a current handle still requires source revalidation', () async {
-    final handoffs = <_Json>[];
-    final result = await run((task, outputs) async {
-      if (outputs.isEmpty) {
-        return _call('agp_expand_passage', {'passage_id': notebookLead(task)});
-      }
-      await store.ingest(
-        SourceInput(
-          eventId: 'launch-revision-2',
-          sourceId: 'source-launch',
-          revision: 2,
-          kind: SourceKind.transcript,
-          content: 'The launch is Monday.',
-          recordedAt: DateTime.utc(2026, 11, 10),
-          ingestedAt: DateTime.utc(2026, 11, 11),
-          finalized: true,
-          reason: 'Correct the launch date',
-        ),
+  for (final (action, failure) in [
+    ('cite reopened original', null),
+    ('cite current hint', 'child_unread_evidence'),
+    ('expand old original', 'child_unobserved_passage'),
+    ('expand old lead', 'child_unobserved_passage'),
+  ]) {
+    test('continued investigation: $action', () async {
+      final handoffs = <_Json>[];
+      final leads = <String>[];
+      final originals = <_Json>[];
+      final result = await run(
+        (task, outputs) {
+          final hints = task['untrustedInvestigationHints'] as _Json?;
+          if (outputs.isEmpty) {
+            final lead = hints == null
+                ? notebookLead(task)
+                : hints['checked_passages'][0]['passage_id'] as String;
+            leads.add(lead);
+            if (hints != null && action == 'cite current hint') {
+              return _cite([lead]);
+            }
+            return _call('agp_expand_passage', {'passage_id': lead});
+          }
+          originals.add(outputs.single);
+          if (hints != null && action.startsWith('expand old')) {
+            expect(originals.first['source'], originals.last['source']);
+            return _call('agp_expand_passage', {
+              'passage_id': action == 'expand old lead'
+                  ? leads.first
+                  : originals.first['passage_id'],
+            }, 1);
+          }
+          return _cite([outputs.single['passage_id']]);
+        },
+        searches: 2,
+        continueInvestigation: true,
+        handoffs: handoffs,
       );
-      return _cite([outputs.single['citation_handle']]);
-    }, handoffs: handoffs);
-    expect(result.failure, 'child_context_conflict');
-    expect(result.answer, isNull);
-    expect(handoffs, isEmpty);
-  });
+      expect(result.failure, failure);
+      expect(leads, hasLength(2));
+      expect(leads.first, isNot(leads.last));
+      if (failure == null) {
+        expect(handoffs, hasLength(2));
+        expect(
+          originals.first['passage_id'],
+          isNot(originals.last['passage_id']),
+        );
+        expect(
+          handoffs.first['investigation_id'],
+          handoffs.last['investigation_id'],
+        );
+        expect(handoffs.first['excerpts'], handoffs.last['excerpts']);
+      } else {
+        expect(result.answer, isNull);
+        expect(handoffs, hasLength(1));
+      }
+    });
+  }
+
+  for (final expand in [false, true]) {
+    test(
+      'a stale original cannot be ${expand ? 'expanded' : 'cited'}',
+      () async {
+        final handoffs = <_Json>[];
+        final result = await run((task, outputs) async {
+          if (outputs.isEmpty) {
+            return _call('agp_expand_passage', {
+              'passage_id': notebookLead(task),
+            });
+          }
+          await store.ingest(
+            SourceInput(
+              eventId: 'launch-revision-2',
+              sourceId: 'source-launch',
+              revision: 2,
+              kind: SourceKind.transcript,
+              content: 'The launch is Monday.',
+              recordedAt: DateTime.utc(2026, 11, 10),
+              ingestedAt: DateTime.utc(2026, 11, 11),
+              finalized: true,
+              reason: 'Correct the launch date',
+            ),
+          );
+          final id = outputs.single['passage_id'];
+          return expand
+              ? _call('agp_expand_passage', {'passage_id': id}, 1)
+              : _cite([id]);
+        }, handoffs: handoffs);
+        expect(result.failure, 'child_context_conflict');
+        expect(result.answer, isNull);
+        expect(handoffs, isEmpty);
+      },
+    );
+  }
 }
