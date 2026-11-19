@@ -10,6 +10,7 @@ import 'database.dart';
 import 'models.dart';
 import 'synthesis_windows.dart';
 
+part 'capture_transcription.dart';
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
 part 'passage_search.dart';

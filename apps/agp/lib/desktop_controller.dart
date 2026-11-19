@@ -333,6 +333,8 @@ class DesktopController extends ChangeNotifier {
         ingestedAt: DateTime.now().toUtc(),
         finalized: true,
         meetingId: meeting.id,
+        startMs: head?.input.startMs,
+        endMs: head?.input.endMs,
         reason: reason,
       ),
     );

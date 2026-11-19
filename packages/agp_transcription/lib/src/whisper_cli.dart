@@ -127,6 +127,7 @@ final class WhisperTranscriptionAdapter implements TranscriptionAdapter {
     required String modelId,
     required String modelRevision,
     required this._transport,
+    this.requireMultilingual = false,
     this.maxAudioBytes = 32 * 1024 * 1024,
     this.inputIdleTimeout = const Duration(seconds: 30),
   }) : model = (
@@ -149,6 +150,7 @@ final class WhisperTranscriptionAdapter implements TranscriptionAdapter {
   @override
   final TranscriptionModel model;
   final WhisperTransport _transport;
+  final bool requireMultilingual;
   final int maxAudioBytes;
   final Duration inputIdleTimeout;
 
@@ -164,7 +166,12 @@ final class WhisperTranscriptionAdapter implements TranscriptionAdapter {
     final durationMs = wavDurationMs(wav);
     final json = await _transport.transcribe(wav, request.language);
     // Validate the entire batch before any segment can escape.
-    for (final segment in _parse(json, request.language, durationMs)) {
+    for (final segment in _parse(
+      json,
+      request.language,
+      durationMs,
+      requireMultilingual: requireMultilingual,
+    )) {
       yield segment;
     }
   }
@@ -199,8 +206,9 @@ final class WhisperTranscriptionAdapter implements TranscriptionAdapter {
 List<TranscriptSegment> _parse(
   String json,
   SpeechLanguage requested,
-  int durationMs,
-) {
+  int durationMs, {
+  required bool requireMultilingual,
+}) {
   const invalidResult = TranscriptionException(
     TranscriptionFailure.invalidResult,
     'Whisper produced invalid language, transcript or timestamp metadata.',
@@ -217,10 +225,11 @@ List<TranscriptSegment> _parse(
     'result': {'language': final String reported},
     'transcription': final List<Object?> rows,
   }) {
-    if (requested != SpeechLanguage.english && !multilingual) {
+    if (!multilingual &&
+        (requireMultilingual || requested != SpeechLanguage.english)) {
       throw const TranscriptionException(
         TranscriptionFailure.configuration,
-        'Arabic and automatic language detection require multilingual weights.',
+        'The selected transcription requires multilingual Whisper weights.',
       );
     }
     if (configured != requested.code ||
