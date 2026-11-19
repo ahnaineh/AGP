@@ -1,12 +1,20 @@
 part of 'runtime.dart';
 
-const _statementInstructions =
-    'Final output is always JSON with text and evidence. Example: '
-    '{"text":"short answer","evidence":["<id from statements>"]}. '
+const _inlineSelection =
+    'In memory_search.excerpts, parts are verbatim text in reading order. '
+    'A pair [ID, text] marks selectable text. Plain strings are context only. '
+    'Choose up to six marked IDs that directly answer the current question. '
+    'For chronology, leave text empty so the host can render those selections.';
+const _listSelection =
     'For archive answers, choose up to six IDs from memory_search.statements '
     'that directly answer the current question. Each ID names verbatim text from '
-    'an original excerpt (excerpt_index is zero-based). Never copy quotes or '
-    'offsets into evidence. '
+    'an original excerpt (excerpt_index is zero-based).';
+
+String _statementInstructions({required bool compact}) =>
+    'Final output is always JSON with text and evidence. Example: '
+    '{"text":"short answer","evidence":["${compact ? "<marked ID>" : "<id from statements>"}"]}. '
+    '${compact ? _inlineSelection : _listSelection} '
+    'Never copy quotes or offsets into evidence. '
     'For archive dates, plans, authorization, and occurrence, the host renders '
     'your selections from the originals. Pick the actual occurrence report when '
     'available. If occurrence is unverified, select relevant authorization so '
@@ -377,6 +385,7 @@ class _TemporalStatement {
     this.date,
     this.anchor, {
     this.event,
+    this.start,
   });
   final SourceRef source;
   final String quote;
@@ -384,6 +393,7 @@ class _TemporalStatement {
   final _EventDate? date;
   final _RecordAnchor? anchor;
   final String? event;
+  final int? start; // UTF-16 offset within the delivered excerpt.
 
   String render() {
     final event = date;
@@ -650,6 +660,36 @@ class _TemporalStatements {
   return (date, date?.year != null && relative != null ? anchor : null);
 }
 
+// Preserve every code unit, including whitespace and unselectable text. Each
+// marked pair belongs to one excerpt even when source intervals overlap.
+class _MarkedExcerpt {
+  _MarkedExcerpt(this.excerpt);
+  final EvidenceExcerpt excerpt;
+  final marks = SplayTreeMap<int, (String, String)>();
+
+  void add(String id, _TemporalStatement statement) {
+    marks[statement.start!] = (id, statement.quote);
+  }
+
+  void remove(_TemporalStatement statement) => marks.remove(statement.start);
+
+  Map<String, Object?> toJson() {
+    if (marks.isEmpty) return excerpt.toJson();
+    final parts = <Object>[];
+    var cursor = 0;
+    for (final entry in marks.entries) {
+      final (id, quote) = entry.value;
+      if (cursor < entry.key) {
+        parts.add(excerpt.text.substring(cursor, entry.key));
+      }
+      parts.add([id, quote]);
+      cursor = entry.key + quote.length;
+    }
+    if (cursor < excerpt.text.length) parts.add(excerpt.text.substring(cursor));
+    return {'source': excerpt.source.toJson(), 'parts': parts};
+  }
+}
+
 Iterable<(int, _TemporalStatement)> _interleaveStatements(
   List<EvidenceExcerpt> excerpts,
 ) sync* {
@@ -731,7 +771,13 @@ Iterable<_TemporalStatement> _writerStatements(EvidenceExcerpt excerpt) sync* {
           : quote.substring(speaker.end);
       final local = record;
       final anchor = local != null && start - local.end <= 2048 ? local : null;
-      yield _classifyWriterStatement(excerpt.source, quote, clause, anchor);
+      yield _classifyWriterStatement(
+        excerpt.source,
+        quote,
+        clause,
+        anchor,
+        text.indexOf(quote, start),
+      );
     }
     if (newline) {
       lineStart = end.end;
@@ -833,6 +879,7 @@ _TemporalStatement _classifyWriterStatement(
   String quote,
   String clause,
   _RecordAnchor? anchor,
+  int start,
 ) {
   _TemporalStatement statement(
     _TemporalStatus status,
@@ -846,6 +893,7 @@ _TemporalStatement _classifyWriterStatement(
     date,
     used,
     event: event?.toLowerCase(),
+    start: start,
   );
 
   final event =

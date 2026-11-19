@@ -2,6 +2,8 @@
 
 At `90550ee`, the advertised statement-ID protocol allowed the final writer to select evidence for **one of six scored facets** in the exact `ff23f01` handoff. A cap-only experiment made all six selectable and releasable as attributed quotes. Neither arm could verify the event years from the handed-off originals. The historical writer had no verified response, so its autonomy, selection quality and answer remain unmeasured.
 
+The production follow-up compares inline statement marks at 8k with both historical arms on the same frozen inputs. [Compact desktop results](compact.md)
+
 ## Recorded input and evidence available
 
 Request 6 was admitted and its response remained unverified at the desktop deadline. The worker verifies the recorded 13,411-byte request, five earlier response bodies, published evidence, frozen rubric and scorer, original transcript, archive and each statement digest. It reruns the five verified outputs locally, rebinding invocation-local passage and citation handles, and checks the full regenerated final request against the capture after removing only invocation-bound IDs. Every one of the five recorded spans opens verbatim from the copied revision-1 archive through both the bounded original read and the saved-citation reader. Only two originals reached request 6. All offsets are half-open UTF-16 code units. [Historical run](../seeded_followup/run-ff23f01/report.md)

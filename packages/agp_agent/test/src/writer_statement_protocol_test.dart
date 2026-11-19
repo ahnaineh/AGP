@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 import '../../example/investigation_demo.dart' as investigator;
 import '../../example/scripted_demo.dart' as script;
 
+import '../support/writer_handoff.dart';
+
 typedef _Json = Map<String, dynamic>;
 
 _Json _call(String name, _Json args, int index) => {
@@ -60,6 +62,9 @@ Future<AssistantOutcome> _run({
   required _Json Function(_Json handoff) respond,
   Future<void> Function(MemoryStore)? onDraft,
   int childResultBudget = 8000,
+  bool compact = true,
+  int contextBudget = 32000,
+  void Function(_Json wire)? inspectWire,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   addTearDown(ai.shutdown);
@@ -185,8 +190,9 @@ Future<AssistantOutcome> _run({
         ],
       };
     } else {
-      final handoff =
-          jsonDecode(toolOutputs.single['output'] as String) as _Json;
+      final wire = jsonDecode(toolOutputs.single['output'] as String) as _Json;
+      inspectWire?.call(wire);
+      final handoff = readWriterHandoff(wire);
       final excerpts = (handoff['excerpts'] as List).cast<_Json>();
       expect(excerpts, spans);
       for (final statement
@@ -228,7 +234,12 @@ Future<AssistantOutcome> _run({
     ai: ai,
     memory: memory,
     model: provider.model,
-    capabilities: provider.capabilities,
+    capabilities: ModelCapabilities(
+      modelName: provider.capabilities.modelName,
+      locality: provider.capabilities.locality,
+      toolCalling: true,
+      maxContextCharacters: contextBudget,
+    ),
   );
   final result = await writer.run(
     query: question,
@@ -238,6 +249,7 @@ Future<AssistantOutcome> _run({
         const DelegationIds(runId: 'read', operationId: 'read-op'),
     budget: RequestBudget(maxModelCalls: 10, maxToolCalls: 40),
     allowedLocalities: const {ModelLocality.remote, ModelLocality.synthetic},
+    compactTemporalEvidence: compact,
     maxChildResultCharacters: childResultBudget,
   );
   if (mockError case (final error, final stack)) {
@@ -401,6 +413,7 @@ void _frozen5309f6d() {
 
         final result = await _run(
           question: row['question'] as String,
+          compact: false, // Replay the immutable offer inventory and ordering.
           spans: (handoff['excerpts'] as List).cast<_Json>(),
           respond: (current) {
             final statements = (current['statements'] as List).cast<_Json>();
@@ -475,6 +488,48 @@ void _frozen5309f6d() {
 void main() {
   _reportedSpeechTests();
   _frozen5309f6d();
+
+  test('marks the exact occurrence in overlapping Unicode excerpts', () async {
+    const quote = 'The Fern drill took place on May 6 last year.';
+    const prefix = '🌿 Préface.\r\nRecorded: 2031-01-01\n';
+    const middle = '\nRecorded: 2036-01-01\n';
+    const text = '$prefix$quote$middle$quote';
+    final spans = _convenientSpans([text]);
+    final source = spans.single['source'] as _Json;
+    spans.add({
+      'source': {...source, 'start_utf16': prefix.length + quote.length},
+      'text': '$middle$quote',
+    });
+    final result = await _run(
+      question: 'When did the Fern drill happen?',
+      spans: spans,
+      inspectWire: (wire) {
+        final excerpts = (wire['excerpts'] as List).cast<_Json>();
+        final parts = excerpts.first['parts'] as List;
+        expect(
+          parts.whereType<List<Object?>>().where((p) => p.last == quote),
+          hasLength(2),
+        );
+        expect(excerpts.last['parts'], contains(isA<List<Object?>>()));
+      },
+      respond: (handoff) {
+        final offers = (handoff['statements'] as List).cast<_Json>();
+        final matches = offers.where((s) => s['text'] == quote);
+        expect(matches.map((s) => s['id']).toSet(), hasLength(3));
+        return _response({
+          'text': 'In 2099.',
+          'evidence': [matches.last['id']],
+        });
+      },
+    );
+    expect(result.succeeded, isTrue);
+    expect(result.answer!.text, contains('2035-05-06'));
+    expect(result.answer!.text, isNot(contains('2099')));
+    expect(
+      result.answer!.excerpts.map((e) => e.toJson()),
+      contains(equals(spans.last)),
+    );
+  });
 
   test(
     'explicit inspection report releases its date; unrelated event is irrelevant',
@@ -664,6 +719,7 @@ void main() {
       const quote = 'The enamel catalog contains 16 entries.';
       final result = await _run(
         question: 'How many entries are in the enamel catalog?',
+        inspectWire: (wire) => expect(wire['statements'], hasLength(1)),
         spans: _convenientSpans([quote]),
         respond: (handoff) => _response({
           'text': 'The enamel catalog contains 16 entries.',
@@ -724,6 +780,45 @@ void main() {
       expect(second.failure, isNull);
       expect(second.answer!.text, startsWith(_limit));
       expect(second.answer!.evidence, isEmpty);
+    },
+  );
+
+  test(
+    'tight writer context sheds markers before losing original text',
+    () async {
+      final lines = [
+        for (var i = 0; i < 48; i++)
+          'Meeting room $i has a separate reservation.',
+      ];
+      final spans = _convenientSpans([lines.join('\n')]);
+      const question = 'Was that the original target?';
+      int count(_Json handoff) => (handoff['statements'] as List? ?? []).length;
+      final full = await _run(
+        question: question,
+        spans: spans,
+        respond: (handoff) {
+          expect(count(handoff), 48);
+          return _response({'text': '', 'evidence': <String>[]});
+        },
+      );
+      expect(full.succeeded, isTrue);
+      final constrained = await _run(
+        question: question,
+        spans: spans,
+        contextBudget: 7400,
+        respond: (handoff) {
+          expect(count(handoff), inInclusiveRange(1, 47));
+          final offers = (handoff['statements'] as List).cast<_Json>();
+          return _response({
+            'text': '',
+            'evidence': [for (final offer in offers.take(6)) offer['id']],
+          });
+        },
+      );
+      // The provider response, including its native output metadata, also
+      // counts toward context. This six-ID reply crosses the remaining limit.
+      expect(constrained.failure, 'context_budget');
+      expect(constrained.answer, isNull);
     },
   );
 

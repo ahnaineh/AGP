@@ -6,6 +6,7 @@ import 'package:agp_chat/agp_chat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
 import 'desktop_integration_test.dart'
     show call, message, offlineProvider, openAiResponse;
 
@@ -90,9 +91,10 @@ void main() {
                     'text': '',
                     'evidence': [
                       for (final s
-                          in (outputs.last['statements'] as List? ?? []).take(
-                            1,
-                          ))
+                          in (readWriterHandoff(outputs.last)['statements']
+                                      as List? ??
+                                  [])
+                              .take(1))
                         s['id'],
                     ],
                   }),

@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
+
 typedef _Json = Map<String, dynamic>;
 
 void main() {
@@ -406,7 +408,7 @@ void main() {
           2 => _selectBlock(output!),
           3 => _openCitation(output!),
           4 => _investigatorAnswer(delivered = output!),
-          5 => _assistantAnswer(output!, delivered),
+          5 => _assistantAnswer(readWriterHandoff(output!), delivered),
           _ => throw StateError('Unexpected model dispatch'),
         };
         if (calls < 5) expect(request.body, isNot(contains(occurrence)));
@@ -497,7 +499,7 @@ _Json _user(List<_Json> input) => jsonDecode(
 ) as _Json;
 
 _Json _output(List<_Json> input) =>
-    jsonDecode(input.last['output'] as String) as _Json;
+    readWriterHandoff(jsonDecode(input.last['output'] as String) as _Json);
 
 _Json _selectBlock(_Json output) {
   final hit = (output['hits'] as List).first as _Json;
@@ -520,7 +522,7 @@ _Json _investigatorAnswer(_Json output) => _message({
 });
 
 _Json _assistantAnswer(_Json output, _Json delivered) {
-  expect(output['excerpts'], [
+  expect(readWriterHandoff(output)['excerpts'], [
     {'source': delivered['source'], 'text': delivered['text']},
   ]);
   return _message({

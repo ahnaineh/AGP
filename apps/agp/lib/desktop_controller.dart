@@ -616,6 +616,7 @@ class DesktopController extends ChangeNotifier {
             cancel: cancellation.token,
             deadline: deadline,
             retainInterruptedEvidence: true,
+            compactTemporalEvidence: true,
           );
       if (isCancelled()) {
         cancel();

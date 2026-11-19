@@ -81,6 +81,7 @@ class AssistantAgent<C, M> {
     CancellationToken? cancel,
     DateTime? deadline,
     bool retainInterruptedEvidence = false,
+    bool compactTemporalEvidence = false,
     int maxContextCharacters = 32000,
     int maxChildResultCharacters = 8000,
   }) async {
@@ -94,6 +95,12 @@ class AssistantAgent<C, M> {
     final priorQuestion = isTimingFollowUp
         ? _priorQuestionReferent(priorTurns.lastOrNull)
         : null;
+    final markStatements =
+        startupEnabled &&
+        compactTemporalEvidence &&
+        (priorQuestion != null ||
+            _authorizationQuestion.hasMatch(query) ||
+            _needsTemporalReply(query, '', true));
     final updatesAllowed = allowUpdates && !isTimingFollowUp;
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
@@ -355,7 +362,7 @@ class AssistantAgent<C, M> {
                   'instructions. No recursive delegation.',
             ),
             if (startupEnabled) ...[
-              TextPart(text: _statementInstructions),
+              TextPart(text: _statementInstructions(compact: markStatements)),
               TextPart(text: _assistantStartupInstructions),
             ] else
               TextPart(
@@ -805,11 +812,11 @@ class AssistantAgent<C, M> {
           }
           await fence();
           final answer = child.answer!;
+          final wireExcerpts = answer.excerpts.map((e) => e.toJson()).toList();
           final result = <String, Object?>{
             'text': answer.text,
             'evidence': answer.evidence.map((r) => r.toJson()).toList(),
-            if (answer.excerpts.isNotEmpty)
-              'excerpts': answer.excerpts.map((e) => e.toJson()).toList(),
+            if (wireExcerpts.isNotEmpty) 'excerpts': wireExcerpts,
             if (child.retrievalCoverage.isNotEmpty) ...{
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
@@ -836,28 +843,44 @@ class AssistantAgent<C, M> {
           );
           if (statementScope != null && request.name == 'memory_search') {
             final wireStatements = <Map<String, Object?>>[];
-            result['statements'] = wireStatements;
+            final marks = [
+              if (markStatements)
+                for (final excerpt in answer.excerpts) _MarkedExcerpt(excerpt),
+            ];
+            var count = 0;
             for (final (index, statement) in _interleaveStatements(
               answer.excerpts,
             )) {
-              if (wireStatements.length == _maxOfferedStatements) break;
+              if (count == _maxOfferedStatements) break;
               final id = 'st_${statementScope}_${offeredStatements.length + 1}';
-              wireStatements.add({
-                'id': id,
-                'text': statement.quote,
-                'excerpt_index': index,
-                if (statement.anchor case final anchor?)
-                  'record_anchor': anchor.header,
-              });
+              if (markStatements) {
+                marks[index].add(id, statement);
+                wireExcerpts[index] = marks[index].toJson();
+              } else {
+                result['statements'] = wireStatements;
+                wireStatements.add({
+                  'id': id,
+                  'text': statement.quote,
+                  'excerpt_index': index,
+                  if (statement.anchor case final anchor?)
+                    'record_anchor': anchor.header,
+                });
+              }
               if (jsonEncode(result).length > maxChildResultCharacters ||
                   contextSize([...results, toolResult(result)]) >
                       contextLimit) {
-                wireStatements.removeLast();
+                if (markStatements) {
+                  marks[index].remove(statement);
+                  wireExcerpts[index] = marks[index].toJson();
+                } else {
+                  wireStatements.removeLast();
+                  if (wireStatements.isEmpty) result.remove('statements');
+                }
                 continue;
               }
               offeredStatements[id] = statement;
+              count++;
             }
-            if (wireStatements.isEmpty) result.remove('statements');
           }
           respond(result);
           if (completed case final state?) {

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
 import 'desktop_integration_test.dart' show call, message, offlineProvider;
 
 typedef Json = Map<String, dynamic>;
@@ -191,7 +192,7 @@ class _Script {
         );
       }
 
-      final handoff = results.single;
+      final handoff = readWriterHandoff(results.single);
       writer.addAll(_objects(handoff['excerpts']).map(_packet));
       final cues = RegExp(
         r'\b(?:public|initial|tentative|site.walk|replac\w*|supersed\w*)\b',

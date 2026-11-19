@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
+
 typedef Json = Map<String, dynamic>;
 
 Json decode(String value) => jsonDecode(value) as Json;
@@ -36,7 +38,11 @@ List<int> span(Json ref) => [
   ref['end_utf16'] as int,
 ];
 
-Json normalized(Json body, {required bool ignoreOffers}) => {
+Json normalized(
+  Json body, {
+  required bool ignoreOffers,
+  bool compact = false,
+}) => {
   ...body,
   'input': [
     for (final input in objects(body['input']))
@@ -48,10 +54,22 @@ Json normalized(Json body, {required bool ignoreOffers}) => {
         'function_call_output' => {
           'type': 'function_call_output',
           'output': normalizeHandoff(
-            decode(input['output'] as String),
+            readWriterHandoff(decode(input['output'] as String)),
             ignoreOffers: ignoreOffers,
           ),
         },
+        _
+            when compact &&
+                input['role'] == 'system' &&
+                (input['content'] as String).startsWith(
+                  'Final output is always JSON',
+                ) =>
+          {
+            ...input,
+            'content': (input['content'] as String)
+                .split('Never copy quotes')
+                .last,
+          },
         _ => input,
       },
   ],
@@ -172,13 +190,36 @@ class Replay {
       expect(body['max_output_tokens'], 2048);
       expect(body['store'], false);
       expect(utf8.encode(jsonEncode(body)).length, lessThanOrEqualTo(60000));
-      final handoff = outputs.single;
+      final wire = outputs.single;
+      if (arm == 'compact') {
+        expect(wire.containsKey('statements'), isFalse);
+        expect(
+          objects(wire['excerpts']).any((e) => e.containsKey('parts')),
+          isTrue,
+        );
+        expect(
+          input
+              .where((i) => i['role'] == 'system')
+              .map((i) => i['content'])
+              .join(' '),
+          contains('[ID, text]'),
+        );
+      }
+      final handoff = readWriterHandoff(wire);
       expect(handoff['excerpts'], originals);
       if (recorded) {
         final captured = fixture['wire'] as Json;
         expect(
-          normalized(body, ignoreOffers: arm == 'candidate'),
-          normalized(captured, ignoreOffers: arm == 'candidate'),
+          normalized(
+            body,
+            ignoreOffers: arm != 'baseline',
+            compact: arm == 'compact',
+          ),
+          normalized(
+            captured,
+            ignoreOffers: arm != 'baseline',
+            compact: arm == 'compact',
+          ),
         );
       }
       final statements = objects(handoff['statements']);
@@ -232,7 +273,8 @@ class Replay {
       expect(selected.length, lessThanOrEqualTo(6));
       if (control == 'decoy') expect(selected, hasLength(1));
       observation = {
-        'handoff_characters': jsonEncode(handoff).length,
+        'handoff_characters': jsonEncode(wire).length,
+        'request_count': calls,
         'request_bytes': utf8.encode(jsonEncode(body)).length,
         'originals': originals,
         'offers': [for (final s in statements) Json.of(s)..remove('id')],
@@ -328,6 +370,7 @@ Future<Json> exercise(
       expect(request.url, Uri.parse('https://api.openai.com/v1/responses'));
       expect(request.followRedirects, false);
       final body = decode(request.body);
+      expect(request.bodyBytes, utf8.encode(jsonEncode(body)));
       return http.Response(
         jsonEncode({
           ...replay.reply(body),

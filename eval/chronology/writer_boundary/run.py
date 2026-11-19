@@ -107,7 +107,10 @@ def main():
     parser.add_argument("output", type=Path, help="new report path")
     parser.add_argument("--writer-reply", type=Path,
                         help="offline release of a final reply JSON from the isolated request")
+    parser.add_argument("--compare-compact", action="store_true",
+                        help="also exercise the production compact desktop in the working checkout")
     args = parser.parse_args()
+    require(not (args.compare_compact and args.writer_reply), "Reply replay uses its original protocol")
     require(not args.output.exists() and not args.output.is_symlink(), "Output already exists")
     with tempfile.TemporaryDirectory(prefix="agp-final-writer-") as tmp:
         staging = Path(tmp)
@@ -130,8 +133,13 @@ def main():
                if k in os.environ}
         env.update(AGP_WRITER_BOUNDARY=tmp, FLUTTER_SUPPRESS_ANALYTICS="true",
                    DART_SUPPRESS_ANALYTICS="true", CI="true")
-        for arm in (("baseline",) if args.writer_reply else ("baseline", "candidate")):
-            app = staged_checkout(staging / arm, env, arm)
+        arms = ["baseline"] if args.writer_reply else ["baseline", "candidate"]
+        if args.compare_compact:
+            arms.append("compact")
+        for arm in arms:
+            app = ROOT / "apps/agp" if arm == "compact" else staged_checkout(staging / arm, arm)
+            subprocess.run(["flutter", "pub", "get", "--offline", "--enforce-lockfile"],
+                           cwd=app, env=env, check=True, timeout=120)
             subprocess.run(
                 ["flutter", "test", "--no-pub", "--reporter", "expanded",
                  str(HERE / "replay_test.dart")],
@@ -142,12 +150,12 @@ def main():
             result["external_provider_dispatches_in_this_replay"] = 0
         else:
             from score_controls import score
-            result = score(cases, packet, staging)
+            result = score(cases, packet, staging, compact=args.compare_compact)
         with args.output.open("x", encoding="utf-8") as out:
             print(json.dumps(result, indent=2, ensure_ascii=False), file=out)
 
 
-def staged_checkout(target, env, arm):
+def staged_checkout(target, arm):
     source = subprocess.check_output(
         ["git", "archive", REVISION, "apps/agp", "packages"], cwd=ROOT)
     target.mkdir()
@@ -160,8 +168,6 @@ def staged_checkout(target, env, arm):
         marker = "            retainInterruptedEvidence: true,"
         require(code.count(marker) == 1, "Cannot locate exact cap experiment site")
         path.write_text(code.replace(marker, marker + "\n            maxChildResultCharacters: 12000,"))
-    subprocess.run(["flutter", "pub", "get", "--offline", "--enforce-lockfile"],
-                   cwd=app, env=env, check=True, timeout=120)
     return app
 
 

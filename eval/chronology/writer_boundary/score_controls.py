@@ -2,7 +2,7 @@
 
 import json
 
-from run import EVIDENCE, require
+from run import EVIDENCE, ROOT, digest, require
 
 LIMIT = "I couldn’t verify the event timeline"
 CONTROLS = {"complete", "decoy", "unsupported_year", "abstention", "foreign_id"}
@@ -28,7 +28,7 @@ def measure(case, row):
     }
 
 
-def score(cases, packet, staging):
+def score(cases, packet, staging, *, compact=False):
     results = {
         "classification": "offline scripted writer selections through production desktop release",
         "tested_revision": "90550ee",
@@ -40,6 +40,13 @@ def score(cases, packet, staging):
                  "candidate": {"child_result_characters": 12000}},
         "cases": {},
     }
+    if compact:
+        results["compact_production_files_sha256"] = {
+            path: digest((ROOT / path).read_bytes()) for path in (
+                "apps/agp/lib/desktop_controller.dart", "packages/agp_agent/lib/src/assistant.dart",
+                "packages/agp_agent/lib/src/runtime.dart", "packages/agp_agent/lib/src/temporal_release.dart")
+        }
+        results["arms"]["compact"] = {"child_result_characters": 8000}
     for arm in results["arms"]:
         app_results = json.loads((staging / f"{arm}.json").read_bytes())
         require(set(app_results) == set(cases), "Case set differs")
@@ -77,7 +84,7 @@ def score(cases, packet, staging):
             require(complete["handoff_characters"] <= results["arms"][arm]["child_result_characters"],
                     "Child result cap exceeded")
             require(len(complete["offers"]) <= 48, "Offer cap exceeded")
-            require(arm != "candidate" or offered == available, f"{name}: candidate still drops facets")
+            require(arm == "baseline" or offered == available, f"{name}: candidate still drops facets")
             scores[arm] = {
                 "handoff_characters": complete["handoff_characters"],
                 "request_bytes": complete["request_bytes"],
@@ -91,11 +98,20 @@ def score(cases, packet, staging):
                 },
                 "controls": measure_rows,
             }
+            if compact:
+                scores[arm]["mock_requests_per_control"] = complete["request_count"]
+                require(all(r["request_count"] == 6 for r in rows.values()), "Request count changed")
+                for control, row in rows.items():
+                    measure_rows[control]["explicitly_selected_facets"] = [
+                        facet for facet, quote in case["facets"].items() if quote in row["selected"]]
+                require(measure_rows["complete"]["explicitly_selected_facets"] == offered,
+                        f"{name}: scripted draft missed an available decision")
             if recorded:
                 scores[arm]["opened_originals_rechecked"] = packet["audited_spans"]
                 scores[arm]["same_normalized_writer_request"] = (
                     "all fields except invocation-bound IDs" if arm == "baseline"
-                    else "all fields except invocation-bound IDs and statement offers"
+                    else "all fields except invocation-bound IDs and statement offers" if arm == "candidate"
+                    else "same original excerpts and other fields except offer encoding and selection instructions"
                 )
     harbor = results["cases"]["harbor"]
     require(harbor["baseline"]["offer_count"] == 18 and
