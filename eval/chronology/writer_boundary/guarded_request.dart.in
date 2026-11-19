@@ -1,0 +1,107 @@
+// Staged beside the SHA-256-verified historical_guard.dart by one_request.py.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'historical_guard.dart';
+
+const pinnedBody =
+    'f27608c3b1e5342cef8cc6eb1c1483c6a1a1033242cf6489ec3e99de4d12224d';
+
+/// Only a separately authorized caller supplies a credential, a fresh ledger
+/// reservation total (in guard units), and a new, private journal directory.
+Future<http.Response> sendPinnedWriter({
+  required List<int> body,
+  required String credential,
+  required int reconciledReserve,
+  required Directory journalDirectory,
+}) async {
+  if (sha256.convert(body).toString() != pinnedBody ||
+      reconciledReserve < 27819960 ||
+      credential.isEmpty) {
+    throw StateError('Unverified writer payload or reservations');
+  }
+  const reserve = (13411 + 8192) * 5 + 2048 * 20;
+  if (reconciledReserve + reserve > 50000000) {
+    throw StateError('Insufficient aggregate headroom');
+  }
+  final cancellation = Completer<void>();
+  final timer = Timer(const Duration(seconds: 90), cancellation.complete);
+  final request =
+      http.AbortableRequest(
+          'POST',
+          Uri.parse('https://api.openai.com/v1/responses'),
+          abortTrigger: cancellation.future,
+        )
+        ..followRedirects = false
+        ..headers['authorization'] = 'Bearer $credential'
+        ..headers['content-type'] = 'application/json; charset=utf-8'
+        ..bodyBytes = body;
+  try {
+    final guard = Guard(journalDirectory, credential, reconciledReserve)
+      ..begin('isolated-final-writer', 1);
+    try {
+      return await http.Response.fromStream(await guard.send(request));
+    } finally {
+      guard.close();
+    }
+  } finally {
+    timer.cancel();
+  }
+}
+
+class _NoNetwork implements HttpClient {
+  int attempts = 0;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    attempts++;
+    throw const SocketException('offline writer preflight');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      invocation.memberName == #close ||
+          invocation.memberName == const Symbol('connectionTimeout=') ||
+          invocation.memberName == const Symbol('findProxy=')
+      ? null
+      : super.noSuchMethod(invocation);
+}
+
+Future<void> main(List<String> args) async {
+  final dir = Directory(args.single);
+  final body = File('${dir.path}/writer.json').readAsBytesSync();
+  final transport = _NoNetwork();
+  try {
+    await HttpOverrides.runZoned(
+      () => sendPinnedWriter(
+        body: body,
+        credential: 'offline-fixture',
+        reconciledReserve: 27819960,
+        journalDirectory: dir,
+      ),
+      createHttpClient: (_) => transport,
+    );
+    throw StateError('Expected the offline transport to stop');
+  } on StateError catch (error) {
+    if (error.message != 'guarded_transport_or_response_failure') rethrow;
+  }
+  final rows = File('${dir.path}/admission.jsonl')
+      .readAsLinesSync()
+      .map((line) => jsonDecode(line) as Map)
+      .toList();
+  if (transport.attempts != 1 ||
+      rows.length != 2 ||
+      rows.first['event'] != 'admission' ||
+      rows.first['utf8_bytes'] != 13411 ||
+      rows.first['reserved_usd'] != 0.0148975 ||
+      rows.last['event'] != 'response_unverified') {
+    throw StateError('Expected exactly one guarded local attempt');
+  }
+  print(
+    'One admission reserved 0.0148975 USD. The offline transport made no network calls.',
+  );
+}
