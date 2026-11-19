@@ -88,7 +88,11 @@ _ReleasedTemporal _releaseStatements(
   List<_TemporalStatement> selected,
   Iterable<EvidenceExcerpt> delivered,
 ) {
-  final events = selected.map((line) => line.event).nonNulls.toSet();
+  final events = selected
+      .where((line) => !_reportedSpeech.hasMatch(line.quote))
+      .map((line) => line.event)
+      .nonNulls
+      .toSet();
   return _renderTimeline(
     question,
     selected,
@@ -97,6 +101,7 @@ _ReleasedTemporal _releaseStatements(
         : delivered
               .expand(_writerStatements)
               .where((line) => events.contains(line.event)),
+    delivered,
     asksOccurrence: _occurrenceQuestion.hasMatch(question),
   );
 }
@@ -156,20 +161,29 @@ _ReleasedTemporal _temporalReply(
     question,
     selected,
     statements.values.expand((lines) => lines),
+    delivered.values,
     asksOccurrence: asksOccurrence,
   );
 }
 
 _ReleasedTemporal _renderTimeline(
   String question,
-  List<_TemporalStatement> selected,
-  Iterable<_TemporalStatement> peers, {
+  List<_TemporalStatement> selections,
+  Iterable<_TemporalStatement> peers,
+  Iterable<EvidenceExcerpt> delivered, {
   required bool asksOccurrence,
 }) {
+  final originals = {
+    for (final excerpt in delivered) _refKey(excerpt.source): excerpt.text,
+  };
+  final selected = [
+    for (final line in selections) ?_presentStatement(line, originals),
+  ];
   // Compare reports about each selected event independently. A separate event
   // with its own date is not a conflicting report.
   final byEvent = <String?, List<_TemporalStatement>>{};
   for (final line in peers) {
+    if (_reportedSpeech.hasMatch(line.quote)) continue;
     (byEvent[line.event] ??= []).add(line);
   }
   var dateConflict = const <_TemporalStatement>[];
@@ -218,6 +232,12 @@ _ReleasedTemporal _renderTimeline(
   ]) {
     shown.putIfAbsent((line.quote, line.date), () => line);
   }
+  if (shown.isEmpty) {
+    return (
+      text: asksOccurrence ? _occurrenceLimit : _temporalAbstention,
+      refs: [],
+    );
+  }
 
   return (
     text: [
@@ -237,6 +257,81 @@ _ReleasedTemporal _renderTimeline(
         'I couldn’t verify a full date from the original passages available for this answer.',
     ].join('\n\n'),
     refs: shown.values.map((line) => line.source).toList(),
+  );
+}
+
+// Speech-report cues. Keep auditory reports such as "heard the alarm" out
+// unless the wording also attributes a claim.
+final _reportedSpeech = RegExp(
+  r'\b(?:heard (?:that\b|(?:it|there) (?:was|were|is|had|would)\b|'
+  r'(?:the|a|an) (?:(?!and |or |but |then )[\p{L}]+ ){1,4}(?:was|were|is|had|would)\b|'
+  r'(?:[\p{L}]+ ){1,4}(?:say|said|tell|told|claim|claimed|report|reported)\b)|'
+  r'(?:was|were|been|got) told\b|'
+  r'(?:someone|somebody|people) (?:said|told|claimed|reported)\b|'
+  r'rumou?rs?\b|hearsay\b|word has it\b|'
+  r'reportedly\b|allegedly\b|supposedly\b|second[ -]?hand\b)',
+  caseSensitive: false,
+  unicode: true,
+);
+
+final _qualificationCue = RegExp(
+  r"^(?:(?:but )?(?:that|this|it|the (?:report|claim|rumou?r)) "
+  r"(?:is|was|has been|remains|has|had|does|did|will) "
+  r"(?:not\b|never\b|unconfirmed\b|uncertain\b|incorrect\b|wrong\b|false\b)|"
+  r"(?:that|this|it) (?:isn|wasn|hasn|doesn|didn|won)['’]t\b|"
+  r"correction:|to be clear,|no,|"
+  r"(?:I|we) (?:cannot|can['’]t|could not|couldn['’]t) confirm\b)",
+  caseSensitive: false,
+);
+
+_TemporalStatement? _presentStatement(
+  _TemporalStatement line,
+  Map<String, String> originals,
+) {
+  if (!_reportedSpeech.hasMatch(line.quote)) return line;
+  final original = originals[_refKey(line.source)];
+  if (original == null) return null;
+  final start = original.indexOf(line.quote);
+  if (start < 0 || original.indexOf(line.quote, start + 1) >= 0) return null;
+  final end = start + line.quote.length;
+  if (!'.!?'.contains(original[end - 1])) return null;
+
+  // Pair only within this delivered excerpt. A new turn needs a visible
+  // speaker label, and a blank line or metadata ends the local context.
+  final boundaries = _statementBoundary.allMatches(original, end).iterator;
+  if (!boundaries.moveNext()) return null;
+  var followingStart = end;
+  final acrossLine = boundaries.current[0]!.endsWith('\n');
+  if (acrossLine) {
+    if (original.substring(end, boundaries.current.start).trim().isNotEmpty) {
+      return null;
+    }
+    followingStart = boundaries.current.end;
+    if (!boundaries.moveNext()) return null;
+  }
+  final following = boundaries.current;
+  if (following[0]!.endsWith('\n')) return null;
+  final next = original.substring(followingStart, following.end).trim();
+  final speaker = acrossLine ? _speakerLabel.matchAsPrefix(next) : null;
+  if (acrossLine && (speaker == null || _notSpeaker.hasMatch(speaker[1]!))) {
+    return null;
+  }
+  if (!_qualificationCue.hasMatch(next.substring(speaker?.end ?? 0))) {
+    return null;
+  }
+
+  // Keep the speaker's literal prefix if the selection started mid-turn.
+  final turnStart = start == 0 ? 0 : original.lastIndexOf('\n', start - 1) + 1;
+  final contextStart = _speakerLabel.matchAsPrefix(original, turnStart) == null
+      ? start
+      : turnStart;
+  if (following.end - contextStart > _maxStatementLength) return null;
+  return _TemporalStatement(
+    line.source,
+    original.substring(contextStart, following.end),
+    _TemporalStatus.reportedSpeech,
+    null,
+    null,
   );
 }
 
@@ -261,6 +356,7 @@ enum _TemporalStatus {
   approved('Reported authorization'),
   planned('Reported plan'),
   denied('Reported non-occurrence'),
+  reportedSpeech('Reported speech in context'),
   excerpt('Original excerpt');
 
   const _TemporalStatus(this.label);

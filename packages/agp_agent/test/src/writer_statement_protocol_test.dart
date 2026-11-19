@@ -250,7 +250,232 @@ Future<AssistantOutcome> _run({
 const _limit = 'I couldn’t verify that the event happened';
 const _fullDateLimit = 'I couldn’t verify a full date';
 
+void _reportedSpeechTests() {
+  const question = 'When did the Fern depot drill happen?';
+  const heard =
+      'Amina: I heard a dispatcher say the Fern depot drill was public.';
+  const qualifier = 'That has not been confirmed.';
+
+  test('keeps a speaker’s immediate qualification in the same quote', () async {
+    const report = 'I was told the Fern depot drill had already happened.';
+    const original =
+        'Amina: Here is my update. $report $qualifier'
+        '\nBasil: The roster still needs an update.';
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([original]),
+      respond: (handoff) => _response({
+        'text': 'The drill happened in 2071.',
+        'evidence': [_pick(handoff, report)],
+      }),
+    );
+    expect(result.failure, isNull);
+    expect(
+      result.answer!.text,
+      startsWith(
+        'Reported speech in context: '
+        '“Amina: Here is my update. $report $qualifier”\n\n$_limit',
+      ),
+    );
+    expect(result.answer!.text, isNot(contains('2071')));
+    expect(result.answer!.excerpts.single.text, original);
+  });
+
+  test(
+    'preserves a neighboring speaker’s words without assigning status',
+    () async {
+      const reply = 'Basil: No, only the loading review was approved.';
+      const approval = 'The Fern depot drill was approved for 2041-07-18.';
+      const original = '$heard\n$reply $approval';
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([original]),
+        respond: (handoff) => _response({
+          'text': 'The drill was approved.',
+          'evidence': [_pick(handoff, heard)],
+        }),
+      );
+      expect(result.failure, isNull);
+      expect(
+        result.answer!.text,
+        startsWith('Reported speech in context: “$heard\n$reply”\n\n$_limit'),
+      );
+      expect(result.answer!.text, isNot(contains(approval)));
+      expect(result.answer!.text, isNot(contains('Reported authorization')));
+      expect(result.answer!.excerpts.single.text, original);
+    },
+  );
+
+  final counterexamples = <String, List<String>>{
+    'adjacent unrelated approval and delayed qualification': [
+      '$heard The engine demo was approved for 2036-02-19. $qualifier',
+    ],
+    'unpunctuated trailing fragment': ['$heard That has not been confirmed by'],
+    'blank line between speaker turns': ['$heard\n\nBasil: $qualifier'],
+    'a different delivered original': [heard, 'Basil: $qualifier'],
+    'context exceeding the quote bound': [
+      '$heard That was not ${'certain ' * 55}at the time.',
+    ],
+    'repeated text with different neighbors': [
+      '$heard $qualifier\n$heard The new oven arrived.',
+    ],
+  };
+  for (final entry in counterexamples.entries) {
+    test('omits hearsay with ${entry.key}', () async {
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans(entry.value),
+        respond: (handoff) => _response({
+          'text': 'The drill happened in 2071.',
+          'evidence': [_pick(handoff, heard)],
+        }),
+      );
+      expect(result.failure, isNull);
+      expect(result.answer!.text, startsWith(_limit));
+      expect(result.answer!.text, isNot(contains(heard)));
+      expect(result.answer!.text, isNot(contains('Reported authorization')));
+      expect(result.answer!.evidence, isEmpty);
+    });
+  }
+
+  test('keeps a dated direct report and an auditory observation', () async {
+    const occurrence = 'The Fern depot drill took place on May 4, 2038.';
+    const observation = 'I heard the alarm and was outside during the drill.';
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans(['$occurrence $observation']),
+      respond: (handoff) => _response({
+        'text': '',
+        'evidence': [_pick(handoff, occurrence), _pick(handoff, observation)],
+      }),
+    );
+    expect(result.failure, isNull);
+    expect(result.answer!.text, contains('event date: 2038-05-04'));
+    expect(result.answer!.text, contains('Original excerpt: “$observation”'));
+    expect(result.answer!.text, isNot(contains(_limit)));
+  });
+
+  test(
+    'does not release a blank history answer when the only quote is omitted',
+    () async {
+      final result = await _run(
+        question: 'Was that the original target?',
+        spans: _convenientSpans([heard]),
+        respond: (handoff) => _response({
+          'text': '',
+          'evidence': [_pick(handoff, heard)],
+        }),
+      );
+      expect(result.failure, isNull);
+      expect(
+        result.answer!.text,
+        startsWith('I couldn’t verify the event timeline'),
+      );
+      expect(result.answer!.evidence, isEmpty);
+    },
+  );
+}
+
+void _frozen5309f6d() {
+  final archive = File('../../eval/chronology/run-5309f6d-evidence.json.gz');
+  final frozen =
+      jsonDecode(utf8.decode(gzip.decode(archive.readAsBytesSync()))) as _Json;
+  for (final dispatch in [6, 10, 15]) {
+    test(
+      '5309f6d dispatch $dispatch replays exact handoff and selection',
+      () async {
+        final wire = (frozen['wire'] as List).cast<_Json>().singleWhere(
+          (row) => row['dispatch'] == dispatch,
+        );
+        final row = frozen['audit']['turns'][wire['phase']] as _Json;
+        final inputs = (wire['request']['input'] as List).cast<_Json>();
+        final handoff = inputs
+            .where((input) => input['type'] == 'function_call_output')
+            .map((input) => jsonDecode(input['output'] as String) as _Json)
+            .singleWhere((output) => output.containsKey('statements'));
+        final offered = (handoff['statements'] as List).cast<_Json>();
+        final response = wire['response'] as _Json;
+        final message = (response['output'] as List).single as _Json;
+        final output = (message['content'] as List).single as _Json;
+        final draft = jsonDecode(output['text'] as String) as _Json;
+
+        final result = await _run(
+          question: row['question'] as String,
+          spans: (handoff['excerpts'] as List).cast<_Json>(),
+          respond: (current) {
+            final statements = (current['statements'] as List).cast<_Json>();
+            _Json withoutId(_Json statement) =>
+                _Json.of(statement)..remove('id');
+            expect(statements.map(withoutId), offered.map(withoutId));
+            final idMap = {
+              for (final (index, statement) in offered.indexed)
+                statement['id']: statements[index]['id'],
+            };
+            final rebound = {
+              ...draft,
+              'evidence': [
+                for (final id in draft['evidence'] as List) idMap[id]!,
+              ],
+            };
+            return {
+              ...response,
+              'output': [
+                {
+                  ...message,
+                  'content': [
+                    {...output, 'text': jsonEncode(rebound)},
+                  ],
+                },
+              ],
+            };
+          },
+        );
+        expect(result.failure, isNull);
+        var expected = row['saved_text'] as String;
+        if (dispatch == 15) {
+          final report = offered.singleWhere(
+            (s) => (s['id'] as String).endsWith('_9'),
+          );
+          final qualifier = offered.singleWhere(
+            (s) => (s['id'] as String).endsWith('_10'),
+          );
+          expect(draft['evidence'], contains(report['id']));
+          expect(draft['evidence'], isNot(contains(qualifier['id'])));
+          final standalone = 'Original excerpt: “${report['text']}”';
+          expect(expected, startsWith(standalone));
+          expected = expected.replaceFirst(
+            standalone,
+            'Reported speech in context: “${report['text']} ${qualifier['text']}”',
+          );
+          expect(result.answer!.text, contains(_limit));
+          expect(
+            result.answer!.text,
+            isNot(contains('Reported authorization')),
+          );
+          expect(result.answer!.text, isNot(contains('2027')));
+        }
+        expect(result.answer!.text, expected);
+        expect(
+          result.answer!.evidence.map((ref) => ref.toJson()),
+          row['released_citations'],
+        );
+        expect(
+          result.answer!.excerpts.map((excerpt) => excerpt.toJson()),
+          (handoff['excerpts'] as List).where(
+            (excerpt) => (row['released_citations'] as List).any(
+              (ref) => jsonEncode(ref) == jsonEncode(excerpt['source']),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 void main() {
+  _reportedSpeechTests();
+  _frozen5309f6d();
+
   test(
     'explicit inspection report releases its date; unrelated event is irrelevant',
     () async {

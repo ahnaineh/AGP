@@ -76,7 +76,8 @@ Future<AssistantOutcome> _run(
     final hits = (outputs.single['hits'] as List).cast<_Json>();
     expect(hits.map((hit) => hit['text']), unorderedEquals(originals));
     return _reply({
-      'text': 'Investigator prose is only a lead. It may assert an unsupported year like 2099.',
+      'text':
+          'Investigator prose is only a lead. It may assert an unsupported year like 2099.',
       'evidence': [for (final hit in hits) hit['source']],
     });
   });
@@ -115,9 +116,11 @@ const _limit = 'I couldn’t verify that the event happened';
 void main() {
   final baseline = Platform.environment['AGP_TEMPORAL_BASELINE'] == '1';
   const legacyDrafts = {
-    'approval with verification limit': 'May 8, 2038 was authorized. Occurrence is unverified in the available evidence.',
+    'approval with verification limit':
+        'May 8, 2038 was authorized. Occurrence is unverified in the available evidence.',
     'approval as completion': 'The Loom exhibition took place on May 8, 2038.',
-    'unsupported year': 'May 8, 2039 was authorized. Occurrence is unverified in the available evidence.',
+    'unsupported year':
+        'May 8, 2039 was authorized. Occurrence is unverified in the available evidence.',
     'standby as replacement': 'May 12, 2038 replaced the authorized date.',
     'separate activity as replacement':
         'The May 19 loading review moved the exhibition to May 19.',
@@ -235,63 +238,96 @@ void main() {
   );
 
   group('structured release', skip: baseline, () {
-    test('approval with no occurrence gets a scoped limit even with history intent', () async {
-      final result = await _run(
-        _loomQuestion,
-        'Loom exhibition',
-        [_loomOriginal],
-        (excerpts) => _temporal('Loom exhibition', excerpts, [
-          _loomApproval,
-        ], intent: 'history'),
-      );
-      expect(
-        result.answer?.text,
-        contains('Reported authorization (authorized event date: 2038-05-08)'),
-      );
-      expect(result.answer!.text, contains(_limit));
-      expect(result.answer!.excerpts.single.text, _loomOriginal);
-    });
+    test(
+      'legacy selection carries the qualification from the cited original',
+      () async {
+        const report =
+            'I was told that the Ash crossing took place on May 8, 2038.';
+        const qualifier = 'I cannot confirm that report.';
+        const original = '$report $qualifier';
+        final result = await _run(
+          'When did the Ash crossing happen?',
+          'Ash crossing',
+          [original],
+          (excerpts) => _temporal('Ash crossing', excerpts, [report]),
+        );
+        expect(result.failure, isNull);
+        expect(
+          result.answer!.text,
+          startsWith('Reported speech in context: “$original”\n\n$_limit'),
+        );
+        expect(result.answer!.excerpts.single.text, original);
+      },
+    );
 
-    test('Orchard inspection can release with an explicit date despite later unrelated activity', () async {
-      const inspection =
-          'We carried out the irrigation inspection on April 18, 2032.';
-      const delivery =
-          'The irrigation pump delivery took place on May 9, 2032. The delivery is separate from the irrigation inspection.';
-      final result = await _run(
-        'When did the irrigation inspection happen?',
-        'irrigation inspection',
-        [inspection, delivery],
-        (excerpts) =>
-            _temporal('irrigation inspection', excerpts, [inspection]),
-      );
-      expect(
-        result.answer?.text,
-        'Reported occurrence (event date: 2032-04-18): “$inspection”',
-      );
-      expect(result.answer!.excerpts.single.text, inspection);
-    });
+    test(
+      'approval with no occurrence gets a scoped limit even with history intent',
+      () async {
+        final result = await _run(
+          _loomQuestion,
+          'Loom exhibition',
+          [_loomOriginal],
+          (excerpts) => _temporal('Loom exhibition', excerpts, [
+            _loomApproval,
+          ], intent: 'history'),
+        );
+        expect(
+          result.answer?.text,
+          contains(
+            'Reported authorization (authorized event date: 2038-05-08)',
+          ),
+        );
+        expect(result.answer!.text, contains(_limit));
+        expect(result.answer!.excerpts.single.text, _loomOriginal);
+      },
+    );
 
-    test('record header anchors a prior-year Observatory event in its own section', () async {
-      const quote =
-          'The Mirror alignment was completed on December 28 last year.';
-      const original =
-          'Recorded: 2036-01-09\nTopic: Optics night log\n$quote\n\n'
-          'Recorded: 2037-01-30\nThe Mirror alignment training date is separate.';
-      final result = await _run(
-        'When did Mirror alignment happen?',
-        'Mirror alignment',
-        [original],
-        (excerpts) => _temporal('Mirror alignment', excerpts, [quote]),
-      );
-      expect(result.answer?.text, contains('event date: 2035-12-28'));
-      expect(
-        result.answer!.text,
-        contains('Record date anchor: “Recorded: 2036-01-09”'),
-      );
-      expect(result.answer!.text, isNot(contains('2037')));
-      expect(result.answer!.text, isNot(contains('2040')));
-      expect(result.answer!.excerpts.single.text, original);
-    });
+    test(
+      'Orchard inspection can release with an explicit date despite later unrelated activity',
+      () async {
+        const inspection =
+            'We carried out the irrigation inspection on April 18, 2032.';
+        const delivery =
+            'The irrigation pump delivery took place on May 9, 2032. The delivery is separate from the irrigation inspection.';
+        final result = await _run(
+          'When did the irrigation inspection happen?',
+          'irrigation inspection',
+          [inspection, delivery],
+          (excerpts) =>
+              _temporal('irrigation inspection', excerpts, [inspection]),
+        );
+        expect(
+          result.answer?.text,
+          'Reported occurrence (event date: 2032-04-18): “$inspection”',
+        );
+        expect(result.answer!.excerpts.single.text, inspection);
+      },
+    );
+
+    test(
+      'record header anchors a prior-year Observatory event in its own section',
+      () async {
+        const quote =
+            'The Mirror alignment was completed on December 28 last year.';
+        const original =
+            'Recorded: 2036-01-09\nTopic: Optics night log\n$quote\n\n'
+            'Recorded: 2037-01-30\nThe Mirror alignment training date is separate.';
+        final result = await _run(
+          'When did Mirror alignment happen?',
+          'Mirror alignment',
+          [original],
+          (excerpts) => _temporal('Mirror alignment', excerpts, [quote]),
+        );
+        expect(result.answer?.text, contains('event date: 2035-12-28'));
+        expect(
+          result.answer!.text,
+          contains('Record date anchor: “Recorded: 2036-01-09”'),
+        );
+        expect(result.answer!.text, isNot(contains('2037')));
+        expect(result.answer!.text, isNot(contains('2040')));
+        expect(result.answer!.excerpts.single.text, original);
+      },
+    );
 
     test(
       'an identical quote in two local records needs a unique span',
@@ -348,32 +384,35 @@ void main() {
       },
     );
 
-    test('original target and a replacement preserve dates and scope as stated', () async {
-      const initial =
-          'The tentative original target for the Tram trial is December 19 this year.';
-      const change =
-          'The Tram trial moved from the December 19 public ride to a crew-only run.';
-      const later =
-          'The crew-only Tram trial was approved for January 10 this year.';
-      const first = 'Recorded: 2033-11-18\n$initial';
-      const second = 'Recorded: 2034-01-03\n$change\n$later';
-      final result = await _run(
-        'Was that the original target for the Tram trial?',
-        'Tram trial',
-        [first, second],
-        (excerpts) => _temporal('Tram trial', excerpts, [
-          initial,
-          change,
-          later,
-        ], intent: 'history'),
-      );
-      expect(result.answer?.text, contains('planned event date: 2033-12-19'));
-      expect(result.answer!.text, contains(change));
-      expect(result.answer!.text, contains('date mentioned: 2034-01-10'));
-      expect(result.answer!.text, contains(later));
-      expect(result.answer!.text, isNot(contains('Reported occurrence')));
-      expect(result.answer!.evidence, hasLength(2));
-    });
+    test(
+      'original target and a replacement preserve dates and scope as stated',
+      () async {
+        const initial =
+            'The tentative original target for the Tram trial is December 19 this year.';
+        const change =
+            'The Tram trial moved from the December 19 public ride to a crew-only run.';
+        const later =
+            'The crew-only Tram trial was approved for January 10 this year.';
+        const first = 'Recorded: 2033-11-18\n$initial';
+        const second = 'Recorded: 2034-01-03\n$change\n$later';
+        final result = await _run(
+          'Was that the original target for the Tram trial?',
+          'Tram trial',
+          [first, second],
+          (excerpts) => _temporal('Tram trial', excerpts, [
+            initial,
+            change,
+            later,
+          ], intent: 'history'),
+        );
+        expect(result.answer?.text, contains('planned event date: 2033-12-19'));
+        expect(result.answer!.text, contains(change));
+        expect(result.answer!.text, contains('date mentioned: 2034-01-10'));
+        expect(result.answer!.text, contains(later));
+        expect(result.answer!.text, isNot(contains('Reported occurrence')));
+        expect(result.answer!.evidence, hasLength(2));
+      },
+    );
 
     test(
       'a later standby is usable as a quote without becoming a decision',
