@@ -16,6 +16,7 @@ from harborpulse import (
 
 PACKET_SCHEMA = "harborpulse-desktop-packet-v1"
 TRACE_SCHEMA = "harborpulse-desktop-trace-v1"
+STAGED_TRACE_SCHEMA = "harborpulse-desktop-trace-v2"
 ROUTE = "desktop-bounded-passages"
 WORD = re.compile(r"\b[A-Za-z]+\b")
 IDENTIFIER = re.compile(
@@ -30,6 +31,10 @@ CALENDAR = frozenset(
     "monday tuesday wednesday thursday friday saturday sunday".split()
 )
 CUTOFFS = (1, 3, 5)
+TEMPORAL_FALLBACKS = {
+    "I couldn’t verify the event timeline from the original passages available for this answer.": "timeline",
+    "I couldn’t verify that the event happened from the original passages available for this answer.": "occurrence",
+}
 
 
 def utf16(text):
@@ -153,12 +158,14 @@ def make_packet(transcript, key):
 def read_locator(window, sources):
     ref = window["source"]
     source = sources.get(ref.get("id"))
+    start, end = (window[k] for k in ("start_utf16", "end_utf16"))
+    revision_ref = {"type": "source", "id": ref.get("id"), "revision": 1}
+    span_ref = {**revision_ref, "start_utf16": start, "end_utf16": end}
     if (source is None or window["meeting_id"] != source.id
-            or ref != {"type": "source", "id": source.id, "revision": 1}
+            or ref not in (revision_ref, span_ref)
             or window["recorded_at"] != source.recorded_at):
         raise InvalidFixture("window source, meeting, date or revision mismatch")
     raw = utf16(source.text)
-    start, end = (window[k] for k in ("start_utf16", "end_utf16"))
     if (type(start) is not int or type(end) is not int
             or not 0 <= start < end <= len(raw) // 2
             or raw[start * 2:end * 2] != utf16(window["text"])):
@@ -194,7 +201,7 @@ def read_locator(window, sources):
     return Locator(source.id, frozenset(speakers)), detail
 
 
-def score_case(case, observed, sources, gold):
+def score_case(case, observed, sources, gold, *, staged=False):
     if (observed.get("id"), observed.get("query")) != (case.id, case.query):
         raise InvalidFixture("trace order, case ID or query mismatch")
     search = observed["search"]
@@ -220,12 +227,19 @@ def score_case(case, observed, sources, gold):
         answer["text"] == ("Offline retrieval probe." if hits else "")
         and observed["child_evidence"] == answer["evidence"] == expected_evidence
     )
+    fallback = (
+        TEMPORAL_FALLBACKS.get(answer["text"])
+        if staged and answer and hits and not answer["evidence"]
+        and "start_utf16" in expected_evidence[0]
+        and observed["child_evidence"] == expected_evidence
+        else None
+    )
     request_count = len(observed["requests"])
     if observed["status"] == "succeeded" and (
         search is None
         or observed["failure"] is not None
         or bool(hits) != (expansion is not None)
-        or not saved_script_receipt
+        or not (saved_script_receipt or fallback)
         or request_count != (5 if hits else 4)
         or answer["modelCalls"] != request_count
         or answer["toolCalls"] != (3 if hits else 2)
@@ -244,6 +258,23 @@ def score_case(case, observed, sources, gold):
         "scripted_receipt_verified": saved_script_receipt,
         "answer_quality": "ungraded_offline_script",
     }
+    if staged:
+        initial = observed["initial_search"]
+        initial_hits = initial["hits"] if initial is not None else []
+        if len(initial_hits) > 3:
+            raise InvalidFixture("first-request hit limit exceeded")
+        result["initial_search_observed"] = initial is not None
+        result["initial_hits"] = [read_locator(hit, sources)[1] for hit in initial_hits]
+        request_bytes = observed["request_bytes"]
+        if (len(request_bytes) != request_count
+                or any(type(size) is not int or size <= 0 for size in request_bytes)):
+            raise InvalidFixture("invalid request byte counts")
+        result["request_bytes"] = request_bytes
+        result["search_text_bytes"] = sum(len(hit["text"].encode()) for hit in hit_windows)
+        result["expansion_text_bytes"] = len(expansion["text"].encode()) if expansion else 0
+        result["internal_operations"] = answer.get("internalOperations") if answer else None
+        result["temporal_fallback"] = fallback
+        result.update(check_delivery(observed, expected_evidence, hit_windows, answer))
     if case.question_id is None:
         ranks = [rank for rank, hit in enumerate(hits, 1) if case.query in hit["exact_identifiers"]]
         result["identifier"] = {
@@ -254,6 +285,19 @@ def score_case(case, observed, sources, gold):
             ),
             "nonliteral_hit_count": len(hits) - len(ranks),
         }
+        if staged:
+            stages = {
+                "initial": initial_hits,
+                "search": hit_windows,
+                "expansion": [expansion] if expansion else [],
+                "writer": observed["writer_excerpts"] or [],
+                "reopened": observed["reopened_citations"],
+            }
+            result["identifier"]["visible_literal_stages"] = [
+                stage for stage, windows in stages.items()
+                if any(match[0] == case.query for window in windows
+                       for match in IDENTIFIER.finditer(window.get("text", "")))
+            ]
         return result
 
     expected = gold[case.question_id]
@@ -271,6 +315,28 @@ def score_case(case, observed, sources, gold):
         "saved_citation_meeting_ids": [ref["id"] for ref in answer["evidence"]] if answer else [],
     })
     return result
+
+
+def check_delivery(observed, expected_refs, hit_windows, answer):
+    reopened = observed["reopened_citations"]
+    excerpts = observed["writer_excerpts"]
+    refs = answer["evidence"] if answer else []
+    if [row["source"] for row in reopened] != refs:
+        raise InvalidFixture("reopened citation differs from saved receipt")
+    exact = bool(refs) and "start_utf16" in refs[0]
+    expects_excerpt = bool(expected_refs) and "start_utf16" in expected_refs[0]
+    exact_handoff = expects_excerpt and bool(excerpts)
+    if expects_excerpt and (answer is not None or exact_handoff):
+        expected = {"source": expected_refs[0], "text": hit_windows[0]["text"]}
+        if excerpts != [expected] or (exact and reopened != [expected]):
+            raise InvalidFixture("first-hit exact text differs at handoff or reopen")
+    elif excerpts or any("text" in row for row in reopened):
+        raise InvalidFixture("unexpected exact excerpt on source-only receipt")
+    return {
+        "reopened_source_citations": len(reopened),
+        "reopened_exact_first_hit": exact,
+        "writer_exact_first_hit": exact_handoff,
+    }
 
 
 def paired_summary(rows):
@@ -321,15 +387,18 @@ def report_for(transcript_bytes, key_bytes, trace_bytes):
     passages, sources, cases, packet = make_packet(transcript, key)
     packet_sha256 = sha256(artifact_json(packet).encode("utf-8"))
     trace = json.loads(trace_bytes)
-    if (trace.get("schema") != TRACE_SCHEMA or trace.get("route") != ROUTE
+    staged = trace.get("schema") == STAGED_TRACE_SCHEMA
+    if (trace.get("schema") not in (TRACE_SCHEMA, STAGED_TRACE_SCHEMA) or trace.get("route") != ROUTE
             or trace.get("packet_sha256") != packet_sha256
             or len(trace.get("cases", [])) != len(cases)):
         raise InvalidFixture("expected a complete desktop replay trace")
     gold = load_gold(key, passages)
     rows = [
-        score_case(case, observed, sources, gold)
+        score_case(case, observed, sources, gold, staged=staged)
         for case, observed in zip(cases, trace["cases"])
     ]
+    if staged and trace["priming_disabled"] and any(row["initial_search_observed"] for row in rows):
+        raise InvalidFixture("disabled priming produced a first-request search")
     probes = [row for row in rows if "identifier" in row]
     exact = [row for row in probes if row["identifier"]["literal_expected"]]
     absent = [row for row in probes if not row["identifier"]["literal_expected"]]
@@ -353,7 +422,8 @@ def report_for(transcript_bytes, key_bytes, trace_bytes):
             ]),
         }
     return {
-        "schema": "harborpulse-desktop-report-v1",
+        "schema": f"harborpulse-desktop-report-v{2 if staged else 1}",
+        **({"priming_disabled": trace["priming_disabled"]} if staged else {}),
         "route": ROUTE,
         "transcript_sha256": sha256(transcript_bytes),
         "key_sha256": sha256(key_bytes),

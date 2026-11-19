@@ -2,6 +2,8 @@
 
 This replay exercised the PR 14 merge, `fbd7a9b5db4ba70a3819ba13d16fe1deac0d41e9`, with Flutter 3.47.6 and Dart 3.13.5 on Linux. It imported 15 meeting originals with their recorded UTC times using `DesktopController.importTranscript`. Each original contained that meeting’s full dialogue in its original order, with the envelope metadata stored separately. Every question used the complete archive. The script passed each question verbatim to `DesktopController.ask`, delegated once, searched for up to five passages, and expanded around the first hit once. The OpenAI adapter received an in-process HTTP mock. The mock handled 1,209 requests. There were zero live provider requests.
 
+For the comparison against the chronology changes, see [HarborPulse desktop breadth](harborpulse-breadth.md).
+
 ## Locator results
 
 All 244 desktop runs completed. These included 110 original questions, 110 questions with one adjacent-letter transposition, and 24 identifier probes. All 220 question searches returned hits and none reported a limited scan. The five unanswerable questions also returned hits in both variants.
@@ -42,6 +44,7 @@ Run from the repository root. Python 3.10+, Flutter with Dart 3.13.5, dependenci
 
 ```bash
 root=$PWD
+umask 077
 transcript=(~/.t3/userdata/attachments/*021ca47d*)
 key=(~/.t3/userdata/attachments/*78d40b00*)
 mkdir -p "$root/eval/runs"
@@ -53,10 +56,7 @@ python3 eval/harborpulse_desktop.py prepare --transcript "${transcript[0]}" \
   --key "${key[0]}" --output "$run/packet.json"
 
 git archive "$rev" apps/agp packages | tar -x -C "$snapshot"
-mkdir -p "$snapshot/eval/desktop_passage"
-cp eval/desktop_passage/{pubspec.yaml,pubspec.lock,analysis_options.yaml} \
-  "$snapshot/eval/desktop_passage/"
-cp -R eval/desktop_passage/test "$snapshot/eval/desktop_passage/"
+git archive 58487f4 eval/desktop_passage | tar -x -C "$snapshot"
 (
   cd "$snapshot/eval/desktop_passage"
   flutter pub get --offline --enforce-lockfile &&

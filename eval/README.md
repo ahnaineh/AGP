@@ -10,6 +10,7 @@ This directory contains **specification fixtures**. The [implemented replay runn
 - [Evaluation specification](../docs/subsystems/memory/evaluation.md): harness interfaces, metrics, data splits, acceptance gates, and optimization method.
 - [HarborPulse standalone evaluation](harborpulse.md) covers 110 questions on a separate synthetic transcript, with a lexical baseline and a bounded answer replay packet.
 - [HarborPulse desktop passage replay](harborpulse-desktop.md) records the merged desktop path on all 110 questions and their paired typos, with exact identifier controls and a protocol for integrated route comparisons.
+- [HarborPulse desktop breadth after chronology changes](harborpulse-breadth.md) compares the frozen pre-chronology desktop route with `74101d8`, with per-case locator, citation and first-request controls.
 - [Seeded HarborPulse original-target follow-up](chronology/seeded_followup/README.md) reopens one verified prior turn in the desktop and checks original delivery and citation persistence offline.
 
 The complete runner must replay steps in order into an empty store, enforce source visibility at each checkpoint, run configured maintenance only when instructed, execute checkpoint questions, and compare findings/evidence with gold expectations. Gold fields are for the scorer only and must not be placed in agent prompts, searchable memory, or provider context.

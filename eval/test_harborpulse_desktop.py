@@ -1,7 +1,10 @@
 import unittest
 
 from harborpulse import Gold, InvalidFixture, artifact_json, coverage
-from harborpulse_desktop import Source, make_packet, read_locator, report_for, utf16
+from harborpulse_desktop import (
+    Case, Source, TEMPORAL_FALLBACKS, make_packet, read_locator, report_for,
+    score_case, utf16,
+)
 from test_harborpulse import fixtures
 
 
@@ -52,6 +55,55 @@ class DesktopHarborPulseTests(unittest.TestCase):
         self.assertEqual(detail["speakers_of_complete_lines"], ["Mira"])
         with self.assertRaises(InvalidFixture):
             read_locator({**window, "start_utf16": start - 1}, {source.id: source})
+
+    def test_exact_handoff_survives_a_temporal_release_fallback(self):
+        source = Source("meeting", "2026-11-18T00:00:00.000Z", "John: Decision.", 1)
+        ref = {
+            "type": "source", "id": source.id, "revision": 1,
+            "start_utf16": 0, "end_utf16": len(source.text),
+        }
+        window = {
+            "source": ref, "meeting_id": source.id, "recorded_at": source.recorded_at,
+            "start_utf16": 0, "end_utf16": len(source.text), "text": source.text,
+        }
+        excerpt = {"source": ref, "text": source.text}
+        case = Case("Q001:original", "When was the decision?", "Q001")
+        answer = {
+            "text": next(iter(TEMPORAL_FALLBACKS)), "evidence": [],
+            "modelCalls": 5, "toolCalls": 3,
+        }
+        observed = {
+            **case.wire(), "status": "succeeded", "failure": None,
+            "search": {"hits": [window], "scan_limited": False}, "expansion": window,
+            "saved_answer": answer, "child_evidence": [ref],
+            "requests": [[]] * 5, "request_bytes": [1000] * 5, "initial_search": None,
+            "writer_excerpts": [excerpt], "reopened_citations": [],
+        }
+        sources = {source.id: source}
+        gold = {"Q001": Gold("direct", frozenset({(source.id, "John")}))}
+        result = score_case(case, observed, sources, gold, staged=True)
+        self.assertTrue(result["writer_exact_first_hit"])
+        self.assertFalse(result["reopened_exact_first_hit"])
+        self.assertEqual(result["temporal_fallback"], "timeline")
+        self.assertTrue(result["locator_at"]["1"]["all_meeting_speakers"])
+
+        with self.assertRaisesRegex(InvalidFixture, "exact text differs"):
+            score_case(
+                case, {**observed, "writer_excerpts": [{**excerpt, "text": "altered"}]},
+                sources, gold, staged=True,
+            )
+        with self.assertRaisesRegex(InvalidFixture, "incomplete successful"):
+            score_case(case, observed, sources, gold)
+        with self.assertRaisesRegex(InvalidFixture, "window source"):
+            read_locator({**window, "source": {**ref, "start_utf16": 1}}, sources)
+
+        observed.update(
+            saved_answer={**answer, "text": "Offline retrieval probe.", "evidence": [ref]},
+            reopened_citations=[excerpt],
+        )
+        result = score_case(case, observed, sources, gold, staged=True)
+        self.assertTrue(result["reopened_exact_first_hit"])
+        self.assertIsNone(result["temporal_fallback"])
 
     def test_trace_requires_the_exact_packet_digest(self):
         transcript, key = fixtures()
