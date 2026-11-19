@@ -88,12 +88,14 @@ final class ChatStore {
 
   ChatStore._(NativeDatabase Function(DatabaseSetup) open) {
     _db = ChatDatabase(
-      open((db) => db.commitFilter = () => _allowAnswerCommit?.call() ?? true),
+      open(
+        (db) => db.commitFilter = () => _allowPublicationCommit?.call() ?? true,
+      ),
     );
   }
 
   late final ChatDatabase _db;
-  bool Function()? _allowAnswerCommit;
+  bool Function()? _allowPublicationCommit;
 
   static File _durableFile(File file) {
     if (file.path.isEmpty ||
@@ -357,36 +359,95 @@ final class ChatStore {
     required bool Function() isCancelled,
     ChatContext? basedOn,
     Future<void> Function()? beforeCommit,
+  }) => _publishTerminal(
+    writer,
+    runId,
+    RunStatus.succeeded,
+    '',
+    chunks.map((text) => TextAppended(runId, text)),
+    isCancelled: isCancelled,
+    basedOn: basedOn,
+    beforeCommit: beforeCommit,
+  );
+
+  /// Atomically save local evidence references and the failed deadline status.
+  /// The host verifies archive eligibility and holds its publication fence.
+  Future<void> failWithPartialEvidence(
+    WriterToken writer,
+    PartialInvestigationEvidence evidence, {
+    required bool Function() isCancelled,
+    required ChatContext basedOn,
+    Future<void> Function()? beforeCommit,
+  }) => _publishTerminal(
+    writer,
+    evidence.runId,
+    RunStatus.failed,
+    'deadline',
+    [evidence],
+    isCancelled: isCancelled,
+    basedOn: basedOn,
+    beforeCommit: beforeCommit,
+  );
+
+  Future<void> _publishTerminal(
+    WriterToken writer,
+    String runId,
+    RunStatus status,
+    String reason,
+    Iterable<ChatEventData> events, {
+    required bool Function() isCancelled,
+    ChatContext? basedOn,
+    Future<void> Function()? beforeCommit,
   }) => _db.exclusively(() async {
     var rejectedCommit = false;
     try {
       await _mutate(writer, () async {
         if (isCancelled()) {
-          throw const ChatConflict('Answer publication cancelled');
+          throw const ChatConflict('Run publication cancelled');
         }
         final current = await _running(writer, runId);
         if (basedOn != null) {
           await _checkPublicationContext(writer, current, basedOn);
         }
-        for (final text in chunks) {
-          await _append(writer, current.branchId, TextAppended(runId, text));
+        for (final data in events) {
+          await _append(writer, current.branchId, data);
         }
-        await finish(writer, runId, RunStatus.succeeded);
+        await finish(writer, runId, status, reason: reason);
         await beforeCommit?.call();
-        _allowAnswerCommit = () {
+        _allowPublicationCommit = () {
           rejectedCommit = isCancelled();
           return !rejectedCommit;
         };
       });
     } catch (_) {
       if (rejectedCommit) {
-        throw const ChatConflict('Answer publication cancelled');
+        throw const ChatConflict('Run publication cancelled');
       }
       rethrow;
     } finally {
-      _allowAnswerCommit = null;
+      _allowPublicationCommit = null;
     }
   });
+
+  /// Read the surviving sidecar from its original branch only.
+  Future<PartialInvestigationEvidence?> readPartialEvidence({
+    required String branchId,
+    required String runId,
+  }) async {
+    final rows = await _rows(
+      """SELECT e.payload, e.payload_version FROM events e
+JOIN runs r ON r.branch_id=e.branch_id AND r.id=json_extract(e.payload,'\$.runId')
+WHERE e.branch_id=? AND r.id=? AND r.deleted=0 AND r.status='failed'
+AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
+      [branchId, runId],
+    );
+    if (rows.isEmpty) return null;
+    return ChatEventData.decode(
+      'partialInvestigationEvidence',
+      rows.single.read<String>('payload'),
+      rows.single.read<int>('payload_version'),
+    ) as PartialInvestigationEvidence;
+  }
 
   /// Cancellation blocks new work. It never revokes an existing dispatch permit.
   Future<void> cancel(WriterToken writer, String runId) =>

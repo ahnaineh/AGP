@@ -39,14 +39,17 @@ class SavedEvidence extends StatelessWidget {
     required this.controller,
     required this.evidence,
     required this.act,
+    this.interruptedRunId,
   });
 
   final DesktopController controller;
   final List<SourceRef> evidence;
+  final String? interruptedRunId;
   final Future<void> Function(Future<void> Function()) act;
 
   Future<void> _open(BuildContext context, SourceRef ref) async {
-    if (ref.startUtf16 == null) {
+    final interrupted = interruptedRunId;
+    if (interrupted == null && ref.startUtf16 == null) {
       await controller.inspectCitation(ref);
       final head = await controller.memory.readSource(ref.sourceId);
       if (context.mounted &&
@@ -57,7 +60,15 @@ class SavedEvidence extends StatelessWidget {
       }
       return;
     }
-    final citation = await readSavedExcerpt(controller.memory, ref);
+    final (text, newerRevision) = interrupted == null
+        ? await readSavedExcerpt(
+            controller.memory,
+            ref,
+          ).then((citation) => (citation.excerpt.text, citation.newerRevision))
+        : (
+            (await controller.openPartialEvidence(interrupted, ref)).text,
+            false,
+          );
     if (!context.mounted) return;
     await showDialog<void>(
       context: context,
@@ -70,12 +81,12 @@ class SavedEvidence extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (citation.newerRevision)
+                if (newerRevision)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
                     child: Text(_historicalNotice),
                   ),
-                SelectableText(citation.excerpt.text),
+                SelectableText(text),
               ],
             ),
           ),

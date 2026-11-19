@@ -399,6 +399,40 @@ void main() {
       expect(registration.reservedDollars, greaterThan(0));
     },
   );
+  test(
+    'a shared deadline crossed at the dispatch fence prevents admission',
+    () async {
+      var reachedFence = false;
+      var dispatched = false;
+      final client = MockClient((_) async {
+        dispatched = true;
+        return http.Response('unexpected', 500);
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+        journal: journal,
+        modelName: 'offline',
+        client: client,
+        deadline: DateTime.now().add(const Duration(milliseconds: 100)),
+        beforeDispatch: () async {
+          reachedFence = true;
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        },
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>().having((e) => e.code, 'code', 'deadline')),
+      );
+      expect(reachedFence, isTrue);
+      expect(dispatched, isFalse);
+      expect(registration.attemptedRequests, 0);
+      expect(File('${dir.path}/journal').lengthSync(), 0);
+    },
+  );
+
   test('cancellation prevents subsequent requests', () async {
     final controller = CancellationController();
     final client = _AbortingClient();

@@ -504,13 +504,28 @@ class _DesktopShellState extends State<DesktopShell>
                         const Text(
                           'Saved answer: citation validity is checked when opened. Re-imported evidence may have changed.',
                         ),
-                      ] else
+                      ] else ...[
                         Text(
                           turn.status == RunStatus.failed
                               ? turn.failureDescription
                               : '${turn.status.name}${turn.reason.isEmpty ? '' : ': ${turn.reason}'}',
                           style: const TextStyle(color: Color(0xff7c3a29)),
                         ),
+                        if (turn.partialEvidence case final passages
+                            when passages.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          const Text('Partial investigation evidence'),
+                          const Text(
+                            'The investigation ended before an answer was ready. Review the original passages opened before the deadline.',
+                          ),
+                          SavedEvidence(
+                            controller: c,
+                            evidence: passages,
+                            act: act,
+                            interruptedRunId: turn.runId,
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),

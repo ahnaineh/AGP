@@ -27,10 +27,15 @@ class AssistantOutcome extends AgentOutcome {
     super.internalOperations,
     required super.peakContextCharacters,
     this.investigationCheckpoints = const [],
+    this.interruptedPassages = const [],
   }) : super(answer: answer);
 
   /// Local journal sidecar. Never send these serialized checkpoints to a model.
   final List<String> investigationCheckpoints;
+
+  /// Local-only candidates from completed original reads in this invocation.
+  /// The host must revalidate them before publication.
+  final List<SourcePassage> interruptedPassages;
 
   @override
   AssistantAnswer? get answer => super.answer as AssistantAnswer?;
@@ -75,6 +80,7 @@ class AssistantAgent<C, M> {
     ChatContext? chatContext,
     CancellationToken? cancel,
     DateTime? deadline,
+    bool retainInterruptedEvidence = false,
     int maxContextCharacters = 32000,
     int maxChildResultCharacters = 8000,
   }) async {
@@ -111,6 +117,19 @@ class AssistantAgent<C, M> {
     final history = <Message>[];
     final delivered = <String, SourceRef>{};
     final deliveredExcerpts = <String, EvidenceExcerpt>{};
+    final opened = <SourcePassage>[];
+    void retainPassage(SourcePassage passage) {
+      bool covers(SourcePassage wide, SourcePassage narrow) =>
+          wide.source.sourceId == narrow.source.sourceId &&
+          wide.source.revision == narrow.source.revision &&
+          wide.start <= narrow.start &&
+          wide.end >= narrow.end;
+      if (opened.any((previous) => covers(previous, passage))) return;
+      opened.removeWhere((previous) => covers(passage, previous));
+      opened.add(passage);
+      if (opened.length > maxPartialInvestigationPassages) opened.removeAt(0);
+    }
+
     final offeredStatements = <String, _TemporalStatement>{};
     final decisionReviews =
         <String, ({Set<String> refs, List<String> limits})>{};
@@ -178,6 +197,9 @@ class AssistantAgent<C, M> {
     }) => AssistantOutcome(
       answer: answer,
       investigationCheckpoints: checkpoints,
+      interruptedPassages: failure == 'deadline' && cancel?.isCancelled != true
+          ? List.unmodifiable(opened)
+          : const [],
       encodingCalls: encodings,
       retrievalCoverage: coverage,
       failure: failure,
@@ -721,6 +743,9 @@ class AssistantAgent<C, M> {
               maxContext: maxContextCharacters,
               continued: previous != null,
               onFinish: (state) => completed = state,
+              onPassage: retainInterruptedEvidence && !updatesAllowed
+                  ? retainPassage
+                  : null,
             );
           } else {
             child = request.name == 'memory_search'
@@ -845,9 +870,10 @@ class AssistantAgent<C, M> {
       if (pendingTurn != null) usage.add(TurnUsage(pendingTurn, null));
       childRun?.cancel();
       return outcome(
-        failure:
-            (deadlineExpired ||
-                (deadline != null && !DateTime.now().isBefore(deadline)))
+        failure: cancel?.isCancelled == true
+            ? 'cancelled'
+            : (deadlineExpired ||
+                  (deadline != null && !DateTime.now().isBefore(deadline)))
             ? 'deadline'
             : controller.token.isCancelled
             ? 'cancelled'

@@ -79,6 +79,7 @@ class LiveModelRegistration {
     this.limits = const ProviderLimits(),
     http.Client? client,
     this.beforeDispatch,
+    this.deadline,
   }) : _credential = credential,
        _client = client {
     modelId = modelName;
@@ -125,6 +126,9 @@ class LiveModelRegistration {
   /// Host-owned freshness check after request serialization and before admission.
   /// Throw [AgentFailure] to stop the request without reserving or sending it.
   final Future<void> Function()? beforeDispatch;
+
+  /// Shared absolute deadline of a desktop investigation, when provided.
+  final DateTime? deadline;
   late final Uri _endpoint;
   late final String modelId;
   late final ModelRef<dynamic> model;
@@ -139,7 +143,15 @@ class LiveModelRegistration {
     ModelRequest request, {
     CancellationToken? cancel,
   }) async {
+    Duration? remaining() => deadline?.difference(DateTime.now());
+    void checkDeadline() {
+      if ((remaining() ?? limits.timeout) <= Duration.zero) {
+        throw const AgentFailure('deadline');
+      }
+    }
+
     if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+    checkDeadline();
     if (request.config?.isNotEmpty == true ||
         request.docs?.isNotEmpty == true ||
         request.output != null ||
@@ -177,6 +189,7 @@ class LiveModelRegistration {
     if (_attempts >= limits.maxRequests) {
       throw const AgentFailure('provider_request_budget');
     }
+    checkDeadline();
     final reservation =
         (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
     final attempt = ++_attempts;
@@ -208,7 +221,7 @@ class LiveModelRegistration {
     }
 
     final unlink = cancel?.onCancel(() => stop('cancelled'));
-    final timer = Timer(limits.timeout, () => stop('provider_timeout'));
+    Timer? timer;
     try {
       final wire =
           http.AbortableRequest('POST', _endpoint, abortTrigger: aborted.future)
@@ -221,10 +234,18 @@ class LiveModelRegistration {
                 : _credential._value
             ..bodyBytes = bytes;
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+      final timeLeft = remaining();
+      if (timeLeft != null && timeLeft <= Duration.zero) {
+        throw const AgentFailure('deadline');
+      }
+      timer = timeLeft != null && timeLeft <= limits.timeout
+          ? Timer(timeLeft, () => stop('deadline'))
+          : Timer(limits.timeout, () => stop('provider_timeout'));
       final response = await Future.any([
         client.send(wire).then(http.Response.fromStream),
         stopped.future,
       ]);
+      checkDeadline();
       if (response.statusCode != 200) {
         journal._append({
           'event': 'http_error',
@@ -273,7 +294,7 @@ class LiveModelRegistration {
       });
       throw AgentFailure(code);
     } finally {
-      timer.cancel();
+      timer?.cancel();
       unlink?.call();
       if (_client == null) client.close();
     }

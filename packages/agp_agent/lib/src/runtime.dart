@@ -281,6 +281,7 @@ class MemoryAgent<C> {
     required int maxContext,
     required bool continued,
     required void Function(_Investigation) onFinish,
+    void Function(SourcePassage)? onPassage,
   }) => _execute(
     run: run,
     query: jsonEncode(task),
@@ -290,6 +291,7 @@ class MemoryAgent<C> {
     cancel: cancel,
     deadline: deadline,
     maxContext: maxContext,
+    onPassage: onPassage,
     startup: (
       task: task,
       notebookQuery: notebookQuery,
@@ -330,6 +332,7 @@ class MemoryAgent<C> {
     String? operationId,
     CancellationToken? cancel,
     DateTime? deadline,
+    void Function(SourcePassage)? onPassage,
     ({
       Map<String, Object?> task,
       String notebookQuery,
@@ -938,6 +941,7 @@ class MemoryAgent<C> {
         final results = <Part>[];
         for (final (request, input) in validated) {
           reserveOperation(modelTool: true);
+          final previousPassages = deliveredPassages.length;
           Object? result;
           switch (request.name) {
             case 'agp_search_passages':
@@ -1147,6 +1151,13 @@ class MemoryAgent<C> {
             ),
           );
           contextCheck(results);
+          if (onPassage != null) {
+            for (final passage in deliveredPassages.values.skip(
+              previousPassages,
+            )) {
+              onPassage(passage);
+            }
+          }
         }
         history.add(Message(role: Role.tool, content: results));
         contextCheck();

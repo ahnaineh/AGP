@@ -117,6 +117,58 @@ void main() {
       evidenceReader: archive,
     );
 
+    test('partial evidence uses the exact run and branch frontier', () async {
+      await _openBranch(store, writer, 'other');
+      await _start(store, writer, 'elsewhere', 'Elsewhere', branch: 'other');
+      await _start(store, writer, 'older', 'Older inquiry');
+      await store.finish(writer, 'older', RunStatus.failed);
+      await _start(store, writer, 'timed-out', 'Open original');
+      final stamped = await investigation().assemble(
+        writer: writer,
+        branchId: 'main',
+        runId: 'timed-out',
+      );
+      PartialInvestigationEvidence evidence(String runId) =>
+          PartialInvestigationEvidence(runId, 1, [
+            (
+              sourceId: 'archive',
+              revision: 1,
+              generation: 1,
+              startUtf16: 0,
+              endUtf16: 8,
+            ),
+          ]);
+      await expectLater(
+        store.failWithPartialEvidence(
+          writer,
+          evidence('elsewhere'),
+          isCancelled: () => false,
+          basedOn: stamped,
+        ),
+        throwsA(_failure(ContextFailure.staleChat)),
+      );
+      await store.deleteTurn(writer, branchId: 'main', runId: 'older');
+      await expectLater(
+        store.failWithPartialEvidence(
+          writer,
+          evidence('timed-out'),
+          isCancelled: () => false,
+          basedOn: stamped,
+        ),
+        throwsA(_failure(ContextFailure.staleChat)),
+      );
+      expect((await store.run('timed-out')).status, RunStatus.running);
+      expect((await store.run('elsewhere')).status, RunStatus.running);
+      expect(
+        await store.readPartialEvidence(branchId: 'main', runId: 'timed-out'),
+        isNull,
+      );
+      expect(
+        await store.readPartialEvidence(branchId: 'other', runId: 'elsewhere'),
+        isNull,
+      );
+    });
+
     test(
       'uses submission order, branch scope and PR14 answer formats',
       () async {
