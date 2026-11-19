@@ -195,6 +195,11 @@ _ReleasedTemporal _renderTimeline(
   final byEvent = <String?, List<_TemporalStatement>>{};
   for (final line in peers) {
     if (_reportedSpeech.hasMatch(line.quote)) continue;
+    if ((line.status == _TemporalStatus.occurred ||
+            line.status == _TemporalStatus.denied) &&
+        _presentStatement(line, originals)?.status != line.status) {
+      continue;
+    }
     (byEvent[line.event] ??= []).add(line);
   }
   var dateConflict = const <_TemporalStatement>[];
@@ -203,10 +208,7 @@ _ReleasedTemporal _renderTimeline(
   for (final group in byEvent.values) {
     final relevant = selected.where((line) => line.event == group.first.event);
     final occurred = group.where(
-      (line) =>
-          line.status == _TemporalStatus.occurred &&
-          _presentStatement(line, originals)?.status ==
-              _TemporalStatus.occurred,
+      (line) => line.status == _TemporalStatus.occurred,
     );
     final denials = group.where(
       (line) => line.status == _TemporalStatus.denied,
@@ -310,7 +312,11 @@ _TemporalStatement? _presentStatement(
   Map<String, EvidenceExcerpt> originals,
 ) {
   final hearsay = _reportedSpeech.hasMatch(line.quote);
-  if (!hearsay && line.status != _TemporalStatus.occurred) return line;
+  if (!hearsay &&
+      line.status != _TemporalStatus.occurred &&
+      line.status != _TemporalStatus.denied) {
+    return line;
+  }
   final excerpt = originals[_refKey(line.source)];
   final context = excerpt == null
       ? null

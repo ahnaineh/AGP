@@ -201,6 +201,18 @@ void main() {
     });
   }
 
+  test('an immediately retracted denial no longer conflicts', () async {
+    const denial = 'The launch did not happen.';
+    const correction = 'That is incorrect.';
+    const original = '$denial $correction $_occurrence';
+    final report = await _release([original], _occurrence);
+    expect(report.text, startsWith('Reported occurrence'));
+    expect(report.text, isNot(contains(_conflict)));
+    final retraction = await _release([original], denial);
+    expect(retraction.text, contains('“$denial $correction”'));
+    expect(retraction.text, isNot(contains(_conflict)));
+  });
+
   test('a denial on a different date does not contradict the report', () async {
     const denial = 'The launch did not happen on May 7, 2031.';
     final answer = await _release([_occurrence, denial], _occurrence);
