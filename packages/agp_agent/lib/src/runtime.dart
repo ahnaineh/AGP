@@ -9,6 +9,7 @@ import 'package:schemantic/schemantic.dart';
 
 part 'assistant.dart';
 part 'investigation.dart';
+part 'temporal_release.dart';
 
 /// Synthetic means a scripted test model, never evidence of local inference.
 enum ModelLocality { sameMachine, remote, synthetic }

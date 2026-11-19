@@ -104,6 +104,7 @@ class AssistantAgent<C, M> {
     final correlations = <String>{};
     final runIds = <String>{}, operationIds = <String>{};
     var childIndex = 0, peak = 0, encodings = 0;
+    var searchedArchive = false;
     final coverage = <IndexCoverage?>[];
     var models = 0, tools = 0, internalOperations = 0;
     int? pendingTurn;
@@ -307,7 +308,10 @@ class AssistantAgent<C, M> {
                   'A record’s date and a prior answer do not establish the date of an event. If completion cannot '
                   'be verified from the evidence, state that limit explicitly.',
             ),
-            if (startupEnabled) TextPart(text: _assistantStartupInstructions),
+            if (startupEnabled) ...[
+              TextPart(text: _temporalInstructions),
+              TextPart(text: _assistantStartupInstructions),
+            ],
             if (hasPriorContext)
               TextPart(
                 text:
@@ -408,11 +412,19 @@ class AssistantAgent<C, M> {
         context();
         if (message.toolRequests.isEmpty) {
           final value = _object(jsonDecode(message.text));
-          _keys(value, ['text', 'evidence']);
-          final text = value['text'] as String;
+          final structured = startupEnabled && value.containsKey('temporal');
+          _keys(value, structured ? ['temporal'] : ['text', 'evidence']);
+          final temporal = structured
+              ? _temporalReply(value['temporal'], query, deliveredExcerpts)
+              : null;
+          var text = temporal?.text ?? value['text'] as String;
+          final requested =
+              temporal?.refs ??
+              (value['evidence'] as List).map(
+                (item) => SourceRef.fromJson(_object(item)),
+              );
           final refs = <String, SourceRef>{};
-          for (final item in value['evidence'] as List) {
-            final ref = SourceRef.fromJson(_object(item));
+          for (final ref in requested) {
             final key = _refKey(ref);
             if (delivered.containsKey(key)) {
               refs[key] = delivered[key]!;
@@ -485,6 +497,21 @@ class AssistantAgent<C, M> {
               excerpts.add(excerpt);
             }
           }
+          if (!structured &&
+              startupEnabled &&
+              _needsTemporalReply(
+                query,
+                text,
+                searchedArchive ||
+                    refs.isNotEmpty ||
+                    offeredInvestigations.isNotEmpty,
+              )) {
+            text = _occurrenceQuestion.hasMatch(query)
+                ? _occurrenceLimit
+                : _temporalAbstention;
+            refs.clear();
+            excerpts.clear();
+          }
           await fence(); // Final release fence, also for uncited conversation.
           return outcome(
             checkpoints: saveCheckpoints(),
@@ -512,6 +539,7 @@ class AssistantAgent<C, M> {
         }
         final results = <Part>[];
         for (final (request, input) in batch) {
+          if (request.name == 'memory_search') searchedArchive = true;
           await fence();
           reserveOperation(modelTool: true);
           void respond(Map<String, Object?> output) {

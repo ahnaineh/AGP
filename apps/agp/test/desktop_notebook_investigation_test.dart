@@ -136,7 +136,11 @@ void main() {
     final saved = desktop.turns.single;
     expect(saved.status.name, 'succeeded', reason: saved.reason);
     final answer = saved.answer!;
-    expect(answer['text'], occurrence);
+    expect(answer['text'], contains('Original excerpt: “$occurrence”'));
+    expect(
+      answer['text'],
+      contains('I couldn’t verify that the event happened'),
+    );
     expect(answer['evidence'], [span(occurrence).toJson()]);
     final cited = SourceRef.fromJson(
       (answer['evidence'] as List).single as _Json,
@@ -173,7 +177,15 @@ _Json _assistantAnswer(_Json output, _Json delivered) {
   expect(output['excerpts'], [
     {'source': delivered['source'], 'text': delivered['text']},
   ]);
-  return _message({'text': output['text'], 'evidence': output['evidence']});
+  return _message({
+    'temporal': {
+      'intent': 'occurrence',
+      'subject': 'array',
+      'statements': [
+        {'quote': delivered['text'], 'source': delivered['source']},
+      ],
+    },
+  });
 }
 
 _Json _call(String tool, String id, _Json arguments) => {
