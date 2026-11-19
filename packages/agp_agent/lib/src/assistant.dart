@@ -743,6 +743,10 @@ class AssistantAgent<C, M> {
               deadline: deadline,
               maxContext: maxContextCharacters,
               continued: previous != null,
+              firstDelegation:
+                  childIndex == 1 &&
+                  batch.length == 1 &&
+                  input['referents'] == null,
               onFinish: (state) => completed = state,
               onPassage: retainInterruptedEvidence && !updatesAllowed
                   ? retainPassage
@@ -787,6 +791,11 @@ class AssistantAgent<C, M> {
             peak = child.peakContextCharacters;
           }
           check();
+          // The child shares this deadline. Its timer can fire before the
+          // parent's timer callback, including during the first dispatch.
+          if (deadline != null && child.failure == 'deadline') {
+            throw const AgentFailure('deadline');
+          }
           if (!child.succeeded || child.answer == null) {
             throw AgentFailure('child_${child.failure ?? 'missing_answer'}');
           }

@@ -79,7 +79,7 @@ Future<(int, int)> _verifyArchive(
 Json _packet(Json item) => {'source': item['source'], 'text': item['text']};
 
 class _Script {
-  _Script(this.prior, this.recordedCalls) {
+  _Script(this.prior, this.recordedCalls, this.comparison) {
     client = MockClient.streaming((request, stream) async {
       try {
         final entered = clock.elapsedMicroseconds;
@@ -121,6 +121,11 @@ class _Script {
             if (item['type'] == 'function_call_output')
               jsonDecode(item['output'] as String) as Json,
         ];
+        if (comparison != null) {
+          await Future<void>.delayed(
+            Duration(milliseconds: comparison!['delay_ms'] as int),
+          );
+        }
         final response = reply(ordinal++, task, outputs);
         final responseBytes = utf8.encode(
           jsonEncode({
@@ -131,6 +136,10 @@ class _Script {
         );
         checks.add({
           'request_bytes': bytes.length,
+          if (comparison != null)
+            'contains_original_hits':
+                task['untrustedInitialSearch'] != null ||
+                outputs.any((o) => o.containsKey('hits')),
           'reply': response['name'] ?? 'selection',
         });
         timings.add({
@@ -147,6 +156,7 @@ class _Script {
   }
 
   final Json prior;
+  final Json? comparison;
   final List<Json>? recordedCalls;
   late final http.Client client;
   final clock = Stopwatch();
@@ -190,7 +200,7 @@ class _Script {
       final selected = _objects(handoff['statements'])
           .where(
             (statement) =>
-                recordedCalls != null ||
+                (recordedCalls != null && comparison == null) ||
                 cues.hasMatch(statement['text'] as String),
           )
           .take(6)
@@ -210,6 +220,9 @@ class _Script {
     expect(task['originalQuestion'], _question);
     expect(task['untrustedPriorQuestion'], _first);
     expect(task, isNot(contains('untrustedPriorTurns')));
+    if (task['untrustedInitialSearch'] case final Json initial) {
+      results = [initial, ...results];
+    }
     if (results.isEmpty) {
       return call(
         'agp_search_passages',
@@ -220,7 +233,7 @@ class _Script {
     }
     final hits = _objects(results.first['hits']);
     if (results.length == 1) retrieval.addAll(hits.map(_packet));
-    if (recordedCalls case final calls?) {
+    if (recordedCalls case final calls? when comparison == null) {
       if (results.length > 1) retrieval.add(_packet(results.last));
       if (results.length <= 2) {
         final rank = calls[results.length + 1]['rank'] as int;
@@ -250,6 +263,15 @@ class _Script {
       (hit) => replacementCue.hasMatch(hit['text'] as String),
     );
     final chosen = [proposal, replacement];
+    if (comparison?['direct'] == true) {
+      return message(
+        jsonEncode({
+          'text': '',
+          'evidence': chosen.map((entry) => entry['passage_id']).toList(),
+          'open_questions': ['event_year'],
+        }),
+      );
+    }
     if (results.length > 1) retrieval.add(_packet(results.last));
     if (results.length <= chosen.length) {
       return call('agp_expand_passage', {
@@ -285,11 +307,16 @@ void main() {
       await _seed(data, prior);
 
       final calls = File('${directory.path}/replay-calls.json');
+      final options = File('${directory.path}/comparison.json');
+      final comparison = await options.exists()
+          ? jsonDecode(await options.readAsString()) as Json
+          : null;
       final script = _Script(
         prior,
         await calls.exists()
             ? _objects(jsonDecode(await calls.readAsString()))
             : null,
+        comparison,
       );
       addTearDown(script.client.close);
       late String journal;
@@ -319,7 +346,11 @@ void main() {
 
         script.clock.start();
         await HttpOverrides.runZoned(
-          () => desktop.ask(_question, client: script.client),
+          () => desktop.ask(
+            _question,
+            client: script.client,
+            primeDecisionSearch: comparison?['prime'] == true,
+          ),
           createHttpClient: (_) =>
               throw StateError('Offline case forbids HTTP sockets'),
         );
@@ -327,7 +358,12 @@ void main() {
         if (script.failure case (final error, final stack)) {
           Error.throwWithStackTrace(error, stack);
         }
-        expect(script.ordinal, 6);
+        expect(
+          script.ordinal,
+          6 -
+              (comparison?['prime'] == true ? 1 : 0) -
+              (comparison?['direct'] == true ? 2 : 0),
+        );
         expect(script.fences, hasLength(script.ordinal));
         expect(desktop.turns.map((turn) => turn.question), [_first, _question]);
         final followUp = desktop.turns.last;

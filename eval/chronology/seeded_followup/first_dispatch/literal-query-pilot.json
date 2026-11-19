@@ -1,0 +1,357 @@
+{
+  "delay_ms_per_mock_dispatch": 250,
+  "baseline": {
+    "model_calls": 6,
+    "tool_calls": 4,
+    "internal_operations": 20,
+    "answer": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+    "dispatches": [
+      {
+        "request_bytes": 4774,
+        "reply": "memory_search"
+      },
+      {
+        "request_bytes": 9764,
+        "reply": "agp_search_passages"
+      },
+      {
+        "request_bytes": 13295,
+        "reply": "agp_expand_passage"
+      },
+      {
+        "request_bytes": 16070,
+        "reply": "agp_expand_passage"
+      },
+      {
+        "request_bytes": 18842,
+        "reply": "selection"
+      },
+      {
+        "request_bytes": 13351,
+        "reply": "selection"
+      }
+    ],
+    "selected_statements": [
+      "Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.",
+      "Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount."
+    ],
+    "total_request_bytes": 76096,
+    "ask_elapsed_us": 2041594,
+    "first_hits": {
+      "spans": [
+        [
+          19545,
+          20109
+        ],
+        [
+          40058,
+          40705
+        ],
+        [
+          6248,
+          6711
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [
+            53,
+            54,
+            55
+          ],
+          "complete_required_range": true
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "expanded": {
+      "spans": [
+        [
+          18767,
+          20887
+        ],
+        [
+          39322,
+          41441
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "writer": {
+      "spans": [
+        [
+          18767,
+          20887
+        ],
+        [
+          39322,
+          41441
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "reopened": {
+      "spans": [
+        [
+          39322,
+          41441
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    }
+  },
+  "candidate": {
+    "model_calls": 5,
+    "tool_calls": 3,
+    "internal_operations": 20,
+    "answer": "Original excerpt: “Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.”\n\nOriginal excerpt: “Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “No public announcement and no invitations yet.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nThe investigation could not verify whether the selected originals cover both decisions and their scope.",
+    "dispatches": [
+      {
+        "request_bytes": 4774,
+        "reply": "memory_search"
+      },
+      {
+        "request_bytes": 13274,
+        "reply": "agp_expand_passage"
+      },
+      {
+        "request_bytes": 16047,
+        "reply": "agp_expand_passage"
+      },
+      {
+        "request_bytes": 18817,
+        "reply": "selection"
+      },
+      {
+        "request_bytes": 13303,
+        "reply": "selection"
+      }
+    ],
+    "selected_statements": [
+      "Lucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration.",
+      "Elena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.",
+      "John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.",
+      "No public announcement and no invitations yet.",
+      "Sarah: I will mark December eighteenth as superseded, not as an event that took place."
+    ],
+    "total_request_bytes": 66215,
+    "ask_elapsed_us": 1785775,
+    "first_hits": {
+      "spans": [
+        [
+          19421,
+          20109
+        ],
+        [
+          40383,
+          41000
+        ],
+        [
+          6248,
+          6711
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [
+            53,
+            54,
+            55
+          ],
+          "complete_required_range": true
+        },
+        "replacement": {
+          "complete_lines": [
+            350,
+            351
+          ],
+          "complete_required_range": false
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "expanded": {
+      "spans": [
+        [
+          18705,
+          20825
+        ],
+        [
+          39632,
+          41751
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "writer": {
+      "spans": [
+        [
+          18705,
+          20825
+        ],
+        [
+          39632,
+          41751
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    },
+    "reopened": {
+      "spans": [
+        [
+          39632,
+          41751
+        ]
+      ],
+      "coverage": {
+        "original_target": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "replacement": {
+          "complete_lines": [
+            349,
+            350,
+            351
+          ],
+          "complete_required_range": true
+        },
+        "authorization": {
+          "complete_lines": [],
+          "complete_required_range": false
+        },
+        "occurrence": {
+          "complete_lines": [],
+          "complete_required_range": false
+        }
+      }
+    }
+  }
+}

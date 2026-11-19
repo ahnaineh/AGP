@@ -168,10 +168,12 @@ def historical_timing():
     }
 
 
-def run_attempt(profile, source, recorded_calls=None):
+def run_attempt(profile, source, recorded_calls=None, *, comparison=None):
     with tempfile.TemporaryDirectory(prefix="agp-seeded-followup-") as directory:
         target = Path(directory)
         stage(profile, source, target)
+        if comparison is not None:
+            (target / "comparison.json").write_text(json.dumps(comparison))
         if recorded_calls is not None:
             (target / "replay-calls.json").write_text(json.dumps(recorded_calls))
         env = {key: os.environ[key] for key in (

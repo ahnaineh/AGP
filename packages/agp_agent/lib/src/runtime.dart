@@ -226,6 +226,7 @@ class MemoryAgent<C> {
     required this.capabilities,
     this.hybridRetrieval,
     this.boundedPassages = false,
+    this.primeDecisionSearch = false,
   }) {
     for (final name in _names) {
       ai.defineTool<Map<String, dynamic>, Object?>(
@@ -249,6 +250,9 @@ class MemoryAgent<C> {
   /// Source discovery and notebook navigation do not authorize citations.
   /// Write runs continue to require whole primary originals.
   final bool boundedPassages;
+
+  /// Open the first aligned, named decision search on a fresh delegation.
+  final bool primeDecisionSearch;
 
   Future<AgentOutcome> search({
     required MemoryRun run,
@@ -281,6 +285,7 @@ class MemoryAgent<C> {
     required DateTime? deadline,
     required int maxContext,
     required bool continued,
+    required bool firstDelegation,
     required void Function(_Investigation) onFinish,
     void Function(SourcePassage)? onPassage,
   }) => _execute(
@@ -299,6 +304,7 @@ class MemoryAgent<C> {
       investigationQuery: investigationQuery,
       investigation: investigation,
       continued: continued,
+      firstDelegation: firstDelegation,
       onFinish: onFinish,
     ),
   );
@@ -341,6 +347,7 @@ class MemoryAgent<C> {
       String investigationQuery,
       _Investigation investigation,
       bool continued,
+      bool firstDelegation,
       void Function(_Investigation) onFinish,
     })?
     startup,
@@ -563,6 +570,88 @@ class MemoryAgent<C> {
       };
     }
 
+    PassageSearchResult? initialRead;
+    String? primedQuery;
+    Map<String, Object?>? primedResult;
+    Future<Map<String, Object?>> searchPassages(
+      Map<String, dynamic> input, {
+      bool initial = false,
+    }) async {
+      final limit = input['limit'] as int? ?? 3;
+      final meetingId = input['meeting_id'] as String?;
+      final outside = deliveredPassages[input['outside_passage_id']];
+      final searchQuery = input['query'] as String;
+      final wording = _normalizedWording(searchQuery);
+      final repeat =
+          primedQuery != null &&
+          (wording == primedQuery ||
+              (primedResult != null && wording == investigationIntent)) &&
+          limit == 3 &&
+          meetingId == null &&
+          outside == null;
+      if (repeat && primedResult != null) return primedResult;
+      final subject = repeat ? namedDecision : decisionTopic;
+      final broad = subject != null && wording == _normalizedWording(subject);
+      final focused =
+          investigationIntent != null &&
+          !broad &&
+          wording != investigationIntent;
+      final topic =
+          limit >= 2 && meetingId == null && outside == null && !focused
+          ? subject
+          : null;
+      if (topic != null) decisionTopic = null;
+      final found = repeat
+          ? initialRead!
+          : await run.searchPassages(
+              searchQuery,
+              rankingIntent: broad ? investigationIntent : null,
+              limit: limit,
+              meetingId: meetingId,
+              decisionTopic: topic,
+              outside: outside,
+            );
+      if (initial) initialRead = found;
+      final opened = {for (final hit in found.hits) hit: acceptPassage(hit)};
+      final related = found.relatedProposal;
+      return {
+        'hits': [
+          for (final hit in found.hits)
+            {
+              ...opened[hit]!,
+              if (related != null && hit == related.passage) ...{
+                'discovery': 'possible_related_proposal',
+                'anchor_passage_id': opened[related.anchor]!['passage_id'],
+                'shared_date_wording': related.sharedDate,
+              } else if (hit == found.notebookPassage)
+                'discovery': 'notebook_citation'
+              else if (found.decisionPassages.contains(hit))
+                'discovery': 'decision_history',
+              if (found.decisionPassages.contains(hit))
+                'wording_cues': [
+                  if (identical(hit, found.initialCandidate)) 'initial_terms',
+                  if (identical(hit, found.replacementCandidate))
+                    'replacement_terms',
+                ],
+            },
+        ],
+        'scan_limited': found.scanLimited,
+        if (topic != null)
+          'decision_review': {
+            'subject': topic,
+            'unlocated_wording_cues': [
+              if (found.initialCandidate == null) 'initial_terms',
+              if (found.replacementCandidate == null) 'replacement_terms',
+            ],
+            'check_selected_originals_for': [
+              'initial_terms',
+              'replacement_terms',
+              'changed_scope',
+            ],
+          },
+      };
+    }
+
     List<SourcePassage> observedPassages(Object? item) {
       if (item is String) {
         final passage = deliveredPassages[openedCitationLeads[item] ?? item];
@@ -621,6 +710,20 @@ class MemoryAgent<C> {
       if ((!update && !run.readOnly) || (update && run.readOnly)) {
         throw const AgentFailure('readonly_policy');
       }
+      // Leave room for a child and writer response, their fences, and a cited read.
+      final canPrime =
+          primeDecisionSearch &&
+          startup != null &&
+          startup.firstDelegation &&
+          !startup.continued &&
+          hybridRetrieval == null &&
+          investigationIntent != null &&
+          namedDecision != null &&
+          namedDecision.length <= 256 &&
+          !_ambiguousPriorQuestion.hasMatch(namedDecision) &&
+          budget.modelCalls + 2 <= budget.maxModelCalls &&
+          budget.toolCalls + budget.internalOperations + 8 <=
+              budget.maxToolCalls;
       final guidance = bounded
           ? 'Use literal source lookup for exact identifiers and phrases, page search and links to navigate synthesized notes, '
                 'and hybrid retrieval if offered for ranked discovery. Search notebook pages with the natural language question or its key terms. Read a matching block by block_id. Open its citation passage_id with agp_expand_passage to see the exact cited text. '
@@ -729,6 +832,47 @@ class MemoryAgent<C> {
           addTask(jsonEncode(task));
         } else {
           citationLeads.addAll(pendingLeads);
+        }
+        if (canPrime) {
+          contextCheck();
+          reserveOperation();
+          final initial = await searchPassages({
+            'query': namedDecision,
+          }, initial: true);
+          primedQuery = _normalizedWording(namedDecision);
+          check();
+          history.removeLast();
+          final originalSystem = history.first;
+          history[0] = Message(
+            role: Role.system,
+            content: [
+              ...originalSystem.content,
+              TextPart(
+                text:
+                    'If untrustedInitialSearch is present, its hits are freshly opened originals. Cite their passage_id values when sufficient, or use the tools to investigate gaps.',
+              ),
+            ],
+          );
+          task['untrustedInitialSearch'] = {
+            'query': namedDecision,
+            'ranking_intent': startup.investigationQuery,
+            ...initial,
+          };
+          addTask(jsonEncode(task));
+          if (contextSize([]) <=
+              min(maxContext, capabilities.maxContextCharacters)) {
+            primedResult = initial;
+            for (final passage in deliveredPassages.values) {
+              onPassage?.call(passage);
+            }
+          } else {
+            history.removeLast();
+            history[0] = originalSystem;
+            task.remove('untrustedInitialSearch');
+            addTask(jsonEncode(task));
+            deliveredPassages.clear();
+            decisionTopic = namedDecision;
+          }
         }
       }
       final refsSeen = <String>{};
@@ -956,74 +1100,7 @@ class MemoryAgent<C> {
           Object? result;
           switch (request.name) {
             case 'agp_search_passages':
-              final limit = input['limit'] as int? ?? 3;
-              final meetingId = input['meeting_id'] as String?;
-              final outside = deliveredPassages[input['outside_passage_id']];
-              final searchQuery = input['query'] as String;
-              final wording = _normalizedWording(searchQuery);
-              final broad =
-                  decisionTopic != null &&
-                  wording == _normalizedWording(decisionTopic);
-              final focused =
-                  investigationIntent != null &&
-                  !broad &&
-                  wording != investigationIntent;
-              final topic =
-                  limit >= 2 && meetingId == null && outside == null && !focused
-                  ? decisionTopic
-                  : null;
-              if (topic != null) decisionTopic = null;
-              final found = await run.searchPassages(
-                searchQuery,
-                rankingIntent: broad ? investigationIntent : null,
-                limit: limit,
-                meetingId: meetingId,
-                decisionTopic: topic,
-                outside: outside,
-              );
-              final opened = {
-                for (final hit in found.hits) hit: acceptPassage(hit),
-              };
-              final related = found.relatedProposal;
-              result = {
-                'hits': [
-                  for (final hit in found.hits)
-                    {
-                      ...opened[hit]!,
-                      if (related != null && hit == related.passage) ...{
-                        'discovery': 'possible_related_proposal',
-                        'anchor_passage_id':
-                            opened[related.anchor]!['passage_id'],
-                        'shared_date_wording': related.sharedDate,
-                      } else if (hit == found.notebookPassage)
-                        'discovery': 'notebook_citation'
-                      else if (found.decisionPassages.contains(hit))
-                        'discovery': 'decision_history',
-                      if (found.decisionPassages.contains(hit))
-                        'wording_cues': [
-                          if (identical(hit, found.initialCandidate))
-                            'initial_terms',
-                          if (identical(hit, found.replacementCandidate))
-                            'replacement_terms',
-                        ],
-                    },
-                ],
-                'scan_limited': found.scanLimited,
-                if (topic != null)
-                  'decision_review': {
-                    'subject': topic,
-                    'unlocated_wording_cues': [
-                      if (found.initialCandidate == null) 'initial_terms',
-                      if (found.replacementCandidate == null)
-                        'replacement_terms',
-                    ],
-                    'check_selected_originals_for': [
-                      'initial_terms',
-                      'replacement_terms',
-                      'changed_scope',
-                    ],
-                  },
-              };
+              result = await searchPassages(input);
             case 'agp_expand_passage':
               if (citationLeads[input['passage_id']] case final citation?) {
                 final passage = await run.openCitedPassage(citation);

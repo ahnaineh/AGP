@@ -504,7 +504,11 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<void> ask(String question, {http.Client? client}) async {
+  Future<void> ask(
+    String question, {
+    http.Client? client,
+    bool primeDecisionSearch = true,
+  }) async {
     final config = configuration;
     if (_closing || busy || config == null) {
       throw StateError('Configure a provider first.');
@@ -581,6 +585,7 @@ class DesktopController extends ChangeNotifier {
       );
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
+        primeDecisionSearch: primeDecisionSearch,
         hybridRetrieval: hybridRetrieval,
         ai: ai,
         model: registration.model,

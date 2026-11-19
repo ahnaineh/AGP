@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 
 import '../../example/delegation_demo.dart' as delegation;
 import '../../example/investigation_demo.dart' as demo;
+import '../../example/hybrid_delegation_demo.dart' show FixtureEncoder;
 import '../../example/scripted_demo.dart' as fixture;
 
 typedef _Json = Map<String, dynamic>;
@@ -73,6 +74,8 @@ void main() {
     String writerDraft = 'The event happened in 2055.',
     MemoryStore? archive,
     RequestBudget? budget,
+    bool prime = false,
+    HybridRetrievalCapability? hybrid,
   }) async {
     final client = MockClient((request) async {
       final body = jsonDecode(request.body) as _Json;
@@ -116,6 +119,8 @@ void main() {
       model: registration.model,
       capabilities: registration.capabilities,
       boundedPassages: true,
+      primeDecisionSearch: prime,
+      hybridRetrieval: hybrid,
     );
     final writer = delegation.assistant(
       ai,
@@ -207,6 +212,106 @@ void main() {
       restored,
     ).assemble(writer: owner, branchId: 'branch', runId: 'follow-up');
   }
+
+  for (final mode in ['hybrid', 'tight budget', 'notebook after priming']) {
+    test('first decision search respects $mode', () async {
+      final bounded = mode == 'tight budget';
+      final encoder = FixtureEncoder();
+      final budget = RequestBudget(
+        maxModelCalls: 5,
+        maxToolCalls: bounded ? 14 : 35,
+      );
+      final handoffs = <_Json>[];
+      var inspected = false;
+      final result = await run(
+        (task, outputs) {
+          if (outputs.isEmpty) {
+            inspected = true;
+            expect(
+              task.containsKey('untrustedInitialSearch'),
+              mode == 'notebook after priming',
+            );
+            return _call('agp_expand_passage', {
+              'passage_id': notebookLead(task),
+            });
+          }
+          expect(outputs.single['text'], isNotEmpty);
+          return _cite([outputs.single['passage_id']]);
+        },
+        question: 'What was the original target for the launch?',
+        investigationQuery: 'original target for the launch',
+        handoffs: handoffs,
+        prime: true,
+        hybrid: mode == 'hybrid'
+            ? HybridRetrievalCapability(
+                encoder: encoder,
+                generationId: 'local',
+                locality: ModelLocality.synthetic,
+                maxQueryCharacters: 256,
+              )
+            : null,
+        budget: budget,
+      );
+      expect(inspected, isTrue, reason: result.failure);
+      expect(encoder.queries, 0);
+      expect(
+        budget.toolCalls + budget.internalOperations,
+        lessThanOrEqualTo(budget.maxToolCalls),
+      );
+      if (bounded) {
+        expect(result.failure, contains('tool_budget'));
+        expect(result.answer, isNull);
+      } else {
+        expect(result.failure, isNull);
+        expect(handoffs.single['excerpts'], hasLength(1));
+      }
+    });
+  }
+
+  test(
+    'an oversized optional first packet grants no citation rights',
+    () async {
+      const text = 'Oriole rehearsal has an original target.';
+      for (final id in ['x' * 40000, 'small']) {
+        await store.ingest(
+          SourceInput(
+            eventId: id,
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: text,
+            recordedAt: DateTime.utc(2041),
+            ingestedAt: DateTime.utc(2041),
+            finalized: true,
+          ),
+        );
+      }
+      var inspected = false;
+      final outcome = await run(
+        (task, outputs) {
+          inspected = true;
+          expect(task.containsKey('untrustedInitialSearch'), isFalse);
+          expect(task.containsKey('untrustedNotebook'), isTrue);
+          // Even an exact guess of the hidden original is ineligible.
+          return _cite([
+            {
+              'id': 'small',
+              'revision': 1,
+              'start_utf16': 0,
+              'end_utf16': text.length,
+            },
+          ]);
+        },
+        prime: true,
+        question: 'What was the original target for the Oriole rehearsal?',
+        investigationQuery: 'original target for Oriole rehearsal',
+        handoffs: [],
+      );
+      expect(inspected, isTrue, reason: outcome.failure);
+      expect(outcome.failure, 'child_unread_evidence');
+      expect(outcome.answer, isNull);
+    },
+  );
 
   const subject = 'Oriole inspection';
   const intent = 'original target for Oriole inspection';

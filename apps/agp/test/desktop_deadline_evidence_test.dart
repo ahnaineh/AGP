@@ -252,6 +252,45 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  for (final stop in ['deadline', 'cancelled']) {
+    test(
+      'first dispatch originals on $stop never become a draft answer',
+      () async {
+        await _seed(desktop);
+        final script = _Script((index, request) {
+          if (index == 0) {
+            return _response([
+              call('memory_search', {
+                'query': 'original target for the culvert inspection',
+              }, 'delegate'),
+            ]);
+          }
+          expect(index, 1);
+          final initial = _task(request)['untrustedInitialSearch'] as _Json;
+          expect(initial['hits'], isNotEmpty);
+          return null;
+        });
+        addTearDown(script.client.close);
+        final pending = desktop.ask(
+          'What was the original target for the culvert inspection?',
+          client: script.client,
+        );
+        await script.waiting.future.timeout(const Duration(seconds: 5));
+        if (stop == 'cancelled') desktop.cancel();
+        await pending;
+        await script.stopped.future.timeout(const Duration(seconds: 5));
+        script.verify(2);
+        await reopen();
+        await _checkFailed(
+          desktop,
+          stop,
+          status: stop == 'deadline' ? RunStatus.failed : RunStatus.cancelled,
+          passages: stop == 'deadline' ? 1 : 0,
+        );
+      },
+    );
+  }
+
   testWidgets('deadline reopens exact partial originals in the desktop shell', (
     tester,
   ) async {
@@ -539,9 +578,12 @@ void main() {
             expect(source['revision'], expected[i]['source']['revision']);
             expect(
               source['start_utf16'],
-              lessThanOrEqualTo(hit['start_utf16']),
+              lessThanOrEqualTo(hit['start_utf16'] as int),
             );
-            expect(source['end_utf16'], greaterThanOrEqualTo(hit['end_utf16']));
+            expect(
+              source['end_utf16'],
+              greaterThanOrEqualTo(hit['end_utf16'] as int),
+            );
           }
           return null;
         }
