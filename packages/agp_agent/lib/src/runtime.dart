@@ -663,6 +663,7 @@ class MemoryAgent<C> {
                     'with room for at least two passages. Inspect the proposal '
                     'and any replacement for their dates and scope, and hand off '
                     'the relevant originals for both when found. '
+                    'A possible_related_proposal shares local date and event wording with another opening. Check both passages for event identity, scope and conditions before citing. '
                     'wording_cues and unlocated_wording_cues describe the named-phrase ranker only. '
                     'Read each original to assess support and missing facets.',
               ),
@@ -961,12 +962,21 @@ class MemoryAgent<C> {
                 decisionTopic: topic,
                 outside: outside,
               );
+              final opened = {
+                for (final hit in found.hits) hit: acceptPassage(hit),
+              };
+              final related = found.relatedProposal;
               result = {
                 'hits': [
                   for (final hit in found.hits)
                     {
-                      ...acceptPassage(hit),
-                      if (hit == found.notebookPassage)
+                      ...opened[hit]!,
+                      if (related != null && hit == related.passage) ...{
+                        'discovery': 'possible_related_proposal',
+                        'anchor_passage_id':
+                            opened[related.anchor]!['passage_id'],
+                        'shared_date_wording': related.sharedDate,
+                      } else if (hit == found.notebookPassage)
                         'discovery': 'notebook_citation'
                       else if (found.decisionPassages.contains(hit))
                         'discovery': 'decision_history',

@@ -94,6 +94,63 @@ void main() {
     },
   );
 
+  test('related proposal requires unique in-scope current evidence', () async {
+    const topic = 'Aster survey';
+    const listing =
+        'Meeting: Aster-planning\nLogbook: May fifth in our calendar as the first survey target.';
+    const proposal = 'I suggest the public survey on May fifth.';
+    final pad = '\n${'Equipment inventory.\n' * 80}';
+    Future<void> record(String body, int revision) async {
+      await store.ingest(source('archive', body, revision: revision));
+    }
+
+    Future<PassageSearchResult> search() =>
+        store.searchPassages('logbook', decisionTopic: topic);
+    // Physical prefix has a listing only. Later originals may contain the old proposal.
+    await record(listing, 1);
+    expect((await search()).relatedProposal, isNull);
+    final current = [
+      'Meeting: Aster-workshop\nRecorded: 2057-04-01\n$proposal\nOpen to volunteers.',
+      'Meeting: Birch-planning\n$proposal',
+      'Meeting: Aster-planning\nI suggest the private backup survey on May fifth.',
+      'I suggest the survey on May fifth last year.',
+      'I suggest the survey on May fifth for the coastal team.',
+      'I suggest a return on May fifth before the survey date.',
+      'We never proposed the survey on May fifth.',
+      listing,
+    ].join(pad);
+    await record(current, 2);
+    final run = await MemoryRun.start(store, runId: 'correct', readOnly: true);
+    final lead = (await run.searchPassages(
+      'logbook',
+      decisionTopic: topic,
+    )).relatedProposal!.passage;
+    expect(lead.text, contains('Open to volunteers.'));
+    expect(lead.text, isNot(contains('2057')));
+    expect(run.hasPassageEvidence(lead.source), isTrue);
+    await record(
+      current.replaceFirst(proposal, 'This entry was withdrawn.'),
+      3,
+    );
+    expect((await search()).relatedProposal, isNull);
+    expect(await store.expandPassage(lead), isNull);
+    await expectLater(
+      run.expandPassage(lead),
+      throwsA(
+        isA<MemoryException>().having(
+          (e) => e.code,
+          'code',
+          'context_conflict',
+        ),
+      ),
+    );
+    await record(
+      '$current${pad}Meeting: Aster-research\n$proposal\nStaff only.',
+      4,
+    );
+    expect((await search()).relatedProposal, isNull);
+  });
+
   test(
     'decision windows reopen and respect revision, exclusion and scope',
     () async {

@@ -573,8 +573,207 @@ void main() {
     expect(handoffs, isEmpty);
   });
 
+  final baseline = Platform.environment['AGP_RELATED_BASELINE'] == '1';
+  for (final scenario in ['calendar', 'replacement', 'parallel only']) {
+    final calendar = scenario != 'replacement';
+    test('independent proposal from a separate original ($scenario)', () async {
+      final subject = calendar ? 'Kestrel crossing' : 'Larch induction';
+      final date = calendar ? 'July 8' : 'April sixth';
+      final anchor = calendar
+          ? 'Schedule update: The $subject calendar reserves $date.'
+          : 'Schedule update: Please replace $date with April ninth as the $subject target.';
+      final proposal = calendar
+          ? 'I suggest the $subject on $date.'
+          : 'We propose $date as the public $subject date.';
+      final scope = calendar
+          ? 'Visitors may cross with a guide.'
+          : 'All trainees could attend the opening.';
+      for (final (id, body) in [
+        ('schedule', anchor),
+        if (scenario != 'parallel only')
+          ('notes', 'Recorded: 2062-08-04\n$proposal\n$scope'),
+        ('parallel', 'We propose $date as the public east $subject date.'),
+      ]) {
+        await store.ingest(
+          SourceInput(
+            eventId: id,
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: body,
+            recordedAt: DateTime.utc(2062),
+            ingestedAt: DateTime.utc(2062),
+            finalized: true,
+          ),
+        );
+      }
+      final handoffs = <_Json>[];
+      final result = await run(
+        (task, outputs) {
+          if (outputs.isEmpty) {
+            return _call('agp_search_passages', {'query': 'schedule update'});
+          }
+          final hits = (outputs.single['hits'] as List).cast<_Json>();
+          final lead = hits
+              .where((h) => h['discovery'] == 'possible_related_proposal')
+              .firstOrNull;
+          if (lead != null) {
+            expect(lead['anchor_passage_id'], hits.first['passage_id']);
+            expect(lead['shared_date_wording'], date.toLowerCase());
+          }
+          return _cite(
+            [if (lead != null) lead['passage_id'], hits.first['passage_id']],
+            gaps: [if (lead == null) 'initial_terms', 'event_year'],
+          );
+        },
+        question: 'How did the $subject plan change?',
+        investigationQuery: 'schedule update',
+        handoffs: handoffs,
+        selectStatements: (h) => [
+          for (final item in (h['statements'] as List).take(5)) item['id'],
+        ],
+      );
+      expect(result.failure, isNull);
+      final answer = result.answer!;
+      final recovered = !baseline && scenario != 'parallel only';
+      expect(answer.text.contains(proposal), recovered);
+      expect(answer.text.contains(scope), recovered);
+      expect(answer.text, contains('the event year'));
+      expect(answer.text, isNot(contains('2062')));
+      expect(
+        answer.excerpts.map((e) => e.source.sourceId),
+        unorderedEquals([if (recovered) 'notes', 'schedule']),
+      );
+      print(
+        jsonEncode({
+          'scenario': scenario,
+          'models': result.modelCalls,
+          'tools': result.toolCalls,
+          'handoff': handoffs.single['evidence'],
+          'released': answer.text,
+        }),
+      );
+      for (final e in answer.excerpts) {
+        expect((await store.readCitedPassage(e.source))?.text, e.text);
+      }
+    });
+  }
+
   final frozen = Platform.environment['AGP_FROZEN_PREFLIGHT'];
   for (final snapshot in ['full', 'pre-retrospective']) {
+    test(
+      'local date proposal handoff $snapshot',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('agp-related-');
+        addTearDown(() => dir.delete(recursive: true));
+        final copy = await File(
+          '$frozen/$snapshot/memory.sqlite',
+        ).copy('${dir.path}/copy.sqlite');
+        final archive = MemoryStore.open(copy);
+        addTearDown(archive.close);
+        const question = 'Was that the original target?';
+        const query = 'original target HarborPulse demonstration';
+        final handoffs = <_Json>[];
+        late List<_Json> hits;
+        late List<_Json> expansions;
+        final elapsed = Stopwatch()..start();
+        final outcome = await run(
+          (task, results) {
+            if (results.isEmpty) {
+              return _call('agp_search_passages', {'query': query});
+            }
+            hits = (results.first['hits'] as List).cast<_Json>();
+            if (results.length <= hits.length) {
+              return _call('agp_expand_passage', {
+                'passage_id': hits[results.length - 1]['passage_id'],
+              }, results.length);
+            }
+            expansions = results.skip(1).toList();
+            final proposal = hits
+                .where((h) => h['discovery'] == 'possible_related_proposal')
+                .firstOrNull;
+            return _cite(
+              [
+                (proposal ?? hits.first)['passage_id'],
+                hits[1]['passage_id'],
+                results[2]['passage_id'],
+              ],
+              gaps: ['event_year'],
+            );
+          },
+          question: question,
+          investigationQuery: query,
+          archive: archive,
+          context: await reopenedContext(
+            'When did the HarborPulse demonstration happen?',
+            question,
+          ),
+          handoffs: handoffs,
+          budget: RequestBudget(maxModelCalls: 7, maxToolCalls: 40),
+          selectStatements: (handoff) => [
+            for (final item
+                in (handoff['statements'] as List)
+                    .where(
+                      (item) => RegExp(
+                        r'\b(?:propos\w*|replace|superseded|public|initial|calendar|tentative)\b',
+                        caseSensitive: false,
+                      ).hasMatch(item['text'] as String),
+                    )
+                    .take(6))
+              item['id'],
+          ],
+        );
+        expect(outcome.failure, isNull);
+        final answer = outcome.answer!;
+        for (final ex in answer.excerpts) {
+          expect((await archive.readCitedPassage(ex.source))?.text, ex.text);
+        }
+        final excerpts = (handoffs.single['excerpts'] as List).cast<_Json>();
+        for (final hit in [...hits, ...expansions, ...excerpts]) {
+          final ref = SourceRef.fromJson(hit['source'] as _Json);
+          expect((await archive.readCitedPassage(ref))?.text, hit['text']);
+        }
+        print(
+          jsonEncode({
+            'snapshot': snapshot,
+            'ms': elapsed.elapsedMilliseconds,
+            'hits': [
+              for (final h in hits)
+                [h['start_utf16'], h['end_utf16'], h['discovery']],
+            ],
+            'expanded': [
+              for (final h in expansions) [h['start_utf16'], h['end_utf16']],
+            ],
+            'search_bytes': utf8.encode(jsonEncode(hits)).length,
+            'handoff': handoffs.single['evidence'],
+            'tools': outcome.toolCalls,
+            'models': outcome.modelCalls,
+            'internal': outcome.internalOperations,
+            'writer_excerpts': excerpts,
+            'released': answer.text,
+          }),
+        );
+        expect(
+          answer.excerpts.any(
+            (e) => e.text.contains('as the public demonstration date'),
+          ),
+          !baseline,
+        );
+        expect(
+          answer.excerpts.any(
+            (e) => e.text.contains('mark December eighteenth as superseded'),
+          ),
+          isTrue,
+        );
+        expect(answer.text, contains('the event year'));
+        expect(answer.text, contains('replace December eighteenth'));
+        expect(outcome.modelCalls, 7);
+        expect(outcome.toolCalls, 5);
+      },
+      skip: frozen == null
+          ? 'Set AGP_FROZEN_PREFLIGHT to saved stores.'
+          : false,
+    );
     for (final arm in ['repeat', 'reword', 'outside']) {
       final pivot = arm != 'repeat';
       test(

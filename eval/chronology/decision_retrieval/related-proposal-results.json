@@ -1,0 +1,490 @@
+{
+  "baseline": [
+    {
+      "scenario": "calendar",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 63
+        }
+      ],
+      "released": "Original excerpt: “Schedule update: The Kestrel crossing calendar reserves July 8.”\n\nThe investigation could not verify the initial decision and its conditions, or the event year."
+    },
+    {
+      "scenario": "replacement",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 91
+        }
+      ],
+      "released": "Original excerpt: “Schedule update: Please replace April sixth with April ninth as the Larch induction target.”\n\nThe investigation could not verify the initial decision and its conditions, or the event year."
+    },
+    {
+      "scenario": "parallel only",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 63
+        }
+      ],
+      "released": "Original excerpt: “Schedule update: The Kestrel crossing calendar reserves July 8.”\n\nThe investigation could not verify the initial decision and its conditions, or the event year."
+    },
+    {
+      "snapshot": "full",
+      "ms": 107,
+      "hits": [
+        [
+          19422,
+          20110,
+          null
+        ],
+        [
+          40320,
+          41000,
+          null
+        ],
+        [
+          100103,
+          100823,
+          "notebook_citation"
+        ]
+      ],
+      "expanded": [
+        [
+          18706,
+          20826
+        ],
+        [
+          39600,
+          41720
+        ],
+        [
+          99403,
+          101523
+        ]
+      ],
+      "search_bytes": 3234,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 19422,
+          "end_utf16": 20110
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 40320,
+          "end_utf16": 41000
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 39600,
+          "end_utf16": 41720
+        }
+      ],
+      "tools": 5,
+      "models": 7,
+      "internal": 23,
+      "writer_excerpts": [
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 19422,
+            "end_utf16": 20110
+          },
+          "text": "Mira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing calendar wants certainty.\nElena: The town cannot confirm a shoreline event before it reviews insurance, public access barriers, and crowd size.\nSarah: If the date changes, record both the original target and the new target. Otherwise later questions about what was canceled become impossible to answer reliably.\n\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 40320,
+            "end_utf16": 41000
+          },
+          "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 39600,
+            "end_utf16": 41720
+          },
+          "text": "ra: HP-102 is excluded because it remains quarantined. Please note that exclusion rather than reporting the connectivity sample as four devices.\nPriya: I will record individual ping loss, retry behavior, and clock offsets. This lab session cannot answer whether river readings are accurate.\nJohn: The November twenty-first calibration follow-up remains canceled. I want separate status lines for the twenty-first and the twenty-second in every weekly recap.\n\nLucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration. Should we change our planning target rather than keep drifting?\nElena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\nElena: Education support may be possible without placing a sponsor logo on municipal equipment. The town will review any signage separately.\nJohn: Lucas, invite a revised nonexclusive proposal in writing. Sarah must review spending restrictions before anything is signed.\n\nOmar: I canceled the November nineteenth crew hold before the no-refund deadline. The crew company charged us nothing, and December third is still penciled in.\nSarah: Good. The revised schedule incurs no fee from that particular hold. Other expenses must be examined separately if they arise.\nMira: I don't think December third is achievable for East Pier, but it might remain a useful placeholder for the easier sites if the city clears them.\nJoh"
+        }
+      ],
+      "released": "Original excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “No public announcement and no invitations yet.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “We should decide on a new date only if the access outlook changes, not because a marketing calendar wants certainty.”\n\nOriginal excerpt: “Elena: The town cannot confirm a shoreline event before it reviews insurance, public access barriers, and crowd size.”\n\nThe investigation could not verify the event year."
+    },
+    {
+      "snapshot": "pre-retrospective",
+      "ms": 68,
+      "hits": [
+        [
+          19422,
+          20110,
+          null
+        ],
+        [
+          40320,
+          41000,
+          null
+        ],
+        [
+          84738,
+          85458,
+          "notebook_citation"
+        ]
+      ],
+      "expanded": [
+        [
+          18706,
+          20826
+        ],
+        [
+          39600,
+          41720
+        ],
+        [
+          84038,
+          86158
+        ]
+      ],
+      "search_bytes": 3229,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 19422,
+          "end_utf16": 20110
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 40320,
+          "end_utf16": 41000
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 39600,
+          "end_utf16": 41720
+        }
+      ],
+      "tools": 5,
+      "models": 7,
+      "internal": 23,
+      "writer_excerpts": [
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 19422,
+            "end_utf16": 20110
+          },
+          "text": "Mira: Meanwhile I will check whether the original clamp could be moved without creating an inaccessible calibration point.\n\nLucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target. I have not published or sent invitations for it.\nJohn: Good. We should decide on a new date only if the access outlook changes, not because a marketing calendar wants certainty.\nElena: The town cannot confirm a shoreline event before it reviews insurance, public access barriers, and crowd size.\nSarah: If the date changes, record both the original target and the new target. Otherwise later questions about what was canceled become impossible to answer reliably.\n\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 40320,
+            "end_utf16": 41000
+          },
+          "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 39600,
+            "end_utf16": 41720
+          },
+          "text": "ra: HP-102 is excluded because it remains quarantined. Please note that exclusion rather than reporting the connectivity sample as four devices.\nPriya: I will record individual ping loss, retry behavior, and clock offsets. This lab session cannot answer whether river readings are accurate.\nJohn: The November twenty-first calibration follow-up remains canceled. I want separate status lines for the twenty-first and the twenty-second in every weekly recap.\n\nLucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration. Should we change our planning target rather than keep drifting?\nElena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\nElena: Education support may be possible without placing a sponsor logo on municipal equipment. The town will review any signage separately.\nJohn: Lucas, invite a revised nonexclusive proposal in writing. Sarah must review spending restrictions before anything is signed.\n\nOmar: I canceled the November nineteenth crew hold before the no-refund deadline. The crew company charged us nothing, and December third is still penciled in.\nSarah: Good. The revised schedule incurs no fee from that particular hold. Other expenses must be examined separately if they arise.\nMira: I don't think December third is achievable for East Pier, but it might remain a useful placeholder for the easier sites if the city clears them.\nJoh"
+        }
+      ],
+      "released": "Original excerpt: “Lucas: I'm keeping December eighteenth in our internal calendar as the first demonstration target.”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “No public announcement and no invitations yet.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “We should decide on a new date only if the access outlook changes, not because a marketing calendar wants certainty.”\n\nOriginal excerpt: “Elena: The town cannot confirm a shoreline event before it reviews insurance, public access barriers, and crowd size.”\n\nThe investigation could not verify the event year."
+    }
+  ],
+  "candidate": [
+    {
+      "scenario": "calendar",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "notes",
+          "revision": 1,
+          "start_utf16": 20,
+          "end_utf16": 95
+        },
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 63
+        }
+      ],
+      "released": "Original excerpt: “I suggest the Kestrel crossing on July 8.”\n\nOriginal excerpt: “Schedule update: The Kestrel crossing calendar reserves July 8.”\n\nOriginal excerpt: “Visitors may cross with a guide.”\n\nThe investigation could not verify the event year."
+    },
+    {
+      "scenario": "replacement",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "notes",
+          "revision": 1,
+          "start_utf16": 20,
+          "end_utf16": 118
+        },
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 91
+        }
+      ],
+      "released": "Original excerpt: “We propose April sixth as the public Larch induction date.”\n\nOriginal excerpt: “Schedule update: Please replace April sixth with April ninth as the Larch induction target.”\n\nOriginal excerpt: “All trainees could attend the opening.”\n\nThe investigation could not verify the event year."
+    },
+    {
+      "scenario": "parallel only",
+      "models": 4,
+      "tools": 2,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "schedule",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 63
+        }
+      ],
+      "released": "Original excerpt: “Schedule update: The Kestrel crossing calendar reserves July 8.”\n\nThe investigation could not verify the initial decision and its conditions, or the event year."
+    },
+    {
+      "snapshot": "full",
+      "ms": 108,
+      "hits": [
+        [
+          19422,
+          20110,
+          null
+        ],
+        [
+          40320,
+          41000,
+          null
+        ],
+        [
+          6248,
+          6711,
+          "possible_related_proposal"
+        ]
+      ],
+      "expanded": [
+        [
+          18706,
+          20826
+        ],
+        [
+          39600,
+          41720
+        ],
+        [
+          5420,
+          7539
+        ]
+      ],
+      "search_bytes": 3060,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 6248,
+          "end_utf16": 6711
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 40320,
+          "end_utf16": 41000
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 39600,
+          "end_utf16": 41720
+        }
+      ],
+      "tools": 5,
+      "models": 7,
+      "internal": 23,
+      "writer_excerpts": [
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 6248,
+            "end_utf16": 6711
+          },
+          "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 40320,
+            "end_utf16": 41000
+          },
+          "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 39600,
+            "end_utf16": 41720
+          },
+          "text": "ra: HP-102 is excluded because it remains quarantined. Please note that exclusion rather than reporting the connectivity sample as four devices.\nPriya: I will record individual ping loss, retry behavior, and clock offsets. This lab session cannot answer whether river readings are accurate.\nJohn: The November twenty-first calibration follow-up remains canceled. I want separate status lines for the twenty-first and the twenty-second in every weekly recap.\n\nLucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration. Should we change our planning target rather than keep drifting?\nElena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\nElena: Education support may be possible without placing a sponsor logo on municipal equipment. The town will review any signage separately.\nJohn: Lucas, invite a revised nonexclusive proposal in writing. Sarah must review spending restrictions before anything is signed.\n\nOmar: I canceled the November nineteenth crew hold before the no-refund deadline. The crew company charged us nothing, and December third is still penciled in.\nSarah: Good. The revised schedule incurs no fee from that particular hold. Other expenses must be examined separately if they arise.\nMira: I don't think December third is achievable for East Pier, but it might remain a useful placeholder for the easier sites if the city clears them.\nJoh"
+        }
+      ],
+      "released": "Original excerpt: “Lucas: Can I announce Friday, December eighteenth as the public demonstration date?”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “No public announcement and no invitations yet.”\n\nOriginal excerpt: “John: December eighteenth is our initial target, not a confirmed event.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “I don't want a public announcement until access, device readiness, and venue permissions line up.”\n\nThe investigation could not verify the event year."
+    },
+    {
+      "snapshot": "pre-retrospective",
+      "ms": 72,
+      "hits": [
+        [
+          19422,
+          20110,
+          null
+        ],
+        [
+          40320,
+          41000,
+          null
+        ],
+        [
+          6248,
+          6711,
+          "possible_related_proposal"
+        ]
+      ],
+      "expanded": [
+        [
+          18706,
+          20826
+        ],
+        [
+          39600,
+          41720
+        ],
+        [
+          5420,
+          7539
+        ]
+      ],
+      "search_bytes": 3060,
+      "handoff": [
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 6248,
+          "end_utf16": 6711
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 40320,
+          "end_utf16": 41000
+        },
+        {
+          "type": "source",
+          "id": "harborpulse-full-original",
+          "revision": 1,
+          "start_utf16": 39600,
+          "end_utf16": 41720
+        }
+      ],
+      "tools": 5,
+      "models": 7,
+      "internal": 23,
+      "writer_excerpts": [
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 6248,
+            "end_utf16": 6711
+          },
+          "text": "\nLucas: Can I announce Friday, December eighteenth as the public demonstration date? The sponsor conversations will be easier with a visible milestone.\nJohn: December eighteenth is our initial target, not a confirmed event. I don't want a public announcement until access, device readiness, and venue permissions line up.\nSarah: Put the target in the internal schedule with a tentative label. The difference matters when someone asks later why the event changed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 40320,
+            "end_utf16": 41000
+          },
+          "text": " not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\n"
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "harborpulse-full-original",
+            "revision": 1,
+            "start_utf16": 39600,
+            "end_utf16": 41720
+          },
+          "text": "ra: HP-102 is excluded because it remains quarantined. Please note that exclusion rather than reporting the connectivity sample as four devices.\nPriya: I will record individual ping loss, retry behavior, and clock offsets. This lab session cannot answer whether river readings are accurate.\nJohn: The November twenty-first calibration follow-up remains canceled. I want separate status lines for the twenty-first and the twenty-second in every weekly recap.\n\nLucas: Given the lack of field permission, December eighteenth looks unrealistic for a public demonstration. Should we change our planning target rather than keep drifting?\nElena: The town tentatively has a small site-walk window on January fifteenth, but it is not a confirmed public event and may carry a strict headcount.\nJohn: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target. No public announcement and no invitations yet.\nSarah: I will mark December eighteenth as superseded, not as an event that took place. The later target remains conditional on safety, permits, and tested equipment.\n\nLucas: Coastal Aid declined our first nonexclusive four-thousand-dollar counterproposal. They would reconsider a smaller education-only contribution without sole branding.\nSarah: That means the original four-thousand-dollar offer is not accepted. Don't count it as funded, approved, or signed.\nElena: Education support may be possible without placing a sponsor logo on municipal equipment. The town will review any signage separately.\nJohn: Lucas, invite a revised nonexclusive proposal in writing. Sarah must review spending restrictions before anything is signed.\n\nOmar: I canceled the November nineteenth crew hold before the no-refund deadline. The crew company charged us nothing, and December third is still penciled in.\nSarah: Good. The revised schedule incurs no fee from that particular hold. Other expenses must be examined separately if they arise.\nMira: I don't think December third is achievable for East Pier, but it might remain a useful placeholder for the easier sites if the city clears them.\nJoh"
+        }
+      ],
+      "released": "Original excerpt: “Lucas: Can I announce Friday, December eighteenth as the public demonstration date?”\n\nOriginal excerpt: “John: Let's replace December eighteenth with Friday, January fifteenth as a tentative demonstration target.”\n\nOriginal excerpt: “No public announcement and no invitations yet.”\n\nOriginal excerpt: “John: December eighteenth is our initial target, not a confirmed event.”\n\nOriginal excerpt: “Sarah: I will mark December eighteenth as superseded, not as an event that took place.”\n\nOriginal excerpt: “I don't want a public announcement until access, device readiness, and venue permissions line up.”\n\nThe investigation could not verify the event year."
+    }
+  ]
+}

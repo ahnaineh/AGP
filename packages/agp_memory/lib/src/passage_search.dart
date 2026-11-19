@@ -38,11 +38,18 @@ class SourcePassage {
   };
 }
 
+typedef RelatedProposal = ({
+  SourcePassage passage,
+  SourcePassage anchor,
+  String sharedDate,
+});
+
 class PassageSearchResult {
   PassageSearchResult._(
     List<SourcePassage> hits, {
     required this.scanLimited,
     this.notebookPassage,
+    this.relatedProposal,
     this.decisionPassages = const [],
     this.initialCandidate,
     this.replacementCandidate,
@@ -53,6 +60,10 @@ class PassageSearchResult {
 
   /// The original reached via notebook discovery, if one was selected.
   final SourcePassage? notebookPassage;
+
+  /// Independent original with matching local date and event wording.
+  /// A discovery lead, without a claim of event identity or chronology.
+  final RelatedProposal? relatedProposal;
 
   /// Original windows ranked for proposal or replacement wording.
   final List<SourcePassage> decisionPassages;
@@ -107,6 +118,7 @@ extension PassageSearch on MemoryStore {
     final decision = outside == null && limit > 1 && decisionTopic != null
         ? _DecisionPassages.forTopic(decisionTopic)
         : null;
+    final related = decision == null ? null : _RelatedProposals(decisionTopic!);
     final matches = <({SourcePassage passage, int score})>[];
     final tokenScores = <String, ({int term, int score})?>{};
     var charactersLeft = _maxScanCharacters;
@@ -136,6 +148,7 @@ extension PassageSearch on MemoryStore {
         final sourceLimited = byteLimited || end < raw.length;
         scanLimited |= sourceLimited;
         final source = raw.substring(0, end);
+        related?.consider(row, source, sourceLimited);
         decision?.consider(row, source, sourceLimited);
         matches.addAll(
           _rankPassages(row, source, sourceLimited, terms, tokenScores),
@@ -184,10 +197,29 @@ extension PassageSearch on MemoryStore {
         notebookPassage = candidate;
       }
     }
+    // Only spend a backfill slot. Keep the opening used to derive the
+    // pivot and directly ranked decisions. The last backfill can be a notebook hit.
+    RelatedProposal? proposal;
+    if (!scanLimited && decision?._initial == null && related != null) {
+      final index = hits.lastIndexWhere((p) => !decisionPassages.contains(p));
+      if (hits.length < limit || index >= 0) {
+        final retained = [...hits];
+        if (hits.length == limit) retained.removeAt(index);
+        proposal = related.fromOpenings(retained, hits);
+        if (proposal != null) {
+          if (hits.length == limit) {
+            final displaced = hits.removeAt(index);
+            if (displaced == notebookPassage) notebookPassage = null;
+          }
+          hits.add(proposal.passage);
+        }
+      }
+    }
     return PassageSearchResult._(
       hits,
       scanLimited: scanLimited,
       notebookPassage: notebookPassage,
+      relatedProposal: proposal,
       decisionPassages: List.unmodifiable(decisionPassages),
       initialCandidate: decision?.covering(decision._initial, decisionPassages),
       replacementCandidate: decision?.covering(
