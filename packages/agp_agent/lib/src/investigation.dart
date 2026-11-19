@@ -231,6 +231,40 @@ ContextRequest? _priorQuestionReferent(PortableTurn? prior) {
   return prior.request;
 }
 
+final _namedOccurrence = RegExp(
+  r'^when (?:did|was) (?:the )?(.+?) '
+  r'(?:happen|occur|take place|held|completed|carried out)\?$',
+  caseSensitive: false,
+);
+final _namedDecisionQuestions = [
+  RegExp(
+    r'^(?:what|when) (?:was|is) the (?:original|initial) '
+    r'(?:target|date|plan|schedule) (?:for|of) (?:the )?(.+?)\?$',
+    caseSensitive: false,
+  ),
+  RegExp(
+    r'^how did (?:the )?(.+?) (?:target|date|plan|schedule) change\?$',
+    caseSensitive: false,
+  ),
+];
+final _decisionTopicAlternatives = RegExp(
+  r'\b(?:and|or|versus|vs)\b|[?,;]',
+  caseSensitive: false,
+);
+
+String? _namedDecisionTopic(String question, String? prior) {
+  final matches = prior != null && _timingFollowUp.hasMatch(question.trim())
+      ? [_namedOccurrence.firstMatch(prior.trim())]
+      : _namedDecisionQuestions.map(
+          (pattern) => pattern.firstMatch(question.trim()),
+        );
+  final topic = matches.nonNulls.firstOrNull?[1]?.trim();
+  // A compound question or a missing named subject keeps ordinary search.
+  return topic == null || _decisionTopicAlternatives.hasMatch(topic)
+      ? null
+      : topic;
+}
+
 String _notebookQuery(Iterable<String> parts) {
   // Search takes at most 12 significant terms. Give the focused query priority
   // while allowing labels and the original question to add distinct terms.

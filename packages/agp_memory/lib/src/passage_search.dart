@@ -43,6 +43,7 @@ class PassageSearchResult {
     List<SourcePassage> hits, {
     required this.scanLimited,
     this.notebookPassage,
+    this.decisionPassages = const [],
   }) : hits = List.unmodifiable(hits);
 
   final List<SourcePassage> hits;
@@ -50,6 +51,9 @@ class PassageSearchResult {
 
   /// The original reached via notebook discovery, if one was selected.
   final SourcePassage? notebookPassage;
+
+  /// Original windows ranked for proposal or replacement wording.
+  final List<SourcePassage> decisionPassages;
 }
 
 const _passageWidth = 720;
@@ -74,11 +78,14 @@ extension PassageSearch on MemoryStore {
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
   /// search can reserve its last slot for one nonoverlapping cited original.
+  /// A named [decisionTopic] can prioritize one original proposal window and
+  /// one change window within the same scan and hit limit.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
     String? meetingId,
     bool includeNotebook = false,
+    String? decisionTopic,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
@@ -91,6 +98,9 @@ extension PassageSearch on MemoryStore {
     final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
+    final decision = limit > 1 && decisionTopic != null
+        ? _DecisionPassages.forTopic(decisionTopic)
+        : null;
     final matches = <({SourcePassage passage, int score})>[];
     final tokenScores = <String, ({int term, int score})?>{};
     var charactersLeft = _maxScanCharacters;
@@ -120,6 +130,7 @@ extension PassageSearch on MemoryStore {
         final sourceLimited = byteLimited || end < raw.length;
         scanLimited |= sourceLimited;
         final source = raw.substring(0, end);
+        decision?.consider(row, source, sourceLimited);
         matches.addAll(
           _rankPassages(row, source, sourceLimited, terms, tokenScores),
         );
@@ -135,16 +146,17 @@ extension PassageSearch on MemoryStore {
       return id != 0 ? id : a.passage.start.compareTo(b.passage.start);
     });
 
-    final hits = <SourcePassage>[];
+    final decisionPassages = decision?.select() ?? const <SourcePassage>[];
+    final hits = [...decisionPassages];
     for (final candidate in matches) {
+      if (hits.length == limit) break;
       if (_overlapsPassage(candidate.passage, hits)) continue;
       hits.add(candidate.passage);
-      if (hits.length == limit) break;
     }
 
     SourcePassage? notebookPassage;
     if (includeNotebook &&
-        limit > 1 &&
+        limit > math.max(1, decisionPassages.length) &&
         meetingId == null &&
         terms.length > 1 &&
         !terms.any(_containsNumber.hasMatch)) {
@@ -166,6 +178,7 @@ extension PassageSearch on MemoryStore {
       hits,
       scanLimited: scanLimited,
       notebookPassage: notebookPassage,
+      decisionPassages: List.unmodifiable(decisionPassages),
     );
   });
 
@@ -618,3 +631,151 @@ int _lineBoundary(String text, int offset) {
 
 int _passageBoundary(String text, int offset, {bool forward = false}) =>
     _scalarBoundary(text, offset) ? offset : offset + (forward ? 1 : -1);
+
+// Decision cues are for ranking original text. They do not assert status,
+// pair an event across aliases, or supply an event year.
+final _conditionalDecision = RegExp(
+  r'\b(?:if|unless|might|could|would|fallback|standby)\b',
+  caseSensitive: false,
+);
+const _decisionMonth =
+    r'(?:January|February|March|April|May|June|July|August|September|October|November|December)';
+final _decisionDate = RegExp(
+  r'\b(?:\d{4}-\d{2}-\d{2}|' + _decisionMonth + r' \d{1,2})\b',
+  caseSensitive: false,
+);
+final _relativeDecisionDate = RegExp(
+  r'\b' + _decisionMonth + r' \d{1,2} (?:this|last) year\b',
+  caseSensitive: false,
+);
+final _recordedDecisionHeader = RegExp(
+  r'^Recorded: \d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$',
+);
+final _decisionMetadata = RegExp(
+  r'^(?:Meeting|Recorded|Speaker identity|Topic):',
+);
+
+typedef _DecisionMatch = ({SourcePassage passage, bool dated});
+
+class _DecisionPassages {
+  _DecisionPassages(this.initial, this.replacement);
+
+  static _DecisionPassages? forTopic(String topic) {
+    if (topic.length > 256) return null;
+    final words = _passageWord
+        .allMatches(topic)
+        .map((word) => word[0]!)
+        .toList();
+    if (words.length < 2 || words.length > 8) return null;
+    final subject = '(?:the )?${words.map(RegExp.escape).join(r'\s+')}';
+    // Restrict the subject of the decision to the requested phrase. A
+    // qualified name containing it can denote a parallel event.
+    const clauseStart = r'(?:^|:\s+|[.!?]\s+)';
+    return _DecisionPassages(
+      RegExp(
+        r'\b(?:original|initial|first) (?:target|date) for '
+        '$subject (?:is|was)\\b|'
+        r'\b(?:originally|initially) (?:planned|scheduled) '
+        '$subject for\\b|'
+        '$clauseStart$subject was (?:originally|initially) (?:planned|scheduled) for\\b|'
+        r'\bproposed (?:(?:a|an) )?(?:(?:public|private|tentative|restricted) )?'
+        '$subject (?:for|on)\\b',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'\b(?:moved|rescheduled|replaced) '
+        '$subject(?: target| date)? (?:to|with)\\b|'
+        '$clauseStart$subject (?:(?:target|date) changed|'
+        '(?:was )?(?:moved|rescheduled)) to\\b',
+        caseSensitive: false,
+      ),
+    );
+  }
+
+  final RegExp initial, replacement;
+  _DecisionMatch? _initial, _replacement;
+
+  List<SourcePassage> select() {
+    final first = _initial?.passage;
+    final later = _replacement?.passage;
+    if (first == null) return [?later];
+    if (later == null || first.source.sourceId != later.source.sourceId) {
+      return [first, ?later];
+    }
+    if (first.start <= later.start && later.end <= first.end) return [first];
+    if (later.start <= first.start && first.end <= later.end) return [later];
+    return [first, later];
+  }
+
+  void consider(QueryRow row, String text, bool limited) {
+    int? header;
+    var previousStart = 0;
+    var start = 0;
+    while (start < text.length) {
+      final newline = text.indexOf('\n', start);
+      if (newline == -1 && limited) break;
+      final end = newline < 0 ? text.length : newline + 1;
+      final line = text.substring(start, end).trim();
+      if (line.isEmpty ||
+          line.startsWith('Meeting:') ||
+          line.startsWith('Recorded:')) {
+        header = _recordedDecisionHeader.hasMatch(line) ? start : null;
+        previousStart = end;
+      } else if (_decisionMetadata.hasMatch(line)) {
+        previousStart = end;
+      } else if (line.length <= _passageWidth) {
+        final changed =
+            replacement.hasMatch(line) && !_conditionalDecision.hasMatch(line);
+        if (changed || initial.hasMatch(line)) {
+          final nextNewline = text.indexOf('\n', end);
+          final nextEnd = nextNewline == -1
+              ? (limited ? end : text.length)
+              : nextNewline + 1;
+          final next = text.substring(end, nextEnd).trim();
+          final windowEnd =
+              next.isEmpty ||
+                  _decisionMetadata.hasMatch(next) ||
+                  nextEnd - start >= _passageWidth
+              ? end
+              : nextEnd;
+          final anchor = header;
+          final windowStart =
+              anchor != null &&
+                  windowEnd - anchor < _passageWidth &&
+                  _relativeDecisionDate.hasMatch(line)
+              ? anchor
+              : windowEnd - previousStart < _passageWidth
+              ? previousStart
+              : start;
+          // Include the preceding newline when possible so the consumer can
+          // see a complete first line even inside a larger imported archive.
+          final from = windowStart == 0 ? 0 : windowStart - 1;
+          if (windowEnd - from <= _passageWidth) {
+            final candidate = (
+              passage: _makePassage(
+                row,
+                text,
+                from,
+                windowEnd,
+                sourceLimited: limited,
+              ),
+              dated: _decisionDate.hasMatch(line),
+            );
+            final current = changed ? _replacement : _initial;
+            if (current == null || (!current.dated && candidate.dated)) {
+              if (changed) {
+                _replacement = candidate;
+              } else {
+                _initial = candidate;
+              }
+            }
+          }
+        }
+        previousStart = start;
+      } else {
+        previousStart = end;
+      }
+      start = end;
+    }
+  }
+}

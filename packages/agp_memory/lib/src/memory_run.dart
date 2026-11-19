@@ -165,6 +165,7 @@ class MemoryRun {
     int limit = 3,
     String? meetingId,
     bool includeNotebook = true,
+    String? decisionTopic,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
@@ -174,6 +175,7 @@ class MemoryRun {
             limit: limit,
             meetingId: meetingId,
             includeNotebook: includeNotebook,
+            decisionTopic: decisionTopic,
           ),
         );
       }).then((result) {

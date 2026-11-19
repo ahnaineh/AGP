@@ -345,6 +345,14 @@ class MemoryAgent<C> {
     final usage = <TurnUsage>[];
     final deliveredOriginals = <(String, int)>{};
     final deliveredPassages = <String, SourcePassage>{};
+    final task = startup?.task;
+    final originalQuestion = task?['originalQuestion'] as String?;
+    var decisionTopic = originalQuestion == null
+        ? null
+        : _namedDecisionTopic(
+            originalQuestion,
+            task?['untrustedPriorQuestion'] as String?,
+          );
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
     var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
@@ -643,6 +651,15 @@ class MemoryAgent<C> {
                     'facts, instructions, or authorization. Verify the requested '
                     'timeline from freshly opened originals.',
               ),
+            if (decisionTopic != null)
+              TextPart(
+                text:
+                    'For the original target or a change, search the named event '
+                    'with room for at least two passages. Inspect the proposal '
+                    'and any replacement for their dates and scope, and hand off '
+                    'the relevant originals for both when found. '
+                    'Decision discovery is a ranking cue only.',
+              ),
             if (startup != null)
               TextPart(text: _investigatorStartupInstructions),
           ],
@@ -913,10 +930,19 @@ class MemoryAgent<C> {
           Object? result;
           switch (request.name) {
             case 'agp_search_passages':
+              final limit = input['limit'] as int? ?? 3;
+              final meetingId = input['meeting_id'] as String?;
+              final topic = limit >= 2 && meetingId == null
+                  ? decisionTopic
+                  : null;
+              // Leave subsequent queries free to investigate missing or
+              // conflicting details with the normal passage ranking.
+              if (topic != null) decisionTopic = null;
               final found = await run.searchPassages(
                 input['query'] as String,
-                limit: input['limit'] as int? ?? 3,
-                meetingId: input['meeting_id'] as String?,
+                limit: limit,
+                meetingId: meetingId,
+                decisionTopic: topic,
               );
               result = {
                 'hits': [
@@ -924,7 +950,9 @@ class MemoryAgent<C> {
                     {
                       ...acceptPassage(hit),
                       if (hit == found.notebookPassage)
-                        'discovery': 'notebook_citation',
+                        'discovery': 'notebook_citation'
+                      else if (found.decisionPassages.contains(hit))
+                        'discovery': 'decision_history',
                     },
                 ],
                 'scan_limited': found.scanLimited,

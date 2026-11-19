@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
@@ -63,6 +64,9 @@ void main() {
     String question = 'Summarize the launch notes.',
     String investigationQuery = 'launch',
     required List<_Json> handoffs,
+    List<Object?> Function(_Json)? selectStatements,
+    ChatContext? context,
+    String writerDraft = 'The event happened in 2055.',
   }) async {
     final client = MockClient((request) async {
       final body = jsonDecode(request.body) as _Json;
@@ -114,6 +118,22 @@ void main() {
         final outputs = demo.results(request);
         if (outputs.isNotEmpty) handoffs.add(outputs.last);
         if (outputs.length == searches) {
+          if (selectStatements != null) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  TextPart(
+                    text: jsonEncode({
+                      'text': writerDraft,
+                      'evidence': selectStatements(outputs.last),
+                    }),
+                  ),
+                ],
+              ),
+            );
+          }
           return fixture.answer(
             refs: [
               for (final ref in outputs.last['evidence'] as List)
@@ -132,10 +152,148 @@ void main() {
       query: question,
       store: store,
       allowUpdates: false,
+      chatContext: context,
       identities: (i) => DelegationIds(runId: 'child-$i', operationId: 'op-$i'),
       budget: RequestBudget(maxModelCalls: 10, maxToolCalls: 70),
       allowedLocalities: {ModelLocality.synthetic, ModelLocality.remote},
     );
+  }
+
+  for (final scenario in ['original target', 'change', 'reopened follow-up']) {
+    final reopened = scenario == 'reopened follow-up';
+    test('decision search hands off both decisions ($scenario)', () async {
+      final target = reopened ? 'January 9' : 'December 29 last year';
+      final proposal = 'The original target for Delta rehearsal was $target.';
+      final question = switch (scenario) {
+        'change' => 'How did the Delta rehearsal target change?',
+        'reopened follow-up' => 'Was that the original target?',
+        _ => 'What was the original target for the Delta rehearsal?',
+      };
+      ChatContext? context;
+      const prior = 'When did the Delta rehearsal happen?';
+      if (reopened) {
+        final dir = await Directory.systemTemp.createTemp(
+          'agp-target-follow-up-',
+        );
+        addTearDown(() => dir.delete(recursive: true));
+        final file = File('${dir.path}/chat.sqlite');
+        final chat = ChatStore.open(file);
+        try {
+          final owner = await chat.acquireWriter('offline');
+          await chat.createConversation(
+            owner,
+            conversationId: 'conversation',
+            branchId: 'branch',
+            title: 'Follow-up',
+          );
+          await chat.submit(
+            owner,
+            branchId: 'branch',
+            expectedVersion: (await chat.branchHead('branch')).version,
+            submissionId: 'prior-question',
+            runId: 'prior',
+            text: prior,
+          );
+          await chat.startRun(owner, 'prior');
+          await chat.finish(owner, 'prior', RunStatus.failed);
+        } finally {
+          await chat.close();
+        }
+        final restored = ChatStore.open(file);
+        addTearDown(restored.close);
+        final owner = await restored.acquireWriter('offline');
+        await restored.submit(
+          owner,
+          branchId: 'branch',
+          expectedVersion: (await restored.branchHead('branch')).version,
+          submissionId: 'follow-up',
+          runId: 'follow-up',
+          text: question,
+        );
+        await restored.startRun(owner, 'follow-up');
+        context = await ChatContextAssembler(
+          restored,
+        ).assemble(writer: owner, branchId: 'branch', runId: 'follow-up');
+      }
+      const oldScope = 'The tentative format allowed visitors.';
+      const change = 'We moved Delta rehearsal to January 4, 2037.';
+      const newScope = 'Only staff may attend.';
+      final original =
+          '💧 Intro\nMeeting: Planning\nRecorded: 2037-01-02\n'
+          '$proposal\n$oldScope\n${'Production notes.\n' * 80}\n'
+          'Meeting: New decision\nRecorded: 2037-01-03\n$change\n$newScope\n';
+      await store.ingest(
+        SourceInput(
+          eventId: 'delta-record',
+          sourceId: 'delta-original',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: original,
+          recordedAt: DateTime.utc(2055),
+          ingestedAt: DateTime.utc(2055),
+          finalized: true,
+        ),
+      );
+
+      final handoffs = <_Json>[];
+      final result = await run(
+        (task, outputs) {
+          if (outputs.isEmpty) {
+            expect(task['untrustedPriorQuestion'], reopened ? prior : isNull);
+            return _call('agp_search_passages', {
+              'query': 'original target',
+              'limit': 2,
+            });
+          }
+          final hits = (outputs.single['hits'] as List).cast<_Json>();
+          expect(hits.map((hit) => hit['discovery']), [
+            'decision_history',
+            'decision_history',
+          ]);
+          return _cite(hits.map((hit) => hit['citation_handle']).toList());
+        },
+        question: question,
+        context: context,
+        handoffs: handoffs,
+        writerDraft: scenario == 'change'
+            ? 'The date stayed the same.'
+            : 'The event happened in 2055.',
+        selectStatements: (handoff) {
+          final offered = (handoff['statements'] as List).cast<_Json>();
+          expect(
+            offered.singleWhere(
+              (item) => item['text'] == proposal,
+            )['record_anchor'],
+            reopened ? isNull : 'Recorded: 2037-01-02',
+          );
+          return [
+            for (final quote in [proposal, oldScope, change, newScope])
+              offered.singleWhere((item) => item['text'] == quote)['id'],
+          ];
+        },
+      );
+      expect(result.failure, isNull);
+      final answer = result.answer!;
+      expect(answer.text, contains(proposal));
+      if (reopened) {
+        expect(answer.text, isNot(contains('2037-01-09')));
+        expect(answer.text, isNot(contains('Record date anchor')));
+      } else {
+        expect(answer.text, contains('planned event date: 2036-12-29'));
+      }
+      expect(answer.text, contains(change));
+      expect(answer.text, allOf(contains(oldScope), contains(newScope)));
+      expect(answer.text, isNot(contains('2055')));
+      expect(answer.text, isNot(contains('stayed the same')));
+      expect(answer.evidence, hasLength(2));
+      for (final ref in answer.evidence) {
+        final reopened = await store.readCitedPassage(ref);
+        expect(
+          reopened?.text,
+          original.substring(ref.startUtf16!, ref.endUtf16!),
+        );
+      }
+    });
   }
 
   test('replays the HarborPulse follow-up expansion using citation_handle', () async {

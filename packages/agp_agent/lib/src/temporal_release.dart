@@ -71,7 +71,9 @@ final _temporalProse = RegExp(
 bool _needsTemporalReply(String question, String draft, bool usedArchive) {
   final occurrence = _occurrenceQuestion.hasMatch(question);
   final history =
-      _historyQuestion.hasMatch(question) || _dateQuestion.hasMatch(question);
+      _historyQuestion.hasMatch(question) ||
+      _dateQuestion.hasMatch(question) ||
+      _namedDecisionTopic(question, null) != null;
   return (usedArchive &&
           (occurrence || history || _temporalProse.hasMatch(draft))) ||
       ((occurrence || history) && _archiveQuestion.hasMatch(question));

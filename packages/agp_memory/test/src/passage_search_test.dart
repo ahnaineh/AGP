@@ -95,6 +95,61 @@ void main() {
   );
 
   test(
+    'decision windows reopen and respect revision, exclusion and scope',
+    () async {
+      const topic = 'Delta rehearsal';
+      const proposal =
+          'The original target for Delta rehearsal was December 29 last year.';
+      const changed = 'We moved Delta rehearsal to January 4, 2037.';
+      await store.ingest(
+        source(
+          'proposal',
+          '💧 Intro\nMeeting: Planning\nRecorded: 2037-01-02\n'
+              '$proposal\nThe tentative format allowed visitors.\n',
+        ),
+      );
+      await store.ingest(source('change', '$changed\nOnly staff may attend.'));
+      Future<PassageSearchResult> search({String? meeting}) =>
+          store.searchPassages(
+            'original target $topic',
+            decisionTopic: topic,
+            meetingId: meeting,
+          );
+      final found = await search();
+      expect(found.decisionPassages.map((hit) => hit.source.sourceId), [
+        'proposal',
+        'change',
+      ]);
+      expect(
+        found.hits.first.text,
+        contains('Recorded: 2037-01-02\n$proposal'),
+      );
+      final refs = <SourceRef>[
+        for (final hit in found.decisionPassages)
+          SourceRef(
+            sourceId: hit.source.sourceId,
+            revision: hit.source.revision,
+            startUtf16: hit.start,
+            endUtf16: hit.end,
+          ),
+      ];
+      for (final (index, ref) in refs.indexed) {
+        expect(
+          (await store.readCitedPassage(ref))?.text,
+          found.hits[index].text,
+        );
+      }
+      expect((await search(meeting: 'other')).hits, isEmpty);
+      await store.ingest(source('change', 'Draft withdrawn.', revision: 2));
+      expect(await store.readCitedPassage(refs.last), isNull);
+      expect((await search()).decisionPassages, hasLength(1));
+      await store.excludeSource('proposal', operationId: 'exclude-proposal');
+      expect(await store.readCitedPassage(refs.first), isNull);
+      expect((await search()).hits, isEmpty);
+    },
+  );
+
+  test(
     'scanning signals a bounded tail and supports the full desktop import cap',
     () async {
       final long = 'x' * (256 * 1024 - 24);
