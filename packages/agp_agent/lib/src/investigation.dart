@@ -277,6 +277,19 @@ String? _namedDecisionTopic(String question, String? prior) {
       : topic;
 }
 
+// A writer-supplied label may confirm an independently identified subject.
+bool _referentsMatchDecision(
+  List<String>? labels,
+  String question,
+  String? prior,
+) {
+  if (labels == null || labels.isEmpty) return true;
+  final topic = _namedDecisionTopic(question, prior);
+  return topic != null &&
+      labels.length == 1 &&
+      _normalizedWording(labels.single) == _normalizedWording(topic);
+}
+
 // A writer can name a different event on an anaphoric follow-up. Require the
 // whole subject and ground every additional content word in the question.
 String? _scopedDecisionIntent(

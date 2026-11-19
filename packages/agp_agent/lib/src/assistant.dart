@@ -746,7 +746,11 @@ class AssistantAgent<C, M> {
               firstDelegation:
                   childIndex == 1 &&
                   batch.length == 1 &&
-                  input['referents'] == null,
+                  _referentsMatchDecision(
+                    (input['referents'] as List?)?.cast<String>(),
+                    query,
+                    priorQuestion?.text,
+                  ),
               onFinish: (state) => completed = state,
               onPassage: retainInterruptedEvidence && !updatesAllowed
                   ? retainPassage

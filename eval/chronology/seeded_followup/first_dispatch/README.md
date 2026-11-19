@@ -59,3 +59,9 @@ python3 -B eval/chronology/seeded_followup/first_dispatch.py --completed --direc
 Verification passed 257 agent tests with the archived preflight stores, 101 desktop tests with the frozen timeout replay, five Python seed tests and both static analyzers. The desktop suite skipped the separately launched staged-seed test, the cache-dependent real E5 test and the private-transcript test.
 
 The older decision-intent replay using recorded expansion ranks reproduced identical output on a separate export of unmodified `3b50bd4` and this checkout with priming disabled. Its topic-only assertion against the older published opening offsets fails on both current-parent and candidate builds. The historical artifacts and assertion remain intact.
+
+## Explicit event label in the live delegation
+
+In the [live run](../run-ff23f01/report.md) the writer supplied the same event as an explicit referent. The original eligibility check skipped first-request retrieval for every supplied list. A single label matching the subject independently derived from the current or preceding user question now preserves eligibility. Matching folds case and whitespace. Different or multiple labels leave search to the specialist.
+
+Run the failed-seed direct comparison above with `--explicit-referent` to replay the published writer and search arguments. With scripted immediate citation, originals arrived on dispatch 2 versus 3. Total requests fell from 4 to 3, and request bytes from 36,739 to 27,093. Both arms reopened identical passages. The historical live run had two additional investigator expansions and an unverified final writer request. Its completion time cannot be inferred from this comparison. [Scripted result](explicit-referent.json)

@@ -15,6 +15,9 @@ void main() {
   const question = 'What was the original target for the observatory evening?';
   const intent = 'original target for the observatory evening';
   for (final (label, ask, delegate, search, eligible) in [
+    ('matching label', question, intent, 'observatory evening', true),
+    ('different label', question, intent, 'observatory evening', false),
+    ('multiple labels', question, intent, 'observatory evening', false),
     ('aligned', question, intent, 'observatory evening', true),
     ('unrelated', question, 'summarize venue notes', 'telescope', false),
     ('identifier', question, 'AB-120', 'AB-120', false),
@@ -70,6 +73,12 @@ void main() {
                 return openAiResponse(
                   call('memory_search', {
                     'query': delegate,
+                    if (label == 'matching label')
+                      'referents': ['Observatory evening'],
+                    if (label == 'different label')
+                      'referents': ['school evening'],
+                    if (label == 'multiple labels')
+                      'referents': ['observatory evening', 'school evening'],
                     if (label == 'continue' && child == 2)
                       'investigation_id': outputs.single['investigation_id'],
                   }, 'delegate-$child'),

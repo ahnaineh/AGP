@@ -13,17 +13,24 @@ def main():
     parser.add_argument("--delay-ms", type=int, default=250)
     parser.add_argument("--direct", action="store_true")
     parser.add_argument("--completed", action="store_true")
+    parser.add_argument("--explicit-referent", action="store_true",
+                        help="Replay the writer and first search arguments from ff23f01.")
     args = parser.parse_args()
     trace = json.loads(run.verified(
         run.HERE / "run-2488714/evidence.json",
         "d58bf7a77f0c2cf3dc75cc900846314be26cbe4d51a185fe9a61c43e25b3c2a0"))
+    calls = trace["search_and_tool_calls"]
+    if args.explicit_referent:
+        recorded = json.loads(run.verified(
+            run.HERE / "run-ff23f01/evidence.json", "c642d3af306afec35b59937eeaf78433eaac9b99d01810cfcd22bb6c45701f72"))
+        calls = recorded["tool_calls"][:2]
     run.verified(run.CHRONOLOGY / "README.md", run.RUBRIC)
     run.verified(run.CHRONOLOGY / "score.py", run.SCORER)
     seed = "completed" if args.completed else "failed"
     report = {"seed": seed, "direct": args.direct, "delay_ms_per_mock_dispatch": args.delay_ms}
     for arm in ("baseline", "candidate"):
         observation = run.run_attempt(
-            run.PROFILES[seed], args.source, trace["search_and_tool_calls"],
+            run.PROFILES[seed], args.source, calls,
             comparison={"prime": arm == "candidate", "delay_ms": args.delay_ms, "direct": args.direct})
         original = Original(args.source / "original.txt")
         row = observation["evidence"]
