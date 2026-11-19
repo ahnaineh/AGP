@@ -2,7 +2,7 @@
 
 The package separates meeting observations, explicitly selected PipeWire routes,
 and finalized media. Discovery only inspects metadata. A recording requires a
-host call to `LinuxCapture.start` with a selected target and a media segment.
+host call to `LinuxCapture.startRolling` or `start` with a selected target.
 
 ## Meeting observations
 
@@ -47,31 +47,33 @@ meeting status.
   separately. A playback target represents that stream's audio, potentially
   including other content; it is independent of the meeting offer.
 - Open `MediaLibrary` at the host's durable recording root and reconcile it
-  before recording. Supply a separate `SegmentSpec` per track. The supplied
-  PCM format's channel count must match the target. Await each start and watch
-  each `CaptureRecording.completed` for natural termination. Show starting
-  until links are verified and the segment is reserved, then show recording.
-  If one track fails to start, the host owns whether an already-started track
-  continues or is stopped.
-- On stop or graceful quit, await `stop()` on every active handle. Repeated
-  stops await the same outcome. Process both explicit stops and unsolicited
-  completion through the same host lifecycle. A `stopped` or `frameLimit`
-  result supplies a ready `RecoveryEntry`. An `interrupted` result carries a
-  `CaptureIssue` and no published asset. A startup `CaptureException` carries
-  the corresponding issue. Refresh the source list after target loss or graph
-  restart. Await all captures before reconciling or closing the library.
-  Capture serializes its own library writes across concurrent tracks.
-- A handle records one bounded segment. The host owns rollover, pause/resume,
-  recording grouping, and any UI or transcription handoff. Fresh starts need
-  new segment IDs and paths. After a route loss or source change, select a
-  current target and use a new epoch. Account for unknown gaps and timing
-  explicitly. Capture preserves passed-in timeline metadata; it supplies
-  delivered frames and no hardware clock anchors or cross-track alignment.
+  before recording. Call `startRolling` for each explicitly selected route with
+  the same session ID and a distinct track ID. The channel count must match
+  the target. Each track uses its own frame zero and recording epoch. Await
+  each start and observe `CaptureRecording.completed` for terminal outcomes.
+- A rolling handle keeps one recorder and link set open. It splits delivered
+  PCM on exact whole-frame boundaries, commits the full WAV, and opens the next
+  writer when there is audio for it. It retains one writer and bounded input
+  per track. Disk use grows with recorded duration. The desktop uses 1,440,000
+  frames per WAV at 48 kHz (30 seconds of PCM).
+- Await `stop()` for each track on stop or graceful quit. Repeated stops await
+  the same outcome. A clean stop commits the nonempty tail. An interruption
+  carries a `CaptureIssue`; `savedSegments` and `savedFrames` count confirmed
+  commits and `asset` is the last of those commits. After all tracks finish,
+  `reconcileCatalog()` verifies the WAVs, recovers seals when possible, and
+  reports an unknown-duration tail gap for an interrupted or unclosed track.
+  The desktop stops the other selected tracks after a terminal track failure.
+  Each track keeps its own frame count and interruption state.
+- The single-WAV `start` API remains available for bounded captures and can
+  return `frameLimit`. Both APIs serialize media library operations across
+  tracks. After route loss, a new capture requires a current explicit selection
+  when the old route identity no longer matches.
 
 ## Audio and routing limits
 
-Requires little-endian Linux and PipeWire's `pw-dump`, `pw-record` and
-`pw-link` on PATH. The default remote is `pipewire-0`. A host can override the
+Requires little-endian Linux, PipeWire's `pw-dump`, `pw-record` and
+`pw-link`, and util-linux `setpriv` with `--pdeathsig` on PATH. The recorder
+inherits a Linux parent-death signal so abrupt host exit releases its links. The default remote is `pipewire-0`. A host can override the
 remote name and runtime directory, including for a private test graph. The
 supported port layouts are MONO and FL/FR on source and playback nodes exposing
 explicit ports. Audio is signed 16-bit little-endian PCM at the requested
@@ -81,16 +83,15 @@ port configuration and policy. [PipeWire capture options](https://docs.pipewire.
 Each recorder starts with automatic routing disabled. It links explicit ports
 and checks the server cookie, selected node identity, recorder ownership, port
 identities and exact link set before accepting bytes, periodically while
-running, and before publishing. A detected change interrupts the segment,
-preserves the incomplete media through `agp_media`, and requires a fresh
-start. Graph snapshots are best-effort observations. A transient change or
+running, and before publishing. A detected change ends the track, preserves earlier committed WAVs and any
+incomplete partial, and requires a fresh start. Graph snapshots are best-effort observations. A transient change or
 audio dropout between snapshots can escape detection, and the graph is assumed
 to be controlled by trusted local clients. The recorder discards bytes observed
 during setup and can drop buffered audio at stop. Its frame count is delivered
 audio. It cannot prove continuity, silence, drift, absence of acoustic echo,
-or precise time alignment with another stream. Hardware, WirePlumber policy,
-portal permissions, suspend/resume and forced app termination require separate
-verification. [PipeWire routing properties](https://docs.pipewire.org/page_man_pipewire-props_7.html)
+or precise time alignment with another stream. Slow storage or a stalled
+reader can overrun upstream buffers. Hardware, WirePlumber policy, portal
+permissions, and suspend/resume require separate verification. [PipeWire routing properties](https://docs.pipewire.org/page_man_pipewire-props_7.html)
 
 ## Verification
 
@@ -109,6 +110,9 @@ config with no hardware managers, a generated 440 Hz mono source and a generated
 660/990 Hz stereo playback stream. It checks discovery, separate concurrent
 tracks, exact stereo frame limit, explicit mono stop, frequency/channel
 isolation, link removal, storage reconciliation, and stale target rejection.
-The fixture removes its temporary media at teardown. It requires `pipewire`,
+Short rolling cases compare a stereo source frame counter across three WAV
+joins, check recorder and link identity, stop with a short tail and while a
+full segment is sealing, and reopen after route loss, an injected write
+failure, and SIGKILL at rename, ready, and successor append. The fixture removes its temporary media at teardown. It requires `pipewire`,
 `pw-play` and the SPA `audiotestsrc` plugin in addition to the capture tools.
 Browser evidence is verified using supplied fixture URLs.

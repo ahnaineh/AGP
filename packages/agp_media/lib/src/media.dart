@@ -200,6 +200,34 @@ final class RecoveryEntry {
   final RecoveryState state;
   final int? frames;
   final String? sha256, detail;
+
+  bool get isPlayable =>
+      state == RecoveryState.ready || state == RecoveryState.recovered;
+}
+
+/// A tracked capture epoch and the end of its validated, contiguous WAV prefix.
+/// An unfinished capture has an unknown-duration gap at that boundary.
+final class RecoveryTrack {
+  const RecoveryTrack._(
+    this.sessionId,
+    this.trackId,
+    this.epochId,
+    this.endFrame,
+    this.gap,
+  );
+
+  final String sessionId, trackId, epochId;
+  final int endFrame;
+  final MediaGap? gap;
+}
+
+final class MediaCatalog {
+  MediaCatalog._(List<RecoveryEntry> segments, List<RecoveryTrack> tracks)
+    : segments = List.unmodifiable(segments),
+      tracks = List.unmodifiable(tracks);
+
+  final List<RecoveryEntry> segments;
+  final List<RecoveryTrack> tracks;
 }
 
 /// Exclusive library owner. Call methods sequentially; close before another host opens.
@@ -316,9 +344,41 @@ final class MediaLibrary {
     }
   });
 
+  /// Reserve an epoch before capture writes its first segment. An unclosed
+  /// reservation survives process death, including between segment writers.
+  Future<void> beginTrack(SegmentSpec initial) => _run(() async {
+    await _db.customStatement(
+      "INSERT INTO track_runs VALUES (?, ?, ?, ?, 'recording', NULL)",
+      [initial.sessionId, initial.trackId, initial.epochId, initial.startFrame],
+    );
+  });
+
+  /// Close a reserved epoch after all its segment operations have settled.
+  Future<void> endTrack(SegmentSpec initial, {String? interruption}) =>
+      _run(() async {
+        if (interruption != null && interruption.isEmpty) {
+          throw ArgumentError('Interruption reason is empty');
+        }
+        await _db.customStatement(
+          "UPDATE track_runs SET state = ?, reason = ? "
+          "WHERE session_id = ? AND track_id = ? AND epoch_id = ? "
+          "AND state = 'recording'",
+          [
+            interruption == null ? 'stopped' : 'interrupted',
+            interruption,
+            initial.sessionId,
+            initial.trackId,
+            initial.epochId,
+          ],
+        );
+      });
+
   /// Revalidates every ready file and promotes only sealed, renamed files.
   /// Never renames or promotes a partial; never deletes any file.
-  Future<List<RecoveryEntry>> reconcile() => _run(() async {
+  Future<List<RecoveryEntry>> reconcile() async =>
+      (await reconcileCatalog()).segments;
+
+  Future<MediaCatalog> reconcileCatalog() => _run(() async {
     if (_writers.isNotEmpty) {
       throw StateError('Close writers before reconciliation');
     }
@@ -373,7 +433,42 @@ final class MediaLibrary {
         );
       }
     }
-    return List.unmodifiable(result);
+    final byTrack = <(String, String, String), List<RecoveryEntry>>{};
+    for (final entry in result) {
+      final spec = entry.spec;
+      (byTrack[(spec.sessionId, spec.trackId, spec.epochId)] ??= []).add(entry);
+    }
+    final tracks = <RecoveryTrack>[];
+    for (final row in await _db.select(_db.trackRuns).get()) {
+      final entries = byTrack[(row.sessionId, row.trackId, row.epochId)] ?? [];
+      entries.sort((a, b) => a.spec.startFrame.compareTo(b.spec.startFrame));
+      var nextFrame = row.startFrame;
+      var unavailable = false;
+      for (final entry in entries) {
+        if (!entry.isPlayable || entry.spec.startFrame != nextFrame) {
+          unavailable = true;
+          break;
+        }
+        nextFrame += entry.frames!;
+      }
+      final reason = switch (row.state) {
+        'recording' => 'captureUnclosed',
+        'interrupted' => row.reason!,
+        _ => unavailable ? 'mediaUnavailable' : null,
+      };
+      tracks.add(
+        RecoveryTrack._(
+          row.sessionId,
+          row.trackId,
+          row.epochId,
+          nextFrame,
+          reason == null
+              ? null
+              : MediaGap(beforeFrame: nextFrame, reason: reason),
+        ),
+      );
+    }
+    return MediaCatalog._(result, tracks);
   });
 
   Future<void> close() => _run(() async {

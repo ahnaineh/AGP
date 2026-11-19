@@ -6,10 +6,9 @@
 2. Select **Save routes**. Use **Start meeting**, or accept **Start capture** on
    a meeting offer. The notebook works without a tray. The tray and GTK overlay
    use the same saved routes and recording controls.
-3. Select **Stop capture**. Open **Saved media** to see each track, its status,
-   duration, and WAV path. **Copy WAV path** lets you open a ready file in a
-   local player. Interrupted tracks show their session ID and have no ready
-   WAV. If one route fails, another route can still produce a ready WAV.
+3. Select **Stop capture**. Open **Saved media** to see the WAV segments
+   grouped by recording, with track-local frame ranges and any interruption.
+   **Copy WAV path** lets you open a ready segment in a local player.
 
 AGP stores the route kind, server cookie, node serial and channel count in
 `capture-routes-v1.json` in the private workspace. This is an atomic replace.
@@ -39,32 +38,30 @@ workspace.
 
 ## Local media and limits
 
-The Linux entrypoint opens the capture host in the AGP workspace. The host
-opens and reconciles the `agp_media` catalog on demand, then uses a separate
-48 kHz PCM16 WAV for every selected track under
-`workspace-v1/media/<session-id>/`. Each track gets its own channel layout.
-Stop, detected route loss, or the first track reaching 16 million frames ends
-the session. A track whose route could no longer be verified can leave a
-`.wav.partial` file, which the catalog reports as interrupted. Valid sibling
-tracks can finish. **Saved media** revalidates ready files using their catalog
-metadata and SHA-256 and shows missing or corrupt files if applicable.
+The host uses one recording ID per start and an independent 48 kHz PCM16
+timeline for each selected track. Each recorder and its PipeWire links stay
+open while the host commits WAVs of up to 1,440,000 frames (30 seconds of
+PCM) under `workspace-v1/media/<session-id>/<track-id>/`. Stop and graceful
+quit commit a nonempty tail. Disk use grows with the recording duration.
 
-The playback track is the selected app stream, which can include unrelated
-audio. The microphone can pick up room audio or playback from speakers. AGP
-does not mix, synchronize, or transcribe these files in this workflow. Each
-start creates a new session. Tracks are bounded to about 5 minutes 33 seconds
-at 48 kHz, with no rollover. The saved-media dialog is available while capture
-is idle. PulseAudio-only systems, unsupported channel layouts, and PipeWire
-graphs with inaccessible ports can prevent capture. Install the PipeWire
-tools `pw-dump`, `pw-link`, and `pw-record`.
+If a track fails, AGP stops the recording and finishes the other selected
+tracks. The failed track retains its earlier WAVs and any uncommitted
+`.wav.partial`. Saved media verifies SHA-256 and shows an unknown-duration
+gap after the last contiguous validated frame, including after a process
+crash between segments. Recovery can promote a sealed, already-renamed WAV.
+A partial remains unavailable for playback.
 
-Route verification uses graph snapshots. Very short route changes between
-snapshots, hardware pause/resume, acoustic isolation, and Wayland overlay
-behavior were not verified. Forced termination can interrupt a write and
-does not guarantee recorder cleanup or WAV finalization. See
-[agp_capture_linux](../../../packages/agp_capture_linux/README.md) and
-[agp_media](../../../packages/agp_media/README.md) for their storage and
-routing contracts.
+The playback track can include other audio from the selected app. The
+microphone can pick up room audio or playback from speakers. Frame indices
+are specific to each track. AGP does not synchronize or transcribe these
+files. Saved media is available while capture is idle.
+
+Install PipeWire's `pw-dump`, `pw-link`, and `pw-record` and util-linux
+`setpriv` with `--pdeathsig`. The parent-death signal closes the recorder
+and its links if the host dies. Graph snapshots can miss very short route
+changes, and an upstream overrun can drop audio. The private graph test
+checks sample continuity across specific joins. Hardware, Wayland, extended
+storage stalls, and power loss were outside that test.
 
 ## Reproduce against an isolated graph
 
@@ -82,6 +79,7 @@ rsync -a --exclude=.git --exclude=.dart_tool --exclude=build \
   cd "$capture_check/src/apps/agp"
   flutter pub get --enforce-lockfile
   flutter test test/desktop_capture_test.dart
+  flutter test --no-pub tool/desktop_capture_rollover_test.dart
   flutter build linux --release --no-pub
   /usr/bin/python3 tool/verify_desktop_capture.py \
     build/linux/x64/release/bundle/agp "$capture_check/results"
@@ -99,7 +97,7 @@ stream with the same label requires explicit reselection. The results
 directory contains screenshots, app logs, a media JSON report, and copies of
 the verified synthetic WAVs. The private workspace is removed at teardown.
 
-The Linux x64 release run produced five ready WAVs and one interrupted
+The original Linux x64 release run produced five ready WAVs and one interrupted
 playback entry. The first stop saved 79,872 microphone frames and 69,632
 stereo playback frames. The route-loss run saved the microphone track and
 kept the lost playback track partial. A new stream with the same name
@@ -107,3 +105,10 @@ produced a fresh presence offer and required another explicit selection.
 After an overlay start, tray quit finalized both tracks and exited cleanly.
 The synthetic tones stayed in their expected channels, and all five ready
 files matched their catalog SHA-256.
+
+
+The short-segment host test uses the same private graph and confirms that
+quit during the fourth writer reopens as one recording with three full WAVs
+and a shorter fourth WAV. The [capture package tests](../../../packages/agp_capture_linux/README.md)
+also check recorder and link identity, sample continuity at three joins,
+and recovery after route loss, write failure, and SIGKILL.

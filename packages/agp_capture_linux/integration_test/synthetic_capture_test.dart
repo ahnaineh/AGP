@@ -10,10 +10,9 @@ import 'package:test/test.dart';
 
 void main() {
   late _Fixture fixture;
-  late MediaLibrary library;
   late LinuxCapture capture;
 
-  setUpAll(() async {
+  setUp(() async {
     fixture = _Fixture(await Directory.systemTemp.createTemp('agp-pw-'));
     addTearDown(fixture.close);
     await fixture.start();
@@ -21,15 +20,15 @@ void main() {
       remote: _Fixture.remote,
       runtimeDirectory: fixture.root.path,
     );
-    library = await MediaLibrary.open(
-      libraryRoot: Directory('${fixture.root.path}/library'),
-    );
-    addTearDown(library.close);
   });
 
   test(
     'private graph captures isolated mono and stereo, then rejects route loss',
     () async {
+      final library = await MediaLibrary.open(
+        libraryRoot: Directory('${fixture.root.path}/library'),
+      );
+      addTearDown(library.close);
       final discovery = await capture.discover(
         browserTabs: [Uri.parse('https://meet.google.com/abc-defg-hij')],
       );
@@ -145,6 +144,347 @@ void main() {
       );
     },
   );
+
+  test(
+    'two tracks rotate in place with exact WAV frame and sample accounting',
+    () async {
+      final root = Directory('${fixture.root.path}/library');
+      var library = await MediaLibrary.open(libraryRoot: root);
+      addTearDown(() => library.close());
+      await fixture.replacePlayback(frameCounter: true);
+      final targets = (await capture.discover()).targets;
+      final mic = targets.singleWhere((target) => target.channels == 1);
+      final playback = targets.singleWhere((target) => target.channels == 2);
+      const micLimit = 12007;
+      const stereoLimit = 15001;
+      final mono = await _rolling(capture, library, mic, 'roll', micLimit);
+      addTearDown(mono.stop);
+      final stereo = await _rolling(
+        capture,
+        library,
+        playback,
+        'roll',
+        stereoLimit,
+      );
+      addTearDown(stereo.stop);
+      final originalRoute = await fixture.recorderObjects();
+      expect(originalRoute, hasLength(5)); // two nodes and three explicit links
+
+      await fixture.waitForPcm(root, 'roll/playbackStream/part-4.wav.partial');
+      expect(await fixture.recorderObjects(), originalRoute);
+      final results = await Future.wait([mono.stop(), stereo.stop()]);
+      expect(await stereo.stop(), same(results[1]));
+      expect(await fixture.recorderObjects(), isEmpty);
+      await library.close();
+      final reopened = library = await MediaLibrary.open(libraryRoot: root);
+      final catalog = await reopened.reconcileCatalog();
+      expect(catalog.segments.map((entry) => entry.spec.sessionId).toSet(), {
+        'roll',
+      });
+      expect(catalog.tracks.map((track) => track.gap), everyElement(isNull));
+      for (final (target, limit, result) in [
+        (mic, micLimit, results[0]),
+        (playback, stereoLimit, results[1]),
+      ]) {
+        final track = target.kind.name;
+        final entries = catalog.segments
+            .where((entry) => entry.spec.trackId == track)
+            .toList();
+        expect(result.end, CaptureEnd.stopped);
+        expect(result.savedSegments, greaterThanOrEqualTo(4));
+        expect(entries, hasLength(result.savedSegments));
+        final total = _assertPrefix(entries, limit);
+        expect(total, result.savedFrames);
+        expect(
+          catalog.tracks.singleWhere((item) => item.trackId == track).endFrame,
+          total,
+        );
+        expect(entries.last.spec.startFrame + entries.last.frames!, total);
+        if (target == playback) {
+          expect(entries.last.frames, lessThan(limit));
+          var previous = -1;
+          var compared = 0;
+          for (final entry in entries) {
+            final pcm = await fixture.readPcm(reopened, entry);
+            for (var byte = 0; byte < pcm.lengthInBytes; byte += 4) {
+              final left = pcm.getInt16(byte, Endian.little);
+              final right = pcm.getInt16(byte + 2, Endian.little);
+              if (previous < 0 && left == 0 && right == 0) continue;
+              final index = (right - 10000) * 20000 + left - 1000;
+              if (previous >= 0 && index != previous + 1) {
+                fail(
+                  'PCM gap/duplicate: $previous -> $index at ${entry.spec.segmentId} byte $byte',
+                );
+              }
+              previous = index;
+              compared++;
+            }
+          }
+          expect(compared, greaterThan(3 * stereoLimit));
+          print(
+            'stereo sample counter: $compared consecutive source frames across WAV boundaries',
+          );
+        }
+        print(
+          '$track stop/reopen: ${entries.map((entry) => entry.frames).toList()} = $total frames; no gap',
+        );
+      }
+    },
+  );
+
+  test(
+    'route loss after two rotations leaves a durable unknown gap and partial',
+    () async {
+      final target = (await capture.discover()).targets.singleWhere(
+        (item) => item.channels == 2,
+      );
+      final root = Directory('${fixture.root.path}/library');
+      var library = await MediaLibrary.open(libraryRoot: root);
+      addTearDown(() => library.close());
+      const limit = 12001;
+      final recording = await _rolling(
+        capture,
+        library,
+        target,
+        'route-loss',
+        limit,
+      );
+      addTearDown(recording.stop);
+      await fixture.waitForPcm(
+        root,
+        'route-loss/playbackStream/part-3.wav.partial',
+      );
+      await fixture.stopPlayback();
+      final result = await recording.completed;
+      expect(result.end, CaptureEnd.interrupted);
+      expect(result.issue, CaptureIssue.routeUnverified);
+      expect(result.savedSegments, greaterThanOrEqualTo(2));
+      await library.close();
+      final reopened = library = await MediaLibrary.open(libraryRoot: root);
+      final catalog = await reopened.reconcileCatalog();
+      final ready = catalog.segments
+          .where((entry) => entry.isPlayable)
+          .toList();
+      final end = _assertPrefix(ready, limit);
+      expect(end, result.savedFrames);
+      expect(catalog.segments.last.state, RecoveryState.interrupted);
+      final gap = catalog.tracks.single.gap!;
+      expect(gap.beforeFrame, end);
+      expect(gap.durationMicroseconds, isNull);
+      expect(gap.reason, result.issue!.name);
+      expect(await fixture.recorderObjects(), isEmpty);
+      await fixture.replacePlayback();
+      await expectLater(
+        _rolling(capture, reopened, target, 'stale-selection', limit),
+        throwsA(
+          isA<CaptureException>().having(
+            (e) => e.issue,
+            'issue',
+            CaptureIssue.targetUnavailable,
+          ),
+        ),
+      );
+      expect(await fixture.recorderObjects(), isEmpty);
+      print(
+        'route loss/reopen: ${ready.length} WAVs, $end frames, partial and unknown gap; same label rejected',
+      );
+    },
+  );
+
+  test(
+    'write failure while starting a successor preserves the committed prefix',
+    () async {
+      final root = Directory('${fixture.root.path}/faults');
+      var published = 0;
+      final owner = await MediaLibrary.open(
+        libraryRoot: root,
+        onBoundary: (boundary) {
+          if (boundary == MediaBoundary.ready) published++;
+          if (boundary == MediaBoundary.append && published == 2) {
+            throw const FileSystemException('Injected write failure');
+          }
+        },
+      );
+      final target = (await capture.discover()).targets.singleWhere(
+        (item) => item.channels == 2,
+      );
+      const limit = 10003;
+      try {
+        final recording = await _rolling(
+          capture,
+          owner,
+          target,
+          'fault',
+          limit,
+        );
+        final result = await recording.completed;
+        expect(result.issue, CaptureIssue.storageFailure);
+        expect(result.savedSegments, 2);
+        expect(result.savedFrames, 2 * limit);
+      } finally {
+        await owner.close();
+      }
+
+      final reopened = await MediaLibrary.open(libraryRoot: root);
+      addTearDown(reopened.close);
+      final catalog = await reopened.reconcileCatalog();
+      expect(catalog.segments.map((entry) => entry.state), [
+        RecoveryState.ready,
+        RecoveryState.ready,
+        RecoveryState.interrupted,
+      ]);
+      expect(
+        _assertPrefix(catalog.segments.take(2).toList(), limit),
+        2 * limit,
+      );
+      final gap = catalog.tracks.single.gap!;
+      expect(
+        (gap.beforeFrame, gap.reason, gap.durationMicroseconds),
+        (2 * limit, 'storageFailure', null),
+      );
+      expect(await fixture.recorderObjects(), isEmpty);
+      print(
+        'write failure/reopen: 2 WAVs, ${gap.beforeFrame} frames, partial and unknown gap',
+      );
+    },
+  );
+
+  test(
+    'stop during the third seal leaves an exact boundary and no empty successor',
+    () async {
+      final root = Directory('${fixture.root.path}/stop-at-boundary');
+      var sealed = 0;
+      late CaptureRecording recording;
+      final owner = await MediaLibrary.open(
+        libraryRoot: root,
+        onBoundary: (boundary) {
+          if (boundary == MediaBoundary.sealed && ++sealed == 3) {
+            recording.stop().ignore();
+          }
+        },
+      );
+      final target = (await capture.discover()).targets.singleWhere(
+        (item) => item.channels == 1,
+      );
+      const limit = 8009;
+      try {
+        recording = await _rolling(capture, owner, target, 'stop', limit);
+        final result = await recording.completed;
+        expect(result.end, CaptureEnd.stopped);
+        expect(result.savedSegments, 3);
+        expect(result.savedFrames, 3 * limit);
+      } finally {
+        await owner.close();
+      }
+      final reopened = await MediaLibrary.open(libraryRoot: root);
+      addTearDown(reopened.close);
+      final catalog = await reopened.reconcileCatalog();
+      expect(catalog.segments, hasLength(3));
+      expect(_assertPrefix(catalog.segments, limit), 3 * limit);
+      expect(catalog.tracks.single.gap, isNull);
+      expect(await fixture.recorderObjects(), isEmpty);
+      print(
+        'stop during seal/reopen: 3 WAVs, ${3 * limit} frames, no empty partial',
+      );
+    },
+  );
+
+  test(
+    'SIGKILL near rollover recovers the committed prefix and track gap',
+    () async {
+      final buildRoot = Directory('${fixture.root.path}/worker');
+      final build = await Process.run(Platform.resolvedExecutable, [
+        'build',
+        'cli',
+        '--target',
+        'integration_test/fixtures/crash_capture.dart',
+        '--output',
+        buildRoot.path,
+      ]);
+      expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
+      const limit = 8009;
+      for (final boundary in ['renamed', 'ready', 'append']) {
+        final root = Directory('${fixture.root.path}/crash-$boundary');
+        final child = await Process.start(
+          '${buildRoot.path}/bundle/bin/crash_capture',
+          [_Fixture.remote, fixture.root.path, root.path, boundary],
+        );
+        addTearDown(() => fixture._stop(child));
+        final error = child.stderr.transform(utf8.decoder).join();
+        child.stdout.drain<void>().ignore();
+        final exit = await child.exitCode.timeout(const Duration(seconds: 8));
+        expect(exit, -9, reason: await error);
+        final reopened = await MediaLibrary.open(libraryRoot: root);
+        try {
+          final catalog = await reopened.reconcileCatalog();
+          expect(catalog.segments.map((entry) => entry.state), [
+            RecoveryState.ready,
+            RecoveryState.ready,
+            boundary == 'renamed'
+                ? RecoveryState.recovered
+                : RecoveryState.ready,
+            if (boundary == 'append') RecoveryState.interrupted,
+          ]);
+          expect(
+            _assertPrefix(catalog.segments.take(3).toList(), limit),
+            3 * limit,
+          );
+          final gap = catalog.tracks.single.gap!;
+          expect(
+            (gap.beforeFrame, gap.reason, gap.durationMicroseconds),
+            (3 * limit, 'captureUnclosed', null),
+          );
+          expect(
+            (await reopened.reconcileCatalog()).segments
+                .take(3)
+                .map((entry) => entry.state),
+            everyElement(RecoveryState.ready),
+          );
+          print(
+            'SIGKILL at $boundary/reopen: 3 WAVs, ${gap.beforeFrame} frames, unknown tail gap',
+          );
+        } finally {
+          await reopened.close();
+        }
+        await fixture._waitUntil(
+          () async => (await fixture.recorderObjects()).isEmpty,
+        );
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+}
+
+Future<CaptureRecording> _rolling(
+  LinuxCapture capture,
+  MediaLibrary library,
+  CaptureTarget target,
+  String session,
+  int limit,
+) => capture.startRolling(
+  library: library,
+  target: target,
+  sessionId: session,
+  trackId: target.kind.name,
+  format: PcmFormat(sampleRate: 48000, channels: target.channels),
+  segmentFrames: limit,
+);
+
+int _assertPrefix(List<RecoveryEntry> entries, int limit) {
+  expect(entries, isNotEmpty);
+  var next = 0;
+  for (final (index, entry) in entries.indexed) {
+    expect(entry.isPlayable, isTrue);
+    expect(entry.spec.epochId, 'initial');
+    expect(entry.spec.segmentId, 'part-${index + 1}');
+    expect(entry.spec.startFrame, next);
+    expect(
+      entry.frames,
+      index == entries.length - 1 ? inInclusiveRange(1, limit) : limit,
+    );
+    next += entry.frames!;
+  }
+  return next;
 }
 
 double _tone(ByteData pcm, int channels, int channel, int frequency) {
@@ -227,16 +567,24 @@ context.objects = [
           FileSystemEntityType.notFound,
     );
 
+    await _startPlayback();
+  }
+
+  Future<void> _startPlayback({bool frameCounter = false}) async {
     final raw = ByteData(48000 * 20 * 4);
     for (var i = 0; i < 48000 * 20; i++) {
       raw.setInt16(
         i * 4,
-        (16000 * sin(2 * pi * 660 * i / 48000)).round(),
+        frameCounter
+            ? 1000 + i % 20000
+            : (16000 * sin(2 * pi * 660 * i / 48000)).round(),
         Endian.little,
       );
       raw.setInt16(
         i * 4 + 2,
-        (16000 * sin(2 * pi * 990 * i / 48000)).round(),
+        frameCounter
+            ? 10000 + i ~/ 20000
+            : (16000 * sin(2 * pi * 990 * i / 48000)).round(),
         Endian.little,
       );
     }
@@ -318,6 +666,41 @@ context.objects = [
   }
 
   Future<void> stopPlayback() => _stop(_playback);
+
+  Future<void> replacePlayback({bool frameCounter = false}) async {
+    await stopPlayback();
+    await _startPlayback(frameCounter: frameCounter);
+  }
+
+  Future<void> waitForPcm(Directory library, String relativePath) =>
+      _waitUntil(() async {
+        final file = File('${library.path}/$relativePath');
+        try {
+          return await file.length() > 44;
+        } on FileSystemException {
+          return false;
+        }
+      });
+
+  Future<Set<(int, Object?)>> recorderObjects() async {
+    final objects = (jsonDecode(await dump()) as List)
+        .cast<Map<String, dynamic>>();
+    final nodes = <int>{
+      for (final item in objects)
+        if (item['type'] == 'PipeWire:Interface:Node' &&
+            (item['info']['props']['node.name'] as String? ?? '').startsWith(
+              'agp-capture-',
+            ))
+          item['id'] as int,
+    };
+    return {
+      for (final item in objects)
+        if (nodes.contains(item['id']) ||
+            (item['type'] == 'PipeWire:Interface:Link' &&
+                nodes.contains(item['info']['input-node-id'])))
+          (item['id'] as int, item['info']['props']['object.serial']),
+    };
+  }
 
   Future<void> _stop(Process process) async {
     process.kill(ProcessSignal.sigterm);

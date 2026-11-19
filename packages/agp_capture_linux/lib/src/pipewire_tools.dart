@@ -18,6 +18,20 @@ final class PipeWireTools {
   Future<Process> start(String tool, List<String> arguments) =>
       Process.start(tool, arguments, environment: _environment);
 
+  // Keep the recorder PID stable across exec for graph ownership checks. The
+  // shell also covers a host death before setpriv installed the death signal.
+  Future<Process> startRecorder(List<String> arguments) => start('setpriv', [
+    '--pdeathsig',
+    'KILL',
+    'sh',
+    '-c',
+    r'[ "$PPID" = "$1" ] || exit 1; shift; exec "$@"',
+    'agp-recorder',
+    '$pid',
+    'pw-record',
+    ...arguments,
+  ]);
+
   Future<PipeWireGraph> graph() async {
     final output = await _run('pw-dump', ['-N', '-r', remote]);
     return PipeWireGraph(utf8.decode(output));

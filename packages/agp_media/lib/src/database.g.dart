@@ -422,15 +422,437 @@ class AssetsCompanion extends UpdateCompanion<Asset> {
   }
 }
 
+class TrackRuns extends Table with TableInfo<TrackRuns, TrackRun> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  TrackRuns(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
+  late final GeneratedColumn<String> sessionId = GeneratedColumn<String>(
+    'session_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _trackIdMeta = const VerificationMeta(
+    'trackId',
+  );
+  late final GeneratedColumn<String> trackId = GeneratedColumn<String>(
+    'track_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _epochIdMeta = const VerificationMeta(
+    'epochId',
+  );
+  late final GeneratedColumn<String> epochId = GeneratedColumn<String>(
+    'epoch_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _startFrameMeta = const VerificationMeta(
+    'startFrame',
+  );
+  late final GeneratedColumn<int> startFrame = GeneratedColumn<int>(
+    'start_frame',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL CHECK (state IN (\'recording\', \'stopped\', \'interrupted\'))',
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    sessionId,
+    trackId,
+    epochId,
+    startFrame,
+    state,
+    reason,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'track_runs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TrackRun> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sessionIdMeta);
+    }
+    if (data.containsKey('track_id')) {
+      context.handle(
+        _trackIdMeta,
+        trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackIdMeta);
+    }
+    if (data.containsKey('epoch_id')) {
+      context.handle(
+        _epochIdMeta,
+        epochId.isAcceptableOrUnknown(data['epoch_id']!, _epochIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_epochIdMeta);
+    }
+    if (data.containsKey('start_frame')) {
+      context.handle(
+        _startFrameMeta,
+        startFrame.isAcceptableOrUnknown(data['start_frame']!, _startFrameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startFrameMeta);
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sessionId, trackId, epochId};
+  @override
+  TrackRun map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TrackRun(
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}session_id'],
+      )!,
+      trackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}track_id'],
+      )!,
+      epochId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}epoch_id'],
+      )!,
+      startFrame: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}start_frame'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      ),
+    );
+  }
+
+  @override
+  TrackRuns createAlias(String alias) {
+    return TrackRuns(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(session_id, track_id, epoch_id)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class TrackRun extends DataClass implements Insertable<TrackRun> {
+  final String sessionId;
+  final String trackId;
+  final String epochId;
+  final int startFrame;
+  final String state;
+  final String? reason;
+  const TrackRun({
+    required this.sessionId,
+    required this.trackId,
+    required this.epochId,
+    required this.startFrame,
+    required this.state,
+    this.reason,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['session_id'] = Variable<String>(sessionId);
+    map['track_id'] = Variable<String>(trackId);
+    map['epoch_id'] = Variable<String>(epochId);
+    map['start_frame'] = Variable<int>(startFrame);
+    map['state'] = Variable<String>(state);
+    if (!nullToAbsent || reason != null) {
+      map['reason'] = Variable<String>(reason);
+    }
+    return map;
+  }
+
+  TrackRunsCompanion toCompanion(bool nullToAbsent) {
+    return TrackRunsCompanion(
+      sessionId: Value(sessionId),
+      trackId: Value(trackId),
+      epochId: Value(epochId),
+      startFrame: Value(startFrame),
+      state: Value(state),
+      reason: reason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reason),
+    );
+  }
+
+  factory TrackRun.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TrackRun(
+      sessionId: serializer.fromJson<String>(json['session_id']),
+      trackId: serializer.fromJson<String>(json['track_id']),
+      epochId: serializer.fromJson<String>(json['epoch_id']),
+      startFrame: serializer.fromJson<int>(json['start_frame']),
+      state: serializer.fromJson<String>(json['state']),
+      reason: serializer.fromJson<String?>(json['reason']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'session_id': serializer.toJson<String>(sessionId),
+      'track_id': serializer.toJson<String>(trackId),
+      'epoch_id': serializer.toJson<String>(epochId),
+      'start_frame': serializer.toJson<int>(startFrame),
+      'state': serializer.toJson<String>(state),
+      'reason': serializer.toJson<String?>(reason),
+    };
+  }
+
+  TrackRun copyWith({
+    String? sessionId,
+    String? trackId,
+    String? epochId,
+    int? startFrame,
+    String? state,
+    Value<String?> reason = const Value.absent(),
+  }) => TrackRun(
+    sessionId: sessionId ?? this.sessionId,
+    trackId: trackId ?? this.trackId,
+    epochId: epochId ?? this.epochId,
+    startFrame: startFrame ?? this.startFrame,
+    state: state ?? this.state,
+    reason: reason.present ? reason.value : this.reason,
+  );
+  TrackRun copyWithCompanion(TrackRunsCompanion data) {
+    return TrackRun(
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      epochId: data.epochId.present ? data.epochId.value : this.epochId,
+      startFrame: data.startFrame.present
+          ? data.startFrame.value
+          : this.startFrame,
+      state: data.state.present ? data.state.value : this.state,
+      reason: data.reason.present ? data.reason.value : this.reason,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackRun(')
+          ..write('sessionId: $sessionId, ')
+          ..write('trackId: $trackId, ')
+          ..write('epochId: $epochId, ')
+          ..write('startFrame: $startFrame, ')
+          ..write('state: $state, ')
+          ..write('reason: $reason')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(sessionId, trackId, epochId, startFrame, state, reason);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TrackRun &&
+          other.sessionId == this.sessionId &&
+          other.trackId == this.trackId &&
+          other.epochId == this.epochId &&
+          other.startFrame == this.startFrame &&
+          other.state == this.state &&
+          other.reason == this.reason);
+}
+
+class TrackRunsCompanion extends UpdateCompanion<TrackRun> {
+  final Value<String> sessionId;
+  final Value<String> trackId;
+  final Value<String> epochId;
+  final Value<int> startFrame;
+  final Value<String> state;
+  final Value<String?> reason;
+  final Value<int> rowid;
+  const TrackRunsCompanion({
+    this.sessionId = const Value.absent(),
+    this.trackId = const Value.absent(),
+    this.epochId = const Value.absent(),
+    this.startFrame = const Value.absent(),
+    this.state = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TrackRunsCompanion.insert({
+    required String sessionId,
+    required String trackId,
+    required String epochId,
+    required int startFrame,
+    required String state,
+    this.reason = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : sessionId = Value(sessionId),
+       trackId = Value(trackId),
+       epochId = Value(epochId),
+       startFrame = Value(startFrame),
+       state = Value(state);
+  static Insertable<TrackRun> custom({
+    Expression<String>? sessionId,
+    Expression<String>? trackId,
+    Expression<String>? epochId,
+    Expression<int>? startFrame,
+    Expression<String>? state,
+    Expression<String>? reason,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sessionId != null) 'session_id': sessionId,
+      if (trackId != null) 'track_id': trackId,
+      if (epochId != null) 'epoch_id': epochId,
+      if (startFrame != null) 'start_frame': startFrame,
+      if (state != null) 'state': state,
+      if (reason != null) 'reason': reason,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TrackRunsCompanion copyWith({
+    Value<String>? sessionId,
+    Value<String>? trackId,
+    Value<String>? epochId,
+    Value<int>? startFrame,
+    Value<String>? state,
+    Value<String?>? reason,
+    Value<int>? rowid,
+  }) {
+    return TrackRunsCompanion(
+      sessionId: sessionId ?? this.sessionId,
+      trackId: trackId ?? this.trackId,
+      epochId: epochId ?? this.epochId,
+      startFrame: startFrame ?? this.startFrame,
+      state: state ?? this.state,
+      reason: reason ?? this.reason,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sessionId.present) {
+      map['session_id'] = Variable<String>(sessionId.value);
+    }
+    if (trackId.present) {
+      map['track_id'] = Variable<String>(trackId.value);
+    }
+    if (epochId.present) {
+      map['epoch_id'] = Variable<String>(epochId.value);
+    }
+    if (startFrame.present) {
+      map['start_frame'] = Variable<int>(startFrame.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackRunsCompanion(')
+          ..write('sessionId: $sessionId, ')
+          ..write('trackId: $trackId, ')
+          ..write('epochId: $epochId, ')
+          ..write('startFrame: $startFrame, ')
+          ..write('state: $state, ')
+          ..write('reason: $reason, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MediaDatabase extends GeneratedDatabase {
   _$MediaDatabase(QueryExecutor e) : super(e);
   $MediaDatabaseManager get managers => $MediaDatabaseManager(this);
   late final Assets assets = Assets(this);
+  late final TrackRuns trackRuns = TrackRuns(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [assets];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [assets, trackRuns];
 }
 
 typedef $AssetsCreateCompanionBuilder =
@@ -650,9 +1072,233 @@ typedef $AssetsProcessedTableManager =
       Asset,
       PrefetchHooks Function()
     >;
+typedef $TrackRunsCreateCompanionBuilder =
+    TrackRunsCompanion Function({
+      required String sessionId,
+      required String trackId,
+      required String epochId,
+      required int startFrame,
+      required String state,
+      Value<String?> reason,
+      Value<int> rowid,
+    });
+typedef $TrackRunsUpdateCompanionBuilder =
+    TrackRunsCompanion Function({
+      Value<String> sessionId,
+      Value<String> trackId,
+      Value<String> epochId,
+      Value<int> startFrame,
+      Value<String> state,
+      Value<String?> reason,
+      Value<int> rowid,
+    });
+
+class $TrackRunsFilterComposer extends Composer<_$MediaDatabase, TrackRuns> {
+  $TrackRunsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sessionId => $composableBuilder(
+    column: $table.sessionId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get trackId => $composableBuilder(
+    column: $table.trackId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get epochId => $composableBuilder(
+    column: $table.epochId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startFrame => $composableBuilder(
+    column: $table.startFrame,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $TrackRunsOrderingComposer extends Composer<_$MediaDatabase, TrackRuns> {
+  $TrackRunsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sessionId => $composableBuilder(
+    column: $table.sessionId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get trackId => $composableBuilder(
+    column: $table.trackId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get epochId => $composableBuilder(
+    column: $table.epochId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startFrame => $composableBuilder(
+    column: $table.startFrame,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $TrackRunsAnnotationComposer
+    extends Composer<_$MediaDatabase, TrackRuns> {
+  $TrackRunsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sessionId =>
+      $composableBuilder(column: $table.sessionId, builder: (column) => column);
+
+  GeneratedColumn<String> get trackId =>
+      $composableBuilder(column: $table.trackId, builder: (column) => column);
+
+  GeneratedColumn<String> get epochId =>
+      $composableBuilder(column: $table.epochId, builder: (column) => column);
+
+  GeneratedColumn<int> get startFrame => $composableBuilder(
+    column: $table.startFrame,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+}
+
+class $TrackRunsTableManager
+    extends
+        RootTableManager<
+          _$MediaDatabase,
+          TrackRuns,
+          TrackRun,
+          $TrackRunsFilterComposer,
+          $TrackRunsOrderingComposer,
+          $TrackRunsAnnotationComposer,
+          $TrackRunsCreateCompanionBuilder,
+          $TrackRunsUpdateCompanionBuilder,
+          (TrackRun, BaseReferences<_$MediaDatabase, TrackRuns, TrackRun>),
+          TrackRun,
+          PrefetchHooks Function()
+        > {
+  $TrackRunsTableManager(_$MediaDatabase db, TrackRuns table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $TrackRunsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $TrackRunsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $TrackRunsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sessionId = const Value.absent(),
+                Value<String> trackId = const Value.absent(),
+                Value<String> epochId = const Value.absent(),
+                Value<int> startFrame = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<String?> reason = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TrackRunsCompanion(
+                sessionId: sessionId,
+                trackId: trackId,
+                epochId: epochId,
+                startFrame: startFrame,
+                state: state,
+                reason: reason,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sessionId,
+                required String trackId,
+                required String epochId,
+                required int startFrame,
+                required String state,
+                Value<String?> reason = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TrackRunsCompanion.insert(
+                sessionId: sessionId,
+                trackId: trackId,
+                epochId: epochId,
+                startFrame: startFrame,
+                state: state,
+                reason: reason,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<TrackRuns, TrackRun>(table),
+                  BaseReferences<_$MediaDatabase, TrackRuns, TrackRun>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $TrackRunsProcessedTableManager =
+    ProcessedTableManager<
+      _$MediaDatabase,
+      TrackRuns,
+      TrackRun,
+      $TrackRunsFilterComposer,
+      $TrackRunsOrderingComposer,
+      $TrackRunsAnnotationComposer,
+      $TrackRunsCreateCompanionBuilder,
+      $TrackRunsUpdateCompanionBuilder,
+      (TrackRun, BaseReferences<_$MediaDatabase, TrackRuns, TrackRun>),
+      TrackRun,
+      PrefetchHooks Function()
+    >;
 
 class $MediaDatabaseManager {
   final _$MediaDatabase _db;
   $MediaDatabaseManager(this._db);
   $AssetsTableManager get assets => $AssetsTableManager(_db, _db.assets);
+  $TrackRunsTableManager get trackRuns =>
+      $TrackRunsTableManager(_db, _db.trackRuns);
 }

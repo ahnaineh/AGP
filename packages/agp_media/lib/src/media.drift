@@ -6,3 +6,13 @@ CREATE TABLE assets (
   frames INTEGER,
   digest TEXT
 );
+
+CREATE TABLE track_runs (
+  session_id TEXT NOT NULL,
+  track_id TEXT NOT NULL,
+  epoch_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('recording', 'stopped', 'interrupted')),
+  reason TEXT,
+  PRIMARY KEY (session_id, track_id, epoch_id)
+);

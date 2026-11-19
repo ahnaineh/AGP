@@ -315,7 +315,7 @@ final class _MediaDialogState extends State<_MediaDialog> {
     content: SizedBox(
       width: 600,
       height: 320,
-      child: FutureBuilder<List<RecoveryEntry>>(
+      child: FutureBuilder<MediaCatalog?>(
         future: _entries,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -323,68 +323,48 @@ final class _MediaDialogState extends State<_MediaDialog> {
               'Could not inspect the local media library.',
             );
           }
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState != ConnectionState.done) {
             return const Align(
               alignment: Alignment.topCenter,
               child: LinearProgressIndicator(),
             );
           }
-          final entries = snapshot.data!;
-          if (entries.isEmpty) {
+
+          final catalog = snapshot.data;
+          if (catalog == null) {
             return const Text('No recordings in this workspace yet.');
           }
+          final sessions = <String, List<Object>>{};
+          for (final segment in catalog.segments) {
+            (sessions[segment.spec.sessionId] ??= []).add(segment);
+          }
+          for (final track in catalog.tracks) {
+            if (track.gap != null) {
+              (sessions[track.sessionId] ??= []).add(track);
+            }
+          }
+          if (sessions.isEmpty) {
+            return const Text('No recordings in this workspace yet.');
+          }
+          final ids = sessions.keys.toList()..sort((a, b) => b.compareTo(a));
+          final rows = <Object>[];
+          for (final id in ids) {
+            final entries = sessions[id]!..sort(_compareTrackRows);
+            rows.add(id);
+            rows.addAll(entries);
+          }
           return ListView.separated(
-            shrinkWrap: true,
-            itemCount: entries.length,
+            itemCount: rows.length,
             separatorBuilder: (_, _) => const Divider(),
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              final spec = entry.spec;
-              final kind = CaptureTargetKind.values
-                  .where((kind) => kind.name == spec.trackId)
-                  .firstOrNull;
-              final ready =
-                  entry.state == RecoveryState.ready ||
-                  entry.state == RecoveryState.recovered;
-              final status = switch (entry.state) {
-                RecoveryState.ready => 'Ready',
-                RecoveryState.recovered => 'Recovered',
-                RecoveryState.interrupted => 'Interrupted • no finalized WAV',
-                RecoveryState.missing => 'Missing',
-                RecoveryState.corrupt => 'Corrupt',
-              };
-              final path = p.join(
-                widget.host.mediaRoot.path,
-                spec.relativePath,
-              );
-              return ListTile(
+            itemBuilder: (context, index) => switch (rows[index]) {
+              String id => ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(kind == null ? spec.trackId : _routeName(kind)),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$status${ready ? ' • ${spec.format.channels == 1 ? 'mono' : 'stereo'}'
-                                ' • ${((entry.frames ?? 0) / spec.format.sampleRate).toStringAsFixed(2)} s' : ''}',
-                    ),
-                    SelectableText(ready ? path : spec.sessionId),
-                  ],
-                ),
-                trailing: ready
-                    ? IconButton(
-                        tooltip: 'Copy WAV path',
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: path));
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('WAV path copied')),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.copy),
-                      )
-                    : null,
-              );
+                title: const Text('Recording'),
+                subtitle: SelectableText(id),
+              ),
+              RecoveryEntry entry => _segmentTile(context, entry),
+              RecoveryTrack track => _gapTile(track),
+              _ => throw StateError('Unknown media row'),
             },
           );
         },
@@ -397,4 +377,107 @@ final class _MediaDialogState extends State<_MediaDialog> {
       ),
     ],
   );
+
+  static (String, String, int, bool) _rowOrder(Object row) => switch (row) {
+    RecoveryEntry(:final spec) => (
+      spec.trackId,
+      spec.epochId,
+      spec.startFrame,
+      false,
+    ),
+    RecoveryTrack(:final trackId, :final epochId, :final endFrame) => (
+      trackId,
+      epochId,
+      endFrame,
+      true,
+    ),
+    _ => throw StateError('Unknown media row'),
+  };
+
+  static int _compareTrackRows(Object a, Object b) {
+    final left = _rowOrder(a);
+    final right = _rowOrder(b);
+    final track = left.$1.compareTo(right.$1);
+    if (track != 0) return track;
+    final epoch = left.$2.compareTo(right.$2);
+    if (epoch != 0) return epoch;
+    final frame = left.$3.compareTo(right.$3);
+    if (frame != 0) return frame;
+    return (left.$4 ? 1 : 0) - (right.$4 ? 1 : 0);
+  }
+
+  String _trackLabel(String track) {
+    final kind = CaptureTargetKind.values
+        .where((kind) => kind.name == track)
+        .firstOrNull;
+    return kind == null ? track : _routeName(kind);
+  }
+
+  Widget _gapTile(RecoveryTrack track) {
+    final gap = track.gap!;
+    final reason = switch (gap.reason) {
+      'captureUnclosed' => 'Capture did not close cleanly.',
+      'targetUnavailable' ||
+      'routeUnverified' => 'The selected route changed or disappeared.',
+      'pipeWireUnavailable' || 'recorderExited' => 'The recorder disconnected.',
+      'storageFailure' => 'Saving audio failed.',
+      'noAudio' => 'The recorder delivered no more audio.',
+      'mediaUnavailable' => 'A saved segment is unavailable.',
+      _ => 'Capture was interrupted.',
+    };
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('${_trackLabel(track.trackId)} interruption'),
+      subtitle: Text(
+        '$reason Audio is unavailable from frame ${gap.beforeFrame}. '
+        'The length of the gap is unknown.',
+      ),
+    );
+  }
+
+  Widget _segmentTile(BuildContext context, RecoveryEntry entry) {
+    final spec = entry.spec;
+    final frames = entry.frames ?? 0;
+    final status = switch (entry.state) {
+      RecoveryState.ready => 'Ready',
+      RecoveryState.recovered => 'Recovered',
+      RecoveryState.interrupted => 'Interrupted • no finalized WAV',
+      RecoveryState.missing => 'Missing',
+      RecoveryState.corrupt => 'Corrupt',
+    };
+    final path = p.join(widget.host.mediaRoot.path, spec.relativePath);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('${_trackLabel(spec.trackId)} · ${spec.segmentId}'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$status${entry.isPlayable ? ' • ${spec.format.channels == 1 ? 'mono' : 'stereo'}'
+                      ' • ${(frames / spec.format.sampleRate).toStringAsFixed(2)} s' : ''}',
+          ),
+          Text(
+            entry.isPlayable
+                ? 'Track frames ${spec.startFrame}–${spec.startFrame + frames - 1}'
+                : 'From frame ${spec.startFrame}',
+          ),
+          SelectableText(entry.isPlayable ? path : spec.relativePath),
+        ],
+      ),
+      trailing: entry.isPlayable
+          ? IconButton(
+              tooltip: 'Copy WAV path',
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: path));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('WAV path copied')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+            )
+          : null,
+    );
+  }
 }

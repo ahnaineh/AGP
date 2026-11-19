@@ -17,14 +17,19 @@ _Route _identity(CaptureTarget target) =>
 
 /// Owns selected routes, detection, recordings, and the workspace media catalog.
 final class DesktopCaptureHost extends ChangeNotifier {
-  DesktopCaptureHost._(Directory workspace, this._capture)
+  DesktopCaptureHost._(Directory workspace, this._capture, this._segmentFrames)
     : _selectionFile = File(p.join(workspace.path, 'capture-routes-v1.json')),
       mediaRoot = Directory(p.join(workspace.path, 'media'));
 
-  static Future<DesktopCaptureHost> open(Directory workspace) async {
+  static Future<DesktopCaptureHost> open(
+    Directory workspace, {
+    LinuxCapture? capture,
+    int segmentFrames = 48000 * 30,
+  }) async {
     final host = DesktopCaptureHost._(
       workspace,
-      LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE']),
+      capture ?? LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE']),
+      segmentFrames,
     );
     await host._restoreRoutes();
     host.controls = await DesktopCaptureController.open(
@@ -41,7 +46,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   final File _selectionFile;
   final Directory mediaRoot;
   static const _rate = 48000;
-  static const _maxFrames = 16000000;
+  final int _segmentFrames;
 
   List<_Route> _selected = [];
   CaptureDiscovery? _discovery;
@@ -255,12 +260,12 @@ final class DesktopCaptureHost extends ChangeNotifier {
     return library;
   }
 
-  Future<List<RecoveryEntry>> inspectMedia() => _whileIdle(() async {
-    if (_library == null && !await mediaRoot.exists()) return [];
+  Future<MediaCatalog?> inspectMedia() => _whileIdle(() async {
+    if (_library == null && !await mediaRoot.exists()) return null;
     final library = await _openLibrary();
-    final entries = await library.reconcile();
+    final catalog = await library.reconcileCatalog();
     _catalogInspected = true;
-    return entries.reversed.toList();
+    return catalog;
   });
 
   Future<void> _start() async {
@@ -285,19 +290,13 @@ final class DesktopCaptureHost extends ChangeNotifier {
       for (final target in chosen) {
         final track = target.kind.name;
         recordings.add(
-          await _capture.start(
+          await _capture.startRolling(
             library: library,
             target: target,
-            segment: SegmentSpec(
-              sessionId: session,
-              trackId: track,
-              epochId: 'initial',
-              segmentId: 'audio',
-              relativePath: '$session/$track.wav',
-              format: PcmFormat(sampleRate: _rate, channels: target.channels),
-              startFrame: 0,
-              maxFrames: _maxFrames,
-            ),
+            sessionId: session,
+            trackId: track,
+            format: PcmFormat(sampleRate: _rate, channels: target.channels),
+            segmentFrames: _segmentFrames,
           ),
         );
       }
@@ -343,7 +342,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   String? _reportResults(List<CaptureResult> results) {
-    final saved = results.where((result) => result.asset != null).length;
+    final saved = results.fold(0, (sum, result) => sum + result.savedSegments);
     if (saved > 0) {
       _lastSaved = saved == 1 ? 'Saved 1 WAV file.' : 'Saved $saved WAV files.';
     }
@@ -352,15 +351,18 @@ final class DesktopCaptureHost extends ChangeNotifier {
         .whereType<CaptureIssue>()
         .toSet();
     if (issues.isNotEmpty) return issues.map(_issueMessage).join(' ');
-    if (results.any((result) => result.end == CaptureEnd.frameLimit)) {
-      return 'Capture reached its 5 minute 33 second limit.';
-    }
     return null;
   }
 
   Future<void> close() => _closeFuture ??= _close();
 
   Future<void> _close() async {
+    if (!await controls.prepareToExit()) {
+      _closeFuture = null;
+      throw const DesktopCaptureFailure(
+        'Could not finish capture before closing.',
+      );
+    }
     _closing = true;
     _poll?.cancel();
     await _probe;
