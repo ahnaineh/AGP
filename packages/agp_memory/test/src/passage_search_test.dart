@@ -94,6 +94,83 @@ void main() {
     },
   );
 
+  test(
+    'a ranked match opens its whole exchange within record boundaries',
+    () async {
+      final introduction = '${'q' * 958}\r\n';
+      const context =
+          'Maya: The indoor tour is a short walk for crew only.\r\n'
+          '  Attendance depends on the supervisor signing off.\r\n'
+          'Lee: Replace the previous proposal with the indoor tour.\r\n'
+          'Sam: Keep it provisional until both exits are inspected.\r\n';
+      final original =
+          '${introduction}Meeting: Indoor review\r\n$context'
+          'Meeting: Public tour\r\nJo: The lobby is open to everyone.';
+      await store.ingest(source('review', original));
+      final hit = (await store.searchPassages('replace')).hits.single;
+      expect(hit.text, '\r\nMeeting: Indoor review\r\n$context');
+      final ref = SourceRef(
+        sourceId: hit.source.sourceId,
+        revision: hit.source.revision,
+        startUtf16: hit.start,
+        endUtf16: hit.end,
+      );
+      expect(hit.text, original.substring(hit.start, hit.end));
+      expect((await store.readCitedPassage(ref))?.text, hit.text);
+      await store.ingest(
+        source('review', 'The record was withdrawn.', revision: 2),
+      );
+      expect(await store.readCitedPassage(ref), isNull);
+    },
+  );
+
+  test(
+    'long turns recover complete mixed-script statements when they fit',
+    () async {
+      final original =
+          '${'無' * 1000}。作業員だけ。لوحة 📻 контроль approved only indoors. '
+          'Unless the exit is blocked! ${'文字' * 900}。';
+      await store.ingest(source('long-turn', original));
+      final hit = (await store.searchPassages('контроль approved')).hits.single;
+      expect(
+        hit.text,
+        '作業員だけ。لوحة 📻 контроль approved only indoors. Unless the exit is blocked!',
+      );
+      expect(hit.text, original.substring(hit.start, hit.end));
+      expect(hit.hasMoreBefore && hit.hasMoreAfter, isTrue);
+    },
+  );
+
+  test('window can move right to include a complete qualification', () async {
+    final setup = 'Intro:${'q' * 1100}\n\n';
+    final context =
+        'A: We reschedule the tour pending access approval.\n'
+        'B: ${'Operations will inspect the access route. ' * 10}\n'
+        'C: Indoor access only, if both doors are staffed.\n';
+    final original = '$setup$context\nMeeting: Separate plans\nNew agenda.';
+    await store.ingest(source('review', original));
+
+    final hit = (await store.searchPassages('reschedule')).hits.single;
+    expect(hit.text, '\n$context');
+    expect(hit.text, original.substring(hit.start, hit.end));
+    expect(hit.end - hit.start, lessThanOrEqualTo(720));
+  });
+
+  test('oversized unfinished turns retain only known matched tokens', () async {
+    final original =
+        '${'x' * (256 * 1024 - ' gate 📻 permit'.length - 2)}'
+        ' gate 📻 permits';
+    await store.ingest(source('truncated', original));
+    final partial = await store.searchPassages('gate');
+    final hit = partial.hits.single;
+    expect(partial.scanLimited, isTrue);
+    expect(hit.hasMoreAfter, isTrue);
+    expect(hit.text, contains(' gate 📻'));
+    expect(hit.text, original.substring(hit.start, hit.end));
+    expect(hit.end - hit.start, lessThanOrEqualTo(720));
+    expect((await store.searchPassages('permit')).hits, isEmpty);
+  });
+
   test('related proposal requires unique in-scope current evidence', () async {
     const topic = 'Aster survey';
     const listing =
@@ -121,10 +198,12 @@ void main() {
     ].join(pad);
     await record(current, 2);
     final run = await MemoryRun.start(store, runId: 'correct', readOnly: true);
-    final lead = (await run.searchPassages(
+    final related = (await run.searchPassages(
       'logbook',
       decisionTopic: topic,
-    )).relatedProposal!.passage;
+    )).relatedProposal!;
+    final lead = related.passage;
+    expect(related.anchor.text, contains(listing.split('\n').last));
     expect(lead.text, contains('Open to volunteers.'));
     expect(lead.text, isNot(contains('2057')));
     expect(run.hasPassageEvidence(lead.source), isTrue);

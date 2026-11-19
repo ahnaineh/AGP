@@ -130,7 +130,7 @@ extension PassageSearch on MemoryStore {
         ? _passageTerms(rankingIntent).where((t) => !terms.contains(t))
         : const <String>[];
     final modifiers = intentTerms.take(12 - terms.length).toSet();
-    final matches = <({SourcePassage passage, int score})>[];
+    final matches = <_RankedWindow>[];
     final tokenScores = <String, ({int term, int score})?>{};
     var charactersLeft = _maxScanCharacters;
     var sourcesLeft = _maxScanSources;
@@ -193,6 +193,7 @@ extension PassageSearch on MemoryStore {
 
     final decisionPassages = decision?.select() ?? const <SourcePassage>[];
     final hits = [...decisionPassages];
+    final lexicalHits = <SourcePassage, _RankedWindow>{};
     final excluded = [?outside];
     for (final candidate in matches) {
       if (hits.length == limit) break;
@@ -201,6 +202,7 @@ extension PassageSearch on MemoryStore {
         continue;
       }
       hits.add(candidate.passage);
+      lexicalHits[candidate.passage] = candidate;
     }
 
     SourcePassage? notebookPassage;
@@ -226,19 +228,43 @@ extension PassageSearch on MemoryStore {
     // Only spend a backfill slot. Keep the opening used to derive the
     // pivot and directly ranked decisions. The last backfill can be a notebook hit.
     RelatedProposal? proposal;
+    SourcePassage? proposalPivot;
     if (!scanLimited && decision?._initial == null && related != null) {
       final index = hits.lastIndexWhere((p) => !decisionPassages.contains(p));
       if (hits.length < limit || index >= 0) {
         final retained = [...hits];
         if (hits.length == limit) retained.removeAt(index);
-        proposal = related.fromOpenings(retained, hits);
-        if (proposal != null) {
+        final found = related.fromOpenings(retained, hits);
+        if (found != null) {
+          proposal = found.proposal;
+          proposalPivot = found.pivot;
           if (hits.length == limit) {
             final displaced = hits.removeAt(index);
             if (displaced == notebookPassage) notebookPassage = null;
           }
           hits.add(proposal.passage);
         }
+      }
+    }
+    // Keep ranking, slot selection and discovery based on their original
+    // windows. Only change what is opened for a selected lexical hit.
+    for (var i = 0; i < hits.length; i++) {
+      final selected = hits[i];
+      final ranked = lexicalHits[selected];
+      if (ranked == null) continue;
+      final relatedAnchor = identical(selected, proposal?.anchor);
+      final opening = ranked.withContext([
+        ...excluded,
+        for (var j = 0; j < hits.length; j++)
+          if (j != i) hits[j],
+      ], pivot: relatedAnchor ? proposalPivot : null);
+      hits[i] = opening;
+      if (proposal != null && relatedAnchor) {
+        proposal = (
+          passage: proposal.passage,
+          anchor: opening,
+          sharedDate: proposal.sharedDate,
+        );
       }
     }
     return PassageSearchResult._(
@@ -579,8 +605,8 @@ final _decisionRecordHeader = RegExp(
 // Lexical windows arrive in offset order. A project-qualified meeting header
 // permits local event shorthand until the next record. Cross-record windows
 // and unrelated lexical matches retain their ordinary score.
-Iterable<({SourcePassage passage, int score})> _rankDecisionIntent(
-  Iterable<({SourcePassage passage, int score})> windows,
+Iterable<_RankedWindow> _rankDecisionIntent(
+  Iterable<_RankedWindow> windows,
   String source,
   String subject,
   Set<String> modifiers,
@@ -611,11 +637,12 @@ Iterable<({SourcePassage passage, int score})> _rankDecisionIntent(
     final bonus = scoped
         ? _passageVocabulary(passage.text).intersection(modifiers).length * 32
         : 0;
-    yield (passage: passage, score: window.score + bonus);
+    window.score += bonus;
+    yield window;
   }
 }
 
-Iterable<({SourcePassage passage, int score})> _rankPassages(
+Iterable<_RankedWindow> _rankPassages(
   QueryRow row,
   String text,
   bool sourceLimited,
@@ -624,6 +651,8 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
 ) sync* {
   final anchors = <({int start, int end, int term, int score})>[];
   for (final token in _passageWord.allMatches(text)) {
+    // A scan cut at the end of a token cannot establish an exact word.
+    if (sourceLimited && token.end == text.length) break;
     final word = token[0]!.toLowerCase();
     if (!tokenScores.containsKey(word)) {
       tokenScores[word] = _matchPassageWord(word, terms);
@@ -653,16 +682,23 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
     if (first == anchors.length) break;
     final best = List<int>.filled(terms.length, 0);
     var count = 0;
+    var matchEnd = 0;
     for (var i = first; i < anchors.length && anchors[i].start < end; i++) {
       final anchor = anchors[i];
       if (anchor.end <= end) {
         best[anchor.term] = math.max(best[anchor.term], anchor.score);
         count++;
+        matchEnd = anchor.end;
       }
     }
     if (count > 0) {
       final relevance = best.fold<int>(0, (sum, score) => sum + score);
-      yield (
+      yield _RankedWindow(
+        row: row,
+        text: text,
+        sourceLimited: sourceLimited,
+        matchStart: anchors[first].start,
+        matchEnd: matchEnd,
         passage: _makePassage(
           row,
           text,
@@ -676,6 +712,190 @@ Iterable<({SourcePassage passage, int score})> _rankPassages(
     }
     if (end == text.length) break;
   }
+}
+
+class _RankedWindow {
+  _RankedWindow({
+    required this.row,
+    required this.text,
+    required this.sourceLimited,
+    required this.matchStart,
+    required this.matchEnd,
+    required this.passage,
+    required this.score,
+  });
+
+  final QueryRow row;
+  final String text;
+  final bool sourceLimited;
+  final int matchStart, matchEnd;
+  final SourcePassage passage;
+  int score;
+
+  SourcePassage withContext(
+    Iterable<SourcePassage> neighbors, {
+    SourcePassage? pivot,
+  }) {
+    // The original clause that justified a related-proposal slot must
+    // remain visible alongside the lexical matches in its opening.
+    final first = pivot == null
+        ? matchStart
+        : math.min(matchStart, pivot.start);
+    final last = pivot == null ? matchEnd : math.max(matchEnd, pivot.end);
+    var lower = 0;
+    var upper = text.length;
+    for (final other in neighbors) {
+      if (other.source.sourceId != passage.source.sourceId ||
+          other.source.revision != passage.source.revision) {
+        continue;
+      }
+      if (other.end <= first) lower = math.max(lower, other.end);
+      if (other.start >= last) upper = math.min(upper, other.start);
+    }
+    final (start, end) = _contextWindow(
+      text,
+      first,
+      last,
+      lower: lower,
+      upper: upper,
+      sourceLimited: sourceLimited,
+    );
+    // Downstream readers can verify a complete first turn from a literal
+    // preceding line break. Include it when the span has room.
+    final lineBreak = _precedingLineBreak(text, start);
+    final from = lineBreak >= lower && end - lineBreak <= _passageWidth
+        ? lineBreak
+        : start;
+    return _makePassage(
+      row,
+      text,
+      from,
+      end,
+      sourceLimited: sourceLimited,
+      hasFuzzyMatch: passage.hasFuzzyMatch,
+    );
+  }
+}
+
+final _passageLineEnd = RegExp(r'\r\n|[\r\n\x85\u2028\u2029]');
+final _passageStatementEnd = RegExp(
+  r'''(?:[.!?؟۔]+["'”’»）)\]]*(?=\s|$)|[。！？]+["'”’»）)\]]*)''',
+);
+
+int _precedingLineBreak(String text, int offset) {
+  if (offset == 0) return offset;
+  final before = offset - 1;
+  if (_passageLineEnd.matchAsPrefix(text, before)?.end != offset) return offset;
+  return _contextBoundary(text, before);
+}
+
+(int, int) _contextWindow(
+  String text,
+  int matchStart,
+  int matchEnd, {
+  required int lower,
+  required int upper,
+  required bool sourceLimited,
+}) {
+  // Inspect at most one window of context on each side. A local slice or a
+  // truncated source does not itself establish a turn or statement boundary.
+  final origin = _contextBoundary(
+    text,
+    math.max(lower, matchStart - _passageWidth),
+    forward: true,
+  );
+  final limit = _contextBoundary(
+    text,
+    math.min(upper, matchEnd + _passageWidth),
+  );
+  final local = text.substring(origin, limit);
+  final first = matchStart - origin;
+  final last = matchEnd - origin;
+  final completeEnd = limit == text.length && !sourceLimited;
+  var blockStart = 0;
+  var blockEnd = local.length;
+  final lines = <int>[];
+  var lineStart = 0;
+  var knownStart = origin == 0 || _precedingLineBreak(text, origin) != origin;
+  if (knownStart) lines.add(0);
+  for (final lineBreak in _passageLineEnd.allMatches(local)) {
+    if (sourceLimited &&
+        limit == text.length &&
+        lineBreak.end == local.length &&
+        local.codeUnitAt(lineBreak.start) == 0x0d &&
+        lineBreak.end - lineBreak.start == 1) {
+      break; // The scan may have stopped between CR and LF.
+    }
+    if (knownStart &&
+        local.substring(lineStart, lineBreak.start).trim().isEmpty) {
+      if (lineBreak.end <= first) blockStart = lineBreak.end;
+      if (lineStart >= last) blockEnd = math.min(blockEnd, lineStart);
+    }
+    lines.add(lineBreak.end);
+    lineStart = lineBreak.end;
+    knownStart = true;
+  }
+  if (completeEnd) lines.add(local.length);
+  for (final header in _decisionRecordHeader.allMatches(local)) {
+    if (header.start <= first) blockStart = math.max(blockStart, header.start);
+    if (header.start >= last) blockEnd = math.min(blockEnd, header.start);
+  }
+
+  final center = (first + last - _passageWidth) ~/ 2;
+  final preferred = center
+      .clamp(blockStart, math.max(blockStart, blockEnd - _passageWidth))
+      .toInt();
+  (int, int)? aligned(List<int> edges) {
+    (int, int)? best;
+    num bestDistance = double.infinity;
+    var right = 0;
+    for (final start in edges) {
+      if (start < blockStart) continue;
+      if (start > first) break;
+      while (right + 1 < edges.length &&
+          edges[right + 1] <= math.min(blockEnd, start + _passageWidth)) {
+        right++;
+      }
+      final end = edges[right];
+      if (end < last) continue;
+      final distance =
+          (start - preferred).abs() +
+          (end - math.min(blockEnd, preferred + _passageWidth)).abs();
+      if (distance < bestDistance) {
+        best = (origin + start, origin + end);
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  final wholeTurns = aligned(lines);
+  if (wholeTurns != null) return wholeTurns;
+  for (final statement in _passageStatementEnd.allMatches(local)) {
+    if (statement.end < local.length || completeEnd) {
+      lines.add(statement.end);
+    }
+  }
+  lines.sort();
+  final wholeStatements = aligned(lines);
+  if (wholeStatements != null) return wholeStatements;
+
+  final start = _contextBoundary(text, origin + preferred, forward: true);
+  final end = _contextBoundary(
+    text,
+    math.min(origin + blockEnd, start + _passageWidth),
+  );
+  return (start, end);
+}
+
+int _contextBoundary(String text, int offset, {bool forward = false}) {
+  if (offset > 0 &&
+      offset < text.length &&
+      text.codeUnitAt(offset - 1) == 0x0d &&
+      text.codeUnitAt(offset) == 0x0a) {
+    return offset + (forward ? 1 : -1);
+  }
+  return _passageBoundary(text, offset, forward: forward);
 }
 
 ({int term, int score})? _matchPassageWord(String word, List<String> terms) {

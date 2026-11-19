@@ -166,12 +166,12 @@ class _RelatedProposals {
     return end;
   }
 
-  RelatedProposal? fromOpenings(
+  ({RelatedProposal proposal, SourcePassage pivot})? fromOpenings(
     List<SourcePassage> retained,
     List<SourcePassage> hits,
   ) {
     if (overflow || candidates.isEmpty) return null;
-    RelatedProposal? match;
+    ({RelatedProposal proposal, SourcePassage pivot})? match;
     for (final opening in openings) {
       final anchor = opening.passage;
       final visible = retained
@@ -191,11 +191,14 @@ class _RelatedProposals {
           continue;
         }
         if (_overlapsPassage(p, [anchor])) continue;
-        if (match != null && match.passage != p) return null;
-        match ??= (passage: p, anchor: visible, sharedDate: opening.date);
+        if (match != null && match.proposal.passage != p) return null;
+        match ??= (
+          proposal: (passage: p, anchor: visible, sharedDate: opening.date),
+          pivot: anchor,
+        );
       }
     }
-    if (match == null || _overlapsPassage(match.passage, hits)) {
+    if (match == null || _overlapsPassage(match.proposal.passage, hits)) {
       return null;
     }
     return match;

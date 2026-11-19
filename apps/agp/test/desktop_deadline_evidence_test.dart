@@ -456,7 +456,7 @@ void main() {
 
   final frozenDirectory = Platform.environment['AGP_FROZEN_CHRONOLOGY_RUN'];
   test(
-    'frozen HarborPulse follow-up reopens original spans from dispatch 10',
+    'frozen HarborPulse calls reopen the exact expansions delivered at timeout',
     () async {
       final frozen = Directory(frozenDirectory!);
       final originalBytes = await File('${frozen.path}/original.txt')
@@ -513,6 +513,7 @@ void main() {
       );
 
       List<_Json> currentHits = [];
+      late List<_Json> deliveredExpansions;
       final script = _Script((index, request) {
         final frozenDispatch = wire[index + 4];
         expect(frozenDispatch['dispatch'], index + 5);
@@ -529,10 +530,19 @@ void main() {
         }
         if (index == 5) {
           expect(frozenDispatch['response'], isNull);
-          expect(
-            actualOutputs.skip(1).map((entry) => entry['source']),
-            expected.map((entry) => entry['source']),
-          );
+          deliveredExpansions = actualOutputs.skip(1).toList();
+          expect(deliveredExpansions, hasLength(expected.length));
+          for (var i = 0; i < deliveredExpansions.length; i++) {
+            final source = deliveredExpansions[i]['source'] as _Json;
+            final hit = currentHits[i]['source'] as _Json;
+            expect(source['id'], sourceId);
+            expect(source['revision'], expected[i]['source']['revision']);
+            expect(
+              source['start_utf16'],
+              lessThanOrEqualTo(hit['start_utf16']),
+            );
+            expect(source['end_utf16'], greaterThanOrEqualTo(hit['end_utf16']));
+          }
           return null;
         }
         final replayed = frozenDispatch['response'] as _Json;
@@ -563,12 +573,12 @@ void main() {
       final turn = desktop.turns.last;
       expect(
         turn.partialEvidence.map((ref) => ref.toJson()),
-        expected.map((entry) => entry['source']),
+        deliveredExpansions.map((entry) => entry['source']),
       );
       for (var i = 0; i < expected.length; i++) {
         final ref = turn.partialEvidence[i];
         final excerpt = await desktop.openPartialEvidence(turn.runId, ref);
-        expect(excerpt.text, expected[i]['text']);
+        expect(excerpt.text, deliveredExpansions[i]['text']);
         expect(excerpt.text, original.substring(ref.startUtf16!, ref.endUtf16));
       }
     },
