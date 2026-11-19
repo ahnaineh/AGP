@@ -30,6 +30,12 @@ extension NotebookSearch on MemoryStore {
   Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
     String query, {
     int limit = 5,
+  }) => _searchNotebook(query, limit: limit);
+
+  Future<({List<NotebookPageHit> hits, bool scanLimited})> _searchNotebook(
+    String query, {
+    required int limit,
+    bool forPassages = false,
   }) async {
     if (query.trim().isEmpty || query.length > 256 || limit < 1 || limit > 20) {
       _fail('invalid_request', 'Invalid notebook search query or limit');
@@ -38,15 +44,13 @@ extension NotebookSearch on MemoryStore {
     if (terms.isEmpty) return (hits: <NotebookPageHit>[], scanLimited: false);
     final rows = await _rows(
       '$_notebookPageColumns WHERE v.revision = h.revision '
-      'AND $_availableNotebookPage ORDER BY v.page_id LIMIT ?',
+      'AND $_availableNotebookPage '
+      "${forPassages ? "AND v.health = 'supported' " : ''}"
+      'ORDER BY v.page_id LIMIT ?',
       [_notebookPageBytes, _notebookPageLimit + 1],
     );
     var scanLimited = rows.length > _notebookPageLimit;
     final ranked = <({NotebookPageHit hit, int score})>[];
-    Set<String> matches(String text) => {
-      for (final word in _passageWord.allMatches(text.toLowerCase()))
-        if (terms.contains(word[0])) word[0]!,
-    };
     for (final row in rows.take(_notebookPageLimit)) {
       final payload = row.readNullable<String>('payload');
       if (payload == null) {
@@ -54,18 +58,23 @@ extension NotebookSearch on MemoryStore {
         continue;
       }
       final page = PageDraft.fromJson(_decode(payload));
-      final title = matches(page.title);
+      final title = _notebookTermMatches(page.title, terms);
       final blocks = <({String id, int score})>[];
       for (final block in page.blocks) {
-        final heading = matches(block.heading);
-        final prose = heading.union(matches(block.body));
+        if (forPassages &&
+            (block.inference || !block.evidence.any(_eligibleNotebookRef))) {
+          continue;
+        }
+        final heading = _notebookTermMatches(block.heading, terms);
+        final prose = heading.union(_notebookTermMatches(block.body, terms));
         if (prose.isEmpty) continue;
         blocks.add((
           id: block.id,
           score: title.union(prose).length * 4 + prose.length + heading.length,
         ));
       }
-      if (title.isEmpty && blocks.isEmpty) continue;
+      if (blocks.isEmpty && (forPassages || title.isEmpty)) continue;
+      if (forPassages && blocks.length > 3) scanLimited = true;
       blocks.sort((a, b) {
         final score = b.score.compareTo(a.score);
         return score == 0 ? a.id.compareTo(b.id) : score;
@@ -112,3 +121,8 @@ extension NotebookSearch on MemoryStore {
     );
   }
 }
+
+Set<String> _notebookTermMatches(String text, List<String> terms) => {
+  for (final word in _passageWord.allMatches(text.toLowerCase()))
+    if (terms.contains(word[0])) word[0]!,
+};

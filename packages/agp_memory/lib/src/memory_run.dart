@@ -164,12 +164,17 @@ class MemoryRun {
     String query, {
     int limit = 3,
     String? meetingId,
+    bool includeNotebook = true,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
         return _observe(
-          () =>
-              _store.searchPassages(query, limit: limit, meetingId: meetingId),
+          () => _store.searchPassages(
+            query,
+            limit: limit,
+            meetingId: meetingId,
+            includeNotebook: includeNotebook,
+          ),
         );
       }).then((result) {
         for (final hit in result.hits) {

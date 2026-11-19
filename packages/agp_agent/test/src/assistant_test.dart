@@ -114,6 +114,105 @@ void main() {
       expect(jsonEncode(result.toMetadata()), isNot(contains('Friday')));
     },
   );
+  test(
+    'normal mixed search hands only selected originals to the writer',
+    () async {
+      const original = 'The launch is Friday. The shipment was collected.';
+      const notebookOnly = 'Unsupported release timing claim.';
+      await store.ingest(
+        SourceInput(
+          eventId: 'dispatch-event',
+          sourceId: 'dispatch',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: original,
+          recordedAt: DateTime.utc(2026),
+          ingestedAt: DateTime.utc(2026),
+          finalized: true,
+        ),
+      );
+      final notebook = await MemoryRun.start(
+        store,
+        runId: 'make-dispatch-note',
+      );
+      await notebook.readSource('dispatch');
+      await notebook.readPage('dispatch-note');
+      final evidence = SourceRef(
+        sourceId: 'dispatch',
+        revision: 1,
+        startUtf16: 0,
+        endUtf16: original.length,
+      );
+      await notebook.commit(
+        operationId: 'record-note',
+        pages: [
+          PageDraft(
+            id: 'dispatch-note',
+            title: 'Release status',
+            reason: 'Track dispatch',
+            blocks: [
+              MemoryBlock(
+                id: 'release-timing',
+                heading: 'Release timing',
+                body: notebookOnly,
+                evidence: [evidence],
+              ),
+            ],
+          ),
+        ],
+      );
+      await notebook.finish();
+      final model = ai.defineModel(
+        name: 'mixed-child',
+        fn: (req, _) async {
+          if (turn(req) == 0) {
+            return f.toolCall('agp_search_passages', {
+              'query': 'release timing',
+            }, 0);
+          }
+          final result =
+              req.messages.last.content.single.toolResponse!.output as Map;
+          final hit = (result['hits'] as List).single as Map;
+          expect(hit['discovery'], 'notebook_citation');
+          expect(hit['text'], original);
+          expect(hit['source'], evidence.toJson());
+          expect(jsonEncode(result), isNot(contains(notebookOnly)));
+          return f.answer(
+            refs: [Map<String, Object>.from(hit['source'] as Map)],
+          );
+        },
+      );
+      memory = MemoryAgent(
+        ai: ai,
+        model: model,
+        capabilities: ModelCapabilities(
+          modelName: model.name,
+          locality: ModelLocality.synthetic,
+          toolCalling: true,
+          maxContextCharacters: 32000,
+        ),
+        boundedPassages: true,
+      );
+      final agent = mainAgent((req) {
+        if (turn(req) == 0) return call(0);
+        final result =
+            req.messages.last.content.single.toolResponse!.output as Map;
+        final excerpt = (result['excerpts'] as List).single as Map;
+        expect(excerpt['text'], original);
+        expect(excerpt['source'], evidence.toJson());
+        expect(jsonEncode(result), isNot(contains(notebookOnly)));
+        expect(jsonEncode(result), isNot(contains('notebook_citation')));
+        return f.answer(
+          refs: [Map<String, Object>.from(excerpt['source'] as Map)],
+        );
+      });
+      final result = await run(agent);
+      expect(result.failure, isNull);
+      expect(result.toolCalls, 2);
+      expect(result.answer!.excerpts.single.text, original);
+    },
+  );
+
   test('parent may only cite spans delivered in the child answer', () async {
     final model = ai.defineModel(
       name: 'bounded-child',

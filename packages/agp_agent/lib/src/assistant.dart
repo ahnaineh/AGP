@@ -220,7 +220,9 @@ class AssistantAgent<C, M> {
                   'when present, and select only the spans that support the reply. '
                   'The excerpts from memory_search are verbatim originals. Use them to '
                   'check the child’s interpretation and distinguish proposed, approved, '
-                  'and completed events before replying.',
+                  'and completed events before replying. State a year only when the cited originals support it. '
+                  'A record’s date and a prior answer do not establish the date of an event. If completion cannot '
+                  'be verified from the evidence, state that limit explicitly.',
             ),
             if (hasPriorContext)
               TextPart(

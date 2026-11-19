@@ -544,7 +544,8 @@ class MemoryAgent<C> {
                 'Verify each claim with original passage text from agp_search_passages or agp_expand_passage, and copy its exact source reference, including start_utf16 and end_utf16. '
                 'For whole-source pointers, missing spans or unavailable citations, search originals using distinctive terms and meeting IDs from discovery. Page pointers and ranked hits alone do not authorize citations. '
                 'Use short searches for distinct subquestions and expand nearby text for qualifications, corrections or follow-up. '
-                'Distinguish proposals, approvals and completed work. Fuzzy and ranked matches are suggestions. '
+                'Distinguish proposals, approvals and completed work. Treat notebook matches as discovery and inspect the original before drawing conclusions. '
+                'Expand a passage or search again if a date, year, or event status is unclear. Keep the date of the record separate from the date of the event. '
                 'Report relevant coverage gaps. An empty or limited search does not establish absence.'
           : 'Page proposals contain id,title,reason,blocks; each block contains id,heading,body,evidence,inference. '
                 'Use read_page before propose_pages. Search cannot write.';
@@ -768,7 +769,14 @@ class MemoryAgent<C> {
                 meetingId: input['meeting_id'] as String?,
               );
               result = {
-                'hits': found.hits.map(acceptPassage).toList(),
+                'hits': [
+                  for (final hit in found.hits)
+                    {
+                      ...acceptPassage(hit),
+                      if (hit == found.notebookPassage)
+                        'discovery': 'notebook_citation',
+                    },
+                ],
                 'scan_limited': found.scanLimited,
               };
             case 'agp_expand_passage':
@@ -976,7 +984,7 @@ const _names = [
 ];
 const _descriptions = {
   'agp_search_passages':
-      'Find bounded verbatim passages from current originals by keyword or close spelling. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some text was outside the search budget.',
+      'Find bounded verbatim passages from current originals by keyword or close spelling. Broad searches may include an original discovered via a notebook citation. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some candidates or text were outside the search budget.',
   'agp_expand_passage':
       'Open a previously delivered passage_id. A notebook citation handle opens exactly its stored original span if still current and within bounds. A ranked source handle opens one bounded excerpt. Omit direction for either lead. For a delivered original passage choose around (default), before or after. Only a returned original with text is evidence.',
   'agp_retrieve_sources':

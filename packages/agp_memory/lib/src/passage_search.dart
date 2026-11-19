@@ -39,11 +39,17 @@ class SourcePassage {
 }
 
 class PassageSearchResult {
-  PassageSearchResult._(List<SourcePassage> hits, {required this.scanLimited})
-    : hits = List.unmodifiable(hits);
+  PassageSearchResult._(
+    List<SourcePassage> hits, {
+    required this.scanLimited,
+    this.notebookPassage,
+  }) : hits = List.unmodifiable(hits);
 
   final List<SourcePassage> hits;
   final bool scanLimited;
+
+  /// The original reached via notebook discovery, if one was selected.
+  final SourcePassage? notebookPassage;
 }
 
 const _passageWidth = 720;
@@ -52,6 +58,8 @@ const _expansionWidth = 1400;
 const _maxPassageSourceBytes = 256 * 1024;
 const _maxScanCharacters = 1048576;
 const _maxScanSources = 256;
+const _passageNotebookPages = 8;
+const _passageNotebookRefs = 24;
 
 const _sourcePassageRows = '''
 SELECT s.id, s.revision, s.generation, s.meeting_id, v.recorded_at,
@@ -64,11 +72,13 @@ WHERE s.state = 'active'
 
 extension PassageSearch on MemoryStore {
   /// Bounded lexical scan over active originals. Exact words rank above
-  /// single-edit variants. Results can contain multiple regions of one source.
+  /// single-edit variants. With notebook discovery, an unscoped multi-term
+  /// search can reserve its last slot for one nonoverlapping cited original.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
     String? meetingId,
+    bool includeNotebook = false,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
@@ -127,20 +137,100 @@ extension PassageSearch on MemoryStore {
 
     final hits = <SourcePassage>[];
     for (final candidate in matches) {
-      final passage = candidate.passage;
-      if (hits.any(
-        (hit) =>
-            hit.source.sourceId == passage.source.sourceId &&
-            hit.start < passage.end &&
-            passage.start < hit.end,
-      )) {
-        continue;
-      }
-      hits.add(passage);
+      if (_overlapsPassage(candidate.passage, hits)) continue;
+      hits.add(candidate.passage);
       if (hits.length == limit) break;
     }
-    return PassageSearchResult._(hits, scanLimited: scanLimited);
+
+    SourcePassage? notebookPassage;
+    if (includeNotebook &&
+        limit > 1 &&
+        meetingId == null &&
+        terms.length > 1 &&
+        !terms.any(_containsNumber.hasMatch)) {
+      final protectedHits = hits.take(limit - 1);
+      final (candidate, limited) = await _notebookPassage(
+        query,
+        terms,
+        protectedHits,
+      );
+      scanLimited |= limited;
+      if (candidate != null &&
+          !hits.any((hit) => _samePassage(hit, candidate))) {
+        if (hits.length == limit) hits.removeLast();
+        hits.add(candidate);
+        notebookPassage = candidate;
+      }
+    }
+    return PassageSearchResult._(
+      hits,
+      scanLimited: scanLimited,
+      notebookPassage: notebookPassage,
+    );
   });
+
+  Future<(SourcePassage?, bool)> _notebookPassage(
+    String query,
+    List<String> terms,
+    Iterable<SourcePassage> protectedHits,
+  ) async {
+    final ranked = await _searchNotebook(
+      query,
+      limit: _passageNotebookPages + 1,
+      forPassages: true,
+    );
+    var limited =
+        ranked.scanLimited || ranked.hits.length > _passageNotebookPages;
+    final lexicalVocabulary = {
+      for (final hit in protectedHits) ..._passageVocabulary(hit.text),
+    };
+    final seen = <(String, int, int?, int?)>{};
+    for (final hit in ranked.hits.take(_passageNotebookPages)) {
+      final snapshot = await readNotebookPage(
+        hit.pageId,
+        revision: hit.revision,
+      );
+      final page = snapshot?.page;
+      if (page == null) continue;
+      final blocks = {for (final block in page.blocks) block.id: block};
+      for (final id in hit.matchingBlockIds) {
+        SourcePassage? best;
+        var bestOverlap = -1;
+        var bestNovelty = -1;
+        for (final ref in blocks[id]!.evidence.where(_eligibleNotebookRef)) {
+          final key = (
+            ref.sourceId,
+            ref.revision,
+            ref.startUtf16,
+            ref.endUtf16,
+          );
+          if (seen.contains(key)) continue;
+          if (seen.length == _passageNotebookRefs) return (best, true);
+          seen.add(key);
+          final passage = await _readCitedPassage(ref, withContext: true);
+          if (passage == null) {
+            limited = true;
+            continue;
+          }
+          if (_overlapsPassage(passage, protectedHits)) continue;
+          final overlap = _notebookTermMatches(passage.text, terms).length;
+          // Within the same relevant block, prefer originals that contribute
+          // additional vocabulary when query coverage ties.
+          final novelty = _passageVocabulary(
+            passage.text,
+          ).difference(lexicalVocabulary).length;
+          if (overlap > bestOverlap ||
+              (overlap == bestOverlap && novelty > bestNovelty)) {
+            best = passage;
+            bestOverlap = overlap;
+            bestNovelty = novelty;
+          }
+        }
+        if (best != null) return (best, limited);
+      }
+    }
+    return (null, limited);
+  }
 
   /// Reads a bounded original around a ranked source offset.
   Future<SourcePassage?> openRankedPassage(SourceRead lead, int offset) async {
@@ -161,13 +251,19 @@ extension PassageSearch on MemoryStore {
 
   /// Reopens exactly the referenced scalar-aligned span of a current
   /// original. A reference without offsets is never an exact passage.
-  Future<SourcePassage?> readCitedPassage(SourceRef ref) async {
+  Future<SourcePassage?> readCitedPassage(SourceRef ref) =>
+      _readCitedPassage(ref);
+
+  Future<SourcePassage?> _readCitedPassage(
+    SourceRef ref, {
+    bool withContext = false,
+  }) async {
     final start = ref.startUtf16;
     final end = ref.endUtf16;
     if (ref.historical ||
         start == null ||
         end == null ||
-        end - start > _passageWidth + _expansionWidth) {
+        end - start > _passageWidth + (withContext ? 0 : _expansionWidth)) {
       return null;
     }
     // Cap UTF-8 bytes even for a citation far into a very long source.
@@ -175,7 +271,11 @@ extension PassageSearch on MemoryStore {
         await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
           math.min(
             _maxPassageSourceBytes,
-            math.min(end, _maxPassageSourceBytes) * 3,
+            math.min(
+                  end + (withContext ? _passageWidth : 0),
+                  _maxPassageSourceBytes,
+                ) *
+                3,
           ),
           ref.sourceId,
           ref.revision,
@@ -188,7 +288,28 @@ extension PassageSearch on MemoryStore {
         !_scalarBoundary(text, end)) {
       return null;
     }
-    return _makePassage(row, text, start, end, sourceLimited: limited);
+    if (!withContext) {
+      return _makePassage(row, text, start, end, sourceLimited: limited);
+    }
+    // Keep the entire citation in a regular-width original window. Nearby
+    // text can supply attribution or qualifications absent from the citation.
+    final centered = (start + end - _passageWidth) ~/ 2;
+    final windowStart = _passageBoundary(
+      text,
+      math.max(0, centered),
+      forward: true,
+    );
+    final windowEnd = _passageBoundary(
+      text,
+      math.min(text.length, windowStart + _passageWidth),
+    );
+    return _makePassage(
+      row,
+      text,
+      windowStart,
+      windowEnd,
+      sourceLimited: limited,
+    );
   }
 
   /// Expands a host-produced anchor on the same current revision and generation.
@@ -247,6 +368,30 @@ extension PassageSearch on MemoryStore {
   });
 }
 
+bool _overlapsPassage(SourcePassage passage, Iterable<SourcePassage> hits) =>
+    hits.any(
+      (hit) =>
+          hit.source.sourceId == passage.source.sourceId &&
+          hit.start < passage.end &&
+          passage.start < hit.end,
+    );
+
+bool _samePassage(SourcePassage left, SourcePassage right) =>
+    left.source.sourceId == right.source.sourceId &&
+    left.start == right.start &&
+    left.end == right.end;
+
+Set<String> _passageVocabulary(String text) => _passageWord
+    .allMatches(text.toLowerCase())
+    .map((match) => match[0]!)
+    .toSet()
+    .difference(_commonWords);
+
+bool _eligibleNotebookRef(SourceRef ref) =>
+    !ref.historical &&
+    ref.startUtf16 != null &&
+    ref.endUtf16! - ref.startUtf16! <= _passageWidth;
+
 /// SQLite text substring stops at NUL. Slice UTF-8 bytes and keep the original
 /// BOM and scalar boundaries so offsets still refer to the stored text.
 (String, bool) _passageContent(QueryRow row) {
@@ -280,6 +425,7 @@ final _passageWord = RegExp(
   r'\p{L}+[-_]\p{N}[\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)*|[\p{L}\p{N}]+',
   unicode: true,
 );
+final _containsNumber = RegExp(r'\p{N}', unicode: true);
 final _lettersOnly = RegExp(r'^\p{L}+$', unicode: true);
 const _commonWords = {
   'a',
