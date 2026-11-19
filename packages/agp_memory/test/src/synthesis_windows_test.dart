@@ -37,6 +37,33 @@ PageDraft proposal(String meeting, Iterable<SourceRef> refs) => PageDraft(
 
 void main() {
   test(
+    'capture manifests order windows and segments numerically within each track',
+    () async {
+      final store = MemoryStore.inMemory();
+      addTearDown(store.close);
+      await seed(store);
+      const prefix = 'asr/session/mic/initial';
+      const expected = [
+        'a',
+        '$prefix/part-2/90/2',
+        '$prefix/part-2/90/10',
+        '$prefix/part-2/100/0',
+        '$prefix/part-10/1000/0',
+        'asr/session/playback/initial/part-1/0/0',
+      ];
+      for (final id in expected.skip(1).toList().reversed) {
+        await store.ingest(input(id));
+      }
+      final lease = (await store.claimJob(
+        synthesisMeetingId: 'm',
+        longSynthesis: true,
+      ))!;
+      final manifest = await store.meetingManifest(lease);
+      expect(manifest.sources.map((s) => s.input.sourceId), expected);
+    },
+  );
+
+  test(
     'a reconciled checkpoint publishes after lease expiry without a request',
     () async {
       final dir = await Directory.systemTemp.createTemp(
@@ -173,8 +200,9 @@ void main() {
     expect(first.status, 'deferred');
     expect(first.reason, 'window_note_too_large');
     expect(calls, 1);
-    final job = (await store.recentMeetingSynthesis('m'))
-        .singleWhere((job) => job.id == first.jobId);
+    final job = (await store.recentMeetingSynthesis(
+      'm',
+    )).singleWhere((job) => job.id == first.jobId);
     expect(job.completedWindows, 0);
     expect(job.receipt, isNull);
     expect((await step()).status, 'blocked');
@@ -220,8 +248,9 @@ void main() {
           'in_progress',
         );
         expect(
-          (await store.recentMeetingSynthesis('m'))
-              .any((j) => j.completedWindows == 1),
+          (await store.recentMeetingSynthesis(
+            'm',
+          )).any((j) => j.completedWindows == 1),
           isTrue,
         );
         final result = await runner.runOne(meetingId: 'm', longSynthesis: mode);
@@ -229,8 +258,9 @@ void main() {
         expect(result.status, anyOf('deferred', 'fenced'));
         expect(await store.readPage(account), isNull);
         expect(
-          (await store.recentMeetingSynthesis('m'))
-              .every((j) => j.completedWindows == null),
+          (await store.recentMeetingSynthesis(
+            'm',
+          )).every((j) => j.completedWindows == null),
           isTrue,
         );
         final restarted = LongSynthesis(
@@ -295,11 +325,9 @@ void main() {
       expect(result.status, 'committed', reason: result.reason);
       expect(windows, inInclusiveRange(2, SynthesisWindowPlan.maxWindows));
       expect(
-        (await store.recentMeetingSynthesis('m'))
-            .first
-            .coverage
-            .single
-            .revision,
+        (await store.recentMeetingSynthesis(
+          'm',
+        )).first.coverage.single.revision,
         2,
       );
     },

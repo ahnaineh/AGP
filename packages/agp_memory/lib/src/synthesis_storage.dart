@@ -27,6 +27,22 @@ class MeetingManifest {
   };
 }
 
+/// The capture window offset is an absolute frame in its track epoch; the
+/// segment ordinal orders the decoder output within that window. Source IDs
+/// are durable citation/checkpoint keys and must not be renamed to sort them.
+String _manifestOrderKey(SourceInput input) {
+  final id = input.sourceId;
+  if (input.kind != SourceKind.transcript || !id.startsWith('asr/')) return id;
+  final parts = id.split('/');
+  if (parts.length != 7) return id;
+  final frame = int.tryParse(parts[5]);
+  final ordinal = int.tryParse(parts[6]);
+  if (frame == null || frame < 0 || ordinal == null || ordinal < 0) return id;
+  // Group by session/track/epoch rather than aligning independent clocks.
+  return "${parts.take(4).join('/')}/${frame.toString().padLeft(20, '0')}/"
+      "${ordinal.toString().padLeft(20, '0')}";
+}
+
 /// Durable queue and publication information for a meeting's synthesis job.
 class MeetingSynthesisJob {
   MeetingSynthesisJob._(QueryRow row)
@@ -312,6 +328,14 @@ extension SynthesisStorage on MemoryStore {
       }
       sources.add(source);
     }
+    sources.sort((a, b) {
+      final time = a.input.recordedAt.compareTo(b.input.recordedAt);
+      if (time != 0) return time;
+      final order = _manifestOrderKey(
+        a.input,
+      ).compareTo(_manifestOrderKey(b.input));
+      return order != 0 ? order : a.input.sourceId.compareTo(b.input.sourceId);
+    });
     return MeetingManifest._(
       meeting,
       sources,
