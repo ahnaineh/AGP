@@ -1,0 +1,15 @@
+name: agp_speech_eval
+description: Offline English, Arabic and code-switching transcription evaluation.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dependencies:
+  agp_transcription:
+    path: ../../packages/agp_transcription
+  args: ^2.7.0
+  crypto: ^3.0.8
+  path: ^1.9.1
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.31.0

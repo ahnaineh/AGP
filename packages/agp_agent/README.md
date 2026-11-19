@@ -56,6 +56,21 @@ Updates may explicitly mark unsupported interpretations as inference, matching
 the memory contract. A successful investigation may choose not to commit;
 receipts, never answer wording, establish committed work.
 
+In bounded desktop investigations, `agp_find_pages` ranks notebook blocks
+against the question and returns `hits` with `matching_block_ids` plus a
+`scan_limited` flag. `agp_read_page` can select a block by `block_id` and returns
+bounded notebook context with citation handles. Pass a delivered handle to
+`agp_expand_passage` to open the exact UTF-16 span on the current original.
+`citation_unavailable` means that the stored span could not be opened within
+the current revision and read limits. Whole-source citations have no exact
+handle and need independent passage lookup. Only returned original text
+authorizes a citation. Both the investigator and desktop assistant recheck
+the exact excerpt and policy before release.
+
+The offline notebook route demo runs from `apps/agp` with
+`flutter test test/desktop_notebook_investigation_test.dart`. It exercises
+the desktop controller and both agent loops with scripted model responses.
+
 ## Limits, cancellation and receipts
 
 Every model dispatch reserves one model call. Every internal tool, checkpoint,
@@ -72,7 +87,9 @@ an exact provider wire-size/context-window estimate. Adapters must choose a
 conservative character cap for their model and separately enforce token limits
 when required. Oversized input/model/tool results fail instead of truncating
 or silently losing provenance. Full source reads can transiently allocate more
-than this admitted-context cap; there is no byte-limited source-read API.
+than this admitted-context cap. Bounded notebook search and page reads are capped at
+6 KiB each. Exact citation reads use the existing 256 KiB original prefix cap
+and return the entire referenced span only if it fits within 2,120 UTF-16 units.
 
 Cancellation/deadlines propagate a cooperative Genkit token, prevent subsequent
 calls and gate final release. The host returns even if a provider ignores the token, and discards late results.

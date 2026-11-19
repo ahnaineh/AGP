@@ -1,0 +1,359 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// One detector occurrence. Window, app and stream presence can offer capture.
+/// Only independently verified joined-session evidence can start it automatically.
+final class DesktopMeetingOffer {
+  const DesktopMeetingOffer({
+    required this.occurrenceId,
+    required this.application,
+    this.verifiedJoined = false,
+  });
+
+  final String occurrenceId;
+  final String application;
+  final bool verifiedJoined;
+}
+
+final class DesktopCaptureFailure implements Exception {
+  const DesktopCaptureFailure(this.message);
+
+  final String message;
+}
+
+enum DesktopCaptureState { idle, starting, recording, stopping }
+
+/// A null offer means an explicit manual start outside the detector flow.
+typedef StartDesktopCapture = Future<void> Function(DesktopMeetingOffer? offer);
+typedef StopDesktopCapture = Future<void> Function();
+
+/// Owns desktop consent and capture controls. The host owns the capture session,
+/// detector stream, source selection and persistence of the captured media.
+final class DesktopCaptureController extends ChangeNotifier {
+  DesktopCaptureController._({
+    required this._preferences,
+    required this._start,
+    required this._stop,
+    required this._autoStart,
+    required this._preferenceError,
+    required this._routesReady,
+  });
+
+  static const _linuxChannel = MethodChannel(
+    'org.agp.notebook/desktop_capture',
+  );
+  static const _enabledPreference = 'auto_start_verified_meetings=1\n';
+  static const _disabledPreference = 'auto_start_verified_meetings=0\n';
+
+  static Future<DesktopCaptureController> open({
+    required File preferences,
+    required StartDesktopCapture start,
+    required StopDesktopCapture stop,
+    bool routesReady = true,
+  }) async {
+    var autoStart = false;
+    String? preferenceError;
+    try {
+      if (await preferences.exists()) {
+        final value = await preferences.readAsString();
+        autoStart = value == _enabledPreference;
+        if (!autoStart && value != _disabledPreference) {
+          preferenceError = 'AGP could not read the automatic capture setting.';
+        }
+      }
+    } on FileSystemException {
+      preferenceError = 'AGP could not read the automatic capture setting.';
+    }
+    return DesktopCaptureController._(
+      preferences: preferences,
+      start: start,
+      stop: stop,
+      autoStart: autoStart,
+      preferenceError: preferenceError,
+      routesReady: routesReady,
+    );
+  }
+
+  final File _preferences;
+  final StartDesktopCapture _start;
+  final StopDesktopCapture _stop;
+  DesktopMeetingOffer? _offer;
+  String? _currentOccurrence;
+  bool _consumed = false;
+  bool _joinedSeen = false;
+  Timer? _offerTimeout;
+  Future<void>? _operation;
+  Future<bool>? _exitAttempt;
+  bool _exiting = false;
+  bool _disposed = false;
+  bool _endedDuringStart = false;
+  bool _linuxConnected = false;
+  bool _autoStart;
+  bool _routesReady;
+  bool _savingPreference = false;
+  String? _preferenceError;
+  String? _captureError;
+  DesktopCaptureState _state = DesktopCaptureState.idle;
+
+  DesktopMeetingOffer? get offer => _offer;
+  DesktopCaptureState get state => _state;
+  String? get captureError => _captureError;
+  String? get preferenceError => _preferenceError;
+  bool get autoStart => _autoStart;
+  bool get savingPreference => _savingPreference;
+  bool get canStart =>
+      !_disposed &&
+      !_exiting &&
+      _routesReady &&
+      state == DesktopCaptureState.idle;
+  bool get canStop =>
+      !_disposed && !_exiting && state == DesktopCaptureState.recording;
+
+  void setRoutesReady(bool ready) {
+    if (_disposed || _routesReady == ready) return;
+    _routesReady = ready;
+    notifyListeners();
+  }
+
+  Future<void> connectLinux() async {
+    if (!Platform.isLinux || _linuxConnected || _disposed) return;
+    _linuxConnected = true;
+    _linuxChannel.setMethodCallHandler(_onLinuxAction);
+    addListener(_updateLinux);
+    await _sendLinuxState();
+  }
+
+  Future<void> setAutoStart(bool enabled) async {
+    if (_savingPreference || _exiting || _disposed) return;
+    _savingPreference = true;
+    if (!enabled) _autoStart = false;
+    _preferenceError = null;
+    notifyListeners();
+    Directory? staging;
+    try {
+      await _preferences.parent.create(recursive: true);
+      staging = await _preferences.parent.createTemp('.capture-settings-');
+      final staged = File('${staging.path}/preference');
+      await staged.writeAsString(
+        enabled ? _enabledPreference : _disabledPreference,
+        flush: true,
+      );
+      await staged.rename(_preferences.path);
+      _autoStart = enabled;
+    } on FileSystemException {
+      _preferenceError = enabled
+          ? 'AGP could not save the automatic capture setting.'
+          : 'Automatic capture is off for this run. AGP could not save the setting.';
+    } finally {
+      try {
+        await staging?.delete(recursive: true);
+      } on FileSystemException {
+        // The preference is committed by rename. The staging directory is empty
+        // after a successful write.
+      }
+      _savingPreference = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Supply fresh monotonic updates from one detector. Use a distinct occurrence
+  /// ID per meeting and call [withdrawOffer] when evidence expires.
+  void observe(DesktopMeetingOffer detected) {
+    if (_disposed || detected.occurrenceId.isEmpty) return;
+    if (detected.occurrenceId != _currentOccurrence) {
+      _clearOffer();
+      _currentOccurrence = detected.occurrenceId;
+      _consumed = false;
+      _joinedSeen = false;
+    }
+    if (_consumed) return;
+    if (_exiting || state != DesktopCaptureState.idle) {
+      _consumed = true;
+      return;
+    }
+
+    if (_offer == null) {
+      _offerTimeout = Timer(
+        const Duration(minutes: 1),
+        () => dismissOffer(detected.occurrenceId),
+      );
+    }
+    final previous = _offer;
+    final joinedNow = detected.verifiedJoined && !_joinedSeen;
+    _joinedSeen |= detected.verifiedJoined;
+    _offer = detected;
+    if (_autoStart && !_savingPreference && joinedNow && canStart) {
+      unawaited(acceptOffer(detected.occurrenceId));
+      return;
+    }
+    if (previous?.application != detected.application ||
+        previous?.verifiedJoined != detected.verifiedJoined) {
+      notifyListeners();
+    }
+  }
+
+  void withdrawOffer(String occurrenceId) {
+    dismissOffer(occurrenceId);
+  }
+
+  void dismissOffer(String occurrenceId) {
+    if (_currentOccurrence != occurrenceId || _consumed) return;
+    _consumeOffer();
+    notifyListeners();
+  }
+
+  Future<void> acceptOffer(String occurrenceId) async {
+    final offered = _offer;
+    if (!canStart || offered?.occurrenceId != occurrenceId) return;
+    await _begin(offered);
+  }
+
+  Future<void> startManual() async {
+    if (!canStart) return;
+    await _begin(null);
+  }
+
+  Future<void> _begin(DesktopMeetingOffer? offered) async {
+    _consumeOffer();
+    _endedDuringStart = false;
+    await _transition(
+      pending: DesktopCaptureState.starting,
+      success: DesktopCaptureState.recording,
+      failure: DesktopCaptureState.idle,
+      action: () => _start(offered),
+      failureMessage: 'Could not start capture. Check audio access and retry.',
+    );
+  }
+
+  /// Report unsolicited completion of the current host-owned capture session.
+  /// The host must discard completions from older sessions.
+  void captureEnded({String? message}) {
+    if (_disposed) return;
+    if (state == DesktopCaptureState.starting) {
+      _endedDuringStart = true;
+      _captureError = message;
+    } else if (state == DesktopCaptureState.recording) {
+      _state = DesktopCaptureState.idle;
+      _captureError = message;
+      notifyListeners();
+    } else if (state == DesktopCaptureState.stopping) {
+      _captureError = message;
+    }
+  }
+
+  Future<void> stop() async {
+    if (!canStop) return;
+    await _finishRecording();
+  }
+
+  Future<void> _finishRecording() => _transition(
+    pending: DesktopCaptureState.stopping,
+    success: DesktopCaptureState.idle,
+    failure: DesktopCaptureState.recording,
+    action: _stop,
+    failureMessage: 'Could not stop capture. Retry before quitting.',
+  );
+
+  Future<void> _transition({
+    required DesktopCaptureState pending,
+    required DesktopCaptureState success,
+    required DesktopCaptureState failure,
+    required Future<void> Function() action,
+    required String failureMessage,
+  }) async {
+    final done = Completer<void>();
+    _operation = done.future;
+    _state = pending;
+    _captureError = null;
+    notifyListeners();
+    try {
+      await action();
+      _state = pending == DesktopCaptureState.starting && _endedDuringStart
+          ? DesktopCaptureState.idle
+          : success;
+    } catch (error) {
+      _state = failure;
+      _captureError = error is DesktopCaptureFailure
+          ? error.message
+          : failureMessage;
+    } finally {
+      _operation = null;
+      done.complete();
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// A cancelable quit must await this before closing the workspace.
+  /// Failure keeps the current recording and allows the user to retry.
+  Future<bool> prepareToExit() => _exitAttempt ??= _prepareToExit();
+
+  Future<bool> _prepareToExit() async {
+    _exiting = true;
+    _consumeOffer();
+    notifyListeners();
+    await _operation;
+    if (state == DesktopCaptureState.recording) await _finishRecording();
+    if (state == DesktopCaptureState.idle) return true;
+    _exiting = false;
+    _exitAttempt = null;
+    notifyListeners();
+    return false;
+  }
+
+  void _clearOffer() {
+    _offer = null;
+    _offerTimeout?.cancel();
+    _offerTimeout = null;
+  }
+
+  void _consumeOffer() {
+    _consumed = true;
+    _clearOffer();
+  }
+
+  Future<void> _onLinuxAction(MethodCall call) async {
+    switch (call.method) {
+      case 'startManual':
+        await startManual();
+      case 'acceptOffer':
+        await acceptOffer(call.arguments as String);
+      case 'dismissOffer':
+        dismissOffer(call.arguments as String);
+      case 'stop':
+        await stop();
+      default:
+        throw MissingPluginException();
+    }
+  }
+
+  void _updateLinux() => unawaited(_sendLinuxState());
+
+  Future<void> _sendLinuxState() async {
+    try {
+      await _linuxChannel.invokeMethod<void>('update', {
+        'state': state.name,
+        'offerId': _offer?.occurrenceId,
+        'application': _offer?.application,
+        'verifiedJoined': _offer?.verifiedJoined,
+        'error': _captureError,
+        'canStart': canStart,
+        'canStop': canStop,
+      });
+    } on PlatformException {
+      // In-app actions remain usable if the native bridge fails.
+    } on MissingPluginException {
+      // Flutter tests and non-runner hosts still have the in-app controls.
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _clearOffer();
+    if (_linuxConnected) _linuxChannel.setMethodCallHandler(null);
+    super.dispose();
+  }
+}

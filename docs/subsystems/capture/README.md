@@ -1,8 +1,11 @@
 # Capture and meeting sessions
 
-Status: **product intent agreed; research and contracts pending**.
+The Linux notebook supports explicit PipeWire capture, local WAV inspection,
+and presence offers. See [Linux notebook capture](desktop-tray.md) for use,
+limits, and verification. Windows capture, automatic joined-session detection,
+and capture-to-transcript integration remain open.
 
-Support background detection/recording of online meetings and manual recording of in-person meetings. Windows or Linux is acceptable; the first supported OS and detection strategy are not selected. Native APIs, Flutter plugins, FFI and app-managed helper processes are acceptable implementation mechanisms.
+Support background detection/recording of online meetings and manual recording of in-person meetings. The Linux workflow uses app-managed PipeWire tools for capture and native playback presence hints.
 
 This subsystem should own recording/session state, device selection, microphone/system-audio routing, pause/stop behavior, media timeline alignment and recoverable media finalization. The desktop shell presents clear recording state and controls. The transcription subsystem consumes audio; the canonical source service links transcripts to session/media IDs.
 

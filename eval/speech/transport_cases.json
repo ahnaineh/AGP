@@ -1,0 +1,53 @@
+[
+  {
+    "id": "planning-en",
+    "cohort": "english",
+    "language": "en",
+    "reference": [
+      {"text": "Maya moved the review to Thursday.", "startMs": 100, "endMs": 1700}
+    ],
+    "terms": ["Maya", "Thursday"],
+    "reply": {
+      "model": {"multilingual": true},
+      "params": {"language": "en", "translate": false},
+      "result": {"language": "en"},
+      "transcription": [
+        {"text": " Maya moved the review to Thursday.", "offsets": {"from": 110, "to": 1680}}
+      ]
+    }
+  },
+  {
+    "id": "planning-ar",
+    "cohort": "arabic",
+    "language": "ar",
+    "reference": [
+      {"text": "أكدت ليلى موعد الاجتماع يوم الخميس.", "startMs": 0, "endMs": 1800}
+    ],
+    "terms": ["ليلى", "الخميس"],
+    "reply": {
+      "model": {"multilingual": true},
+      "params": {"language": "ar", "translate": false},
+      "result": {"language": "ar"},
+      "transcription": [
+        {"text": " أكدت سارة موعد الاجتماع يوم الخميس.", "offsets": {"from": 0, "to": 1800}}
+      ]
+    }
+  },
+  {
+    "id": "planning-mixed",
+    "cohort": "code-switch",
+    "language": "auto",
+    "reference": [
+      {"text": "خلينا نراجع sprint backlog بكرا.", "startMs": 100, "endMs": 1800}
+    ],
+    "terms": ["sprint backlog", "بكرا"],
+    "reply": {
+      "model": {"multilingual": true},
+      "params": {"language": "auto", "translate": false},
+      "result": {"language": "ar"},
+      "transcription": [
+        {"text": "خلينا نراجع sprint backlog بكرا.", "offsets": {"from": 120, "to": 1790}}
+      ]
+    }
+  }
+]

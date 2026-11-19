@@ -333,6 +333,8 @@ class DesktopController extends ChangeNotifier {
         ingestedAt: DateTime.now().toUtc(),
         finalized: true,
         meetingId: meeting.id,
+        startMs: head?.input.startMs,
+        endMs: head?.input.endMs,
         reason: reason,
       ),
     );
@@ -562,6 +564,8 @@ class DesktopController extends ChangeNotifier {
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
           'internalOperations': result.internalOperations,
+          if (result.investigationCheckpoints.isNotEmpty)
+            'investigationCheckpoints': result.investigationCheckpoints,
           'sourceSequence': archive.sequence,
         });
         // Preserve complete Unicode scalar boundaries within bounded events.

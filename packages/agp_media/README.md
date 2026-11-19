@@ -11,8 +11,8 @@ The host supplies an explicit durable **recording library root** to
 Drift/SQLite catalog at `.agp-media.sqlite` in that root, next to user media, so
 identity reservations and recovery do not depend on a concurrent subsystem's
 schema. This follows the repository's selected Drift layer and pending/file/ready
-protocol. The host should run the owner off its UI isolate. This first schema
-has version 1; future changes require migrations, never catalog recreation.
+protocol. The host should run the owner off its UI isolate. Schema version 2 adds a track-run table alongside the existing assets. Opening
+a version 1 catalog migrates it in place.
 
 Use one owner per root, in one isolate. An OS advisory lock excludes cooperating
 processes; an in-isolate guard also rejects duplicate owners and concurrent calls.
@@ -100,6 +100,15 @@ entry and revalidates final bytes even for `ready` records:
 | `interrupted` | Only a partial exists. Never promoted, even if a sealed partial looks complete. |
 | `missing` | No final or partial file exists for the reservation. |
 | `corrupt` | Final WAV is invalid, differs from its hash, has no seal, conflicts with a partial, or has an unsafe path. |
+
+Rolling capture can reserve a track epoch with `beginTrack()` before opening
+a segment and finish it with `endTrack()` after the writers settle.
+`reconcileCatalog()` includes these reservations and their terminal gaps.
+The gap starts at the end of the validated contiguous prefix in that track,
+including any recovered sealed WAV. Its duration is unknown. A reservation
+that was open at process exit surfaces an interruption even if the crash
+occurred between writers and created no partial. Version 1 assets retain
+their original metadata and have no track-run status.
 
 Reconciliation never deletes files or repairs/truncates an incomplete WAV.
 Uncatalogued files are left untouched and are never exposed as ready. There is

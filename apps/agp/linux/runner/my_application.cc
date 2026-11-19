@@ -5,11 +5,14 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include "capture_tray.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* notebook;
+  CaptureTray* capture_tray;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -22,8 +25,13 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (self->notebook != nullptr) {
+    gtk_window_present(self->notebook);
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->notebook = GTK_WINDOW(g_object_ref(window));
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -66,6 +74,8 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  self->capture_tray = capture_tray_new(
+      window, fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
@@ -110,9 +120,9 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
+  MyApplication* self = MY_APPLICATION(application);
+  g_clear_pointer(&self->capture_tray, capture_tray_free);
+  g_clear_object(&self->notebook);
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }

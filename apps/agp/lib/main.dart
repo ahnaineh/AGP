@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -9,8 +10,14 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_capture_host.dart';
+import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
+import 'desktop_evidence.dart';
+import 'desktop_meeting_records.dart';
+import 'desktop_transcription_controller.dart';
+import 'desktop_transcription_dialog.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -21,7 +28,16 @@ Future<void> main() async {
     final controller = await DesktopController.open(
       Directory(p.join(support.path, 'workspace-v1')),
     );
-    runApp(AgpApp(controller: controller));
+    final DesktopCaptureHost? capture;
+    try {
+      capture = Platform.isLinux
+          ? await DesktopCaptureHost.open(controller.directory)
+          : null;
+    } catch (_) {
+      await controller.close();
+      rethrow;
+    }
+    runApp(AgpApp(controller: controller, capture: capture));
   } catch (_) {
     runApp(
       const MaterialApp(
@@ -38,8 +54,9 @@ Future<void> main() async {
 }
 
 class AgpApp extends StatelessWidget {
-  const AgpApp({super.key, required this.controller});
+  const AgpApp({super.key, required this.controller, this.capture});
   final DesktopController controller;
+  final DesktopCaptureHost? capture;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'AGP • Meeting notebook',
@@ -55,13 +72,14 @@ class AgpApp extends StatelessWidget {
         border: OutlineInputBorder(),
       ),
     ),
-    home: DesktopShell(controller: controller),
+    home: DesktopShell(controller: controller, capture: capture),
   );
 }
 
 class DesktopShell extends StatefulWidget {
-  const DesktopShell({super.key, required this.controller});
+  const DesktopShell({super.key, required this.controller, this.capture});
   final DesktopController controller;
+  final DesktopCaptureHost? capture;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -71,15 +89,44 @@ class _DesktopShellState extends State<DesktopShell>
   final question = TextEditingController();
   final search = TextEditingController();
   List<SourceSnapshot>? hits;
+  Future<AppExitResponse>? _exitAttempt;
+  DesktopTranscriptionController? _transcription;
   DesktopController get c => widget.controller;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.capture case final capture?) {
+      _transcription = DesktopTranscriptionController(
+        memory: c.memory,
+        mediaRoot: capture.mediaRoot,
+        inspectMedia: capture.inspectMedia,
+      );
+      unawaited(capture.connect());
+    }
   }
 
   @override
-  Future<AppExitResponse> didRequestAppExit() async {
+  Future<AppExitResponse> didRequestAppExit() =>
+      _exitAttempt ??= _prepareExit();
+
+  Future<AppExitResponse> _prepareExit() async {
+    if (widget.capture case final capture?) {
+      final binding = WidgetsBinding.instance;
+      final previous = binding.lifecycleState;
+      // Suppress new Flutter frames while GTK is preparing to tear down the
+      // renderer. Native capture updates and finalization can still finish.
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      if (!await capture.controls.prepareToExit()) {
+        binding.handleAppLifecycleStateChanged(
+          previous ?? AppLifecycleState.resumed,
+        );
+        _exitAttempt = null;
+        return AppExitResponse.cancel;
+      }
+      await _transcription?.stopAndWait();
+      await capture.close();
+    }
     await c.close();
     return AppExitResponse.exit;
   }
@@ -87,6 +134,7 @@ class _DesktopShellState extends State<DesktopShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _transcription?.dispose();
     question.dispose();
     search.dispose();
     super.dispose();
@@ -114,6 +162,11 @@ class _DesktopShellState extends State<DesktopShell>
       appBar: AppBar(
         title: const Text('AGP / Meeting notebook'),
         actions: [
+          if (widget.capture case final capture?)
+            DesktopMeetingRecordsButton(
+              workspace: c.directory,
+              inspectMedia: capture.inspectMedia,
+            ),
           IconButton(
             onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
             tooltip: 'Local embeddings',
@@ -134,7 +187,7 @@ class _DesktopShellState extends State<DesktopShell>
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: SelectableText(
-          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status} • Capture not connected',
+          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status}',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ),
@@ -191,6 +244,41 @@ class _DesktopShellState extends State<DesktopShell>
             ),
           ],
         ),
+        if (widget.capture case final capture?)
+          Row(
+            children: [
+              Expanded(
+                child: DesktopCapturePanel(
+                  controller: capture.controls,
+                  host: capture,
+                ),
+              ),
+              if (_transcription case final transcription?)
+                ListenableBuilder(
+                  listenable: Listenable.merge([capture, capture.controls]),
+                  builder: (context, _) => TextButton(
+                    onPressed: c.busy || !capture.canConfigure
+                        ? null
+                        : () => showDesktopTranscription(
+                            context,
+                            transcription,
+                            onSaved: (id) async {
+                              if (!mounted || _exitAttempt != null) return;
+                              await c.refresh();
+                              final meeting = c.meetings
+                                  .where((meeting) => meeting.id == id)
+                                  .firstOrNull;
+                              if (meeting != null) {
+                                await c.selectMeeting(meeting);
+                              }
+                              if (mounted) setState(() => hits = null);
+                            },
+                          ),
+                    child: const Text('Transcribe'),
+                  ),
+                ),
+            ],
+          ),
         const SizedBox(height: 12),
         TextField(
           controller: search,
@@ -320,6 +408,14 @@ class _DesktopShellState extends State<DesktopShell>
                         Text(
                           'Meeting: ${c.selectedSource!.input.meetingId}\nRecorded: ${c.selectedSource!.input.recordedAt.toIso8601String()}\nSpeaker identity: unassigned',
                         ),
+                        if (c.selectedSource!.input case SourceInput(
+                          :final startMs?,
+                          :final endMs?,
+                        ))
+                          Text(
+                            '${startMs / 1000}–${endMs / 1000} s'
+                            '${c.selectedSource!.input.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
+                          ),
                         if (c.selectedSource!.input.reason != null)
                           Text('Correction: ${c.selectedSource!.input.reason}'),
                         const SizedBox(height: 16),
@@ -384,34 +480,13 @@ class _DesktopShellState extends State<DesktopShell>
                           style: const TextStyle(height: 1.5),
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final value
-                                in answer['evidence'] as List<dynamic>)
-                              ActionChip(
-                                label: Text(
-                                  '${(value as Map<String, dynamic>)['id']} / r${value['revision']}',
-                                ),
-                                onPressed: () => act(() async {
-                                  final ref = SourceRef.fromJson(value);
-                                  await c.inspectCitation(ref);
-                                  final head = await c.memory.readSource(
-                                    ref.sourceId,
-                                  );
-                                  if (mounted &&
-                                      head!.input.revision != ref.revision) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Historical citation: a newer source revision exists. Ask again for current evidence.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }),
-                              ),
+                        SavedEvidence(
+                          controller: c,
+                          evidence: [
+                            for (final value in answer['evidence'] as List)
+                              SourceRef.fromJson(value as Map<String, dynamic>),
                           ],
+                          act: act,
                         ),
                         Text(
                           '${answer['provider']} / ${answer['model']}'

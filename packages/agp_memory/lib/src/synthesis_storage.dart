@@ -27,6 +27,22 @@ class MeetingManifest {
   };
 }
 
+/// The capture window offset is an absolute frame in its track epoch; the
+/// segment ordinal orders the decoder output within that window. Source IDs
+/// are durable citation/checkpoint keys and must not be renamed to sort them.
+String _manifestOrderKey(SourceInput input) {
+  final id = input.sourceId;
+  if (input.kind != SourceKind.transcript || !id.startsWith('asr/')) return id;
+  final parts = id.split('/');
+  if (parts.length != 7) return id;
+  final frame = int.tryParse(parts[5]);
+  final ordinal = int.tryParse(parts[6]);
+  if (frame == null || frame < 0 || ordinal == null || ordinal < 0) return id;
+  // Group by session/track/epoch rather than aligning independent clocks.
+  return "${parts.take(4).join('/')}/${frame.toString().padLeft(20, '0')}/"
+      "${ordinal.toString().padLeft(20, '0')}";
+}
+
 /// Durable queue and publication information for a meeting's synthesis job.
 class MeetingSynthesisJob {
   MeetingSynthesisJob._(QueryRow row)
@@ -172,19 +188,7 @@ extension SynthesisStorage on MemoryStore {
     final progress = _decodeProgress(row);
     final index = progress.results.length;
     if (index < plan.windows.length && notes != null && proposal == null) {
-      final available = plan.windows[index].spans.map((s) => s.number).toSet();
-      if (notes.isEmpty ||
-          notes.length > SynthesisTimelineNote.maxNotes ||
-          notes.map((n) => n.spanNumber).toSet().length != notes.length ||
-          notes.any(
-            (n) =>
-                !available.contains(n.spanNumber) ||
-                n.summary.trim().isEmpty ||
-                utf8.encode(n.summary).length >
-                    SynthesisTimelineNote.maxSummaryBytes,
-          )) {
-        _fail('invalid_proposal', 'Invalid timeline notes for this window');
-      }
+      plan.windows[index].validateNotes(notes);
       await _sql(
         'UPDATE synthesis_progress SET results=?,stage_attempts=0 WHERE job_id=?',
         [
@@ -324,6 +328,14 @@ extension SynthesisStorage on MemoryStore {
       }
       sources.add(source);
     }
+    sources.sort((a, b) {
+      final time = a.input.recordedAt.compareTo(b.input.recordedAt);
+      if (time != 0) return time;
+      final order = _manifestOrderKey(
+        a.input,
+      ).compareTo(_manifestOrderKey(b.input));
+      return order != 0 ? order : a.input.sourceId.compareTo(b.input.sourceId);
+    });
     return MeetingManifest._(
       meeting,
       sources,

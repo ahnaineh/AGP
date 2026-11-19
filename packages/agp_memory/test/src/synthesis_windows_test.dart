@@ -37,6 +37,33 @@ PageDraft proposal(String meeting, Iterable<SourceRef> refs) => PageDraft(
 
 void main() {
   test(
+    'capture manifests order windows and segments numerically within each track',
+    () async {
+      final store = MemoryStore.inMemory();
+      addTearDown(store.close);
+      await seed(store);
+      const prefix = 'asr/session/mic/initial';
+      const expected = [
+        'a',
+        '$prefix/part-2/90/2',
+        '$prefix/part-2/90/10',
+        '$prefix/part-2/100/0',
+        '$prefix/part-10/1000/0',
+        'asr/session/playback/initial/part-1/0/0',
+      ];
+      for (final id in expected.skip(1).toList().reversed) {
+        await store.ingest(input(id));
+      }
+      final lease = (await store.claimJob(
+        synthesisMeetingId: 'm',
+        longSynthesis: true,
+      ))!;
+      final manifest = await store.meetingManifest(lease);
+      expect(manifest.sources.map((s) => s.input.sourceId), expected);
+    },
+  );
+
+  test(
     'a reconciled checkpoint publishes after lease expiry without a request',
     () async {
       final dir = await Directory.systemTemp.createTemp(
@@ -141,6 +168,46 @@ void main() {
     expect((await step()).status, 'idle');
     expect(windowCalls, 1);
     expect(reconciliationCalls, 2);
+    expect(await store.readPage(account), isNull);
+  });
+
+  test('an oversized UTF-8 note rejects its entire window', () async {
+    final store = MemoryStore.inMemory();
+    addTearDown(store.close);
+    await seed(store);
+    await store.ingest(input('b', text: 'Tentative until sign-off.'));
+    final runner = worker(store, maxAttempts: 2);
+    final atLimit = 'é' * 210;
+    expect(utf8.encode(atLimit), hasLength(420));
+    var calls = 0;
+    final mode = LongSynthesis(
+      executorId: 'script-v1',
+      maxRequests: 2,
+      executeWindow: (window) async {
+        calls++;
+        return [
+          note(window.spans.first),
+          SynthesisTimelineNote(window.spans.last.number, '${atLimit}x'),
+        ];
+      },
+      reconcile: (_, _) async =>
+          fail('Reconciliation requires the full window'),
+    );
+    Future<SynthesisOutcome> step() =>
+        runner.runOne(meetingId: 'm', longSynthesis: mode);
+
+    final first = await step();
+    expect(first.status, 'deferred');
+    expect(first.reason, 'window_note_too_large');
+    expect(calls, 1);
+    final job = (await store.recentMeetingSynthesis(
+      'm',
+    )).singleWhere((job) => job.id == first.jobId);
+    expect(job.completedWindows, 0);
+    expect(job.receipt, isNull);
+    expect((await step()).status, 'blocked');
+    expect((await step()).status, 'idle');
+    expect(calls, 2);
     expect(await store.readPage(account), isNull);
   });
 

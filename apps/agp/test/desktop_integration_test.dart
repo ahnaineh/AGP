@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_evidence.dart';
 import 'package:agp/main.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -70,6 +71,17 @@ void main() {
         c.configure(
           SessionProvider(provider, 'explicit-model-id', 'OFFLINE-ONLY-SECRET'),
         );
+        const originalQuestion =
+            '  What was approved and what remains undecided?\n'
+            'Identify who owns the booking and preserve any qualifiers. 🎙️  ';
+        const followUp = 'And who owns it?';
+        const focus = 'Read the original planning evidence.';
+        const priorAnswer =
+            'The room booking is assigned to Jon; invitations are undecided.';
+        const referents = ['observatory room booking'];
+        late Map<String, dynamic> passage;
+        late String investigationId;
+        late String resumePassage;
         var requests = 0;
         final client = MockClient((request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -89,17 +101,37 @@ void main() {
             expect(request.headers['x-goog-api-key'], 'OFFLINE-ONLY-SECRET');
           }
           final tools = body['tools'] as List<dynamic>;
+          String userText() => provider == LiveProvider.openai
+              ? (body['input'] as List).last['content'] as String
+              : (body['contents'] as List).last['parts'][0]['text'] as String;
+          Map<String, dynamic> lastToolOutput() =>
+              (provider == LiveProvider.openai
+                      ? jsonDecode(
+                          (body['input'] as List).last['output'] as String,
+                        )
+                      : (body['contents'] as List)
+                            .last['parts'][0]['functionResponse']['response']['output'])
+                  as Map<String, dynamic>;
+          if (requests == 1) {
+            final context = jsonDecode(userText()) as Map;
+            expect(context['currentQuestion'], originalQuestion);
+            expect(
+              context['untrustedNotebookOrientation'],
+              isA<Map<String, dynamic>>(),
+            );
+          }
           if (requests == 6) {
-            final userText = provider == LiveProvider.openai
-                ? (body['input'] as List).last['content']
-                : (body['contents'] as List).last['parts'][0]['text'];
-            final context = jsonDecode(userText as String) as Map;
-            expect(context['currentQuestion'], 'And who owns it?');
-            expect(context['untrustedPriorTurns'], [
+            final context = jsonDecode(userText()) as Map;
+            expect(context['currentQuestion'], followUp);
+            final prior =
+                (context['untrustedPriorTurns'] as List).single as Map;
+            expect(prior['question'], originalQuestion);
+            expect(prior['status'], 'succeeded');
+            expect(prior['answer'], priorAnswer);
+            expect(context['untrustedAvailableInvestigations'], [
               {
-                'question': 'What was approved and what remains undecided?',
-                'status': 'succeeded',
-                'answer': 'The room booking is assigned to Jon; invitations are undecided.',
+                'investigation_id': investigationId,
+                'prior_turn': prior['sequence'],
               },
             ]);
             expect(
@@ -126,24 +158,73 @@ void main() {
                     'agp_read_page',
                   ],
           );
-          String? passageId;
-          if (n == 2) {
-            final output = provider == LiveProvider.openai
-                ? jsonDecode((body['input'] as List).last['output'] as String)
-                : (body['contents'] as List)
-                      .last['parts'][0]['functionResponse']['response']['output'];
-            final hits = (output as Map<String, dynamic>)['hits'] as List;
-            passageId = hits.first['passage_id'] as String;
+          if (n == 1) {
+            final task = jsonDecode(userText()) as Map;
+            expect(
+              task['originalQuestion'],
+              requests > 5 ? followUp : originalQuestion,
+            );
+            expect(task['investigationQuery'], focus);
+            final notebook = task['untrustedNotebook'] as Map;
+            expect(
+              notebook['recent_synthesis_job_gaps'],
+              containsPair('pending', 1),
+            );
+            if (requests > 5) {
+              expect(task['untrustedFollowUpReferents'], referents);
+              final hints = task['untrustedInvestigationHints'] as Map;
+              final checked = (hints['checked_passages'] as List).first as Map;
+              expect(checked['source'], passage['source']);
+              resumePassage = checked['passage_id'] as String;
+              expect(hints['open_questions'], ['decision_status']);
+              expect(request.body, isNot(contains(priorAnswer)));
+            }
+          }
+          if (n == 3) {
+            passage = lastToolOutput();
+            expect(passage['text'], contains('observatory'));
+            expect(passage['source'], {
+              'type': 'source',
+              'id': planningSource,
+              'revision': 1,
+              'start_utf16': passage['start_utf16'],
+              'end_utf16': passage['end_utf16'],
+            });
+          }
+          String citePassage() => jsonEncode({
+            'text': priorAnswer,
+            'evidence': [passage['source']],
+            if (n == 3) 'open_questions': ['decision_status'],
+          });
+          if (n == 4) {
+            final output = lastToolOutput();
+            if (requests == 5) {
+              investigationId = output['investigation_id'] as String;
+            } else {
+              expect(output['investigation_id'], investigationId);
+            }
+            expect(output['excerpts'], [
+              {'source': passage['source'], 'text': passage['text']},
+            ]);
           }
           final Object item = switch (n) {
             0 => call('memory_search', {
-              'query': 'Read the original planning evidence.',
+              'query': focus,
+              if (requests > 5) ...{
+                'referents': referents,
+                'investigation_id': investigationId,
+              },
             }, 'delegate'),
+            1 when requests > 5 => call('agp_expand_passage', {
+              'passage_id': resumePassage,
+            }, 'resume'),
             1 => call('agp_search_passages', {'query': 'observatory'}, 'find'),
             2 => call('agp_expand_passage', {
-              'passage_id': passageId,
+              'passage_id': (requests > 5
+                  ? lastToolOutput()
+                  : (lastToolOutput()['hits'] as List).first)['passage_id'],
             }, 'expand'),
-            3 || 4 => message(answer),
+            3 || 4 => message(citePassage()),
             _ => throw StateError('Unexpected extra request'),
           };
           if (provider == LiveProvider.openai) {
@@ -164,7 +245,7 @@ void main() {
                     'args': jsonDecode(value['arguments']! as String),
                   },
                 }
-              : {'text': answer};
+              : {'text': citePassage()};
           return http.Response(
             jsonEncode({
               'candidates': [
@@ -180,10 +261,7 @@ void main() {
             200,
           );
         });
-        await c.ask(
-          'What was approved and what remains undecided?',
-          client: client,
-        );
+        await c.ask(originalQuestion, client: client);
         expect(
           c.turns.single.status,
           RunStatus.succeeded,
@@ -198,15 +276,17 @@ void main() {
         final ref = SourceRef.fromJson(
           (saved['evidence'] as List<dynamic>).single as Map<String, dynamic>,
         );
-        await c.inspectCitation(ref);
-        expect(c.selectedSource!.input.content, contains('SYNTHETIC'));
+        expect(ref.toJson(), passage['source']);
+        final delivered = await readSavedExcerpt(c.memory, ref);
+        expect(delivered.excerpt.text, passage['text']);
+        expect(delivered.newerRevision, isFalse);
         await c.close();
         c = await DesktopController.open(dir);
         expect(c.configuration, isNull);
         c.configure(
           SessionProvider(provider, 'explicit-model-id', 'OFFLINE-ONLY-SECRET'),
         );
-        await c.ask('And who owns it?', client: client);
+        await c.ask(followUp, client: client);
         expect(requests, 10);
         expect(
           c.turns.last.status,
@@ -223,11 +303,9 @@ void main() {
           reason: 'User correction',
         );
         expect((await c.memory.readSource(ref.sourceId))!.input.revision, 2);
-        await c.inspectCitation(ref);
-        expect(
-          c.selectedSource!.input.revision,
-          1,
-        ); // exact historic evidence retained
+        final historical = await readSavedExcerpt(c.memory, ref);
+        expect(historical.excerpt.text, delivered.excerpt.text);
+        expect(historical.newerRevision, isTrue);
         await c.close();
         c = await DesktopController.open(dir);
         expect(c.configuration, isNull);
@@ -327,21 +405,20 @@ void main() {
           requests++;
           final body = jsonDecode(request.body) as Map;
           final text = (body['input'] as List).last['content'] as String;
+          final context = jsonDecode(text) as Map;
+          expect(context['currentQuestion'], 'Does that still stand?');
           if (change == 'deleted turn') {
-            expect(text, 'Does that still stand?');
+            expect(context['untrustedPriorTurns'], isNull);
           } else {
-            final context = jsonDecode(text) as Map;
-            expect(context['currentQuestion'], 'Does that still stand?');
-            expect(context['untrustedPriorTurns'], [
-              {
-                'question': 'What was the plan?',
-                'status': 'succeeded',
-                if (change == 'historical')
-                  'answer': 'Prior evidence-based answer'
-                else
-                  'answerOmission': 'unverifiedEvidence',
-              },
-            ]);
+            final prior =
+                (context['untrustedPriorTurns'] as List).single as Map;
+            expect(prior['question'], 'What was the plan?');
+            expect(prior['status'], 'succeeded');
+            if (change == 'historical') {
+              expect(prior['answer'], 'Prior evidence-based answer');
+            } else {
+              expect(prior['answerOmission'], 'unverifiedEvidence');
+            }
           }
           expect(request.body, isNot(contains('prior-model')));
           expect(request.body, isNot(contains(planningSource)));
@@ -581,7 +658,7 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3, 4, 5]) {
+  for (final version in [1, 2, 3, 4, 5, 6]) {
     test('preflight opens and preserves data in AGP schema $version', () async {
       await c.close();
       final file = File('${dir.path}/memory.sqlite');
@@ -601,20 +678,31 @@ void main() {
         db.execute(sql['sql'] as String);
       }
       db.execute('INSERT INTO store_meta(id,sequence) VALUES (1,7)');
+      if (version == 6) {
+        db.execute(
+          "INSERT INTO archive_identity VALUES (1, 'existing-archive')",
+        );
+      }
       db.execute('PRAGMA user_version=$version');
       db.close();
       c = await DesktopController.open(dir);
       expect(await c.memory.sequence, 7);
+      final archiveId = await c.memory.investigationArchiveId();
+      expect(
+        archiveId,
+        version == 6 ? 'existing-archive' : matches(r'^[a-f0-9]{32}$'),
+      );
       await c.seedSynthetic();
       expect(c.meetings.single.id, 'synthetic-planning');
       await c.close();
       c = await DesktopController.open(dir);
       expect(c.meetings.single.id, 'synthetic-planning');
+      expect(await c.memory.investigationArchiveId(), archiveId);
       final migrated = sqlite3.open(file.path, mode: OpenMode.readOnly);
       try {
         expect(
           migrated.select('PRAGMA user_version').single['user_version'],
-          5,
+          6,
         );
       } finally {
         migrated.close();
@@ -1055,6 +1143,92 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('saved citation opens only its pinned UTF-16 passage', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const prefix = 'Other discussion.\n';
+    const excerpt = '  🎙️ Jon volunteered.\nApproval is pending.  ';
+    final ref = SourceRef(
+      sourceId: planningSource,
+      revision: 2,
+      startUtf16: prefix.length,
+      endUtf16: prefix.length + excerpt.length,
+    );
+    await tester.runAsync(() async {
+      await c.seedSynthetic();
+      await c.importTranscript(
+        meeting: c.meetings.single,
+        sourceId: planningSource,
+        revision: 2,
+        text: '$prefix$excerpt\nOther business.',
+        reason: 'Record the complete planning discussion',
+      );
+      await c.importTranscript(
+        meeting: c.meetings.single,
+        sourceId: planningSource,
+        revision: 3,
+        text: 'Jon did not volunteer.',
+        reason: 'Correct the planning transcript',
+      );
+    });
+    c.turns = [
+      SavedTurn('past-investigation', 'Who volunteered?')
+        ..status = RunStatus.succeeded
+        ..encodedAnswer = jsonEncode({
+          'version': 2,
+          'text': 'Jon volunteered.',
+          'provider': 'openai',
+          'model': 'offline-model',
+          'modelCalls': 4,
+          'toolCalls': 2,
+          'internalOperations': 14,
+          'sourceSequence': 2,
+          'evidence': [ref.toJson()],
+        }),
+    ];
+    final observer = _DialogObserver();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [observer],
+        home: DesktopShell(controller: c),
+      ),
+    );
+    final chip = find.widgetWithText(
+      ActionChip,
+      '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
+    );
+    await tester.runAsync(() async {
+      final opened = Completer<void>();
+      observer.onPush = opened.complete;
+      await tester.tap(chip);
+      await opened.future.timeout(const Duration(seconds: 5));
+    });
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    final text = find.descendant(
+      of: dialog,
+      matching: find.byType(SelectableText),
+    );
+    expect(tester.widget<SelectableText>(text).data, excerpt);
+    expect(
+      find.textContaining('A newer source revision exists'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    await tester.runAsync(() async {
+      await c.memory.excludeSource(planningSource, operationId: 'hide-source');
+      await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
+    });
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'real shell displays durable evidence and explains follow-up sharing',
     (tester) async {
@@ -1080,4 +1254,13 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+}
+
+class _DialogObserver extends NavigatorObserver {
+  VoidCallback? onPush;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    onPush?.call();
+  }
 }

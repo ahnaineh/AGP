@@ -8,6 +8,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  agp_capture_linux:
+    dependency: "direct main"
+    description:
+      path: "../../packages/agp_capture_linux"
+      relative: true
+    source: path
+    version: "0.1.0"
   agp_chat:
     dependency: "direct main"
     description:
@@ -22,6 +29,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  agp_media:
+    dependency: "direct main"
+    description:
+      path: "../../packages/agp_media"
+      relative: true
+    source: path
+    version: "0.1.0"
+  agp_meeting_records:
+    dependency: "direct main"
+    description:
+      path: "../../packages/agp_meeting_records"
+      relative: true
+    source: path
+    version: "0.1.0"
   agp_memory:
     dependency: "direct main"
     description:
@@ -33,6 +54,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../packages/agp_memory_embeddings"
+      relative: true
+    source: path
+    version: "0.1.0"
+  agp_transcription:
+    dependency: "direct main"
+    description:
+      path: "../../packages/agp_transcription"
       relative: true
     source: path
     version: "0.1.0"
@@ -117,7 +145,7 @@ packages:
     source: hosted
     version: "0.3.5+5"
   crypto:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: crypto
       sha256: e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4

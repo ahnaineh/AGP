@@ -15,8 +15,17 @@ dependencies:
     path: ../../packages/agp_local_embeddings
   agp_memory_embeddings:
     path: ../../packages/agp_memory_embeddings
+  agp_capture_linux:
+    path: ../../packages/agp_capture_linux
+  agp_transcription:
+    path: ../../packages/agp_transcription
+  agp_meeting_records:
+    path: ../../packages/agp_meeting_records
+  agp_media:
+    path: ../../packages/agp_media
   agp_chat:
     path: ../../packages/agp_chat
+  crypto: ^3.0.7
   genkit: 1.0.1
   http: ^1.6.0
   sqlite3: ^3.1.1

@@ -164,12 +164,17 @@ class MemoryRun {
     String query, {
     int limit = 3,
     String? meetingId,
+    bool includeNotebook = true,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
         return _observe(
-          () =>
-              _store.searchPassages(query, limit: limit, meetingId: meetingId),
+          () => _store.searchPassages(
+            query,
+            limit: limit,
+            meetingId: meetingId,
+            includeNotebook: includeNotebook,
+          ),
         );
       }).then((result) {
         for (final hit in result.hits) {
@@ -188,6 +193,38 @@ class MemoryRun {
         );
         if (passage != null) _observePassage(passage);
         return passage;
+      });
+
+  /// Open a stored citation selected by the host from delivered notebook
+  /// context. This is the first point at which it can become evidence.
+  Future<SourcePassage?> openCitedPassage(SourceRef ref) =>
+      _call('open_cited_passage', () async {
+        if (!readOnly) _fail('policy_denied');
+        final passage = await _observe(() => _store.readCitedPassage(ref));
+        if (passage != null) _observePassage(passage);
+        return passage;
+      });
+
+  Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
+    String query, {
+    int limit = 5,
+  }) => _call('search_notebook', () {
+    if (!readOnly) _fail('policy_denied');
+    return _observe(() => _store.searchNotebook(query, limit: limit));
+  });
+
+  Future<NotebookStartup> notebookStartup(String query) => _call(
+    'notebook_startup',
+    () {
+      if (!readOnly) _fail('policy_denied');
+      return _observe(() => _store.notebookStartup(query, orientation: false));
+    },
+  );
+
+  Future<PageSnapshot?> readNotebookPage(String id, {int? revision}) =>
+      _call('read_notebook_page', () {
+        if (!readOnly) _fail('policy_denied');
+        return _observe(() => _store.readNotebookPage(id, revision: revision));
       });
 
   Future<SourcePassage?> expandPassage(
