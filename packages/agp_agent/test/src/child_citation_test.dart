@@ -24,14 +24,18 @@ _Json _call(String name, _Json input, [int index = 0]) => {
   'arguments': jsonEncode(input),
 };
 
-_Json _cite(List<Object?> evidence) => {
+_Json _cite(List<Object?> evidence, {List<String>? gaps}) => {
   'type': 'message',
   'role': 'assistant',
   'status': 'completed',
   'content': [
     {
       'type': 'output_text',
-      'text': jsonEncode({'text': 'Original evidence.', 'evidence': evidence}),
+      'text': jsonEncode({
+        'text': 'Original evidence.',
+        'evidence': evidence,
+        'open_questions': ?gaps,
+      }),
     },
   ],
 };
@@ -67,6 +71,8 @@ void main() {
     List<Object?> Function(_Json)? selectStatements,
     ChatContext? context,
     String writerDraft = 'The event happened in 2055.',
+    MemoryStore? archive,
+    RequestBudget? budget,
   }) async {
     final client = MockClient((request) async {
       final body = jsonDecode(request.body) as _Json;
@@ -150,13 +156,56 @@ void main() {
     );
     return writer.run(
       query: question,
-      store: store,
+      store: archive ?? store,
       allowUpdates: false,
       chatContext: context,
       identities: (i) => DelegationIds(runId: 'child-$i', operationId: 'op-$i'),
-      budget: RequestBudget(maxModelCalls: 10, maxToolCalls: 70),
+      budget: budget ?? RequestBudget(maxModelCalls: 10, maxToolCalls: 70),
       allowedLocalities: {ModelLocality.synthetic, ModelLocality.remote},
     );
+  }
+
+  Future<ChatContext> reopenedContext(String prior, String question) async {
+    final dir = await Directory.systemTemp.createTemp('agp-target-follow-up-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/chat.sqlite');
+    final chat = ChatStore.open(file);
+    try {
+      final owner = await chat.acquireWriter('offline');
+      await chat.createConversation(
+        owner,
+        conversationId: 'conversation',
+        branchId: 'branch',
+        title: 'Follow-up',
+      );
+      await chat.submit(
+        owner,
+        branchId: 'branch',
+        expectedVersion: (await chat.branchHead('branch')).version,
+        submissionId: 'prior-question',
+        runId: 'prior',
+        text: prior,
+      );
+      await chat.startRun(owner, 'prior');
+      await chat.finish(owner, 'prior', RunStatus.failed);
+    } finally {
+      await chat.close();
+    }
+    final restored = ChatStore.open(file);
+    addTearDown(restored.close);
+    final owner = await restored.acquireWriter('offline');
+    await restored.submit(
+      owner,
+      branchId: 'branch',
+      expectedVersion: (await restored.branchHead('branch')).version,
+      submissionId: 'follow-up',
+      runId: 'follow-up',
+      text: question,
+    );
+    await restored.startRun(owner, 'follow-up');
+    return ChatContextAssembler(
+      restored,
+    ).assemble(writer: owner, branchId: 'branch', runId: 'follow-up');
   }
 
   for (final scenario in ['original target', 'change', 'reopened follow-up']) {
@@ -172,48 +221,7 @@ void main() {
       ChatContext? context;
       const prior = 'When did the Delta rehearsal happen?';
       if (reopened) {
-        final dir = await Directory.systemTemp.createTemp(
-          'agp-target-follow-up-',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-        final file = File('${dir.path}/chat.sqlite');
-        final chat = ChatStore.open(file);
-        try {
-          final owner = await chat.acquireWriter('offline');
-          await chat.createConversation(
-            owner,
-            conversationId: 'conversation',
-            branchId: 'branch',
-            title: 'Follow-up',
-          );
-          await chat.submit(
-            owner,
-            branchId: 'branch',
-            expectedVersion: (await chat.branchHead('branch')).version,
-            submissionId: 'prior-question',
-            runId: 'prior',
-            text: prior,
-          );
-          await chat.startRun(owner, 'prior');
-          await chat.finish(owner, 'prior', RunStatus.failed);
-        } finally {
-          await chat.close();
-        }
-        final restored = ChatStore.open(file);
-        addTearDown(restored.close);
-        final owner = await restored.acquireWriter('offline');
-        await restored.submit(
-          owner,
-          branchId: 'branch',
-          expectedVersion: (await restored.branchHead('branch')).version,
-          submissionId: 'follow-up',
-          runId: 'follow-up',
-          text: question,
-        );
-        await restored.startRun(owner, 'follow-up');
-        context = await ChatContextAssembler(
-          restored,
-        ).assemble(writer: owner, branchId: 'branch', runId: 'follow-up');
+        context = await reopenedContext(prior, question);
       }
       const oldScope = 'The tentative format allowed visitors.';
       const change = 'We moved Delta rehearsal to January 4, 2037.';
@@ -246,11 +254,22 @@ void main() {
             });
           }
           final hits = (outputs.single['hits'] as List).cast<_Json>();
+          expect(
+            outputs.single['decision_review']['unlocated_wording_cues'],
+            isEmpty,
+          );
+          expect(hits.map((hit) => hit['wording_cues']), [
+            ['initial_terms'],
+            ['replacement_terms'],
+          ]);
           expect(hits.map((hit) => hit['discovery']), [
             'decision_history',
             'decision_history',
           ]);
-          return _cite(hits.map((hit) => hit['citation_handle']).toList());
+          return _cite(
+            hits.map((hit) => hit['citation_handle']).toList(),
+            gaps: [],
+          );
         },
         question: question,
         context: context,
@@ -294,6 +313,407 @@ void main() {
         );
       }
     });
+  }
+
+  for (final revised in [true, false]) {
+    test(
+      'recovers outside the calendar or discloses missing terms ($revised)',
+      () async {
+        final subject = revised
+            ? 'North viaduct inspection'
+            : 'Elm turbine trial';
+        final local = revised ? 'amber permit' : 'turbine rotation';
+        final old = 'The $subject calendar reserves May 8 under $local.';
+        final initial =
+            'The $subject was provisionally open to residents under $local.';
+        final change =
+            'For $subject, $local now allows engineers only on May 12 if inspectors agree.';
+        final parallel = revised
+            ? 'South viaduct inspection'
+            : 'Elm turbine backup trial';
+        final decoy = 'For $parallel, $local now allows press only on May 19.';
+        final original = [
+          old,
+          initial,
+          if (revised) change,
+          decoy,
+        ].join('\n${'Unrelated materials.\n' * 85}\n');
+        await store.ingest(
+          SourceInput(
+            eventId: 'event',
+            sourceId: 'record',
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: original,
+            recordedAt: DateTime.utc(2040),
+            ingestedAt: DateTime.utc(2040),
+            finalized: true,
+          ),
+        );
+        final handoffs = <_Json>[];
+        final outcome = await run(
+          (task, results) {
+            if (results.isEmpty) {
+              return _call('agp_search_passages', {
+                'query': 'calendar reserves',
+                'limit': 2,
+              });
+            }
+            final first = results.first['hits'][0];
+            expect(first['text'], contains(old));
+            expect(results.first['decision_review']['unlocated_wording_cues'], [
+              'initial_terms',
+              'replacement_terms',
+            ]);
+            if (results.length == 1) {
+              return _call('agp_search_passages', {
+                'query': local,
+                'outside_passage_id': first['passage_id'],
+                'limit': 5,
+              }, 1);
+            }
+            final hits = (results.last['hits'] as List).cast<_Json>();
+            expect(
+              hits.any((h) => (h['text'] as String).contains(old)),
+              isFalse,
+            );
+            expect(
+              hits.any((h) => (h['text'] as String).contains(decoy)),
+              isTrue,
+            );
+            final relevant = hits.where(
+              (h) => [
+                initial,
+                change,
+              ].any((line) => (h['text'] as String).contains(line)),
+            );
+            return _cite([
+              first['passage_id'],
+              for (final h in relevant) h['passage_id'],
+            ], gaps: revised ? [] : ['replacement_terms', 'changed_scope']);
+          },
+          question: 'How did the $subject plan change?',
+          handoffs: handoffs,
+          budget: RequestBudget(maxModelCalls: 5, maxToolCalls: 40),
+          selectStatements: (handoff) => [
+            for (final item in (handoff['statements'] as List).cast<_Json>())
+              if ([old, initial, change].contains(item['text'])) item['id'],
+          ],
+        );
+        expect(outcome.failure, isNull);
+        expect(outcome.modelCalls, 5);
+        expect(outcome.toolCalls, 3);
+        final answer = outcome.answer!;
+        expect(answer.text, contains(initial));
+        expect(answer.text, isNot(contains(decoy)));
+        expect(answer.excerpts, hasLength(revised ? 3 : 2));
+        expect(
+          answer.text,
+          revised
+              ? contains(change)
+              : contains(
+                  'the replacement decision and its conditions, or how the scope changed',
+                ),
+        );
+        expect(jsonEncode(handoffs.single['excerpts']), isNot(contains(decoy)));
+        for (final excerpt in answer.excerpts) {
+          expect(
+            (await store.readCitedPassage(excerpt.source))?.text,
+            excerpt.text,
+          );
+        }
+      },
+    );
+  }
+
+  test(
+    'a one-sided named hit can pivot to the original behind a notebook alias',
+    () async {
+      const proposal =
+          'The original target for Linden intake was June 3, open to all applicants.';
+      const revised =
+          'The north intake, also called Linden intake, now takes referred applicants only, subject to consent.';
+      for (final (id, original) in [
+        ('agenda', proposal),
+        ('policy', revised),
+      ]) {
+        await store.ingest(
+          SourceInput(
+            eventId: id,
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: original,
+            recordedAt: DateTime.utc(2037),
+            ingestedAt: DateTime.utc(2037),
+            finalized: true,
+          ),
+        );
+      }
+      final publisher = await MemoryRun.start(store, runId: 'notebook');
+      await publisher.readSource('policy');
+      await publisher.readPage('intake');
+      await publisher.commit(
+        operationId: 'publish',
+        pages: [
+          PageDraft(
+            id: 'intake',
+            title: 'Linden intake',
+            kind: 'meeting_account',
+            reason: 'Index policy discussion',
+            blocks: [
+              MemoryBlock(
+                id: 'audience',
+                heading: 'Revised audience',
+                body: 'North intake eligibility details.',
+                evidence: [
+                  SourceRef(
+                    sourceId: 'policy',
+                    revision: 1,
+                    startUtf16: 0,
+                    endUtf16: revised.length,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      await publisher.finish();
+      final outcome = await run(
+        (task, results) {
+          if (results.isEmpty) {
+            return _call('agp_search_passages', {
+              'query': 'June 3 agenda',
+              'limit': 2,
+            });
+          }
+          final first = results.first['hits'][0];
+          expect(first['wording_cues'], ['initial_terms']);
+          expect(results.first['decision_review']['unlocated_wording_cues'], [
+            'replacement_terms',
+          ]);
+          if (results.length == 1) {
+            final block = (task['untrustedNotebook']['blocks'] as List)
+                .cast<_Json>()
+                .singleWhere((b) => b['page_id'] == 'intake');
+            return _call('agp_expand_passage', {
+              'passage_id': block['original_leads'][0]['passage_id'],
+            }, 1);
+          }
+          expect(results.last['text'], revised);
+          return _cite([
+            first['passage_id'],
+            results.last['passage_id'],
+          ], gaps: []);
+        },
+        question: 'How did the Linden intake plan change?',
+        investigationQuery: 'Linden intake',
+        budget: RequestBudget(maxModelCalls: 5, maxToolCalls: 40),
+        handoffs: [],
+        selectStatements: (handoff) => [
+          for (final s in (handoff['statements'] as List).cast<_Json>())
+            s['id'],
+        ],
+      );
+      expect(outcome.failure, isNull);
+      expect(
+        outcome.answer!.text,
+        allOf(contains(proposal), contains(revised)),
+      );
+      expect(outcome.answer!.evidence.map((r) => r.sourceId), [
+        'agenda',
+        'policy',
+      ]);
+    },
+  );
+
+  test(
+    'settling on one listing without a review discloses coverage uncertainty',
+    () async {
+      final outcome = await run(
+        (task, results) {
+          if (results.isEmpty) {
+            return _call('agp_search_passages', {
+              'query': 'launch',
+              'limit': 1,
+            });
+          }
+          return _cite([results.single['hits'][0]['passage_id']]);
+        },
+        question: 'What was the original target for the launch?',
+        handoffs: [],
+        budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 30),
+        selectStatements: (handoff) {
+          expect(handoff['progress']['open_questions'], ['decision_coverage']);
+          return [(handoff['statements'] as List).first['id']];
+        },
+      );
+      expect(outcome.failure, isNull);
+      expect(
+        outcome.answer!.text,
+        contains(
+          'whether the selected originals cover both decisions and their scope',
+        ),
+      );
+      expect(outcome.modelCalls, 4);
+    },
+  );
+
+  test('an unopened notebook lead cannot exclude original results', () async {
+    final handoffs = <_Json>[];
+    final outcome = await run(
+      (task, _) => _call('agp_search_passages', {
+        'query': 'launch',
+        'outside_passage_id': notebookLead(task),
+      }),
+      handoffs: handoffs,
+    );
+    expect(outcome.failure, 'child_unobserved_passage');
+    expect(handoffs, isEmpty);
+  });
+
+  final frozen = Platform.environment['AGP_FROZEN_PREFLIGHT'];
+  for (final snapshot in ['full', 'pre-retrospective']) {
+    for (final arm in ['repeat', 'reword', 'outside']) {
+      final pivot = arm != 'repeat';
+      test(
+        'frozen calendar recovery $snapshot $arm',
+        () async {
+          final tmp = await Directory.systemTemp.createTemp('agp-gap-replay-');
+          addTearDown(() => tmp.delete(recursive: true));
+          final db = await File(
+            '$frozen/$snapshot/memory.sqlite',
+          ).copy('${tmp.path}/copy.sqlite');
+          final archive = MemoryStore.open(db);
+          addTearDown(archive.close);
+          const question = 'Was that the original target?';
+          const query = 'original target HarborPulse';
+          final context = await reopenedContext(
+            'When did the HarborPulse demonstration happen?',
+            question,
+          );
+          final handoffs = <_Json>[];
+          final batches = <List<_Json>>[];
+          final selected = <String>[];
+          final outcome = await run(
+            (task, results) {
+              if (results.isEmpty) {
+                return _call('agp_search_passages', {
+                  'query': query,
+                  'limit': 3,
+                });
+              }
+              final hits = (results.last['hits'] as List).cast<_Json>();
+              batches.add(hits);
+              final calendar = batches.first.first;
+              expect(
+                calendar['text'],
+                contains('December eighteenth in our internal calendar'),
+              );
+              if (results.length == 1) {
+                return _call('agp_search_passages', {
+                  'query': pivot
+                      ? 'December eighteenth demonstration public target'
+                      : query,
+                  if (arm == 'outside')
+                    'outside_passage_id': calendar['passage_id'],
+                  'limit': 3,
+                }, 1);
+              }
+              // Explicit scripted selection, including the evaluator's expected phrases.
+              final evidence = [
+                for (final h in hits)
+                  if ([
+                    'as the public demonstration date',
+                    "replace December eighteenth",
+                  ].any((q) => (h['text'] as String).contains(q)))
+                    h,
+              ];
+              return _cite(
+                [
+                  if (evidence.isEmpty) calendar['passage_id'],
+                  for (final h in evidence) h['passage_id'],
+                ],
+                gaps: evidence.isEmpty
+                    ? [
+                        'initial_terms',
+                        'replacement_terms',
+                        'changed_scope',
+                        'event_year',
+                      ]
+                    : ['event_year'],
+              );
+            },
+            question: question,
+            investigationQuery: query,
+            context: context,
+            archive: archive,
+            handoffs: handoffs,
+            budget: RequestBudget(maxModelCalls: 5, maxToolCalls: 40),
+            selectStatements: (handoff) {
+              final ids = <Object?>[];
+              for (final item
+                  in (handoff['statements'] as List).cast<_Json>()) {
+                if ([
+                      'in our internal calendar',
+                      'as the public demonstration date',
+                      'is our initial target',
+                      'small site-walk window',
+                      'replace December eighteenth',
+                      "don't want a public announcement",
+                      'No public announcement and no invitations yet',
+                    ].any((q) => (item['text'] as String).contains(q)) &&
+                    ids.length < 6) {
+                  selected.add(item['text'] as String);
+                  ids.add(item['id']);
+                }
+              }
+              return ids;
+            },
+          );
+          expect(outcome.failure, isNull);
+          final answer = outcome.answer!;
+          for (final ex in answer.excerpts) {
+            expect((await archive.readCitedPassage(ex.source))?.text, ex.text);
+          }
+          print(
+            jsonEncode({
+              'snapshot': snapshot,
+              'arm': arm,
+              'retrieved': [
+                for (final batch in batches)
+                  [
+                    for (final h in batch) [h['start_utf16'], h['end_utf16']],
+                  ],
+              ],
+              'handoff': handoffs.single['evidence'],
+              'selected': selected,
+              'released': answer.text,
+              'model_calls': outcome.modelCalls,
+              'tools': outcome.toolCalls,
+              'internal': outcome.internalOperations,
+            }),
+          );
+          expect(selected, hasLength(pivot ? 6 : 1));
+          expect(answer.excerpts, hasLength(pivot ? 2 : 1));
+          expect(outcome.modelCalls, 5);
+          expect(outcome.toolCalls, 3);
+          expect(answer.text, contains('the event year'));
+          if (pivot) {
+            expect(answer.text, contains('small site-walk window'));
+            expect(answer.text, contains('tentative demonstration target'));
+          }
+          expect(
+            answer.text,
+            contains(pivot ? 'December eighteenth' : 'internal calendar'),
+          );
+        },
+        skip: frozen == null
+            ? 'Set AGP_FROZEN_PREFLIGHT to the offline 2744a41 preflight directory.'
+            : false,
+      );
+    }
   }
 
   test('replays the HarborPulse follow-up expansion using citation_handle', () async {

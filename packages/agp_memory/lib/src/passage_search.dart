@@ -44,6 +44,8 @@ class PassageSearchResult {
     required this.scanLimited,
     this.notebookPassage,
     this.decisionPassages = const [],
+    this.initialCandidate,
+    this.replacementCandidate,
   }) : hits = List.unmodifiable(hits);
 
   final List<SourcePassage> hits;
@@ -54,6 +56,8 @@ class PassageSearchResult {
 
   /// Original windows ranked for proposal or replacement wording.
   final List<SourcePassage> decisionPassages;
+  // Both cues may fall within a single delivered window.
+  final SourcePassage? initialCandidate, replacementCandidate;
 }
 
 const _passageWidth = 720;
@@ -79,13 +83,15 @@ extension PassageSearch on MemoryStore {
   /// single-edit variants. With notebook discovery, an unscoped multi-term
   /// search can reserve its last slot for one nonoverlapping cited original.
   /// A named [decisionTopic] can prioritize one original proposal window and
-  /// one change window within the same scan and hit limit.
+  /// one change window within the same scan and hit limit. With [outside],
+  /// both lexical and notebook results skip overlaps with that original.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
     String? meetingId,
     bool includeNotebook = false,
     String? decisionTopic,
+    SourcePassage? outside,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
@@ -98,7 +104,7 @@ extension PassageSearch on MemoryStore {
     final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
-    final decision = limit > 1 && decisionTopic != null
+    final decision = outside == null && limit > 1 && decisionTopic != null
         ? _DecisionPassages.forTopic(decisionTopic)
         : null;
     final matches = <({SourcePassage passage, int score})>[];
@@ -148,9 +154,13 @@ extension PassageSearch on MemoryStore {
 
     final decisionPassages = decision?.select() ?? const <SourcePassage>[];
     final hits = [...decisionPassages];
+    final excluded = [?outside];
     for (final candidate in matches) {
       if (hits.length == limit) break;
-      if (_overlapsPassage(candidate.passage, hits)) continue;
+      if (_overlapsPassage(candidate.passage, excluded) ||
+          _overlapsPassage(candidate.passage, hits)) {
+        continue;
+      }
       hits.add(candidate.passage);
     }
 
@@ -160,7 +170,7 @@ extension PassageSearch on MemoryStore {
         meetingId == null &&
         terms.length > 1 &&
         !terms.any(_containsNumber.hasMatch)) {
-      final protectedHits = hits.take(limit - 1);
+      final protectedHits = [?outside, ...hits.take(limit - 1)];
       final (candidate, limited) = await _notebookPassage(
         query,
         terms,
@@ -179,6 +189,11 @@ extension PassageSearch on MemoryStore {
       scanLimited: scanLimited,
       notebookPassage: notebookPassage,
       decisionPassages: List.unmodifiable(decisionPassages),
+      initialCandidate: decision?.covering(decision._initial, decisionPassages),
+      replacementCandidate: decision?.covering(
+        decision._replacement,
+        decisionPassages,
+      ),
     );
   });
 
@@ -385,6 +400,7 @@ bool _overlapsPassage(SourcePassage passage, Iterable<SourcePassage> hits) =>
     hits.any(
       (hit) =>
           hit.source.sourceId == passage.source.sourceId &&
+          hit.source.revision == passage.source.revision &&
           hit.start < passage.end &&
           passage.start < hit.end,
     );
@@ -694,6 +710,17 @@ class _DecisionPassages {
 
   final RegExp initial, replacement;
   _DecisionMatch? _initial, _replacement;
+
+  SourcePassage? covering(_DecisionMatch? match, List<SourcePassage> selected) {
+    if (match == null) return null;
+    final candidate = match.passage;
+    return selected.firstWhere(
+      (p) =>
+          p.source.sourceId == candidate.source.sourceId &&
+          p.start <= candidate.start &&
+          p.end >= candidate.end,
+    );
+  }
 
   List<SourcePassage> select() {
     final first = _initial?.passage;

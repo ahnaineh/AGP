@@ -112,6 +112,8 @@ class AssistantAgent<C, M> {
     final delivered = <String, SourceRef>{};
     final deliveredExcerpts = <String, EvidenceExcerpt>{};
     final offeredStatements = <String, _TemporalStatement>{};
+    final decisionReviews =
+        <String, ({Set<String> refs, List<String> limits})>{};
     final statementScope = startupEnabled ? _newStatementScope() : null;
     final correlations = <String>{};
     final runIds = <String>{}, operationIds = <String>{};
@@ -587,6 +589,18 @@ class AssistantAgent<C, M> {
               excerpts.clear();
             }
           }
+          final limits = {
+            for (final review in decisionReviews.values)
+              if (review.refs.any(refs.containsKey) ||
+                  (decisionReviews.length == 1 && refs.isEmpty))
+                ...review.limits,
+          };
+          if (limits.isNotEmpty) {
+            text = [
+              if (text.trim().isNotEmpty) text,
+              'The investigation could not verify ${limits.join(', or ')}.',
+            ].join('\n\n');
+          }
           await fence(); // Final release fence, also for uncited conversation.
           return outcome(
             checkpoints: saveCheckpoints(),
@@ -808,6 +822,13 @@ class AssistantAgent<C, M> {
           }
           respond(result);
           if (completed case final state?) {
+            decisionReviews[state.id] = (
+              refs: answer.evidence.map(_refKey).toSet(),
+              limits: state.openQuestions
+                  .map((q) => q.decisionLimit)
+                  .nonNulls
+                  .toList(),
+            );
             earlierInvestigations.remove(state.id);
             completedInvestigations.remove(state.id);
             completedInvestigations[state.id] = state;

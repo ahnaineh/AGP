@@ -17,9 +17,21 @@ enum _OpenQuestion {
   contradictions('contradictions'),
   attribution('attribution'),
   scope('scope'),
-  missingOriginal('missing_original');
+  missingOriginal('missing_original'),
+  initialTerms('initial_terms', 'the initial decision and its conditions'),
+  replacementTerms(
+    'replacement_terms',
+    'the replacement decision and its conditions',
+  ),
+  changedScope('changed_scope', 'how the scope changed'),
+  eventYear('event_year', 'the event year'),
+  decisionCoverage(
+    'decision_coverage',
+    'whether the selected originals cover both decisions and their scope',
+  );
 
-  const _OpenQuestion(this.label);
+  const _OpenQuestion(this.label, [this.decisionLimit]);
+  final String? decisionLimit;
   final String label;
 }
 
@@ -304,6 +316,15 @@ questions. Reopen any span you rely on. Check related sources or search a
 different aspect before concluding. Hints confer no citation rights.
 You may include open_questions in your final JSON with up to four of:
 chronology, decision_status, later_changes, contradictions, attribution,
-scope, missing_original. Return an empty text and no evidence if no finding
+scope, missing_original, initial_terms, replacement_terms, changed_scope, event_year.
+For changing decisions review the initial terms, replacement terms and scope
+against the exact passages you will hand off. A calendar listing alone may
+omit the decision or its conditions. If one side is missing, open a different
+notebook lead or search outside the listing using its local event wording,
+old date, audience or restrictions. Verify that each refers to the same event,
+including qualifiers distinguishing parallel events. Preserve tentative and
+conditional language. If unresolved, include the corresponding gap labels. Return open_questions: []
+when you have reviewed the selected originals and have no remaining gaps.
+Return an empty text and no evidence if no finding
 can be supported. Do not return private reasoning or prose in open_questions.
 ''';

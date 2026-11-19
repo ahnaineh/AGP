@@ -347,12 +347,13 @@ class MemoryAgent<C> {
     final deliveredPassages = <String, SourcePassage>{};
     final task = startup?.task;
     final originalQuestion = task?['originalQuestion'] as String?;
-    var decisionTopic = originalQuestion == null
+    final namedDecision = originalQuestion == null
         ? null
         : _namedDecisionTopic(
             originalQuestion,
             task?['untrustedPriorQuestion'] as String?,
           );
+    var decisionTopic = namedDecision;
     final deliveredCurrentPages = <String>{};
     final history = <Message>[];
     var models = 0, tools = 0, internalOperations = 0, peak = 0, encodings = 0;
@@ -658,7 +659,8 @@ class MemoryAgent<C> {
                     'with room for at least two passages. Inspect the proposal '
                     'and any replacement for their dates and scope, and hand off '
                     'the relevant originals for both when found. '
-                    'Decision discovery is a ranking cue only.',
+                    'wording_cues and unlocated_wording_cues describe the named-phrase ranker only. '
+                    'Read each original to assess support and missing facets.',
               ),
             if (startup != null)
               TextPart(text: _investigatorStartupInstructions),
@@ -859,8 +861,11 @@ class MemoryAgent<C> {
                     .reversed
                     .take(_maxCheckedPassages)
                     .toList(),
-                json.containsKey('open_questions')
+                json['open_questions'] != null
                     ? openQuestions
+                    : namedDecision != null &&
+                          startup.investigation.openQuestions.isEmpty
+                    ? {_OpenQuestion.decisionCoverage}
                     : startup.investigation.openQuestions,
               ),
             );
@@ -891,6 +896,11 @@ class MemoryAgent<C> {
             throw const AgentFailure('tool_protocol');
           }
           final input = _input(request.name, request.input, bounded: bounded);
+          if (request.name == 'agp_search_passages' &&
+              input.containsKey('outside_passage_id') &&
+              !deliveredPassages.containsKey(input['outside_passage_id'])) {
+            throw const AgentFailure('unobserved_passage');
+          }
           if (request.name == 'agp_expand_passage' &&
               !deliveredPassages.containsKey(input['passage_id']) &&
               !leads.containsKey(input['passage_id']) &&
@@ -932,7 +942,8 @@ class MemoryAgent<C> {
             case 'agp_search_passages':
               final limit = input['limit'] as int? ?? 3;
               final meetingId = input['meeting_id'] as String?;
-              final topic = limit >= 2 && meetingId == null
+              final outside = deliveredPassages[input['outside_passage_id']];
+              final topic = limit >= 2 && meetingId == null && outside == null
                   ? decisionTopic
                   : null;
               // Leave subsequent queries free to investigate missing or
@@ -943,6 +954,7 @@ class MemoryAgent<C> {
                 limit: limit,
                 meetingId: meetingId,
                 decisionTopic: topic,
+                outside: outside,
               );
               result = {
                 'hits': [
@@ -953,9 +965,30 @@ class MemoryAgent<C> {
                         'discovery': 'notebook_citation'
                       else if (found.decisionPassages.contains(hit))
                         'discovery': 'decision_history',
+                      if (found.decisionPassages.contains(hit))
+                        'wording_cues': [
+                          if (identical(hit, found.initialCandidate))
+                            'initial_terms',
+                          if (identical(hit, found.replacementCandidate))
+                            'replacement_terms',
+                        ],
                     },
                 ],
                 'scan_limited': found.scanLimited,
+                if (topic != null)
+                  'decision_review': {
+                    'subject': topic,
+                    'unlocated_wording_cues': [
+                      if (found.initialCandidate == null) 'initial_terms',
+                      if (found.replacementCandidate == null)
+                        'replacement_terms',
+                    ],
+                    'check_selected_originals_for': [
+                      'initial_terms',
+                      'replacement_terms',
+                      'changed_scope',
+                    ],
+                  },
               };
             case 'agp_expand_passage':
               if (citationLeads[input['passage_id']] case final citation?) {
@@ -1162,7 +1195,7 @@ const _names = [
 ];
 const _descriptions = {
   'agp_search_passages':
-      'Find bounded verbatim passages from current originals by keyword or close spelling. Broad searches may include an original discovered via a notebook citation. Use 1–256 characters and optional limit 1..5 or meeting_id. Multiple distinct passages may come from one source. scan_limited means some candidates or text were outside the search budget.',
+      'Find bounded verbatim passages from current originals by keyword or close spelling. Broad searches may include an original discovered via a notebook citation. Use 1–256 characters and optional limit 1..5 or meeting_id. To investigate a missing facet, pass outside_passage_id from an opened original and query local wording for nonoverlapping windows. scan_limited means some candidates or text were outside the search budget.',
   'agp_expand_passage':
       'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
   'agp_retrieve_sources':
@@ -1229,8 +1262,10 @@ Map<String, dynamic> _input(
   final v = _object(value);
   switch (name) {
     case 'agp_search_passages':
-      _keys(v, ['query', 'limit', 'meeting_id']);
+      _keys(v, ['query', 'limit', 'meeting_id', 'outside_passage_id']);
       if (_string(v['query']).length > 256 ||
+          (v.containsKey('outside_passage_id') &&
+              _string(v['outside_passage_id']).length > 32) ||
           (v.containsKey('meeting_id') &&
               _string(v['meeting_id']).length > 256) ||
           (v.containsKey('limit') &&
@@ -1314,6 +1349,7 @@ Map<String, Object?> _schema(String name, {bool bounded = false}) => {
     'agp_search_passages' => {
       'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
       'meeting_id': {'type': 'string', 'minLength': 1, 'maxLength': 256},
+      'outside_passage_id': {'type': 'string', 'minLength': 1, 'maxLength': 32},
       'limit': {'type': 'integer', 'minimum': 1, 'maximum': 5},
     },
     'agp_expand_passage' => {

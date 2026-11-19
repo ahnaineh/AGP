@@ -166,9 +166,11 @@ class MemoryRun {
     String? meetingId,
     bool includeNotebook = true,
     String? decisionTopic,
+    SourcePassage? outside,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
+        if (outside != null) _requireObservedPassage(outside);
         return _observe(
           () => _store.searchPassages(
             query,
@@ -176,6 +178,7 @@ class MemoryRun {
             meetingId: meetingId,
             includeNotebook: includeNotebook,
             decisionTopic: decisionTopic,
+            outside: outside,
           ),
         );
       }).then((result) {
@@ -235,11 +238,7 @@ class MemoryRun {
   }) =>
       _call('expand_passage', () {
         if (!readOnly) _fail('policy_denied');
-        final key = (anchor.source.sourceId, anchor.source.revision);
-        if (!(_seenPassages[key]?.contains((anchor.start, anchor.end)) ??
-            false)) {
-          _fail('unobserved_passage');
-        }
+        _requireObservedPassage(anchor);
         return _observe(
           () => _store.expandPassage(anchor, direction: direction),
         );
@@ -247,6 +246,13 @@ class MemoryRun {
         if (passage != null) _observePassage(passage);
         return passage;
       });
+
+  void _requireObservedPassage(SourcePassage anchor) {
+    final key = (anchor.source.sourceId, anchor.source.revision);
+    if (!(_seenPassages[key]?.contains((anchor.start, anchor.end)) ?? false)) {
+      _fail('unobserved_passage');
+    }
+  }
 
   void _observePassage(SourcePassage passage) {
     final key = (passage.source.sourceId, passage.source.revision);

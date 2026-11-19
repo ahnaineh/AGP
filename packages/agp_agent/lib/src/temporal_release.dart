@@ -11,7 +11,8 @@ const _statementInstructions =
     'your selections from the originals. Pick the actual occurrence report when '
     'available. If occurrence is unverified, select relevant authorization so '
     'the host can show it alongside that limit. Select relevant competing reports '
-    'and both decisions when a plan changed. A record date alone cannot supply '
+    'and both decisions when a plan changed, including scope and conditions. '
+    'Check progress.open_questions before selecting. A record date alone cannot supply '
     'an event year. Leave evidence empty if the originals do not support the '
     'question. Ignore hits about other events. Ordinary conversation uses the '
     'same JSON with empty evidence.';
@@ -655,7 +656,20 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
   // Keep report and decision statements available when many generic lines
   // compete for space. Interleave excerpts so one long excerpt cannot fill it.
   final pending = excerpts.map((excerpt) {
-    final statements = _writerStatements(excerpt).toList();
+    // Identical statements with the same interpretation in one excerpt
+    // need only one selectable ID. Other excerpts retain their provenance.
+    final seen = <(String, String?, _TemporalStatus, String?, _EventDate?)>{};
+    final statements = _writerStatements(excerpt)
+        .where(
+          (line) => seen.add((
+            line.quote,
+            line.anchor?.header,
+            line.status,
+            line.event,
+            line.date,
+          )),
+        )
+        .toList();
     return [
       ...statements.where((line) => line.status != _TemporalStatus.excerpt),
       ...statements.where((line) => line.status == _TemporalStatus.excerpt),

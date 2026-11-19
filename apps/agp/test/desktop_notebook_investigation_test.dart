@@ -273,6 +273,7 @@ void main() {
             return _message({
               'text': output['text'],
               'evidence': [output['citation_handle']],
+              if (related) 'open_questions': ['replacement_terms'],
             });
           case 3:
             final result = _output(input);
@@ -295,6 +296,12 @@ void main() {
       } else {
         expect(saved.answer!['text'], contains(related ? initial : distractor));
         expect(saved.answer!['text'], isNot(contains(occurrence)));
+        if (related) {
+          expect(
+            saved.answer!['text'],
+            contains('the replacement decision and its conditions'),
+          );
+        }
         expect(saved.answer!['evidence'], [
           span(related ? initial : distractor).toJson(),
         ]);
