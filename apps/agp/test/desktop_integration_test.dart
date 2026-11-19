@@ -80,6 +80,8 @@ void main() {
             'The room booking is assigned to Jon; invitations are undecided.';
         const referents = ['observatory room booking'];
         late Map<String, dynamic> passage;
+        late String investigationId;
+        late String resumePassage;
         var requests = 0;
         final client = MockClient((request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -110,15 +112,26 @@ void main() {
                       : (body['contents'] as List)
                             .last['parts'][0]['functionResponse']['response']['output'])
                   as Map<String, dynamic>;
-          if (requests == 1) expect(userText(), originalQuestion);
+          if (requests == 1) {
+            final context = jsonDecode(userText()) as Map;
+            expect(context['currentQuestion'], originalQuestion);
+            expect(
+              context['untrustedNotebookOrientation'],
+              isA<Map<String, dynamic>>(),
+            );
+          }
           if (requests == 6) {
             final context = jsonDecode(userText()) as Map;
             expect(context['currentQuestion'], followUp);
-            expect(context['untrustedPriorTurns'], [
+            final prior =
+                (context['untrustedPriorTurns'] as List).single as Map;
+            expect(prior['question'], originalQuestion);
+            expect(prior['status'], 'succeeded');
+            expect(prior['answer'], priorAnswer);
+            expect(context['untrustedAvailableInvestigations'], [
               {
-                'question': originalQuestion,
-                'status': 'succeeded',
-                'answer': priorAnswer,
+                'investigation_id': investigationId,
+                'prior_turn': prior['sequence'],
               },
             ]);
             expect(
@@ -146,12 +159,24 @@ void main() {
                   ],
           );
           if (n == 1) {
-            expect(jsonDecode(userText()), {
-              'originalQuestion': requests > 5 ? followUp : originalQuestion,
-              'investigationQuery': focus,
-              if (requests > 5) 'untrustedFollowUpReferents': referents,
-            });
+            final task = jsonDecode(userText()) as Map;
+            expect(
+              task['originalQuestion'],
+              requests > 5 ? followUp : originalQuestion,
+            );
+            expect(task['investigationQuery'], focus);
+            final notebook = task['untrustedNotebook'] as Map;
+            expect(
+              notebook['recent_synthesis_job_gaps'],
+              containsPair('pending', 1),
+            );
             if (requests > 5) {
+              expect(task['untrustedFollowUpReferents'], referents);
+              final hints = task['untrustedInvestigationHints'] as Map;
+              final checked = (hints['checked_passages'] as List).first as Map;
+              expect(checked['source'], passage['source']);
+              resumePassage = checked['passage_id'] as String;
+              expect(hints['open_questions'], ['decision_status']);
               expect(request.body, isNot(contains(priorAnswer)));
             }
           }
@@ -169,9 +194,15 @@ void main() {
           String citePassage() => jsonEncode({
             'text': priorAnswer,
             'evidence': [passage['source']],
+            if (n == 3) 'open_questions': ['decision_status'],
           });
           if (n == 4) {
             final output = lastToolOutput();
+            if (requests == 5) {
+              investigationId = output['investigation_id'] as String;
+            } else {
+              expect(output['investigation_id'], investigationId);
+            }
             expect(output['excerpts'], [
               {'source': passage['source'], 'text': passage['text']},
             ]);
@@ -179,12 +210,19 @@ void main() {
           final Object item = switch (n) {
             0 => call('memory_search', {
               'query': focus,
-              if (requests > 5) 'referents': referents,
+              if (requests > 5) ...{
+                'referents': referents,
+                'investigation_id': investigationId,
+              },
             }, 'delegate'),
+            1 when requests > 5 => call('agp_expand_passage', {
+              'passage_id': resumePassage,
+            }, 'resume'),
             1 => call('agp_search_passages', {'query': 'observatory'}, 'find'),
             2 => call('agp_expand_passage', {
-              'passage_id':
-                  (lastToolOutput()['hits'] as List).first['passage_id'],
+              'passage_id': (requests > 5
+                  ? lastToolOutput()
+                  : (lastToolOutput()['hits'] as List).first)['passage_id'],
             }, 'expand'),
             3 || 4 => message(citePassage()),
             _ => throw StateError('Unexpected extra request'),
@@ -234,7 +272,7 @@ void main() {
         expect(saved['text'], contains('Jon'));
         expect(saved['modelCalls'], 5);
         expect(saved['toolCalls'], 3);
-        expect(saved['internalOperations'], 16);
+        expect(saved['internalOperations'], 18);
         final ref = SourceRef.fromJson(
           (saved['evidence'] as List<dynamic>).single as Map<String, dynamic>,
         );
@@ -367,21 +405,20 @@ void main() {
           requests++;
           final body = jsonDecode(request.body) as Map;
           final text = (body['input'] as List).last['content'] as String;
+          final context = jsonDecode(text) as Map;
+          expect(context['currentQuestion'], 'Does that still stand?');
           if (change == 'deleted turn') {
-            expect(text, 'Does that still stand?');
+            expect(context['untrustedPriorTurns'], isNull);
           } else {
-            final context = jsonDecode(text) as Map;
-            expect(context['currentQuestion'], 'Does that still stand?');
-            expect(context['untrustedPriorTurns'], [
-              {
-                'question': 'What was the plan?',
-                'status': 'succeeded',
-                if (change == 'historical')
-                  'answer': 'Prior evidence-based answer'
-                else
-                  'answerOmission': 'unverifiedEvidence',
-              },
-            ]);
+            final prior =
+                (context['untrustedPriorTurns'] as List).single as Map;
+            expect(prior['question'], 'What was the plan?');
+            expect(prior['status'], 'succeeded');
+            if (change == 'historical') {
+              expect(prior['answer'], 'Prior evidence-based answer');
+            } else {
+              expect(prior['answerOmission'], 'unverifiedEvidence');
+            }
           }
           expect(request.body, isNot(contains('prior-model')));
           expect(request.body, isNot(contains(planningSource)));
@@ -621,7 +658,7 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3, 4, 5]) {
+  for (final version in [1, 2, 3, 4, 5, 6]) {
     test('preflight opens and preserves data in AGP schema $version', () async {
       await c.close();
       final file = File('${dir.path}/memory.sqlite');
@@ -641,20 +678,31 @@ void main() {
         db.execute(sql['sql'] as String);
       }
       db.execute('INSERT INTO store_meta(id,sequence) VALUES (1,7)');
+      if (version == 6) {
+        db.execute(
+          "INSERT INTO archive_identity VALUES (1, 'existing-archive')",
+        );
+      }
       db.execute('PRAGMA user_version=$version');
       db.close();
       c = await DesktopController.open(dir);
       expect(await c.memory.sequence, 7);
+      final archiveId = await c.memory.investigationArchiveId();
+      expect(
+        archiveId,
+        version == 6 ? 'existing-archive' : matches(r'^[a-f0-9]{32}$'),
+      );
       await c.seedSynthetic();
       expect(c.meetings.single.id, 'synthetic-planning');
       await c.close();
       c = await DesktopController.open(dir);
       expect(c.meetings.single.id, 'synthetic-planning');
+      expect(await c.memory.investigationArchiveId(), archiveId);
       final migrated = sqlite3.open(file.path, mode: OpenMode.readOnly);
       try {
         expect(
           migrated.select('PRAGMA user_version').single['user_version'],
-          5,
+          6,
         );
       } finally {
         migrated.close();

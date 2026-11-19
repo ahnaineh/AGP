@@ -585,7 +585,7 @@ void main() {
           try {
             expect(
               upgraded.select('PRAGMA user_version').single['user_version'],
-              5,
+              6,
             );
             expect(
               upgraded.select('SELECT * FROM synthesis_progress'),

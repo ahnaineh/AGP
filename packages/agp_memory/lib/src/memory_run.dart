@@ -213,6 +213,14 @@ class MemoryRun {
     return _observe(() => _store.searchNotebook(query, limit: limit));
   });
 
+  Future<NotebookStartup> notebookStartup(String query) => _call(
+    'notebook_startup',
+    () {
+      if (!readOnly) _fail('policy_denied');
+      return _observe(() => _store.notebookStartup(query, orientation: false));
+    },
+  );
+
   Future<PageSnapshot?> readNotebookPage(String id, {int? revision}) =>
       _call('read_notebook_page', () {
         if (!readOnly) _fail('policy_denied');

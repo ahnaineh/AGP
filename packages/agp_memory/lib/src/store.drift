@@ -141,3 +141,8 @@ CREATE TABLE synthesis_progress (
   stage_attempts INTEGER NOT NULL DEFAULT 0,
   proposal TEXT
 );
+
+CREATE TABLE archive_identity (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  identity TEXT NOT NULL
+);

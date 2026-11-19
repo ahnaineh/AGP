@@ -6629,6 +6629,203 @@ class SynthesisProgressCompanion
   }
 }
 
+class ArchiveIdentity extends Table
+    with TableInfo<ArchiveIdentity, ArchiveIdentityData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  ArchiveIdentity(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL PRIMARY KEY CHECK (id = 1)',
+  );
+  static const VerificationMeta _identityMeta = const VerificationMeta(
+    'identity',
+  );
+  late final GeneratedColumn<String> identity = GeneratedColumn<String>(
+    'identity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, identity];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'archive_identity';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ArchiveIdentityData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('identity')) {
+      context.handle(
+        _identityMeta,
+        identity.isAcceptableOrUnknown(data['identity']!, _identityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_identityMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ArchiveIdentityData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ArchiveIdentityData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      identity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}identity'],
+      )!,
+    );
+  }
+
+  @override
+  ArchiveIdentity createAlias(String alias) {
+    return ArchiveIdentity(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class ArchiveIdentityData extends DataClass
+    implements Insertable<ArchiveIdentityData> {
+  final int id;
+  final String identity;
+  const ArchiveIdentityData({required this.id, required this.identity});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['identity'] = Variable<String>(identity);
+    return map;
+  }
+
+  ArchiveIdentityCompanion toCompanion(bool nullToAbsent) {
+    return ArchiveIdentityCompanion(id: Value(id), identity: Value(identity));
+  }
+
+  factory ArchiveIdentityData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ArchiveIdentityData(
+      id: serializer.fromJson<int>(json['id']),
+      identity: serializer.fromJson<String>(json['identity']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'identity': serializer.toJson<String>(identity),
+    };
+  }
+
+  ArchiveIdentityData copyWith({int? id, String? identity}) =>
+      ArchiveIdentityData(
+        id: id ?? this.id,
+        identity: identity ?? this.identity,
+      );
+  ArchiveIdentityData copyWithCompanion(ArchiveIdentityCompanion data) {
+    return ArchiveIdentityData(
+      id: data.id.present ? data.id.value : this.id,
+      identity: data.identity.present ? data.identity.value : this.identity,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArchiveIdentityData(')
+          ..write('id: $id, ')
+          ..write('identity: $identity')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, identity);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ArchiveIdentityData &&
+          other.id == this.id &&
+          other.identity == this.identity);
+}
+
+class ArchiveIdentityCompanion extends UpdateCompanion<ArchiveIdentityData> {
+  final Value<int> id;
+  final Value<String> identity;
+  const ArchiveIdentityCompanion({
+    this.id = const Value.absent(),
+    this.identity = const Value.absent(),
+  });
+  ArchiveIdentityCompanion.insert({
+    this.id = const Value.absent(),
+    required String identity,
+  }) : identity = Value(identity);
+  static Insertable<ArchiveIdentityData> custom({
+    Expression<int>? id,
+    Expression<String>? identity,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (identity != null) 'identity': identity,
+    });
+  }
+
+  ArchiveIdentityCompanion copyWith({Value<int>? id, Value<String>? identity}) {
+    return ArchiveIdentityCompanion(
+      id: id ?? this.id,
+      identity: identity ?? this.identity,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (identity.present) {
+      map['identity'] = Variable<String>(identity.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArchiveIdentityCompanion(')
+          ..write('id: $id, ')
+          ..write('identity: $identity')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -6668,6 +6865,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final EmbeddingChunks embeddingChunks = EmbeddingChunks(this);
   late final SynthesisState synthesisState = SynthesisState(this);
   late final SynthesisProgress synthesisProgress = SynthesisProgress(this);
+  late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6695,6 +6893,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     embeddingChunks,
     synthesisState,
     synthesisProgress,
+    archiveIdentity,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -13229,6 +13428,147 @@ typedef $SynthesisProgressProcessedTableManager =
       SynthesisProgressData,
       PrefetchHooks Function({bool jobId})
     >;
+typedef $ArchiveIdentityCreateCompanionBuilder =
+    ArchiveIdentityCompanion Function({
+      Value<int> id,
+      required String identity,
+    });
+typedef $ArchiveIdentityUpdateCompanionBuilder =
+    ArchiveIdentityCompanion Function({Value<int> id, Value<String> identity});
+
+class $ArchiveIdentityFilterComposer
+    extends Composer<_$MemoryDatabase, ArchiveIdentity> {
+  $ArchiveIdentityFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get identity => $composableBuilder(
+    column: $table.identity,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $ArchiveIdentityOrderingComposer
+    extends Composer<_$MemoryDatabase, ArchiveIdentity> {
+  $ArchiveIdentityOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get identity => $composableBuilder(
+    column: $table.identity,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $ArchiveIdentityAnnotationComposer
+    extends Composer<_$MemoryDatabase, ArchiveIdentity> {
+  $ArchiveIdentityAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get identity =>
+      $composableBuilder(column: $table.identity, builder: (column) => column);
+}
+
+class $ArchiveIdentityTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          ArchiveIdentity,
+          ArchiveIdentityData,
+          $ArchiveIdentityFilterComposer,
+          $ArchiveIdentityOrderingComposer,
+          $ArchiveIdentityAnnotationComposer,
+          $ArchiveIdentityCreateCompanionBuilder,
+          $ArchiveIdentityUpdateCompanionBuilder,
+          (
+            ArchiveIdentityData,
+            BaseReferences<
+              _$MemoryDatabase,
+              ArchiveIdentity,
+              ArchiveIdentityData
+            >,
+          ),
+          ArchiveIdentityData,
+          PrefetchHooks Function()
+        > {
+  $ArchiveIdentityTableManager(_$MemoryDatabase db, ArchiveIdentity table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $ArchiveIdentityFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $ArchiveIdentityOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $ArchiveIdentityAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> identity = const Value.absent(),
+              }) => ArchiveIdentityCompanion(id: id, identity: identity),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String identity,
+              }) => ArchiveIdentityCompanion.insert(id: id, identity: identity),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<ArchiveIdentity, ArchiveIdentityData>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    ArchiveIdentity,
+                    ArchiveIdentityData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $ArchiveIdentityProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      ArchiveIdentity,
+      ArchiveIdentityData,
+      $ArchiveIdentityFilterComposer,
+      $ArchiveIdentityOrderingComposer,
+      $ArchiveIdentityAnnotationComposer,
+      $ArchiveIdentityCreateCompanionBuilder,
+      $ArchiveIdentityUpdateCompanionBuilder,
+      (
+        ArchiveIdentityData,
+        BaseReferences<_$MemoryDatabase, ArchiveIdentity, ArchiveIdentityData>,
+      ),
+      ArchiveIdentityData,
+      PrefetchHooks Function()
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -13269,4 +13609,6 @@ class $MemoryDatabaseManager {
       $SynthesisStateTableManager(_db, _db.synthesisState);
   $SynthesisProgressTableManager get synthesisProgress =>
       $SynthesisProgressTableManager(_db, _db.synthesisProgress);
+  $ArchiveIdentityTableManager get archiveIdentity =>
+      $ArchiveIdentityTableManager(_db, _db.archiveIdentity);
 }

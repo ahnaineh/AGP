@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -7,6 +8,7 @@ import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
 part 'assistant.dart';
+part 'investigation.dart';
 
 /// Synthetic means a scripted test model, never evidence of local inference.
 enum ModelLocality { sameMachine, remote, synthetic }
@@ -266,6 +268,36 @@ class MemoryAgent<C> {
     maxContext: maxContextCharacters,
   );
 
+  Future<AgentOutcome> _investigate({
+    required MemoryRun run,
+    required Map<String, Object?> task,
+    required String notebookQuery,
+    required _Investigation investigation,
+    required RequestBudget budget,
+    required Set<ModelLocality> allowedLocalities,
+    required CancellationToken cancel,
+    required DateTime? deadline,
+    required int maxContext,
+    required bool continued,
+    required void Function(_Investigation) onFinish,
+  }) => _execute(
+    run: run,
+    query: jsonEncode(task),
+    budget: budget,
+    allowed: allowedLocalities,
+    update: false,
+    cancel: cancel,
+    deadline: deadline,
+    maxContext: maxContext,
+    startup: (
+      task: task,
+      notebookQuery: notebookQuery,
+      investigation: investigation,
+      continued: continued,
+      onFinish: onFinish,
+    ),
+  );
+
   Future<AgentOutcome> update({
     required MemoryRun run,
     required String query,
@@ -297,6 +329,14 @@ class MemoryAgent<C> {
     String? operationId,
     CancellationToken? cancel,
     DateTime? deadline,
+    ({
+      Map<String, Object?> task,
+      String notebookQuery,
+      _Investigation investigation,
+      bool continued,
+      void Function(_Investigation) onFinish,
+    })?
+    startup,
   }) async {
     // Snapshot caller collections before awaiting anything.
     final permitted = Set<ModelLocality>.of(allowed);
@@ -349,22 +389,24 @@ class MemoryAgent<C> {
       }
     }
 
+    int contextSize(List<Part> pendingResults) => jsonEncode({
+      'messages': [
+        ...history.map((m) => m.toJson()),
+        if (pendingResults.isNotEmpty)
+          Message(role: Role.tool, content: pendingResults).toJson(),
+      ],
+      'tools': [
+        for (final n in offeredNames)
+          {
+            'name': n,
+            'description': _descriptions[n],
+            'inputSchema': _schema(n, bounded: boundedPassages),
+          },
+      ],
+    }).length;
+
     void contextCheck([List<Part> pendingResults = const []]) {
-      final size = jsonEncode({
-        'messages': [
-          ...history.map((m) => m.toJson()),
-          if (pendingResults.isNotEmpty)
-            Message(role: Role.tool, content: pendingResults).toJson(),
-        ],
-        'tools': [
-          for (final n in offeredNames)
-            {
-              'name': n,
-              'description': _descriptions[n],
-              'inputSchema': _schema(n, bounded: boundedPassages),
-            },
-        ],
-      }).length;
+      final size = contextSize(pendingResults);
       if (size > peak) peak = size;
       if (size > maxContext || size > capabilities.maxContextCharacters) {
         throw AgentFailure(
@@ -437,9 +479,7 @@ class MemoryAgent<C> {
         for (final ref in block.evidence.take(_notebookCitationLimit)) {
           final wire = ref.toJson();
           if (ref.startUtf16 != null && !ref.historical) {
-            final id = 'c${citationLeads.length + pending.length + 1}';
-            pending[id] = ref;
-            wire['passage_id'] = id;
+            wire['passage_id'] = _registerCitation(citationLeads, pending, ref);
           }
           evidence.add(wire);
         }
@@ -571,15 +611,59 @@ class MemoryAgent<C> {
                   'Every nonempty answer must cite evidence. Mark citations to older revisions with historical:true. No external actions. '
                   '$guidance',
             ),
+            if (startup != null)
+              TextPart(text: _investigatorStartupInstructions),
           ],
         ),
       );
-      history.add(
+      void addTask(String text) => history.add(
         Message(
           role: Role.user,
-          content: [TextPart(text: query)],
+          content: [TextPart(text: text)],
         ),
       );
+      if (startup == null) {
+        addTask(query);
+      } else {
+        final investigation = startup.investigation;
+        final task = <String, Object?>{...startup.task};
+        if (startup.continued) {
+          task['untrustedInvestigationHints'] = {
+            'checked_passages': [
+              for (final checked in investigation.checked)
+                {
+                  'source': checked.ref.toJson(),
+                  'passage_id': _registerCitation(
+                    {},
+                    citationLeads,
+                    checked.ref,
+                  ),
+                },
+            ],
+            'open_questions': [
+              for (final question in investigation.openQuestions)
+                question.label,
+            ],
+          };
+        }
+        reserveOperation();
+        final found = await run.notebookStartup(startup.notebookQuery);
+        final pendingLeads = <String, SourceRef>{...citationLeads};
+        task['untrustedNotebook'] = _startupNotebook(
+          found,
+          orientation: false,
+          citationLeads: pendingLeads,
+        );
+        addTask(jsonEncode(task));
+        if (contextSize([]) >
+            min(maxContext, capabilities.maxContextCharacters)) {
+          history.removeLast();
+          task['untrustedNotebook'] = {'omitted': 'context_budget'};
+          addTask(jsonEncode(task));
+        } else {
+          citationLeads.addAll(pendingLeads);
+        }
+      }
       final refsSeen = <String>{};
       while (true) {
         check();
@@ -620,7 +704,12 @@ class MemoryAgent<C> {
         final requests = message.toolRequests;
         if (requests.isEmpty) {
           final json = _object(jsonDecode(message.text));
-          _keys(json, ['text', 'evidence']);
+          _keys(json, [
+            'text',
+            'evidence',
+            if (startup != null) 'open_questions',
+          ]);
+          final openQuestions = _openQuestions(json['open_questions']);
           final text = json['text'] as String;
           final requested = (json['evidence'] as List)
               .map((v) => SourceRef.fromJson(_object(v)))
@@ -698,6 +787,33 @@ class MemoryAgent<C> {
           reserveOperation();
           await run.finish();
           check();
+          if (startup != null) {
+            final checked = <String, _CheckedPassage>{};
+            for (final item in startup.investigation.checked) {
+              checked[_refKey(item.ref)] = item;
+            }
+            for (final passage in deliveredPassages.values) {
+              final ref = _passageRef(passage);
+              checked.remove(_refKey(ref));
+              checked[_refKey(ref)] = (
+                ref: ref,
+                generation: passage.generation,
+              );
+            }
+            startup.onFinish(
+              _Investigation(
+                startup.investigation.id,
+                checked.values
+                    .toList()
+                    .reversed
+                    .take(_maxCheckedPassages)
+                    .toList(),
+                json.containsKey('open_questions')
+                    ? openQuestions
+                    : startup.investigation.openQuestions,
+              ),
+            );
+          }
           return outcome(
             answer: MemoryAnswer(
               text,
