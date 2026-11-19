@@ -277,6 +277,39 @@ String? _namedDecisionTopic(String question, String? prior) {
       : topic;
 }
 
+// A writer can name a different event on an anaphoric follow-up. Require the
+// whole subject and ground every additional content word in the question.
+String? _scopedDecisionIntent(
+  String topic,
+  String question,
+  String investigation,
+) {
+  if (investigation.length > 256) return null;
+  final subject = _normalizedWording(topic);
+  final wording = _normalizedWording(investigation);
+  if (!_plainSubject.hasMatch(subject) ||
+      !_plainInvestigation.hasMatch(wording)) {
+    return null;
+  }
+  final phrase = ' $subject ';
+  final padded = ' ${wording.replaceAll('?', '')} ';
+  if (!padded.contains(phrase)) return null;
+  final modifiers = padded.replaceFirst(phrase, ' ').trim().split(' ').toSet()
+    ..removeAll({'', 'a', 'an', 'the', 'for', 'of'});
+  final questionWords = _normalizedWording(
+    question.replaceAll('?', ''),
+  ).split(' ').toSet();
+  return modifiers.isNotEmpty && questionWords.containsAll(modifiers)
+      ? wording
+      : null;
+}
+
+String _normalizedWording(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+final _plainSubject = RegExp(r'^\p{L}+(?: \p{L}+)*$', unicode: true);
+final _plainInvestigation = RegExp(r'^[\p{L} ]+\??$', unicode: true);
+
 String _notebookQuery(Iterable<String> parts) {
   // Search takes at most 12 significant terms. Give the focused query priority
   // while allowing labels and the original question to add distinct terms.

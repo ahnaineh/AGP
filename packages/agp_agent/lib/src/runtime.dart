@@ -273,6 +273,7 @@ class MemoryAgent<C> {
     required MemoryRun run,
     required Map<String, Object?> task,
     required String notebookQuery,
+    required String investigationQuery,
     required _Investigation investigation,
     required RequestBudget budget,
     required Set<ModelLocality> allowedLocalities,
@@ -295,6 +296,7 @@ class MemoryAgent<C> {
     startup: (
       task: task,
       notebookQuery: notebookQuery,
+      investigationQuery: investigationQuery,
       investigation: investigation,
       continued: continued,
       onFinish: onFinish,
@@ -336,6 +338,7 @@ class MemoryAgent<C> {
     ({
       Map<String, Object?> task,
       String notebookQuery,
+      String investigationQuery,
       _Investigation investigation,
       bool continued,
       void Function(_Investigation) onFinish,
@@ -355,6 +358,13 @@ class MemoryAgent<C> {
         : _namedDecisionTopic(
             originalQuestion,
             task?['untrustedPriorQuestion'] as String?,
+          );
+    final investigationIntent = namedDecision == null
+        ? null
+        : _scopedDecisionIntent(
+            namedDecision,
+            originalQuestion!,
+            startup!.investigationQuery,
           );
     var decisionTopic = namedDecision;
     final deliveredCurrentPages = <String>{};
@@ -949,14 +959,23 @@ class MemoryAgent<C> {
               final limit = input['limit'] as int? ?? 3;
               final meetingId = input['meeting_id'] as String?;
               final outside = deliveredPassages[input['outside_passage_id']];
-              final topic = limit >= 2 && meetingId == null && outside == null
+              final searchQuery = input['query'] as String;
+              final wording = _normalizedWording(searchQuery);
+              final broad =
+                  decisionTopic != null &&
+                  wording == _normalizedWording(decisionTopic);
+              final focused =
+                  investigationIntent != null &&
+                  !broad &&
+                  wording != investigationIntent;
+              final topic =
+                  limit >= 2 && meetingId == null && outside == null && !focused
                   ? decisionTopic
                   : null;
-              // Leave subsequent queries free to investigate missing or
-              // conflicting details with the normal passage ranking.
               if (topic != null) decisionTopic = null;
               final found = await run.searchPassages(
-                input['query'] as String,
+                searchQuery,
+                rankingIntent: broad ? investigationIntent : null,
                 limit: limit,
                 meetingId: meetingId,
                 decisionTopic: topic,

@@ -79,7 +79,7 @@ Future<(int, int)> _verifyArchive(
 Json _packet(Json item) => {'source': item['source'], 'text': item['text']};
 
 class _Script {
-  _Script(this.prior) {
+  _Script(this.prior, this.recordedCalls) {
     client = MockClient.streaming((request, stream) async {
       try {
         final entered = clock.elapsedMicroseconds;
@@ -147,6 +147,7 @@ class _Script {
   }
 
   final Json prior;
+  final List<Json>? recordedCalls;
   late final http.Client client;
   final clock = Stopwatch();
   final fences = <int>[];
@@ -173,7 +174,11 @@ class _Script {
       expect(task['untrustedFollowUpToSequence'], priorWire['sequence']);
       if (index == 0) {
         expect(results, isEmpty);
-        return call('memory_search', {'query': _query}, 'delegate');
+        return call(
+          'memory_search',
+          recordedCalls?.first['arguments'] as Json? ?? {'query': _query},
+          'delegate',
+        );
       }
 
       final handoff = results.single;
@@ -183,7 +188,11 @@ class _Script {
         caseSensitive: false,
       );
       final selected = _objects(handoff['statements'])
-          .where((statement) => cues.hasMatch(statement['text'] as String))
+          .where(
+            (statement) =>
+                recordedCalls != null ||
+                cues.hasMatch(statement['text'] as String),
+          )
           .take(6)
           .toList();
       expect(selected, isNotEmpty);
@@ -202,13 +211,34 @@ class _Script {
     expect(task['untrustedPriorQuestion'], _first);
     expect(task, isNot(contains('untrustedPriorTurns')));
     if (results.isEmpty) {
-      return call('agp_search_passages', {
-        'query': _query,
-        'limit': 3,
-      }, 'search');
+      return call(
+        'agp_search_passages',
+        recordedCalls?[1]['arguments'] as Json? ??
+            {'query': _query, 'limit': 3},
+        'search',
+      );
     }
     final hits = _objects(results.first['hits']);
     if (results.length == 1) retrieval.addAll(hits.map(_packet));
+    if (recordedCalls case final calls?) {
+      if (results.length > 1) retrieval.add(_packet(results.last));
+      if (results.length <= 2) {
+        final rank = calls[results.length + 1]['rank'] as int;
+        return call('agp_expand_passage', {
+          'passage_id': hits[rank - 1]['passage_id'],
+        }, 'open-${results.length}');
+      }
+      // The live trace ends here. Hand off both expanded originals by position.
+      return message(
+        jsonEncode({
+          'text': '',
+          'evidence': results
+              .skip(1)
+              .map((entry) => entry['citation_handle'])
+              .toList(),
+        }),
+      );
+    }
     final proposal = hits.singleWhere(
       (hit) => hit['discovery'] == 'possible_related_proposal',
     );
@@ -254,7 +284,13 @@ void main() {
       expect(prior['status'], anyOf('failed', 'succeeded'));
       await _seed(data, prior);
 
-      final script = _Script(prior);
+      final calls = File('${directory.path}/replay-calls.json');
+      final script = _Script(
+        prior,
+        await calls.exists()
+            ? _objects(jsonDecode(await calls.readAsString()))
+            : null,
+      );
       addTearDown(script.client.close);
       late String journal;
       late (int, int) before;

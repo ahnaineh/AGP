@@ -102,6 +102,7 @@ extension PassageSearch on MemoryStore {
     String? meetingId,
     bool includeNotebook = false,
     String? decisionTopic,
+    String? rankingIntent,
     SourcePassage? outside,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
@@ -119,6 +120,16 @@ extension PassageSearch on MemoryStore {
         ? _DecisionPassages.forTopic(decisionTopic)
         : null;
     final related = decision == null ? null : _RelatedProposals(decisionTopic!);
+    // Intent can rerank eligible lexical windows. The original query still
+    // determines candidate eligibility, notebook lookup and scope.
+    final intentTerms =
+        decision != null &&
+            rankingIntent != null &&
+            rankingIntent.length <= 256 &&
+            meetingId == null
+        ? _passageTerms(rankingIntent).where((t) => !terms.contains(t))
+        : const <String>[];
+    final modifiers = intentTerms.take(12 - terms.length).toSet();
     final matches = <({SourcePassage passage, int score})>[];
     final tokenScores = <String, ({int term, int score})?>{};
     var charactersLeft = _maxScanCharacters;
@@ -150,8 +161,23 @@ extension PassageSearch on MemoryStore {
         final source = raw.substring(0, end);
         related?.consider(row, source, sourceLimited);
         decision?.consider(row, source, sourceLimited);
+        final lexical = _rankPassages(
+          row,
+          source,
+          sourceLimited,
+          terms,
+          tokenScores,
+        );
         matches.addAll(
-          _rankPassages(row, source, sourceLimited, terms, tokenScores),
+          modifiers.isEmpty
+              ? lexical
+              : _rankDecisionIntent(
+                  lexical,
+                  source,
+                  decisionTopic!,
+                  modifiers,
+                  related!,
+                ),
         );
       }
       if (rows.length < pageSize) break;
@@ -542,6 +568,51 @@ List<String> _passageTerms(String query) {
       .toSet();
   final meaningful = words.difference(_commonWords);
   return (meaningful.isEmpty ? words : meaningful).take(12).toList();
+}
+
+// A standalone recording header also starts a new record.
+final _decisionRecordHeader = RegExp(
+  r'^Meeting:[ \t]*([^\r\n]*)(?:\r?\nRecorded:[^\r\n]*)?|^Recorded:[^\r\n]*',
+  multiLine: true,
+);
+
+// Lexical windows arrive in offset order. A project-qualified meeting header
+// permits local event shorthand until the next record. Cross-record windows
+// and unrelated lexical matches retain their ordinary score.
+Iterable<({SourcePassage passage, int score})> _rankDecisionIntent(
+  Iterable<({SourcePassage passage, int score})> windows,
+  String source,
+  String subject,
+  Set<String> modifiers,
+  _RelatedProposals related,
+) sync* {
+  final named = RegExp(
+    r'(?:^|[.!?:]\s*|\b(?:the|a|an|our|for)\s+)' +
+        RegExp.escape(subject) +
+        r'\b',
+    multiLine: true,
+    caseSensitive: false,
+  );
+  final headers = _decisionRecordHeader.allMatches(source).iterator;
+  var next = headers.moveNext() ? headers.current : null;
+  var projectRecord = false;
+  for (final window in windows) {
+    final passage = window.passage;
+    while (next != null && next.start <= passage.start) {
+      projectRecord = related.project.hasMatch(next[1] ?? '');
+      next = headers.moveNext() ? headers.current : null;
+    }
+    final scoped =
+        (next == null || next.start >= passage.end) &&
+        (named.hasMatch(passage.text) ||
+            (projectRecord &&
+                related.shorthand?.hasMatch(passage.text) == true));
+    // Each distinct exact modifier has the weight of one exact lexical term.
+    final bonus = scoped
+        ? _passageVocabulary(passage.text).intersection(modifiers).length * 32
+        : 0;
+    yield (passage: passage, score: window.score + bonus);
+  }
 }
 
 Iterable<({SourcePassage passage, int score})> _rankPassages(

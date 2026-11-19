@@ -382,6 +382,35 @@ void main() {
     },
   );
   test(
+    'unverified transport failure retains reservation without retry',
+    () async {
+      var sends = 0;
+      final client = MockClient((_) async {
+        sends++;
+        throw http.ClientException('connection closed before response');
+      });
+      addTearDown(client.close);
+      final registration = register(client);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_protocol_or_transport',
+          ),
+        ),
+      );
+      expect(sends, 1);
+      final rows = (await File(
+        '${dir.path}/journal',
+      ).readAsLines()).map(jsonDecode).toList();
+      expect(rows.map((row) => row['event']), ['admission', 'outcome']);
+      expect(rows.last['charge'], 'reserved_unknown');
+      expect(rows.last['usage'], isNull);
+    },
+  );
+  test(
     'timeout aborts injected cooperative request and retains charge',
     () async {
       final client = _AbortingClient();

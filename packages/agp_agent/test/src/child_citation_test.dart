@@ -32,7 +32,7 @@ _Json _cite(List<Object?> evidence, {List<String>? gaps}) => {
     {
       'type': 'output_text',
       'text': jsonEncode({
-        'text': 'Original evidence.',
+        'text': evidence.isEmpty ? '' : 'Original evidence.',
         'evidence': evidence,
         'open_questions': ?gaps,
       }),
@@ -206,6 +206,149 @@ void main() {
     return ChatContextAssembler(
       restored,
     ).assemble(writer: owner, branchId: 'branch', runId: 'follow-up');
+  }
+
+  const subject = 'Oriole inspection';
+  const intent = 'original target for Oriole inspection';
+  for (final (label, writerQuery, childQuery, meeting, limit, expected) in [
+    ('topic only', intent, subject, null, 3, ['plan', 'summary', 'parallel']),
+    (
+      'writer omitted intent',
+      subject,
+      subject,
+      null,
+      3,
+      ['summary', 'plan', 'parallel'],
+    ),
+    (
+      'parallel delegation',
+      'original target for Finch inspection',
+      subject,
+      null,
+      3,
+      ['summary', 'plan', 'parallel'],
+    ),
+    (
+      'qualified parallel delegation',
+      'original target for East Oriole inspection',
+      subject,
+      null,
+      3,
+      ['summary', 'plan', 'parallel'],
+    ),
+    ('focused', intent, 'valve gasket', null, 3, ['parallel']),
+    ('identifier', intent, 'AB-120', null, 3, ['parallel']),
+    ('meeting scope', intent, subject, 'other', 3, ['parallel']),
+    ('single hit', intent, subject, null, 1, ['summary']),
+    ('negative', intent, 'ZX-720', null, 3, <String>[]),
+    (
+      'qualified parallel original',
+      intent,
+      subject,
+      null,
+      3,
+      ['plan', 'summary', 'qualified'],
+    ),
+    ('excluded original', intent, 'XY-750', null, 3, <String>[]),
+  ]) {
+    test('delegated decision ranking: $label', () async {
+      for (final (id, meetingId, content) in [
+        (
+          'summary',
+          'review',
+          'Oriole inspection. The Oriole inspection notes describe the Oriole inspection.',
+        ),
+        (
+          'plan',
+          'planning',
+          'Oriole inspection. The original target still stands. No change was approved.',
+        ),
+        (
+          'parallel',
+          'other',
+          'Finch inspection. The original target for its valve gasket AB-120 was confirmed.',
+        ),
+        if (['focused', 'identifier', 'negative'].contains(label))
+          (
+            'decision',
+            'planning',
+            'The original target for Oriole inspection was May 9.',
+          ),
+        if (label == 'qualified parallel original')
+          (
+            'qualified',
+            'qualified',
+            'East Oriole inspection. Its original target was superseded.',
+          ),
+        (
+          'excluded',
+          'other',
+          'Oriole inspection XY-750. Our original target was replaced.',
+        ),
+        (
+          'unrelated',
+          'other',
+          'The original target for radar AB-121 has changed.',
+        ),
+      ]) {
+        await store.ingestMeetingSource(
+          Meeting(
+            id: meetingId,
+            title: meetingId,
+            startedAt: DateTime.utc(2041),
+            timezone: "UTC",
+          ),
+          SourceInput(
+            eventId: id,
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: content,
+            meetingId: meetingId,
+            recordedAt: DateTime.utc(2041),
+            ingestedAt: DateTime.utc(2041),
+            finalized: true,
+          ),
+        );
+      }
+      await store.excludeSource('excluded', operationId: 'exclude-record');
+      var observed = false;
+      final result = await run(
+        (task, outputs) {
+          if (outputs.isEmpty) {
+            return _call('agp_search_passages', {
+              'query': childQuery,
+              'meeting_id': ?meeting,
+              'limit': limit,
+            });
+          }
+          final hits = (outputs.single['hits'] as List).cast<_Json>();
+          expect(hits.map((h) => h['source']['id']), expected);
+          expect(outputs.single['scan_limited'], false);
+          // No decision that supersedes the plan exists in this corpus.
+          expect(
+            hits.expand((h) => (h['wording_cues'] as List?) ?? []),
+            isNot(contains('replacement_terms')),
+          );
+          observed = true;
+          return _cite(
+            [if (hits.isNotEmpty) hits.first['passage_id']],
+            gaps: ['replacement_terms'],
+          );
+        },
+        question: 'What was the original target for the Oriole inspection?',
+        writerDraft: '',
+        investigationQuery: writerQuery,
+        handoffs: [],
+        selectStatements: (h) => [
+          for (final row in (h['statements'] as List? ?? []).take(1)) row['id'],
+        ],
+      );
+      expect(observed, isTrue, reason: result.failure);
+      expect(result.failure, isNull);
+      if (expected.isEmpty) expect(result.answer!.evidence, isEmpty);
+      expect(result.toolCalls, 2);
+    });
   }
 
   for (final scenario in ['original target', 'change', 'reopened follow-up']) {

@@ -166,6 +166,7 @@ class MemoryRun {
     String? meetingId,
     bool includeNotebook = true,
     String? decisionTopic,
+    String? rankingIntent,
     SourcePassage? outside,
   }) =>
       _call('search_passages', () {
@@ -178,6 +179,7 @@ class MemoryRun {
             meetingId: meetingId,
             includeNotebook: includeNotebook,
             decisionTopic: decisionTopic,
+            rankingIntent: rankingIntent,
             outside: outside,
           ),
         );

@@ -725,6 +725,7 @@ class AssistantAgent<C, M> {
           final AgentOutcome child;
           if (request.name == 'memory_search' && startupEnabled) {
             child = await memory._investigate(
+              investigationQuery: input['query'] as String,
               run: childRun,
               task: task,
               notebookQuery:
