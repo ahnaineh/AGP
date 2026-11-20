@@ -49,26 +49,21 @@ class SavedEvidence extends StatelessWidget {
 
   Future<void> _open(BuildContext context, SourceRef ref) async {
     final interrupted = interruptedRunId;
-    if (interrupted == null && ref.startUtf16 == null) {
+    final String text;
+    final bool newerRevision;
+    if (interrupted != null) {
+      text = (await controller.openPartialEvidence(interrupted, ref)).text;
+      newerRevision = false;
+    } else if (ref.startUtf16 == null) {
       await controller.inspectCitation(ref);
+      text = controller.selectedSource!.input.content;
       final head = await controller.memory.readSource(ref.sourceId);
-      if (context.mounted &&
-          head != null &&
-          head.input.revision > ref.revision) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(_historicalNotice)));
-      }
-      return;
+      newerRevision = head != null && head.input.revision > ref.revision;
+    } else {
+      final citation = await readSavedExcerpt(controller.memory, ref);
+      text = citation.excerpt.text;
+      newerRevision = citation.newerRevision;
     }
-    final (text, newerRevision) = interrupted == null
-        ? await readSavedExcerpt(
-            controller.memory,
-            ref,
-          ).then((citation) => (citation.excerpt.text, citation.newerRevision))
-        : (
-            (await controller.openPartialEvidence(interrupted, ref)).text,
-            false,
-          );
     if (!context.mounted) return;
     await showDialog<void>(
       context: context,

@@ -7,10 +7,12 @@ import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'desktop_background_synthesis_dialog.dart';
+import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
@@ -61,14 +63,14 @@ class AgpApp extends StatelessWidget {
   final DesktopCaptureHost? capture;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'AGP • Meeting notebook',
+    title: 'AGP',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
       fontFamily: 'DejaVu Sans',
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff285dad),
-        surface: const Color(0xfff7f9fc),
+        seedColor: const Color(0xff00685e),
+        surface: const Color(0xfff8faf9),
       ),
       inputDecorationTheme: const InputDecorationTheme(
         border: OutlineInputBorder(),
@@ -90,6 +92,8 @@ class _DesktopShellState extends State<DesktopShell>
     with WidgetsBindingObserver {
   final question = TextEditingController();
   final search = TextEditingController();
+  final _chatScroll = ScrollController();
+  bool _showMeetings = false;
   List<SourceSnapshot>? hits;
   Future<AppExitResponse>? _exitAttempt;
   DesktopTranscriptionController? _transcription;
@@ -141,6 +145,7 @@ class _DesktopShellState extends State<DesktopShell>
     _transcription?.dispose();
     question.dispose();
     search.dispose();
+    _chatScroll.dispose();
     super.dispose();
   }
 
@@ -163,465 +168,722 @@ class _DesktopShellState extends State<DesktopShell>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Text('AGP / Meeting notebook'),
-        actions: [
-          if (widget.capture case final capture?)
-            DesktopMeetingRecordsButton(
-              workspace: c.directory,
-              inspectMedia: capture.inspectMedia,
-            ),
-          IconButton(
-            onPressed: c.providerBusy
-                ? null
-                : () => desktopEmbeddingDialog(context, c),
-            tooltip: 'Local embeddings',
-            icon: const Icon(Icons.manage_search),
-          ),
-          IconButton(
-            onPressed: () => showBackgroundSynthesisSettings(context, c),
-            tooltip: c.backgroundSynthesisRunning
-                ? 'Background synthesis running'
-                : c.backgroundSynthesisError != null
-                ? 'Background synthesis needs attention'
-                : c.backgroundSynthesisEnabled
-                ? 'Background synthesis on'
-                : 'Background synthesis off',
-            icon: Icon(
-              c.backgroundSynthesisError != null
-                  ? Icons.error_outline
-                  : c.backgroundSynthesisEnabled
-                  ? Icons.auto_awesome
-                  : Icons.auto_awesome_outlined,
-            ),
-          ),
-          TextButton.icon(
-            onPressed: c.busy ? null : () => providerDialog(context, c),
-            icon: const Icon(Icons.tune),
-            label: Text(
-              c.configuration == null
-                  ? 'Connect provider'
-                  : '${c.configuration!.provider.name} / ${c.configuration!.modelId}',
-            ),
-          ),
-          const SizedBox(width: 16),
-        ],
-      ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        child: SelectableText(
-          'Local workspace: ${c.directory.path}\nLexical search ready • ${c.embeddings.status}',
-          style: Theme.of(context).textTheme.bodySmall,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _toolbar(),
+            Expanded(child: _showMeetings ? _meetings() : _chat()),
+          ],
         ),
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final notebook = _notebook();
-          final chat = _chat();
-          if (constraints.maxWidth < 950) {
-            return DefaultTabController(
-              length: 2,
-              child: Column(
-                children: [
-                  const TabBar(
-                    tabs: [
-                      Tab(text: 'Meetings & evidence'),
-                      Tab(text: 'Ask AGP'),
-                    ],
-                  ),
-                  Expanded(child: TabBarView(children: [notebook, chat])),
-                ],
-              ),
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(flex: 5, child: notebook),
-              const VerticalDivider(width: 1),
-              Expanded(flex: 6, child: chat),
-            ],
-          );
-        },
       ),
     ),
   );
 
-  Widget _notebook() => Padding(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+  Widget _toolbar() => Material(
+    color: Theme.of(context).colorScheme.surface,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 740;
+        final navigation = Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                'Meetings & evidence',
-                style: Theme.of(context).textTheme.titleLarge,
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text('AGP', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _showMeetings = false),
+              style: _navigationStyle(!_showMeetings),
+              child: Semantics(
+                selected: !_showMeetings,
+                child: const Text('Chat'),
               ),
             ),
-            FilledButton.icon(
-              onPressed: c.busy ? null : () => importDialog(context, c),
-              icon: const Icon(Icons.add),
+            TextButton(
+              onPressed: () => setState(() => _showMeetings = true),
+              style: _navigationStyle(_showMeetings),
+              child: Semantics(
+                selected: _showMeetings,
+                child: const Text('Meetings'),
+              ),
+            ),
+            TextButton(onPressed: _showSettings, child: const Text('Settings')),
+          ],
+        );
+        final actions = Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            if (widget.capture case final capture?) _recordButton(capture),
+            OutlinedButton.icon(
+              onPressed: c.busy ? null : _import,
+              icon: const Icon(Icons.upload_file_outlined),
               label: const Text('Import text'),
             ),
           ],
-        ),
-        if (widget.capture case final capture?)
-          Row(
-            children: [
-              Expanded(
-                child: DesktopCapturePanel(
-                  controller: capture.controls,
-                  host: capture,
-                ),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                wide ? 28 : 12,
+                8,
+                wide ? 28 : 12,
+                8,
               ),
-              if (_transcription case final transcription?)
-                ListenableBuilder(
-                  listenable: Listenable.merge([capture, capture.controls]),
-                  builder: (context, _) => TextButton(
-                    onPressed: c.busy || !capture.canConfigure
-                        ? null
-                        : () => showDesktopTranscription(
-                            context,
-                            transcription,
-                            onSaved: (id) async {
-                              if (!mounted || _exitAttempt != null) return;
-                              await c.refresh();
-                              final meeting = c.meetings
-                                  .where((meeting) => meeting.id == id)
-                                  .firstOrNull;
-                              if (meeting != null) {
-                                await c.selectMeeting(meeting);
-                              }
-                              if (mounted) setState(() => hits = null);
-                            },
-                          ),
-                    child: const Text('Transcribe'),
-                  ),
-                ),
-            ],
-          ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: search,
-          decoration: InputDecoration(
-            labelText: 'Find exact words across transcripts',
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.search),
-              onPressed: () => act(() async {
-                final found = search.text.trim().isEmpty
-                    ? null
-                    : await c.memory.findSources(
-                        search.text.trim(),
-                        limit: 100,
-                      );
-                if (mounted) setState(() => hits = found);
-              }),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 16,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [navigation, if (wide) actions],
+              ),
             ),
-          ),
-          onSubmitted: (_) => act(() async {
-            final found = search.text.trim().isEmpty
-                ? null
-                : await c.memory.findSources(search.text.trim(), limit: 100);
-            if (mounted) setState(() => hits = found);
-          }),
+            if (!wide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: actions,
+              ),
+            const Divider(height: 1),
+          ],
+        );
+      },
+    ),
+  );
+
+  ButtonStyle? _navigationStyle(bool selected) => selected
+      ? TextButton.styleFrom(
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+        )
+      : null;
+
+  Widget _recordButton(DesktopCaptureHost capture) => ListenableBuilder(
+    listenable: capture.controls,
+    builder: (context, _) {
+      final controls = capture.controls;
+      final (label, icon, action) = switch (controls.state) {
+        DesktopCaptureState.idle => (
+          controls.offer != null
+              ? 'Review recording offer'
+              : controls.captureError != null
+              ? 'Review recording issue'
+              : 'Record',
+          Icons.mic_none,
+          () => _showCapture(capture),
         ),
-        const SizedBox(height: 12),
-        if (c.meetings.isEmpty) ...[
-          const Text(
-            'Bring a meeting into your notebook. Import a UTF-8 transcript or paste text with its meeting details.',
+        DesktopCaptureState.recording => (
+          'Stop recording',
+          Icons.stop_circle_outlined,
+          controls.canStop ? controls.stop : null,
+        ),
+        DesktopCaptureState.starting => ('Starting…', Icons.mic_none, null),
+        DesktopCaptureState.stopping => ('Saving…', Icons.stop, null),
+      };
+      return FilledButton.icon(
+        onPressed: action,
+        icon: Icon(icon),
+        label: Text(label),
+      );
+    },
+  );
+
+  Future<void> _import() async {
+    final imported = await importDialog(context, c);
+    if (imported == true && mounted) {
+      setState(() {
+        hits = null;
+        _showMeetings = true;
+      });
+    }
+  }
+
+  Future<void> _showCapture(DesktopCaptureHost capture) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Record a meeting'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: DesktopCapturePanel(
+            controller: capture.controls,
+            host: capture,
           ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: c.busy ? null : () => act(c.seedSynthetic),
-            child: const Text('Add optional synthetic example'),
-          ),
-        ],
-        if (c.meetings.isNotEmpty)
-          DropdownButtonFormField<String>(
-            key: ValueKey(c.selectedMeeting?.id),
-            initialValue: c.selectedMeeting?.id,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Meeting'),
-            items: c.meetings
-                .map(
-                  (m) => DropdownMenuItem(
-                    value: m.id,
-                    child: Text(m.title, overflow: TextOverflow.ellipsis),
-                  ),
-                )
-                .toList(),
-            onChanged: (id) => act(() async {
-              await c.selectMeeting(c.meetings.firstWhere((m) => m.id == id));
-              setState(() => hits = null);
-            }),
-          ),
-        if (c.selectedMeeting case final meeting?)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _showSettings() => showDialog<void>(
+    context: context,
+    builder: (context) => ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final configuration = c.configuration;
+        final synthesisStatus = c.backgroundSynthesisError != null
+            ? 'Needs attention'
+            : c.backgroundSynthesisEnabled
+            ? (c.backgroundSynthesisRunning ? 'Running' : 'On for this session')
+            : (c.backgroundSynthesisRunning ? 'Pausing' : 'Off');
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Settings'),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: SelectableText(
-                    '${meeting.id}\n${meeting.startedAt.toIso8601String()} • ${meeting.timezone}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                ListTile(
+                  leading: const Icon(Icons.key_outlined),
+                  title: const Text('Chat provider'),
+                  subtitle: Text(
+                    configuration == null
+                        ? 'Connect for this session'
+                        : '${_providerName(configuration.provider)} / ${configuration.modelId}',
                   ),
+                  onTap: c.busy ? null : () => providerDialog(context, c),
                 ),
-                TextButton(
-                  onPressed: c.busy
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('Background synthesis'),
+                  subtitle: Text(synthesisStatus),
+                  onTap: () => showBackgroundSynthesisSettings(context, c),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.manage_search),
+                  title: const Text('Local embeddings'),
+                  subtitle: Text(c.embeddings.status),
+                  onTap: c.providerBusy
                       ? null
-                      : () => showMeetingAccount(context, c, meeting),
-                  child: const Text('Meeting account'),
+                      : () => desktopEmbeddingDialog(context, c),
+                ),
+                if (widget.capture case final capture?)
+                  ListTile(
+                    leading: const Icon(Icons.mic_none),
+                    title: const Text('Recording controls'),
+                    subtitle: const Text('Audio routes and saved media'),
+                    onTap: () => _showCapture(capture),
+                  ),
+                ExpansionTile(
+                  title: const Text('Workspace details'),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [SelectableText(c.directory.path)],
                 ),
               ],
             ),
           ),
-        if (hits != null)
-          Text(
-            '${hits!.length} lexical matches (up to 100). Clear search to browse.',
-          ),
-        SizedBox(
-          height: 100,
-          child: ListView(
-            children: [
-              for (final source in hits ?? c.sources)
-                ListTile(
-                  dense: true,
-                  selected:
-                      c.selectedSource?.input.sourceId == source.input.sourceId,
-                  title: Text(
-                    '${source.input.sourceId} / revision ${source.input.revision}',
-                  ),
-                  subtitle: Text(
-                    source.input.content.replaceAll('\n', ' '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => act(
-                    () => c.inspectCitation(
-                      SourceRef(
-                        sourceId: source.input.sourceId,
-                        revision: source.input.revision,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const Divider(),
-        Expanded(
-          child: c.selectedSource == null
-              ? const Center(
-                  child: Text(
-                    'Select a transcript or open an answer citation.',
-                  ),
-                )
-              : SingleChildScrollView(
-                  child: SelectionArea(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${c.selectedSource!.input.sourceId} / revision ${c.selectedSource!.input.revision}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Meeting: ${c.selectedSource!.input.meetingId}\nRecorded: ${c.selectedSource!.input.recordedAt.toIso8601String()}\nSpeaker identity: unassigned',
-                        ),
-                        if (c.selectedSource!.input case SourceInput(
-                          :final startMs?,
-                          :final endMs?,
-                        ))
-                          Text(
-                            '${startMs / 1000}–${endMs / 1000} s'
-                            '${c.selectedSource!.input.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
-                          ),
-                        if (c.selectedSource!.input.reason != null)
-                          Text('Correction: ${c.selectedSource!.input.reason}'),
-                        const SizedBox(height: 16),
-                        Text(
-                          c.selectedSource!.input.content,
-                          style: const TextStyle(height: 1.6),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-        ),
-      ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     ),
   );
 
-  Widget _chat() => Padding(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Ask your meeting archive',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Ask a new question or follow up on a recent turn. Each investigation checks the archive for current evidence.',
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Sending may share recent chat history and relevant transcript evidence with the selected provider and incur charges. Each investigation allows 8 model requests, 100 tool calls and internal operations combined, and 90 seconds. The app makes no automatic retries.',
-        ),
-        const Divider(height: 24),
-        Expanded(
-          child: ListView(
-            children: [
-              if (c.turns.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'Import a transcript, connect a provider, then ask for an overview or a specific answer. For the synthetic example: “What was approved, and what is still undecided?”',
-                  ),
+  Future<void> _findTranscripts() => act(() async {
+    final text = search.text.trim();
+    final found = text.isEmpty
+        ? null
+        : await c.memory.findSources(text, limit: 100);
+    if (mounted) setState(() => hits = found);
+  });
+
+  Widget _meetings() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 900),
+      child: ListView(
+        key: const PageStorageKey('meetings-library'),
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+        children: [
+          Text(
+            'Meetings library',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          if (widget.capture case final capture?)
+            Wrap(
+              spacing: 8,
+              children: [
+                DesktopMeetingRecordsButton(
+                  workspace: c.directory,
+                  inspectMedia: capture.inspectMedia,
                 ),
-              for (final turn in c.turns)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        turn.question,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
+                if (_transcription case final transcription?)
+                  ListenableBuilder(
+                    listenable: Listenable.merge([capture, capture.controls]),
+                    builder: (context, _) => TextButton.icon(
+                      onPressed: c.busy || !capture.canConfigure
+                          ? null
+                          : () => showDesktopTranscription(
+                              context,
+                              transcription,
+                              onSaved: (id) async {
+                                if (!mounted || _exitAttempt != null) return;
+                                await c.refresh();
+                                final meeting = c.meetings
+                                    .where((meeting) => meeting.id == id)
+                                    .firstOrNull;
+                                if (meeting != null) {
+                                  await c.selectMeeting(meeting);
+                                }
+                                if (mounted) setState(() => hits = null);
+                              },
+                            ),
+                      icon: const Icon(Icons.subtitles_outlined),
+                      label: const Text('Transcribe'),
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: search,
+            decoration: InputDecoration(
+              labelText: 'Find exact words across transcripts',
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hits != null)
+                    IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        search.clear();
+                        setState(() => hits = null);
+                      },
+                    ),
+                  IconButton(
+                    tooltip: 'Search transcripts',
+                    icon: const Icon(Icons.search),
+                    onPressed: _findTranscripts,
+                  ),
+                ],
+              ),
+            ),
+            onSubmitted: (_) => _findTranscripts(),
+          ),
+          const SizedBox(height: 16),
+          if (c.meetings.isEmpty) ...[
+            const Text(
+              'Import a transcript or add an example to explore the library.',
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: c.busy ? null : () => act(c.seedSynthetic),
+                child: const Text('Add synthetic example'),
+              ),
+            ),
+          ] else
+            DropdownButtonFormField<String>(
+              key: ValueKey(c.selectedMeeting?.id),
+              initialValue: c.selectedMeeting?.id,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Meeting'),
+              items: [
+                for (final meeting in c.meetings)
+                  DropdownMenuItem(
+                    value: meeting.id,
+                    child: Text(meeting.title, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (id) => act(() async {
+                await c.selectMeeting(c.meetings.firstWhere((m) => m.id == id));
+                if (mounted) {
+                  search.clear();
+                  setState(() => hits = null);
+                }
+              }),
+            ),
+          if (c.selectedMeeting case final meeting?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: c.busy
+                    ? null
+                    : () => showMeetingAccount(context, c, meeting),
+                child: const Text('Meeting account'),
+              ),
+            ),
+          if (hits != null)
+            Text('${hits!.length} transcript matches (up to 100)'),
+          if ((hits ?? c.sources).isNotEmpty)
+            SizedBox(
+              height: (hits ?? c.sources).length > 2
+                  ? 144
+                  : (hits ?? c.sources).length * 64,
+              child: ListView.builder(
+                primary: false,
+                itemCount: (hits ?? c.sources).length,
+                itemBuilder: (context, index) {
+                  final source = (hits ?? c.sources)[index].input;
+                  return ListTile(
+                    dense: true,
+                    selected:
+                        c.selectedSource?.input.sourceId == source.sourceId &&
+                        c.selectedSource?.input.revision == source.revision,
+                    title: Text(
+                      '${source.sourceId} / revision ${source.revision}',
+                    ),
+                    subtitle: Text(
+                      source.content.replaceAll('\n', ' '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => act(
+                      () => c.inspectCitation(
+                        SourceRef(
+                          sourceId: source.sourceId,
+                          revision: source.revision,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      if (turn.answer case final answer?) ...[
-                        SelectableText(
-                          answer['text'] as String,
-                          style: const TextStyle(height: 1.5),
-                        ),
-                        const SizedBox(height: 6),
-                        SavedEvidence(
-                          controller: c,
-                          evidence: [
-                            for (final value in answer['evidence'] as List)
-                              SourceRef.fromJson(value as Map<String, dynamic>),
-                          ],
-                          act: act,
-                        ),
-                        Text(
-                          '${answer['provider']} / ${answer['model']}'
-                          ' • ${answer['modelCalls']} model calls'
-                          ' • ${answer['toolCalls']}'
-                          '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        if ((answer['evidence'] as List<dynamic>).isEmpty)
-                          const Text(
-                            'No evidence citations returned. This reply is not verified meeting evidence.',
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (c.selectedSource case final selected?) ...[
+            const Divider(),
+            SelectionArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Transcript',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    selected.input.content,
+                    style: const TextStyle(height: 1.6),
+                  ),
+                ],
+              ),
+            ),
+            ExpansionTile(
+              title: const Text('Transcript details'),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              children: [
+                SelectableText(
+                  '${selected.input.sourceId} / revision ${selected.input.revision}\n'
+                  'Meeting: ${selected.input.meetingId}\n'
+                  'Recorded: ${selected.input.recordedAt.toIso8601String()}\n'
+                  'Speaker identity: unassigned',
+                ),
+                if (c.selectedMeeting?.id == selected.input.meetingId)
+                  Text('Timezone: ${c.selectedMeeting!.timezone}'),
+                if (selected.input case SourceInput(
+                  :final startMs?,
+                  :final endMs?,
+                ))
+                  Text(
+                    '${startMs / 1000}–${endMs / 1000} s'
+                    '${selected.input.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
+                  ),
+                if (selected.input.reason case final reason?)
+                  Text('Correction: $reason'),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  void _send() {
+    final text = question.text;
+    if (c.providerBusy || c.configuration == null || text.trim().isEmpty) {
+      return;
+    }
+    question.clear();
+    if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
+    unawaited(act(() => c.ask(text)));
+  }
+
+  Widget _chat() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 780),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: c.turns.isEmpty
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 36),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Ask your meetings',
+                            style: Theme.of(context).textTheme.headlineMedium,
                           ),
-                        const Text(
-                          'Saved answer: citation validity is checked when opened. Re-imported evidence may have changed.',
-                        ),
-                      ] else ...[
-                        Text(
-                          turn.status == RunStatus.failed
-                              ? turn.failureDescription
-                              : '${turn.status.name}${turn.reason.isEmpty ? '' : ': ${turn.reason}'}',
-                          style: const TextStyle(color: Color(0xff7c3a29)),
-                        ),
-                        if (turn.partialEvidence case final passages
-                            when passages.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          const Text('Partial investigation evidence'),
-                          const Text(
-                            'The investigation ended before an answer was ready. Review the original passages opened before the deadline.',
-                          ),
-                          SavedEvidence(
-                            controller: c,
-                            evidence: passages,
-                            act: act,
-                            interruptedRunId: turn.runId,
+                          const SizedBox(height: 8),
+                          Text(
+                            c.meetings.isEmpty
+                                ? 'Import a transcript to ask about decisions and follow-ups.'
+                                : 'Ask what was decided, who owns a follow-up, or what your meetings covered.',
                           ),
                         ],
-                      ],
-                    ],
+                      ),
+                    )
+                  : Align(
+                      alignment: Alignment.topCenter,
+                      child: ListView.builder(
+                        key: const PageStorageKey('conversation'),
+                        controller: _chatScroll,
+                        reverse: true,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(top: 24, bottom: 8),
+                        itemCount: c.turns.length,
+                        itemBuilder: (context, index) {
+                          final turn = c.turns[c.turns.length - 1 - index];
+                          return _chatTurn(turn);
+                        },
+                      ),
+                    ),
+            ),
+            const Divider(height: 16),
+            if (c.error case final error?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (c.busy) ...[
+              const LinearProgressIndicator(),
+              if (c.overviewProgress case final progress?)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Overview: visited ${progress.visited} of ${progress.total} eligible meetings',
                   ),
                 ),
             ],
-          ),
-        ),
-        if (c.error != null)
-          Text(c.error!, style: const TextStyle(color: Colors.red)),
-        if (c.busy) ...[
-          const LinearProgressIndicator(),
-          if (c.overviewProgress case final progress?)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                'Overview: visited ${progress.visited} of ${progress.total} eligible meetings',
+            if (c.backgroundSynthesisRunning && !c.busy)
+              Semantics(
+                liveRegion: true,
+                child: const Text(
+                  'Background synthesis is running. Manage it in Settings.',
+                ),
+              ),
+            if (c.pendingOverview case final progress? when !c.busy)
+              Text(
+                'Saved overview: visited ${progress.visited} of ${progress.total} eligible meetings',
+              ),
+            const SizedBox(height: 8),
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                    _send,
+              },
+              child: TextField(
+                controller: question,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 4000,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => currentLength >= 3600
+                    ? Text('$currentLength/$maxLength')
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Ask a question or follow up',
+                  hintText: 'What did we decide about…?',
+                ),
               ),
             ),
-        ],
-        if (c.pendingOverview case final progress? when !c.busy)
-          Text(
-            'Saved overview: visited ${progress.visited} of ${progress.total} eligible meetings',
-          ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: question,
-          minLines: 2,
-          maxLines: 5,
-          maxLength: 4000,
-          decoration: const InputDecoration(
-            labelText: 'Ask a question or follow up',
-            hintText: 'What did we decide about…?',
-            helperText: 'Try “What were these meetings about?” for an archive overview.',
-          ),
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            if (c.busy)
-              TextButton.icon(
-                onPressed: c.cancel,
-                icon: const Icon(Icons.stop),
-                label: const Text('Cancel'),
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 12),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (c.busy)
+                    TextButton.icon(
+                      onPressed: c.cancel,
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Cancel'),
+                    ),
+                  if (!c.busy && c.pendingOverview != null)
+                    TextButton(
+                      onPressed: c.providerBusy || c.configuration == null
+                          ? null
+                          : () => act(() => c.ask('Continue the overview')),
+                      child: const Text('Continue overview'),
+                    ),
+                  if (c.configuration == null)
+                    FilledButton.icon(
+                      onPressed: c.busy
+                          ? null
+                          : () => providerDialog(context, c),
+                      icon: const Icon(Icons.key_outlined),
+                      label: const Text('Connect provider'),
+                    )
+                  else
+                    Tooltip(
+                      message: 'Ctrl+Enter',
+                      child: ListenableBuilder(
+                        listenable: question,
+                        builder: (context, _) => FilledButton.icon(
+                          onPressed:
+                              c.providerBusy || question.text.trim().isEmpty
+                              ? null
+                              : _send,
+                          icon: const Icon(Icons.arrow_upward),
+                          label: const Text('Send'),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            if (!c.busy && c.pendingOverview != null)
-              TextButton(
-                onPressed: c.providerBusy || c.configuration == null
-                    ? null
-                    : () => act(() => c.ask('Continue the overview')),
-                child: const Text('Continue overview'),
-              ),
-            FilledButton.icon(
-              onPressed: c.providerBusy || c.configuration == null
-                  ? null
-                  : () => act(() async {
-                      final text = question.text;
-                      question.clear();
-                      await c.ask(text);
-                    }),
-              icon: const Icon(Icons.send),
-              label: const Text('Send'),
             ),
           ],
         ),
-      ],
+      ),
     ),
   );
+
+  Widget _chatTurn(SavedTurn turn) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: .9,
+              alignment: Alignment.centerRight,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: SelectableText(
+                      turn.question,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (turn.answer case final answer?) ...[
+            SelectableText(
+              answer['text'] as String,
+              style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
+            ),
+            const SizedBox(height: 10),
+            if ((answer['evidence'] as List).isEmpty)
+              Text(
+                'No meeting sources cited.',
+                style: theme.textTheme.bodySmall,
+              )
+            else
+              SavedEvidence(
+                controller: c,
+                evidence: [
+                  for (final value in answer['evidence'] as List)
+                    SourceRef.fromJson(value as Map<String, dynamic>),
+                ],
+                act: act,
+              ),
+            ExpansionTile(
+              key: PageStorageKey('answer-details-${turn.runId}'),
+              tilePadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Answer details'),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              children: [
+                Text(
+                  '${answer['provider']} / ${answer['model']}'
+                  ' • ${answer['modelCalls']} model calls'
+                  ' • ${answer['toolCalls']}'
+                  '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const Text(
+                  'AGP checks citations when opened. The original evidence may have changed since this answer.',
+                ),
+              ],
+            ),
+          ] else ...[
+            Text(
+              turn.status == RunStatus.failed
+                  ? turn.failureDescription
+                  : '${turn.status.name}${turn.reason.isEmpty ? '' : ': ${turn.reason}'}',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+            if (turn.partialEvidence case final passages
+                when passages.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const Text('Partial investigation evidence'),
+              const Text(
+                'The investigation ended before an answer was ready. You can still open the passages it reviewed.',
+              ),
+              SavedEvidence(
+                controller: c,
+                evidence: passages,
+                act: act,
+                interruptedRunId: turn.runId,
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
 }
+
+String _providerName(LiveProvider provider) => switch (provider) {
+  LiveProvider.openai => 'OpenAI',
+  LiveProvider.gemini => 'Gemini',
+};
 
 Future<void> providerDialog(
   BuildContext context,
   DesktopController controller,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => _ProviderDialog(controller: controller),
-);
+) async {
+  final reviewSynthesis = await showDialog<bool>(
+    context: context,
+    builder: (_) => _ProviderDialog(controller: controller),
+  );
+  if (reviewSynthesis == true && context.mounted) {
+    await showBackgroundSynthesisSettings(context, controller);
+  }
+}
 
 class _ProviderDialog extends StatefulWidget {
   const _ProviderDialog({required this.controller});
@@ -638,7 +900,9 @@ class _ProviderDialogState extends State<_ProviderDialog> {
   late var provider =
       widget.controller.configuration?.provider ?? LiveProvider.openai;
   DesktopController get controller => widget.controller;
+  bool reviewSynthesis = false;
   String? error;
+
   @override
   void dispose() {
     keyController.clear();
@@ -647,85 +911,117 @@ class _ProviderDialogState extends State<_ProviderDialog> {
     super.dispose();
   }
 
+  void _connect() {
+    try {
+      controller.configure(
+        SessionProvider(provider, model.text.trim(), keyController.text),
+      );
+      Navigator.pop(context, reviewSynthesis);
+    } on ArgumentError {
+      setState(() => error = 'Enter a valid model ID.');
+    } on AgentFailure {
+      setState(() => error = 'Enter a valid API key.');
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Connect a provider'),
-    content: SizedBox(
-      width: 480,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Remote API only. The key stays in this app session and is cleared on disconnect or exit. Nothing is read from environment variables or existing credentials. Connecting makes no model request and turns off background synthesis.',
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<LiveProvider>(
-            initialValue: provider,
-            items: LiveProvider.values
-                .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                .toList(),
-            onChanged: (value) => provider = value!,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: model,
-            decoration: const InputDecoration(
-              labelText: 'Exact model ID from your provider',
-              helperText: 'Must support this adapter’s tool-calling protocol.',
+  Widget build(BuildContext context) {
+    final connected = controller.configuration != null;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(connected ? 'Chat provider' : 'Connect a provider'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Sending a question may share recent chat and relevant meeting evidence with this provider and incur charges. Your key stays in this session.',
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: keyController,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: 'API key (session only)',
+            const SizedBox(height: 16),
+            DropdownButtonFormField<LiveProvider>(
+              decoration: const InputDecoration(labelText: 'Provider'),
+              initialValue: provider,
+              items: [
+                for (final value in LiveProvider.values)
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(_providerName(value)),
+                  ),
+              ],
+              onChanged: (value) => provider = value!,
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: model,
+              decoration: const InputDecoration(
+                labelText: 'Model ID',
+                helperText: 'Use a model that supports tool calling.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: keyController,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'API key (session only)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: reviewSynthesis,
+              onChanged: (value) => setState(() => reviewSynthesis = value!),
+              title: const Text('Review background synthesis after connecting'),
+              subtitle: const Text(
+                'Synthesis stays off until you enable it for this session.',
+              ),
+            ),
+            if (error case final message?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        if (connected)
+          TextButton(
+            onPressed: () {
+              controller.configure(null);
+              Navigator.pop(context);
+            },
+            child: const Text('Disconnect'),
           ),
-          if (error != null)
-            Text(error!, style: const TextStyle(color: Colors.red)),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () {
-          controller.configure(null);
-          Navigator.pop(context);
-        },
-        child: const Text('Disconnect'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          try {
-            controller.configure(
-              SessionProvider(provider, model.text.trim(), keyController.text),
-            );
-            Navigator.pop(context);
-          } catch (_) {
-            setState(
-              () => error = 'Enter a valid model ID and nonempty API key.',
-            );
-          }
-        },
-        child: const Text('Connect for this session'),
-      ),
-    ],
-  );
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _connect,
+          child: const Text('Connect for this session'),
+        ),
+      ],
+    );
+  }
 }
 
-Future<void> importDialog(BuildContext context, DesktopController controller) =>
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ImportDialog(controller: controller),
-    );
+Future<bool?> importDialog(
+  BuildContext context,
+  DesktopController controller,
+) => showDialog<bool>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => _ImportDialog(controller: controller),
+);
 
 class _ImportDialog extends StatefulWidget {
   const _ImportDialog({required this.controller});
@@ -865,7 +1161,7 @@ class _ImportDialogState extends State<_ImportDialog> {
                         'Correction reason (required for revision > 1)',
                       ),
                     );
-                    if (context.mounted) Navigator.pop(context);
+                    if (context.mounted) Navigator.pop(context, true);
                   } catch (e) {
                     if (!mounted) return;
                     setState(() {

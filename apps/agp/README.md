@@ -25,9 +25,9 @@ Keep the entire `bundle` directory together, including `data` and `lib`. The exe
 ## First use
 
 1. Choose **Import text**. Supply stable meeting/source IDs, meeting title, explicit start instant with UTC offset, and timezone label. Paste non-blank text or choose a UTF-8 `.txt` file. Each source revision accepts up to 256 KiB (262,144 UTF-8 bytes). The app saves the complete accepted text, including whitespace and line endings. Oversized inputs are rejected in full. Split larger transcripts into named sources under the same meeting. Timestamps inside text remain text.
-2. The optional **synthetic example** is labelled throughout and contains no real meeting. It imports evidence only, never an answer. All answers require an actual provider invocation after Send.
-3. Choose **Connect provider**, select OpenAI or Gemini, enter an exact provider model ID supporting the adapter's tool protocol, and enter your API key. There is no default model, credential discovery or connectivity/model call on Connect. The key is obscured and stays in process memory only; Disconnect/exit drops the app's references. The desktop does not use environment credentials or existing key files.
-4. Ask a specific question or follow up on an earlier turn. Send permits remote processing of recent conversation context and relevant transcript evidence. The assistant can delegate to the existing read-only MemoryAgent. Requests use the selected adapter only, with no retry/fallback. Open citation chips to inspect the exact original revision.
+2. In **Meetings**, the optional **synthetic example** is labelled throughout and contains no real meeting. It imports evidence only, never an answer. All answers require an actual provider invocation after Send.
+3. Open **Chat** and choose **Connect provider**, select OpenAI or Gemini, enter an exact provider model ID supporting the adapter's tool protocol, and enter your API key. There is no default model, credential discovery or connectivity/model call on Connect. The key is obscured and stays in process memory only; Disconnect/exit drops the app's references. The desktop does not use environment credentials or existing key files.
+4. Ask a specific question or follow up on an earlier turn. Choose **Send** or press **Ctrl+Enter**. Send permits remote processing of recent conversation context and relevant transcript evidence. The assistant can delegate to the existing read-only MemoryAgent. Requests use the selected adapter only, with no retry/fallback. Open citation chips to inspect the exact original revision. **Answer details** shows provider and operation counts.
 5. A correction reuses the meeting/source identities, increments the source revision by one and requires a reason. Existing meeting metadata is immutable. Previous source revisions and saved answers remain inspectable. Opening an old citation warns if a newer head exists; unavailable sources cannot be opened as valid citations.
 
 Ask a broad question like “What are these meetings about? What are the 10
@@ -52,10 +52,17 @@ Continue authorizes more requests. Changes to the archive or processing policy
 restart coverage against the current originals. The local checkpoint contains
 the original question, coverage counts and a bounded set of cited highlights.
 
-For audio recording, use **Audio routes** in **Meetings & evidence** and save
-a microphone, an app playback stream, or both. After stopping, open **Saved
-media** to inspect the local tracks. See [Linux capture and tray controls](../../docs/subsystems/capture/desktop-tray.md)
+Open **Record** and use **Audio routes** to save a microphone, an app playback
+stream, or both. Choose **Start meeting** to record. After stopping, open
+**Saved media** from the same controls to inspect the local tracks. **Meetings**
+contains **Transcribe**, **Meeting records**, and exact transcript search. See [Linux capture and tray controls](../../docs/subsystems/capture/desktop-tray.md)
 for requirements and a private-graph verification run.
+
+Open **Settings** for the chat provider, local embeddings, recording controls,
+and the workspace path. Background synthesis starts off each session. You can
+review it during provider setup or under **Settings → Background synthesis**.
+Enabling it is a separate step. It permits eligible queued and future transcripts
+to be sent to the selected provider and may incur charges.
 
 ## Contracts and intermediate boundaries
 
