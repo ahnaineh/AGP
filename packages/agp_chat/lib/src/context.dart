@@ -134,6 +134,7 @@ final class PortableTurn {
     this.assistantText,
     this.answerOmission,
     this.investigationCheckpoints = const [],
+    this.meetingOverviewCheckpoint,
   });
 
   final ContextRequest request;
@@ -144,6 +145,9 @@ final class PortableTurn {
   /// Opaque host state from a successful turn. Excluded from portable JSON
   /// and only interpreted by the investigation runtime.
   final List<String> investigationCheckpoints;
+
+  /// Branch-local traversal state. Excluded from the provider context.
+  final String? meetingOverviewCheckpoint;
 
   Map<String, Object?> toJson() => {
     'request': request.toJson(),
@@ -262,6 +266,7 @@ final class ChatContextAssembler {
     checkCancellation();
     var used = snapshot.emptyContextBytes;
     var usedCheckpointBytes = 0;
+    var foundOverviewCheckpoint = false;
 
     final reader = evidenceReader;
     int? evidenceVersion;
@@ -319,6 +324,15 @@ final class ChatContextAssembler {
       var bytes = _jsonBytes(turn.toJson()) + separator;
       if (used + bytes + usedCheckpointBytes > bounds.maxBytes) break;
 
+      final overviewCheckpoint = foundOverviewCheckpoint
+          ? null
+          : _meetingOverviewCheckpoint(row.answer);
+      if (overviewCheckpoint != null) foundOverviewCheckpoint = true;
+      // Prefer the latest resumable state over replaying its prose when both
+      // would exceed the portable-context assembly budget.
+      final overviewBytes = overviewCheckpoint == null
+          ? 0
+          : _jsonBytes(overviewCheckpoint) + 4;
       HistoricalAnswer? answer;
       try {
         if (row.answer != null) answer = decodeAnswer?.call(row.answer!);
@@ -334,7 +348,8 @@ final class ChatContextAssembler {
         final answerBytes = answer.text.length > bounds.maxBytes
             ? bounds.maxBytes + 1
             : _jsonBytes(withAnswer.toJson()) + separator;
-        if (used + answerBytes + usedCheckpointBytes > bounds.maxBytes) {
+        if (used + answerBytes + usedCheckpointBytes + overviewBytes >
+            bounds.maxBytes) {
           turn = PortableTurn._(
             row.request,
             row.status,
@@ -362,10 +377,10 @@ final class ChatContextAssembler {
         if (used + bytes + usedCheckpointBytes > bounds.maxBytes) break;
       }
       final checkpoints = _investigationCheckpoints(row.answer);
-      if (checkpoints.isNotEmpty) {
+      if (checkpoints.isNotEmpty || overviewCheckpoint != null) {
         // The sidecar has its own byte cap and shares the context's aggregate
         // assembly limit even though it is intentionally absent from toJson.
-        final checkpointBytes = _jsonBytes(checkpoints);
+        final checkpointBytes = _jsonBytes([checkpoints, overviewCheckpoint]);
         if (used + bytes + usedCheckpointBytes + checkpointBytes <=
             bounds.maxBytes) {
           usedCheckpointBytes += checkpointBytes;
@@ -375,6 +390,7 @@ final class ChatContextAssembler {
             assistantText: turn.assistantText,
             answerOmission: turn.answerOmission,
             investigationCheckpoints: checkpoints,
+            meetingOverviewCheckpoint: overviewCheckpoint,
           );
         }
       }
@@ -455,6 +471,20 @@ List<String> _investigationCheckpoints(String? answer) {
     return List<String>.unmodifiable(entries.cast<String>());
   } on FormatException {
     return const [];
+  }
+}
+
+String? _meetingOverviewCheckpoint(String? answer) {
+  if (answer == null) return null;
+  try {
+    final value = jsonDecode(answer);
+    if (value is! Map || value['version'] != 2) return null;
+    final checkpoint = value['meetingOverviewCheckpoint'];
+    return checkpoint is String && _jsonBytes(checkpoint) <= 8192
+        ? checkpoint
+        : null;
+  } on FormatException {
+    return null;
   }
 }
 

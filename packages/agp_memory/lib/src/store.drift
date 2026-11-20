@@ -142,6 +142,13 @@ CREATE TABLE synthesis_progress (
   proposal TEXT
 );
 
+-- Hashed manifest/stage admissions survive checkpoint invalidation.
+CREATE TABLE synthesis_stage_admissions (
+  frontier_key TEXT NOT NULL,
+  stage INTEGER NOT NULL,
+  PRIMARY KEY(frontier_key, stage)
+);
+
 CREATE TABLE archive_identity (
   id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
   identity TEXT NOT NULL

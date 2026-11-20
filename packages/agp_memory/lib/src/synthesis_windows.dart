@@ -234,11 +234,10 @@ class SynthesisTimelineNote {
   factory SynthesisTimelineNote.fromJson(Map<String, dynamic> json) =>
       SynthesisTimelineNote(json['span'] as int, json['summary'] as String);
 
-  static const maxNotes = 2;
+  static const maxNotes = 4;
 
-  // The v1 prompt still requests 220 bytes. Accept modest overflow whole so
-  // material qualifiers survive. At most 24 notes add 10,080 raw summary bytes
-  // to reconciliation, which still checks the complete serialized request.
+  // Accept modest overflow from the prompt's 220-byte target so material
+  // qualifiers survive. Reconciliation checks the complete serialized request.
   static const maxSummaryBytes = 420;
 }
 

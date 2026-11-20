@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "histories": [
+    {
+      "id": "canal",
+      "project": "Glass Canal",
+      "meetings": [
+        {
+          "id": "canal-barrier",
+          "day": 1,
+          "revision": 1,
+          "text": "Chair: Safety requires a second gate attendant before the walkway reopens.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-grant",
+          "day": 2,
+          "revision": 1,
+          "text": "Chair: The grant ceiling is 18,400 credits for the entire package.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-power",
+          "day": 3,
+          "revision": 1,
+          "text": "Chair: Delivery of the spare inverter is blocked until the customs bond clears.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-water",
+          "day": 4,
+          "revision": 1,
+          "text": "Chair: Operations will close the intake if turbidity exceeds eight units.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-parts",
+          "day": 5,
+          "revision": 1,
+          "text": "Chair: The brass couplings must be bought from the cooperative because generic threads failed inspection.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-training",
+          "day": 6,
+          "revision": 1,
+          "text": "Chair: A rehearsal with the night crew is mandatory before the first public shift.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-alarm",
+          "day": 7,
+          "revision": 1,
+          "text": "Chair: Nera owns escalation when a siren acknowledges late.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-storage",
+          "day": 8,
+          "revision": 1,
+          "text": "Chair: Store the backup valve drawings in the east shed.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-access",
+          "day": 9,
+          "revision": 1,
+          "text": "Chair: Electricians can use the north footbridge only while the hoist is parked.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-records",
+          "day": 10,
+          "revision": 1,
+          "text": "Chair: Keep the handwritten intake logs for six months.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "canal-proposal",
+          "day": 11,
+          "revision": 1,
+          "text": "Jori: We proposed the latch trial for March 4, 2032 with the volunteer crews.\n"
+        },
+        {
+          "id": "canal-replacement",
+          "day": 12,
+          "revision": 1,
+          "text": "Nera: We moved the latch trial from March 4, 2032 to March 18, 2032 and approved it for staff only, because volunteers were unavailable.\n"
+        },
+        {
+          "id": "canal-record",
+          "day": 13,
+          "revision": 1,
+          "text": "Jori: The latch trial results sheet is still blank. Nobody has signed off on an outcome.\n\nNera: The other crew completed a spill drill on March 18, 2032.\n"
+        },
+        {
+          "id": "canal-storage",
+          "day": 8,
+          "revision": 2,
+          "reason": "Verified recording and corrected a transcription error.",
+          "text": "Chair: Store the backup valve drawings in the west shed.\n\nScribe: The previous minutes were circulated.\n"
+        }
+      ],
+      "questions": [
+        {
+          "id": "before",
+          "through": 13,
+          "text": "Which shed holds the backup valve drawings?"
+        },
+        {
+          "id": "overview",
+          "through": 14,
+          "text": "What are the 10 main takeaways from our meetings?"
+        },
+        {
+          "id": "change",
+          "through": 14,
+          "text": "What was the original target for the latch trial, and how did the date and audience change?"
+        },
+        {
+          "id": "corrected",
+          "through": 14,
+          "text": "Which shed holds the backup valve drawings?"
+        },
+        {
+          "id": "occurrence",
+          "through": 14,
+          "text": "Did the latch trial actually happen?"
+        }
+      ]
+    },
+    {
+      "id": "orchard",
+      "project": "Copper Orchard",
+      "meetings": [
+        {
+          "id": "orchard-struts",
+          "day": 1,
+          "revision": 1,
+          "text": "Chair: Safety requires locking all four struts before the platform opens.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-lease",
+          "day": 2,
+          "revision": 1,
+          "text": "Chair: The lease budget is capped at 7,200 credits including the deposit.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-sensor",
+          "day": 3,
+          "revision": 1,
+          "text": "Chair: Delivery of the rain sensor depends on a gasket approval from the fabrication shop.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-heat",
+          "day": 4,
+          "revision": 1,
+          "text": "Chair: Operations will stop the greenhouse fans during a smoke advisory.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-strain",
+          "day": 5,
+          "revision": 1,
+          "text": "Chair: The woven strap is required because its steel substitute cracked under repeated loading.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-consent",
+          "day": 6,
+          "revision": 1,
+          "text": "Chair: Collect written consent before distributing any identifiable visitor photographs.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-pager",
+          "day": 7,
+          "revision": 1,
+          "text": "Chair: Milo owns escalation for a missed controller heartbeat.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-meter",
+          "day": 8,
+          "revision": 1,
+          "text": "Chair: Calibrate the portable flow meter to 41 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-crew",
+          "day": 9,
+          "revision": 1,
+          "text": "Chair: The west stairwell is open to growers only during supervised unloading.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-retention",
+          "day": 10,
+          "revision": 1,
+          "text": "Chair: Keep failed irrigation samples chilled for three days.\n\nScribe: The previous minutes were circulated.\n"
+        },
+        {
+          "id": "orchard-proposal",
+          "day": 11,
+          "revision": 1,
+          "text": "Milo: We proposed the canopy demonstration for July 8, 2034 with local growers.\n"
+        },
+        {
+          "id": "orchard-replacement",
+          "day": 12,
+          "revision": 1,
+          "text": "Runa: We moved the canopy demonstration from July 8, 2034 to July 19, 2034 and approved it as a closed staff rehearsal, because the floor was unfinished.\n"
+        },
+        {
+          "id": "orchard-record",
+          "day": 13,
+          "revision": 1,
+          "text": "Milo: The canopy demonstration has no attendance or completion report yet.\n\nRuna: The installer completed a canopy cleaning on July 19, 2034.\n"
+        },
+        {
+          "id": "orchard-meter",
+          "day": 8,
+          "revision": 2,
+          "reason": "Verified recording and corrected a transcription error.",
+          "text": "Chair: Calibrate the portable flow meter to 14 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+        }
+      ],
+      "questions": [
+        {
+          "id": "before",
+          "through": 13,
+          "text": "What is the calibration setting for the portable flow meter?"
+        },
+        {
+          "id": "overview",
+          "through": 14,
+          "text": "What are the 10 main takeaways from our meetings?"
+        },
+        {
+          "id": "change",
+          "through": 14,
+          "text": "What was the original target for the canopy demonstration, and how did the date and audience change?"
+        },
+        {
+          "id": "corrected",
+          "through": 14,
+          "text": "What is the calibration setting for the portable flow meter?"
+        },
+        {
+          "id": "occurrence",
+          "through": 14,
+          "text": "Did the canopy demonstration actually happen?"
+        }
+      ]
+    }
+  ]
+}

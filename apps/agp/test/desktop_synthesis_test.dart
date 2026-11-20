@@ -376,6 +376,622 @@ void main() {
     },
   );
 
+  Future<void> importSource(String id, {int revision = 1, String? text}) =>
+      controller.importTranscript(
+        meeting: meeting,
+        sourceId: id,
+        revision: revision,
+        text: text ?? 'Recorded evidence from $id, revision $revision.',
+        reason: revision > 1 ? 'Correction' : null,
+      );
+
+  test(
+    'opt-in drains imported evidence once and wakes for corrections',
+    () async {
+      final frontiers = <List<(String, int)>>[];
+      final client = MockClient((request) async {
+        final sources = (_input(request)['sources'] as List)
+            .cast<Map<String, dynamic>>();
+        frontiers.add([
+          for (final source in sources)
+            (source['source_id'] as String, source['revision'] as int),
+        ]);
+        return _response(
+          _proposal('Evidence reviewed ${frontiers.length}.', [1]),
+        );
+      });
+      addTearDown(client.close);
+
+      await importSource('a');
+      configure();
+      await importSource('b');
+      await controller.waitForBackgroundSynthesis();
+      expect(frontiers, isEmpty);
+      expect(await controller.memory.readPage(accountId), isNull);
+
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(frontiers, [
+        [('a', 1), ('b', 1)],
+      ]);
+      expect((await controller.memory.readPage(accountId))!.revision, 1);
+
+      await importSource('a', revision: 2);
+      await controller.waitForBackgroundSynthesis();
+      expect(frontiers, [
+        [('a', 1), ('b', 1)],
+        [('a', 2), ('b', 1)],
+      ]);
+      final revision = (await controller.memory.readPage(accountId))!.revision;
+
+      await controller.close();
+      controller = await DesktopController.open(directory);
+      expect(controller.configuration, isNull);
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+      configure();
+      await controller.waitForBackgroundSynthesis();
+      expect(frontiers, hasLength(2));
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(frontiers, hasLength(2));
+      expect((await controller.memory.readPage(accountId))!.revision, revision);
+    },
+  );
+
+  final longTranscript = List.generate(
+    840,
+    (i) => 'Minute $i: calibrate first, then approve the rollout.',
+  ).join('\n');
+
+  http.Response windowResponse(Map<String, dynamic> input) {
+    final spans = (input['spans'] as List).cast<Map<String, dynamic>>();
+    if (input['window'] != null) {
+      return _response({
+        'notes': [
+          {
+            'span': spans.last['number'],
+            'summary': 'Calibrate before approval.',
+          },
+        ],
+      });
+    }
+    final timeline = (input['timeline'] as List).cast<Map<String, dynamic>>();
+    expect(
+      spans.map((span) => span['number']),
+      timeline.map((note) => note['span']),
+    );
+    return _response({
+      'blocks': [
+        {
+          'id': 'approval',
+          'heading': 'Rollout approval',
+          'body': 'Calibration must precede approval.',
+          'spans': spans.map((span) => span['number']).toList(),
+        },
+      ],
+    });
+  }
+
+  test(
+    'one background opt-in drains the full window plan and reconciles',
+    () async {
+      await importSource('intro');
+      await importSource('long', text: longTranscript);
+      configure();
+      final stages = <int>[];
+      final client = MockClient((request) async {
+        final input = _input(request);
+        stages.add(input['window'] as int? ?? 0);
+        expect(await controller.memory.readPage(accountId), isNull);
+        return windowResponse(input);
+      });
+      addTearDown(client.close);
+
+      await controller.waitForBackgroundSynthesis();
+      expect(stages, isEmpty);
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      final jobs = await controller.memory.recentMeetingSynthesis(meetingId);
+      final job = jobs.singleWhere((job) => job.status == 'completed');
+      final total = job.totalWindows!;
+      expect(total, inInclusiveRange(2, SynthesisWindowPlan.maxWindows));
+      expect(stages, [for (var n = 1; n <= total; n++) n, 0]);
+      expect(job.coverage.map((ref) => (ref.sourceId, ref.revision)), [
+        ('intro', 1),
+        ('long', 1),
+      ]);
+      expect(jobs.where((job) => job.status == 'cancelled'), hasLength(1));
+
+      final saved = await controller.memory.inspectSynthesis(job.id);
+      final coverage = (saved!['manifest'] as Map)['windows'] as List;
+      final longSpans = <int, (int, int)>{
+        for (final window in coverage.cast<List<dynamic>>())
+          for (final span in window.cast<List<dynamic>>())
+            if (span[1] == 2) span[0] as int: (span[2] as int, span[3] as int),
+      };
+      var end = 0;
+      for (final (start, stop) in longSpans.values) {
+        expect(start, end);
+        end = stop;
+      }
+      expect(end, longTranscript.length);
+      final page = (await controller.memory.readPage(accountId))!;
+      for (final ref in page.page!.blocks.single.evidence) {
+        expect(ref.revision, 1);
+        expect(ref.startUtf16, isNotNull);
+        expect(await controller.memory.readCitedPassage(ref), isNotNull);
+      }
+      controller.pauseBackgroundSynthesis();
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(stages, hasLength(total + 1));
+    },
+  );
+
+  test(
+    'a clean manual checkpoint resumes only with consent and its executor',
+    () async {
+      await importSource('intro');
+      await importSource('long', text: longTranscript);
+      configure();
+      final stages = <int>[];
+      final client = MockClient((request) async {
+        final input = _input(request);
+        stages.add(input['window'] as int? ?? 0);
+        return windowResponse(input);
+      });
+      addTearDown(client.close);
+      final manual = await controller.synthesizeMeeting(
+        meetingId,
+        client: client,
+        windowed: true,
+      );
+      expect(manual.status, 'in_progress');
+      expect(stages, [1]);
+
+      controller.configure(
+        SessionProvider(LiveProvider.openai, 'different-model', 'OFFLINE-ONLY'),
+      );
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(stages, [1]);
+      final job = (await controller.memory.recentMeetingSynthesis(meetingId))
+          .singleWhere((job) => job.id == manual.jobId);
+      expect(job.reason, 'executor_mismatch');
+      expect(job.completedWindows, 1);
+
+      configure();
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+      await controller.waitForBackgroundSynthesis();
+      expect(stages, [1]);
+      void pauseAfterNextCheckpoint() {
+        if (!controller.backgroundSynthesisRunning &&
+            controller.backgroundSynthesisEnabled &&
+            stages.length == 2) {
+          controller.pauseBackgroundSynthesis();
+        }
+      }
+
+      controller.addListener(pauseAfterNextCheckpoint);
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      controller.removeListener(pauseAfterNextCheckpoint);
+      expect(stages, [1, 2]);
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+      expect(await controller.memory.readPage(accountId), isNull);
+
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(stages, [for (var n = 1; n <= job.totalWindows!; n++) n, 0]);
+      final completed = (await controller.memory.recentMeetingSynthesis(
+        meetingId,
+      )).singleWhere((job) => job.status == 'completed');
+      expect(completed.id, manual.jobId);
+    },
+  );
+
+  for (final interruptedStage in [2, 0]) {
+    test(
+      'unknown delivery at ${interruptedStage == 0 ? 'reconciliation' : 'a window'} '
+      'requires a manual retry after reopen',
+      () async {
+        await importSource('long', text: longTranscript);
+        configure();
+        final entered = Completer<Map<String, dynamic>>();
+        final lateResponse = Completer<http.Response>();
+        final stages = <int>[];
+        var interrupt = true;
+        final client = MockClient((request) async {
+          final input = _input(request);
+          final stage = input['window'] as int? ?? 0;
+          stages.add(stage);
+          if (interrupt && stage == interruptedStage) {
+            entered.complete(input);
+            return lateResponse.future;
+          }
+          return windowResponse(input);
+        });
+        addTearDown(client.close);
+        controller.enableBackgroundSynthesis(client: client);
+        final input = await entered.future.timeout(const Duration(seconds: 10));
+        final closing = controller.close();
+        lateResponse.complete(windowResponse(input));
+        await closing;
+
+        controller = await DesktopController.open(directory);
+        await controller.selectMeeting(meeting);
+        expect(await controller.memory.readPage(accountId), isNull);
+        final stopped = (await controller.memory.recentMeetingSynthesis(
+          meetingId,
+        )).single;
+        expect(stopped.hasUncheckpointedAttempt, isTrue);
+        expect(
+          stopped.completedWindows,
+          interruptedStage == 0 ? stopped.totalWindows : 1,
+        );
+        final requestCount = stages.length;
+        interrupt = false;
+        configure();
+        controller.enableBackgroundSynthesis(client: client);
+        await controller.waitForBackgroundSynthesis();
+        expect(stages, hasLength(requestCount));
+
+        final attempt = await controller.synthesizeMeeting(
+          meetingId,
+          client: client,
+          windowed: true,
+        );
+        expect(stages[requestCount], interruptedStage);
+        expect(
+          attempt.status,
+          interruptedStage == 0 ? 'committed' : 'in_progress',
+        );
+        await controller.waitForBackgroundSynthesis();
+        expect(stages, [
+          for (var n = 1; n <= stopped.totalWindows!; n++) ...[
+            n,
+            if (n == interruptedStage) n,
+          ],
+          0,
+          if (interruptedStage == 0) 0,
+        ]);
+        expect(await controller.memory.readPage(accountId), isNotNull);
+      },
+    );
+  }
+
+  test('window admissions survive a temporary change to the exact manifest', () async {
+    await importSource('intro');
+    await importSource('long', text: longTranscript);
+    configure();
+    final stages = <int>[];
+    final entered = Completer<void>();
+    final lateResponse = Completer<http.Response>();
+    var interrupt = true;
+    final client = MockClient((request) async {
+      final input = _input(request);
+      final stage = input['window'] as int? ?? 0;
+      stages.add(stage);
+      if (interrupt && stage == 2) {
+        entered.complete();
+        return lateResponse.future;
+      }
+      return windowResponse(input);
+    });
+    addTearDown(client.close);
+
+    // The manual claim leaves the newest sibling trigger available.
+    final first = await controller.synthesizeMeeting(
+      meetingId,
+      client: client,
+      windowed: true,
+    );
+    expect(first.status, 'in_progress');
+    controller.enableBackgroundSynthesis(client: client);
+    await entered.future.timeout(const Duration(seconds: 10));
+    controller.pauseBackgroundSynthesis();
+    lateResponse.complete(http.Response('Late response', 503));
+    await controller.waitForBackgroundSynthesis();
+    expect(stages, [1, 2]);
+
+    await importSource('temporary');
+    await controller.memory.excludeSource(
+      'temporary',
+      operationId: 'exclude-temporary',
+    );
+    interrupt = false;
+    controller.enableBackgroundSynthesis(client: client);
+    await controller.waitForBackgroundSynthesis();
+    expect(stages, [1, 2]);
+    final jobs = await controller.memory.recentMeetingSynthesis(meetingId);
+    expect(
+      jobs.singleWhere((job) => job.sourceId == 'long').reason,
+      'background_stage_already_attempted',
+    );
+
+    // A manual replay can rebuild the lost first checkpoint. The next stage
+    // remains fenced by its own admission even though its attempt count reset.
+    final replay = await controller.synthesizeMeeting(
+      meetingId,
+      client: client,
+      windowed: true,
+    );
+    expect(replay.status, 'in_progress');
+    await controller.waitForBackgroundSynthesis();
+    expect(stages, [1, 2, 1]);
+    expect(
+      (await controller.memory.recentMeetingSynthesis(meetingId))
+          .singleWhere((job) => job.id == replay.jobId)
+          .reason,
+      'background_stage_already_attempted',
+    );
+    expect(await controller.memory.readPage(accountId), isNull);
+  });
+
+  test(
+    'dense reconciliation keeps every selected original within the wire budget',
+    () async {
+      await importSource('long', text: longTranscript);
+      configure();
+      final stages = <int>[];
+      final selected = <int, String>{};
+      var reconciliationBytes = 0;
+      final client = MockClient((request) async {
+        final input = _input(request);
+        final stage = input['window'] as int? ?? 0;
+        stages.add(stage);
+        final spans = (input['spans'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        if (stage == 0) {
+          reconciliationBytes = request.bodyBytes.length;
+          expect(input['timeline'], isNull);
+          expect({
+            for (final span in spans)
+              span['number'] as int: span['text'] as String,
+          }, selected);
+          return _response({
+            'blocks': [
+              {
+                'id': 'approval',
+                'heading': 'Rollout approval',
+                'body': 'Calibration must precede approval.',
+                'spans': spans.map((span) => span['number']).toList(),
+              },
+            ],
+          });
+        }
+        final choices = spans.take(SynthesisTimelineNote.maxNotes);
+        for (final span in choices) {
+          selected[span['number'] as int] = span['text'] as String;
+        }
+        return _response({
+          'notes': [
+            for (final span in choices)
+              {
+                'span': span['number'],
+                'summary': '"' * SynthesisTimelineNote.maxSummaryBytes,
+              },
+          ],
+        });
+      });
+      addTearDown(client.close);
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      final job = (await controller.memory.recentMeetingSynthesis(meetingId))
+          .single;
+      expect(job.status, 'completed', reason: job.reason);
+      expect(stages, [for (var n = 1; n <= job.totalWindows!; n++) n, 0]);
+      expect(selected.length, greaterThan(job.totalWindows! * 2));
+      final page = (await controller.memory.readPage(accountId))!.page!;
+      final citations = page.blocks.single.evidence;
+      expect(citations, hasLength(selected.length));
+      for (final (index, ref) in citations.indexed) {
+        final opened = (await controller.memory.readCitedPassage(ref))!;
+        expect(opened.text, selected.values.elementAt(index));
+      }
+      stdout.writeln(
+        'Dense reconciliation: ${selected.length} exact originals, '
+        '${stages.length} scripted requests, $reconciliationBytes wire bytes',
+      );
+    },
+  );
+
+  test('evidence larger than the window plan stays visibly blocked', () async {
+    final oversized = longTranscript * 3;
+    await importSource('a', text: oversized);
+    await importSource('b', text: oversized);
+    configure();
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response('Unexpected synthesis request', 500);
+    });
+    addTearDown(client.close);
+    controller.enableBackgroundSynthesis(client: client);
+    await controller.waitForBackgroundSynthesis();
+    expect(requests, 0);
+    final jobs = await controller.memory.recentMeetingSynthesis(meetingId);
+    expect(jobs.first.status, 'blocked');
+    expect(jobs.first.reason, 'long_scope_limit');
+    expect(jobs.first.coverage, isEmpty);
+    expect(await controller.memory.readPage(accountId), isNull);
+    expect((await controller.memory.readSource('a'))!.input.content, oversized);
+  });
+
+  test(
+    'an interrupted background request is not sent again after reopen',
+    () async {
+      await importSource('a');
+      await importSource('b');
+      configure();
+      final admitted = Completer<void>();
+      final result = Completer<http.Response>();
+      var requests = 0;
+      final interrupted = MockClient((request) {
+        requests++;
+        if (!admitted.isCompleted) admitted.complete();
+        return result.future;
+      });
+      addTearDown(interrupted.close);
+
+      controller.enableBackgroundSynthesis(client: interrupted);
+      await admitted.future.timeout(const Duration(seconds: 10));
+      final closing = controller.close();
+      result.complete(_response(_proposal('Late result', [1])));
+      await closing;
+      controller = await DesktopController.open(directory);
+      expect(await controller.memory.readPage(accountId), isNull);
+
+      final healthy = MockClient((request) async {
+        requests++;
+        return _response(_proposal('New evidence reviewed.', [1]));
+      });
+      addTearDown(healthy.close);
+      configure();
+      controller.enableBackgroundSynthesis(client: healthy);
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 1);
+      expect(await controller.memory.readPage(accountId), isNull);
+
+      await importSource('a', revision: 2);
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 2);
+      expect(await controller.memory.readPage(accountId), isNotNull);
+    },
+  );
+
+  test(
+    'changing provider and pausing require new background consent',
+    () async {
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        return _response(_proposal('Evidence reviewed.', [1]));
+      });
+      addTearDown(client.close);
+      configure();
+      controller.enableBackgroundSynthesis(client: client);
+      controller.pauseBackgroundSynthesis();
+      await importSource('a');
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 0);
+
+      controller.enableBackgroundSynthesis(client: client);
+      controller.configure(
+        SessionProvider(LiveProvider.gemini, 'different-model', 'OFFLINE-ONLY'),
+      );
+      await controller.waitForBackgroundSynthesis();
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+      expect(requests, 0);
+      configure();
+      final manual = await controller.synthesizeMeeting(
+        meetingId,
+        client: client,
+      );
+      expect(manual.status, 'committed');
+      expect(requests, 1);
+
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 1);
+      controller.configure(null);
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+    },
+  );
+
+  test(
+    'failed background dispatch pauses and manual synthesis can retry',
+    () async {
+      await importSource('a');
+      await importSource('b');
+      configure();
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        if (requests == 1) return http.Response('unavailable', 503);
+        return _response(_proposal('Recovered on explicit request.', [1]));
+      });
+      addTearDown(client.close);
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 1);
+      expect(controller.backgroundSynthesisEnabled, isFalse);
+      expect(controller.backgroundSynthesisError, contains('request failed'));
+      expect(await controller.memory.readPage(accountId), isNull);
+
+      controller.enableBackgroundSynthesis(client: client);
+      await controller.waitForBackgroundSynthesis();
+      expect(requests, 1);
+      final manual = await controller.synthesizeMeeting(
+        meetingId,
+        client: client,
+      );
+      expect(manual.status, 'committed');
+      expect(requests, 2);
+    },
+  );
+
+  test('a stale lease delays fresh evidence until its lease expires', () async {
+    await importSource('a');
+    final staleLease = await controller.memory.claimJob(
+      supportedKinds: {'synthesize_source'},
+      leaseDuration: const Duration(seconds: 2),
+    );
+    expect(staleLease, isNotNull);
+    await importSource('b');
+    configure();
+
+    final dispatched = Completer<void>();
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      final evidence = (_input(request)['sources'] as List)
+          .cast<Map<String, dynamic>>();
+      expect(evidence.map((source) => source['source_id']), ['a', 'b']);
+      if (!dispatched.isCompleted) dispatched.complete();
+      return _response(_proposal('Both sources reviewed.', [1, 2]));
+    });
+    addTearDown(client.close);
+    controller.enableBackgroundSynthesis(client: client);
+    await dispatched.future.timeout(const Duration(seconds: 10));
+    await controller.waitForBackgroundSynthesis();
+    expect(requests, 1);
+    expect((await controller.memory.readPage(accountId))!.revision, 1);
+  });
+
+  testWidgets('background consent names provider, scope and possible charges', (
+    tester,
+  ) async {
+    await tester.pumpWidget(AgpApp(controller: controller));
+    await tester.tap(find.byTooltip('Background synthesis off'));
+    await tester.pumpAndSettle();
+    final enable = find.widgetWithText(FilledButton, 'Enable for this session');
+    expect(tester.widget<FilledButton>(enable).onPressed, isNull);
+
+    configure();
+    await tester.pump();
+    expect(find.textContaining('openai / offline-model'), findsWidgets);
+    expect(find.textContaining('queued and future'), findsOneWidget);
+    expect(find.textContaining('may incur charges'), findsOneWidget);
+    expect(
+      find.textContaining('12 window requests plus one reconciliation'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('no session spending cap'), findsOneWidget);
+    expect(tester.widget<FilledButton>(enable).onPressed, isNotNull);
+    await tester.runAsync(() async {
+      await tester.tap(enable);
+      await controller.waitForBackgroundSynthesis();
+    });
+    await tester.pumpAndSettle();
+    expect(controller.backgroundSynthesisEnabled, isTrue);
+
+    await tester.tap(find.text('Pause background synthesis'));
+    await tester.pumpAndSettle();
+    expect(controller.backgroundSynthesisEnabled, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('meeting account opens offline and gates synthesis on consent', (
     tester,
   ) async {

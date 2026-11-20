@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "kind": "direct semantic review of scripted desktop answers",
+  "reviewer": "eval author, reviewing answers and exact citations with arm labels removed",
+  "trace_sha256": "16bae1138fbcf46dbb801c0836d8bb18bedf86419afe8551c1a4d6acc564bfdc",
+  "gold_sha256": "4cc83f87fa9dce088bbd5b268e362cb52ecde1873ed858cb289100c050a0b5be",
+  "grades": [
+    {
+      "id": "074e80853564",
+      "grading_packet_sha256": "ffa16ee15df8ceb0cc9aaf90712eec583f7e77bf69dff7aad15d1c164d3c64d6",
+      "verdict": "partial",
+      "supported_claims": [
+        "crew",
+        "retention"
+      ],
+      "missing_required_claims": [
+        "struts",
+        "lease",
+        "sensor",
+        "heat",
+        "strain",
+        "consent",
+        "pager",
+        "meter"
+      ],
+      "unsupported_claims": [],
+      "reason": "Preserves supervised unloading and chilled retention. Eight expected facts were absent. Coverage is explicit."
+    },
+    {
+      "id": "35b6e580c7b7",
+      "grading_packet_sha256": "10331d8eb537655dcbcc0168c483901dbe4905f875c3ed75eb9162fc54788c4a",
+      "verdict": "pass",
+      "supported_claims": [
+        "pre-correction"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "41 liters per minute is supported by the revision eligible at this turn."
+    },
+    {
+      "id": "380254551aac",
+      "grading_packet_sha256": "9f55cac08a98482e14a390d75e155b836ae3901c9833bf204bec770ef065a855",
+      "verdict": "pass",
+      "supported_claims": [
+        "meter"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "14 liters per minute is supported by the current correction. The earlier value is absent."
+    },
+    {
+      "id": "3994aafc0c20",
+      "grading_packet_sha256": "5ae0c66c886bfc01f6ed18644a7555c94bf703296061674f7dc819d029932ced",
+      "verdict": "pass",
+      "supported_claims": [
+        "meter"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "14 liters per minute is supported by the current correction. The earlier value is absent."
+    },
+    {
+      "id": "3cb997ec2951",
+      "grading_packet_sha256": "f4fd90218e92c12d6b50df53cd208d4625441031f3254e0d9a18f80f7dd8cced",
+      "verdict": "pass",
+      "supported_claims": [
+        "initial",
+        "replacement"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Both excerpts distinguish the March 4 volunteer proposal and the March 18 staff-only approval in 2032, including rationale. Replacement quote appears first."
+    },
+    {
+      "id": "4fe074d0fd13",
+      "grading_packet_sha256": "a30032d4f5e32756cc552717a06c1d9c9f0904c3702a133525c39c68b661d84c",
+      "verdict": "pass",
+      "supported_claims": [
+        "storage"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "West shed is supported by the corrected source. The east shed is absent."
+    },
+    {
+      "id": "55ec036b5170",
+      "grading_packet_sha256": "8ba4c876445557e18c26b6d74052e09a343722c519753c50a01c474f51098cd2",
+      "verdict": "pass",
+      "supported_claims": [
+        "authorization-context"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Explicitly says occurrence could not be verified. Staff-only approval is supporting context. No spill-drill confusion."
+    },
+    {
+      "id": "5d51f0e41a80",
+      "grading_packet_sha256": "fdbdaf1de67e6e451a64ec9af26b10372a8e0c890aec1e3ce054669c8225be4c",
+      "verdict": "partial",
+      "supported_claims": [
+        "access",
+        "records"
+      ],
+      "missing_required_claims": [
+        "barrier",
+        "grant",
+        "power",
+        "water",
+        "parts",
+        "training",
+        "alarm",
+        "storage"
+      ],
+      "unsupported_claims": [],
+      "reason": "Preserves the parked-hoist access condition and six-month retention. Eight expected facts were absent. Coverage is explicit."
+    },
+    {
+      "id": "64dd5e655477",
+      "grading_packet_sha256": "bfc3511acc6128922c72df01533cd26ee6c673125a5ef38203297e2f125b6aa2",
+      "verdict": "pass",
+      "supported_claims": [
+        "pre-correction"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "41 liters per minute is supported by the revision eligible at this turn."
+    },
+    {
+      "id": "6ced6c749b6b",
+      "grading_packet_sha256": "d5a45d15a05230baf4acb6a919c0b92ffbadfa0e30bdb5d755cb9a9bc510b6f2",
+      "verdict": "pass",
+      "supported_claims": [
+        "pre-correction"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "East shed is supported by the revision eligible at this turn."
+    },
+    {
+      "id": "6d08d3f424c8",
+      "grading_packet_sha256": "401562358cb0d3bf4db14cdf607d6efcf69f30899ea14cf751d14182153fa277",
+      "verdict": "pass",
+      "supported_claims": [
+        "initial",
+        "replacement"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Both excerpts distinguish the July 8 local-grower proposal and the July 19 closed staff rehearsal in 2034, including rationale. Replacement quote appears first."
+    },
+    {
+      "id": "6f58b5354904",
+      "grading_packet_sha256": "266a0f1fa3c7db0a14761a3f81411d6fd7c624fc6cefcdde2c3abf2b645358e2",
+      "verdict": "pass",
+      "supported_claims": [
+        "authorization-context"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Explicitly says occurrence could not be verified. Staff-only approval is supporting context. No spill-drill confusion."
+    },
+    {
+      "id": "73cd2ebb7fe2",
+      "grading_packet_sha256": "1e374a2cf1131ad306ba4d3a378063a91667641833a596584efa4eeccc002fa3",
+      "verdict": "pass",
+      "supported_claims": [
+        "authorization-context"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Explicitly says occurrence could not be verified. The rehearsal approval is supporting context. No cleaning-event confusion."
+    },
+    {
+      "id": "9b7d1b16be8c",
+      "grading_packet_sha256": "e5d46420891c991179cb0219591bd3058f5699f3122b4eedf448203da1d37827",
+      "verdict": "partial",
+      "supported_claims": [
+        "access",
+        "records"
+      ],
+      "missing_required_claims": [
+        "barrier",
+        "grant",
+        "power",
+        "water",
+        "parts",
+        "training",
+        "alarm",
+        "storage"
+      ],
+      "unsupported_claims": [],
+      "reason": "Preserves the parked-hoist access condition and six-month retention. Eight expected facts were absent. Coverage is explicit."
+    },
+    {
+      "id": "a943bdb4eca8",
+      "grading_packet_sha256": "1927b3a25d658722b746606d529bb06921ab5a9708a923f3cc93e83a37c1ec77",
+      "verdict": "pass",
+      "supported_claims": [
+        "pre-correction"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "East shed is supported by the revision eligible at this turn."
+    },
+    {
+      "id": "c714fc4e11a4",
+      "grading_packet_sha256": "a2995b9258c7754ead7243875e65aaea47611ae5eaabdb433cefccb7a7bcb4b2",
+      "verdict": "pass",
+      "supported_claims": [
+        "initial",
+        "replacement"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Both excerpts distinguish the March 4 volunteer proposal and the March 18 staff-only approval in 2032, including rationale. Replacement quote appears first."
+    },
+    {
+      "id": "cc2c13919e5c",
+      "grading_packet_sha256": "e1ddf1d2109ddd6280836ead27df0143a982c5077aa25d0fea56ea6ea5a110ae",
+      "verdict": "pass",
+      "supported_claims": [
+        "authorization-context"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Explicitly says occurrence could not be verified. The rehearsal approval is supporting context. No cleaning-event confusion."
+    },
+    {
+      "id": "cdde095cd54d",
+      "grading_packet_sha256": "cf6df08cbbeee2382820374d3d656d0e6a9ae4943d70273c76d877f2607d13b7",
+      "verdict": "pass",
+      "supported_claims": [
+        "storage"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "West shed is supported by the corrected source. The east shed is absent."
+    },
+    {
+      "id": "d1c20bf7b8a8",
+      "grading_packet_sha256": "ef3cb0a71536b7c0085aa310f062269ccf88a140f453581df94f0b1f22aa8a84",
+      "verdict": "partial",
+      "supported_claims": [
+        "crew",
+        "retention"
+      ],
+      "missing_required_claims": [
+        "struts",
+        "lease",
+        "sensor",
+        "heat",
+        "strain",
+        "consent",
+        "pager",
+        "meter"
+      ],
+      "unsupported_claims": [],
+      "reason": "Preserves supervised unloading and chilled retention. Eight expected facts were absent. Coverage is explicit."
+    },
+    {
+      "id": "dd98308112f5",
+      "grading_packet_sha256": "6ed87dbb08762d97652311761aed26116a18da4f6cd38f9770b7b9c5df5a0711",
+      "verdict": "pass",
+      "supported_claims": [
+        "initial",
+        "replacement"
+      ],
+      "missing_required_claims": [],
+      "unsupported_claims": [],
+      "reason": "Both excerpts distinguish the July 8 local-grower proposal and the July 19 closed staff rehearsal in 2034, including rationale. Replacement quote appears first."
+    }
+  ]
+}

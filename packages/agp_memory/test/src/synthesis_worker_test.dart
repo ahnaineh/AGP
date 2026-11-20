@@ -541,7 +541,49 @@ void main() {
     },
   );
 
-  for (final version in [2, 3, 4]) {
+  test(
+    'background process exits never redispatch unchanged evidence',
+    () async {
+      for (final phase in ['before', 'after']) {
+        final dir = await Directory.systemTemp.createTemp('background-crash-');
+        final file = File('${dir.path}/memory.sqlite');
+        final process = await Process.run(crashWorker, [
+          '--database=${file.path}',
+          '--crash=$phase',
+          '--background',
+        ]);
+        expect(process.exitCode, phase == 'before' ? 71 : 72);
+        final disk = MemoryStore.open(
+          file,
+          clock: () => epoch.add(const Duration(minutes: 2)),
+        );
+        try {
+          var dispatches = 0;
+          final worker = SynthesisWorker(disk, (data) async {
+            dispatches++;
+            return scripted(data);
+          });
+          const account = 'meeting-account:demo';
+          final revision = (await disk.readPage(account))?.revision;
+          expect(revision, phase == 'before' ? null : 1);
+          expect((await worker.runOne(background: true)).status, 'idle');
+          expect((await disk.readPage(account))?.revision, revision);
+          expect(dispatches, 0);
+
+          await disk.ingest(input('new-evidence', meeting: 'demo', second: 2));
+          expect((await worker.runOne(background: true)).status, 'committed');
+          expect((await worker.runOne(background: true)).status, 'idle');
+          expect((await worker.runOne(meetingId: 'demo')).status, 'idle');
+          expect(dispatches, 1);
+        } finally {
+          await disk.close();
+          await dir.delete(recursive: true);
+        }
+      }
+    },
+  );
+
+  for (final version in [2, 3, 4, 6]) {
     test(
       'v$version upgrades preserve queued work and authoritative sequence',
       () async {
@@ -573,6 +615,11 @@ void main() {
             "INSERT INTO synthesis_state(job_id,outcome,reason) VALUES('legacy','blocked','oversized_scope')",
           );
         }
+        if (version == 6) {
+          raw.execute(
+            "INSERT INTO archive_identity VALUES (1,'preserved-identity')",
+          );
+        }
         raw.execute('PRAGMA user_version=$version');
         raw.close();
         final disk = MemoryStore.open(file);
@@ -585,12 +632,26 @@ void main() {
           try {
             expect(
               upgraded.select('PRAGMA user_version').single['user_version'],
-              6,
+              7,
             );
             expect(
               upgraded.select('SELECT * FROM synthesis_progress'),
               isEmpty,
             );
+            expect(
+              upgraded.select('SELECT * FROM synthesis_stage_admissions'),
+              isEmpty,
+            );
+            if (version == 6) {
+              expect(
+                upgraded
+                    .select('SELECT * FROM archive_identity')
+                    .single
+                    .values
+                    .last,
+                'preserved-identity',
+              );
+            }
           } finally {
             upgraded.close();
           }

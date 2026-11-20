@@ -42,8 +42,8 @@ class SynthesisOutcome {
   final String? reason;
 }
 
-/// One meeting account with an injected executor. Windowed execution requires
-/// explicit authorization for a selected meeting.
+/// One meeting account with an injected executor. With background consent,
+/// windows are used for oversized short inputs and existing checkpoints.
 class SynthesisWorker {
   SynthesisWorker(
     this.store,
@@ -94,6 +94,8 @@ class SynthesisWorker {
     String? meetingId,
     SynthesisCancellation? cancellation,
     LongSynthesis? longSynthesis,
+    bool background = false,
+    bool recordAdmission = false,
   }) async {
     void checkCancellation() {
       if (cancellation?.isCancelled ?? false) {
@@ -112,12 +114,19 @@ class SynthesisWorker {
       synthesisMeetingId: meetingId,
       leaseDuration: leaseDuration,
       longSynthesis: longSynthesis != null,
+      backgroundSynthesis: background,
+      backgroundWindowExecutor: background ? longSynthesis?.executorId : null,
     );
     if (lease == null) return SynthesisOutcome('idle');
     MemoryRun? run;
+    LongSynthesis? activeWindows;
     try {
-      if (longSynthesis == null &&
-          await store.jobAttempts(lease) > maxAttempts) {
+      final windows = activeWindows =
+          longSynthesis != null &&
+              (!background || await store.shouldUseSynthesisWindows(lease))
+          ? longSynthesis
+          : null;
+      if (windows == null && await store.jobAttempts(lease) > maxAttempts) {
         await store.deferJob(
           lease,
           reason: 'attempts_exhausted',
@@ -133,15 +142,13 @@ class SynthesisWorker {
         store,
         runId: 'synthesis:${lease.id}:${lease.token}',
         lease: lease,
-        maxCalls: longSynthesis == null
-            ? 12
-            : 10 + longSynthesis.maxRequests * 2,
+        maxCalls: windows == null ? 12 : 10 + windows.maxRequests * 2,
       );
       final manifest = await run.readMeetingManifest(
-        maxSources: longSynthesis == null
+        maxSources: windows == null
             ? maxSources
             : SynthesisWindowPlan.maxSources,
-        maxBytes: longSynthesis == null
+        maxBytes: windows == null
             ? maxInputBytes
             : SynthesisWindowPlan.maxSourceBytes,
       );
@@ -174,7 +181,7 @@ class SynthesisWorker {
       }
 
       final PageDraft proposed;
-      if (longSynthesis == null) {
+      if (windows == null) {
         final input = SynthesisInput(
           manifest,
           current?.page,
@@ -186,33 +193,50 @@ class SynthesisWorker {
             message: 'Context exceeds budget',
           );
         }
-        proposed = await dispatch(() => execute(input));
+        proposed = await dispatch(() async {
+          if (background || recordAdmission) {
+            await store.admitShortSynthesis(
+              lease,
+              manifest,
+              background: background,
+            );
+            checkCancellation();
+          }
+          return execute(input);
+        });
       } else {
         final plan = SynthesisWindowPlan(manifest);
-        Future<SynthesisCheckpoint> progress() =>
+        Future<SynthesisCheckpoint> progress({bool start = false}) =>
             store.prepareSynthesisProgress(
               lease,
               manifest,
               plan,
-              longSynthesis.executorId,
+              windows.executorId,
+              background: start && background,
             );
         checkCancellation();
-        var checkpoint = await progress();
+        var checkpoint = await progress(start: true);
+        Future<T> dispatchStage<T>(Future<T> Function() generate) =>
+            dispatch(() async {
+              await store.admitSynthesisStage(
+                lease,
+                manifest,
+                maxAttempts: maxAttempts,
+                background: background,
+              );
+              checkCancellation();
+              return generate();
+            });
         for (
           var i = 0;
-          i < longSynthesis.maxRequests && checkpoint.proposal == null;
+          i < windows.maxRequests && checkpoint.proposal == null;
           i++
         ) {
           checkCancellation();
-          await store.admitSynthesisStage(
-            lease,
-            manifest,
-            maxAttempts: maxAttempts,
-          );
           final windowIndex = checkpoint.results.length;
           if (windowIndex < plan.windows.length) {
-            final notes = await dispatch(
-              () => longSynthesis.executeWindow(plan.windows[windowIndex]),
+            final notes = await dispatchStage(
+              () => windows.executeWindow(plan.windows[windowIndex]),
             );
             await store.saveSynthesisStage(
               lease,
@@ -223,8 +247,8 @@ class SynthesisWorker {
             );
           } else {
             final evidence = plan.reopen(checkpoint.results);
-            final reconciled = await dispatch(
-              () => longSynthesis.reconcile(manifest.meetingId, evidence),
+            final reconciled = await dispatchStage(
+              () => windows.reconcile(manifest.meetingId, evidence),
             );
             _validateProposal(reconciled, id);
             await store.saveSynthesisStage(
@@ -270,7 +294,7 @@ class SynthesisWorker {
           : error is TimeoutException
           ? 'execution_timeout'
           : 'executor_failed';
-      final reason = longSynthesis != null && code == 'oversized_scope'
+      final reason = activeWindows != null && code == 'oversized_scope'
           ? 'long_scope_limit'
           : code;
       try {
@@ -278,8 +302,11 @@ class SynthesisWorker {
           lease,
           reason: reason,
           maxAttempts: maxAttempts,
-          delay: retryDelay,
-          windowed: longSynthesis != null,
+          delay: background ? Duration.zero : retryDelay,
+          windowed: activeWindows != null,
+          backgroundWindowExecutor: background
+              ? activeWindows?.executorId
+              : null,
           blocked:
               const {
                 'long_scope_limit',
@@ -288,7 +315,7 @@ class SynthesisWorker {
                 'unavailable_account',
                 'attempts_exhausted',
               }.contains(reason) ||
-              (longSynthesis == null &&
+              (activeWindows == null &&
                   const {
                     'oversized_scope',
                     'invalid_proposal',

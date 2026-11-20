@@ -1,0 +1,44 @@
+{
+  "published_trace_sha256": "4e262a4295ee91191c61fa0b5bced4931c1f741fdad83cd59abd1274fdc795ae",
+  "frozen_trace_sha256": "16bae1138fbcf46dbb801c0836d8bb18bedf86419afe8551c1a4d6acc564bfdc",
+  "dart_analyze_fatal_infos": "passed",
+  "desktop_flutter_replay": "passed",
+  "off_on_overview_originals_answers_and_exact_citations_identical": true,
+  "scorer_rejected_corruptions": {
+    "invalid_range": "Invalid range: {'type': 'source', 'id': 'canal-barrier', 'revision': 1, 'start_utf16': 0, 'end_utf16': 10122}",
+    "stale_revision": "Non-current original: ('canal-storage', 1)",
+    "unbound_writer": "Writer candidate source is missing or ambiguous",
+    "missing_arm": "Missing or unpaired arms",
+    "missing_request_admission": "Request journal cardinality/order",
+    "mismatched_checkpoint": "Unverified interrupted checkpoint"
+  },
+  "earlier_independent_runs": [
+    {
+      "trace_sha256": "9074572f343ffbb14bb1f5ebb62fbd409b8bc743a30f9e6a1804f493cc0ca20b",
+      "runtime_changes_vs_published": [
+        {
+          "file": "packages/agp_memory/lib/src/passage_search.dart",
+          "sha256": "70332f603cf718b9c1839ac3abee818c36c75657aeda190fb836fe0be026aa51",
+          "published_sha256": "d06f1b90054dc7de83517dbc96e8bd8a53c260648702b54147697a78e5814723"
+        }
+      ],
+      "matches_published_scored_turns": true,
+      "matches_published_control_outcomes_excluding_checkpoint_envelope_bytes": true
+    },
+    {
+      "trace_sha256": "16e18e70e5de566a753d2ca42aa3a860a44e2902b9cd4eace75b8dc8fb716179",
+      "runtime_changes_vs_published": [
+        {
+          "file": "packages/agp_memory/lib/src/passage_search.dart",
+          "sha256": "ae3d085cc141c16ef6abd98b2de042785d40830e1efc2d07e651f6433ae5be58",
+          "published_sha256": "d06f1b90054dc7de83517dbc96e8bd8a53c260648702b54147697a78e5814723"
+        }
+      ],
+      "matches_published_scored_turns": true,
+      "matches_published_control_outcomes_excluding_checkpoint_envelope_bytes": true
+    }
+  ],
+  "published_snapshot_live_file_differences_at_verification": [
+    "packages/agp_memory/lib/src/passage_search.dart"
+  ]
+}

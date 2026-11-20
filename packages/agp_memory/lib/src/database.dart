@@ -7,7 +7,7 @@ class MemoryDatabase extends _$MemoryDatabase {
   MemoryDatabase(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   Future<void> _initializeArchiveIdentity() => customStatement(
     'INSERT INTO archive_identity VALUES (1, lower(hex(randomblob(16))))',
@@ -21,7 +21,7 @@ class MemoryDatabase extends _$MemoryDatabase {
       await _initializeArchiveIdentity();
     },
     onUpgrade: (m, from, to) async {
-      if (from >= 1 && from < 6 && to == 6) {
+      if (from >= 1 && from < 7 && to == 7) {
         if (from == 1) {
           await m.createTable(embeddingProfiles);
           await m.createTable(embeddingGenerations);
@@ -36,8 +36,11 @@ class MemoryDatabase extends _$MemoryDatabase {
         }
         if (from < 4) await m.createTable(synthesisState);
         if (from < 5) await m.createTable(synthesisProgress);
-        await m.createTable(archiveIdentity);
-        await _initializeArchiveIdentity();
+        if (from < 6) {
+          await m.createTable(archiveIdentity);
+          await _initializeArchiveIdentity();
+        }
+        await m.createTable(synthesisStageAdmissions);
       } else {
         throw StateError('No migration exists from schema $from to $to');
       }

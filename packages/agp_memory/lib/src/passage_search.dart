@@ -94,7 +94,8 @@ WHERE s.state = 'active'
 extension PassageSearch on MemoryStore {
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
-  /// search can reserve its last slot for one nonoverlapping cited original.
+  /// search can reserve its last slot for one nonoverlapping cited original
+  /// when that preserves the exact query terms covered by the raw hits.
   /// A named [decisionTopic] can prioritize one original proposal window and
   /// one change window within the same scan and hit limit. With [outside],
   /// both lexical and notebook results skip overlaps with that original.
@@ -213,15 +214,21 @@ extension PassageSearch on MemoryStore {
         meetingId == null &&
         terms.length > 1 &&
         !terms.any(_containsNumber.hasMatch)) {
-      final protectedHits = [?outside, ...hits.take(limit - 1)];
-      final (candidate, limited) = await _notebookPassage(
-        query,
-        terms,
-        protectedHits,
-      );
+      final retainedHits = hits.take(limit - 1);
+      final (candidate, limited) = await _notebookPassage(query, terms, [
+        ?outside,
+        ...retainedHits,
+      ]);
       scanLimited |= limited;
       if (candidate != null &&
-          !hits.any((hit) => _samePassage(hit, candidate))) {
+          !hits.any((hit) => _samePassage(hit, candidate)) &&
+          (hits.length < limit ||
+              _preservesQueryCoverage(
+                hits.last,
+                candidate,
+                retainedHits,
+                terms,
+              ))) {
         if (hits.length == limit) hits.removeLast();
         hits.add(candidate);
         notebookPassage = candidate;
@@ -346,8 +353,14 @@ extension PassageSearch on MemoryStore {
     return (null, limited);
   }
 
-  /// Reads a bounded original around a ranked source offset.
-  Future<SourcePassage?> openRankedPassage(SourceRead lead, int offset) async {
+  /// Reads a bounded original at a ranked source offset. A chunk end and query
+  /// permit lexical corroboration inside the selected semantic chunk.
+  Future<SourcePassage?> openRankedPassage(
+    SourceRead lead,
+    int offset, {
+    int? chunkEnd,
+    String? query,
+  }) async {
     final rows = await _rows(
       '$_sourcePassageRows AND s.id = ? AND s.revision = ? AND s.generation = ?',
       [_maxPassageSourceBytes, lead.sourceId, lead.revision, lead.generation],
@@ -355,7 +368,13 @@ extension PassageSearch on MemoryStore {
     if (rows.isEmpty || offset < 0) return null;
     final (text, limited) = _passageContent(rows.single);
     if (offset >= text.length) return null;
-    final start = _passageBoundary(text, offset);
+    var start = _passageBoundary(text, offset);
+    if (chunkEnd != null &&
+        query != null &&
+        chunkEnd > start + _passageWidth &&
+        chunkEnd <= text.length) {
+      start = _corroboratedChunkStart(text, start, chunkEnd, query, limited);
+    }
     final end = _passageBoundary(
       text,
       math.min(start + _passageWidth, text.length),
@@ -363,10 +382,12 @@ extension PassageSearch on MemoryStore {
     return _makePassage(rows.single, text, start, end, sourceLimited: limited);
   }
 
-  /// Reopens exactly the referenced scalar-aligned span of a current
-  /// original. A reference without offsets is never an exact passage.
-  Future<SourcePassage?> readCitedPassage(SourceRef ref) =>
-      _readCitedPassage(ref);
+  /// Reopens the referenced scalar-aligned span of a current original.
+  /// A short citation can also be opened with its surrounding original text.
+  Future<SourcePassage?> readCitedPassage(
+    SourceRef ref, {
+    bool withContext = false,
+  }) => _readCitedPassage(ref, withContext: withContext);
 
   Future<SourcePassage?> _readCitedPassage(
     SourceRef ref, {
@@ -483,6 +504,73 @@ extension PassageSearch on MemoryStore {
   });
 }
 
+int _corroboratedChunkStart(
+  String text,
+  int chunkStart,
+  int chunkEnd,
+  String query,
+  bool sourceLimited,
+) {
+  final terms = _passageTerms(query).toSet();
+  if (terms.length < 2) return chunkStart;
+
+  int score(int start) {
+    final end = _passageBoundary(text, start + _passageWidth);
+    final window = text.substring(start, end);
+    final counts = <String, int>{};
+    var matchedLines = 0;
+    void considerLine(int from, int to) {
+      final matches = <String>{};
+      for (final match in _passageWord.allMatches(window.substring(from, to))) {
+        final term = match[0]!.toLowerCase();
+        if (!terms.contains(term)) continue;
+        matches.add(term);
+        counts.update(
+          term,
+          (count) => math.min(count + 1, 3),
+          ifAbsent: () => 1,
+        );
+      }
+      if (matches.length >= 2) matchedLines++;
+    }
+
+    var from = 0;
+    var completeStart = start == 0 || _precedingLineBreak(text, start) < start;
+    for (final newline in _passageLineEnd.allMatches(window)) {
+      if (completeStart) considerLine(from, newline.start);
+      from = newline.end;
+      completeStart = true;
+    }
+    final completeEnd = end == text.length
+        ? !sourceLimited
+        : _passageLineEnd.matchAsPrefix(text, end) != null;
+    if (completeStart && completeEnd) considerLine(from, window.length);
+    if (counts.length < 2) return 0;
+    // Distinct terms lead. Prefer more complete matching lines on a tie.
+    // At most 12 terms contribute, with each term capped at three occurrences.
+    return (counts.length * (_passageWidth + 1) + matchedLines) * 37 +
+        counts.values.fold(0, (total, count) => total + count);
+  }
+
+  var best = chunkStart;
+  var bestScore = score(best);
+  final last = chunkEnd - _passageWidth;
+  const stride = _passageWidth ~/ 4;
+  for (
+    var offset = math.min(chunkStart + stride, last);
+    ;
+    offset = math.min(offset + stride, last)
+  ) {
+    final start = _contextBoundary(text, offset);
+    final candidate = score(start);
+    if (candidate > bestScore) {
+      best = start;
+      bestScore = candidate;
+    }
+    if (offset == last) return best;
+  }
+}
+
 bool _overlapsPassage(SourcePassage passage, Iterable<SourcePassage> hits) =>
     hits.any(
       (hit) =>
@@ -496,6 +584,21 @@ bool _samePassage(SourcePassage left, SourcePassage right) =>
     left.source.sourceId == right.source.sourceId &&
     left.start == right.start &&
     left.end == right.end;
+
+bool _preservesQueryCoverage(
+  SourcePassage displaced,
+  SourcePassage candidate,
+  Iterable<SourcePassage> retained,
+  List<String> terms,
+) {
+  // A synthesis window can omit material discussion. Keep the raw opening
+  // when a notebook substitution would discard its distinctive query wording.
+  final covered = _notebookTermMatches(candidate.text, terms);
+  for (final passage in retained) {
+    covered.addAll(_notebookTermMatches(passage.text, terms));
+  }
+  return covered.containsAll(_notebookTermMatches(displaced.text, terms));
+}
 
 Set<String> _passageVocabulary(String text) => _passageWord
     .allMatches(text.toLowerCase())

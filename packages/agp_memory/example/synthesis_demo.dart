@@ -68,8 +68,9 @@ Future<void> main(List<String> args) async {
         if (args.contains('--crash=after')) exit(72);
       },
     );
-    final first = await worker.runOne();
-    final second = await worker.runOne();
+    final background = args.contains('--background');
+    final first = await worker.runOne(background: background);
+    final second = await worker.runOne(background: background);
     final page = await store.readPage('meeting-account:demo');
     stdout.writeln(
       const JsonEncoder.withIndent('  ').convert({

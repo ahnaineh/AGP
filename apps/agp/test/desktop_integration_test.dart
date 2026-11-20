@@ -660,7 +660,7 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3, 4, 5, 6]) {
+  for (final version in [1, 2, 3, 4, 5, 6, 7]) {
     test('preflight opens and preserves data in AGP schema $version', () async {
       await c.close();
       final file = File('${dir.path}/memory.sqlite');
@@ -680,7 +680,7 @@ void main() {
         db.execute(sql['sql'] as String);
       }
       db.execute('INSERT INTO store_meta(id,sequence) VALUES (1,7)');
-      if (version == 6) {
+      if (version >= 6) {
         db.execute(
           "INSERT INTO archive_identity VALUES (1, 'existing-archive')",
         );
@@ -692,7 +692,7 @@ void main() {
       final archiveId = await c.memory.investigationArchiveId();
       expect(
         archiveId,
-        version == 6 ? 'existing-archive' : matches(r'^[a-f0-9]{32}$'),
+        version >= 6 ? 'existing-archive' : matches(r'^[a-f0-9]{32}$'),
       );
       await c.seedSynthetic();
       expect(c.meetings.single.id, 'synthetic-planning');
@@ -704,7 +704,7 @@ void main() {
       try {
         expect(
           migrated.select('PRAGMA user_version').single['user_version'],
-          6,
+          7,
         );
       } finally {
         migrated.close();

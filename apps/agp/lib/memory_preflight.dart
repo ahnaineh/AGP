@@ -5,7 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'memory_schemas.dart';
 
-/// Runs before Drift can migrate or set user_version. AGP v1–6 stores
+/// Runs before Drift can migrate or set user_version. AGP v1–7 stores
 /// have application_id=0, so ownership requires their complete schema signature.
 /// The desktop workspace lock must already be held. This opens existing files
 /// read-only; rejection does not claim, migrate, or otherwise write the database.

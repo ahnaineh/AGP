@@ -95,6 +95,63 @@ void main() {
   );
 
   test(
+    'ranked chunk opening prefers complete matching lines and stays fenced',
+    () async {
+      const first =
+          'Ari: The north shuttle stopped because the ramp jammed.\r\n';
+      const second =
+          'Bea: The south shuttle stopped because no driver was available.\r\n';
+      final original =
+          'Jo: The shuttle schedule is printed on green paper.\r\n'
+          '${'🚌 General notes.\r\n' * 37}'
+          '$first$second'
+          '${'🚌 Further notes.\r\n' * 15}';
+      await store.ingest(source('shuttles', original));
+      final run = await MemoryRun.start(store, runId: 'ranked', readOnly: true);
+      await run.findSources('shuttle');
+
+      final initial = (await run.openRankedPassage('shuttles', 0))!;
+      expect(initial.start, 0);
+      expect(initial.text, isNot(contains(second)));
+      final weak = (await run.openRankedPassage(
+        'shuttles',
+        0,
+        chunkEnd: original.length,
+        query: 'What shuttle?',
+      ))!;
+      expect(weak.text, initial.text);
+
+      final focused = (await run.openRankedPassage(
+        'shuttles',
+        0,
+        chunkEnd: original.length,
+        query: 'Why was the shuttle stopped?',
+      ))!;
+      expect(focused.text, contains('$first$second'));
+      expect(focused.text, original.substring(focused.start, focused.end));
+      expect(focused.end - focused.start, lessThanOrEqualTo(720));
+      expect(run.hasPassageEvidence(focused.source), isTrue);
+
+      await store.ingest(source('shuttles', 'Updated.', revision: 2));
+      await expectLater(
+        run.openRankedPassage(
+          'shuttles',
+          0,
+          chunkEnd: original.length,
+          query: 'Why was the shuttle stopped?',
+        ),
+        throwsA(
+          isA<MemoryException>().having(
+            (error) => error.code,
+            'code',
+            'context_conflict',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
     'a ranked match opens its whole exchange within record boundaries',
     () async {
       final introduction = '${'q' * 958}\r\n';

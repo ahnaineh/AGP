@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_background_synthesis_dialog.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
@@ -103,6 +104,7 @@ class _DesktopShellState extends State<DesktopShell>
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
         engines: DesktopTranscriptionRegistry([whisperCppEngine()]),
+        runSourceBatch: c.withFinalizedSourceBatch,
       );
       unawaited(capture.connect());
     }
@@ -170,9 +172,28 @@ class _DesktopShellState extends State<DesktopShell>
               inspectMedia: capture.inspectMedia,
             ),
           IconButton(
-            onPressed: c.busy ? null : () => desktopEmbeddingDialog(context, c),
+            onPressed: c.providerBusy
+                ? null
+                : () => desktopEmbeddingDialog(context, c),
             tooltip: 'Local embeddings',
             icon: const Icon(Icons.manage_search),
+          ),
+          IconButton(
+            onPressed: () => showBackgroundSynthesisSettings(context, c),
+            tooltip: c.backgroundSynthesisRunning
+                ? 'Background synthesis running'
+                : c.backgroundSynthesisError != null
+                ? 'Background synthesis needs attention'
+                : c.backgroundSynthesisEnabled
+                ? 'Background synthesis on'
+                : 'Background synthesis off',
+            icon: Icon(
+              c.backgroundSynthesisError != null
+                  ? Icons.error_outline
+                  : c.backgroundSynthesisEnabled
+                  ? Icons.auto_awesome
+                  : Icons.auto_awesome_outlined,
+            ),
           ),
           TextButton.icon(
             onPressed: c.busy ? null : () => providerDialog(context, c),
@@ -459,7 +480,7 @@ class _DesktopShellState extends State<DesktopShell>
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Text(
-                    'Import a transcript, connect a provider, then ask a specific question. For the synthetic example: “What was approved, and what is still undecided?”',
+                    'Import a transcript, connect a provider, then ask for an overview or a specific answer. For the synthetic example: “What was approved, and what is still undecided?”',
                   ),
                 ),
               for (final turn in c.turns)
@@ -534,7 +555,20 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         if (c.error != null)
           Text(c.error!, style: const TextStyle(color: Colors.red)),
-        if (c.busy) const LinearProgressIndicator(),
+        if (c.busy) ...[
+          const LinearProgressIndicator(),
+          if (c.overviewProgress case final progress?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Overview: visited ${progress.visited} of ${progress.total} eligible meetings',
+              ),
+            ),
+        ],
+        if (c.pendingOverview case final progress? when !c.busy)
+          Text(
+            'Saved overview: visited ${progress.visited} of ${progress.total} eligible meetings',
+          ),
         const SizedBox(height: 8),
         TextField(
           controller: question,
@@ -544,6 +578,7 @@ class _DesktopShellState extends State<DesktopShell>
           decoration: const InputDecoration(
             labelText: 'Ask a question or follow up',
             hintText: 'What did we decide about…?',
+            helperText: 'Try “What were these meetings about?” for an archive overview.',
           ),
         ),
         Row(
@@ -555,8 +590,15 @@ class _DesktopShellState extends State<DesktopShell>
                 icon: const Icon(Icons.stop),
                 label: const Text('Cancel'),
               ),
+            if (!c.busy && c.pendingOverview != null)
+              TextButton(
+                onPressed: c.providerBusy || c.configuration == null
+                    ? null
+                    : () => act(() => c.ask('Continue the overview')),
+                child: const Text('Continue overview'),
+              ),
             FilledButton.icon(
-              onPressed: c.busy || c.configuration == null
+              onPressed: c.providerBusy || c.configuration == null
                   ? null
                   : () => act(() async {
                       final text = question.text;
@@ -614,7 +656,7 @@ class _ProviderDialogState extends State<_ProviderDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Remote API only. The key stays in this app session and is cleared on disconnect or exit. Nothing is read from environment variables or existing credentials. Connecting makes no model request.',
+            'Remote API only. The key stays in this app session and is cleared on disconnect or exit. Nothing is read from environment variables or existing credentials. Connecting makes no model request and turns off background synthesis.',
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<LiveProvider>(

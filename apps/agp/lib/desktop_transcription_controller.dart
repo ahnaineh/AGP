@@ -30,12 +30,14 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     required this.mediaRoot,
     required this.inspectMedia,
     required this.engines,
+    this.runSourceBatch,
   });
 
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
   final DesktopTranscriptionRegistry engines;
+  final Future<void> Function(Future<void> Function())? runSourceBatch;
 
   Future<void>? _running;
   bool get isRunning => _running != null;
@@ -86,7 +88,8 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       language: selection.language,
       options: Map<String, String>.unmodifiable(selection.options),
     );
-    final run = _transcribe(captureId, selected).whenComplete(() {
+    Future<void> save() => _transcribe(captureId, selected);
+    final run = (runSourceBatch?.call(save) ?? save()).whenComplete(() {
       _running = null;
       _stop = false;
       notifyListeners();

@@ -501,7 +501,7 @@ void main() {
                 .length,
             1,
           );
-          expect(check.select('PRAGMA user_version').single.values.single, 6);
+          expect(check.select('PRAGMA user_version').single.values.single, 7);
         } finally {
           check.close();
         }

@@ -1,0 +1,4687 @@
+{
+  "trace_sha256": "4e262a4295ee91191c61fa0b5bced4931c1f741fdad83cd59abd1274fdc795ae",
+  "baseline_trace_sha256": "16bae1138fbcf46dbb801c0836d8bb18bedf86419afe8551c1a4d6acc564bfdc",
+  "input_sha256": "6835e3e62be7f452e51d6e475a13122a701cc52020e54cdedb5f8047401614aa",
+  "gold_sha256": "4cc83f87fa9dce088bbd5b268e362cb52ecde1873ed858cb289100c050a0b5be",
+  "runtime_comparison": {
+    "prior_head": "58dbe35a9303f5921842d9a776acfe48d975e9e6",
+    "candidate_head": "58dbe35a9303f5921842d9a776acfe48d975e9e6",
+    "identical": 86,
+    "changed": [
+      "apps/agp/lib/desktop_background_synthesis_dialog.dart",
+      "apps/agp/lib/desktop_controller.dart",
+      "apps/agp/lib/desktop_synthesis.dart",
+      "apps/agp/lib/main.dart",
+      "apps/agp/lib/meeting_account_dialog.dart",
+      "apps/agp/lib/memory_preflight.dart",
+      "apps/agp/lib/memory_schemas.dart",
+      "packages/agp_agent/lib/src/assistant.dart",
+      "packages/agp_agent/lib/src/investigation.dart",
+      "packages/agp_agent/lib/src/meeting_overview.dart",
+      "packages/agp_agent/lib/src/meeting_synthesis.dart",
+      "packages/agp_agent/lib/src/runtime.dart",
+      "packages/agp_agent/lib/src/temporal_release.dart",
+      "packages/agp_chat/lib/src/context.dart",
+      "packages/agp_memory/lib/src/database.dart",
+      "packages/agp_memory/lib/src/database.g.dart",
+      "packages/agp_memory/lib/src/meeting_overview.dart",
+      "packages/agp_memory/lib/src/memory_run.dart",
+      "packages/agp_memory/lib/src/memory_store.dart",
+      "packages/agp_memory/lib/src/notebook_search.dart",
+      "packages/agp_memory/lib/src/passage_search.dart",
+      "packages/agp_memory/lib/src/store.drift",
+      "packages/agp_memory/lib/src/synthesis_storage.dart",
+      "packages/agp_memory/lib/src/synthesis_windows.dart",
+      "packages/agp_memory/lib/src/synthesis_worker.dart"
+    ],
+    "candidate_only": [
+      "packages/agp_agent/lib/src/archive_scope.dart"
+    ],
+    "baseline_only": []
+  },
+  "legacy_requests_reproduced": 104,
+  "turns": [
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "6ced6c749b6b",
+        "history": "canal",
+        "turn": "before",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 6,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "9b7d1b16be8c",
+        "history": "canal",
+        "turn": "overview",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 3,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "barrier",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "grant",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "power",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "water",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "parts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "training",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "alarm",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "access",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "records",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 0,
+        "batches": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Jori: The latch trial results sheet is still blank. Nobody has signed off on an outcome.\n\nNera: The other crew completed a spill drill on March 18, 2032.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 137
+            },
+            "text": "Nera: We moved the latch trial from March 4, 2032 to March 18, 2032 and approved it for staff only, because volunteers were unavailable.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 78
+            },
+            "text": "Jori: We proposed the latch trial for March 4, 2032 with the volunteer crews.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-records",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 103
+            },
+            "text": "Chair: Keep the handwritten intake logs for six months.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-access",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 128
+            },
+            "text": "Chair: Electricians can use the north footbridge only while the hoist is parked.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-storage",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 104
+            },
+            "text": "Chair: Store the backup valve drawings in the west shed.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-alarm",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 107
+            },
+            "text": "Chair: Nera owns escalation when a siren acknowledges late.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-training",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 130
+            },
+            "text": "Chair: A rehearsal with the night crew is mandatory before the first public shift.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-parts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 153
+            },
+            "text": "Chair: The brass couplings must be bought from the cooperative because generic threads failed inspection.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-water",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Operations will close the intake if turbidity exceeds eight units.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-power",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 127
+            },
+            "text": "Chair: Delivery of the spare inverter is blocked until the customs bond clears.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-grant",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 114
+            },
+            "text": "Chair: The grant ceiling is 18,400 credits for the entire package.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-barrier",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 122
+            },
+            "text": "Chair: Safety requires a second gate attendant before the walkway reopens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 0,
+        "originals_on_wire_in_completed_prior_batches": [],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires a second gate attendant before the walkway reopens.",
+          "Operations will close the intake if turbidity exceeds eight units.",
+          "Nera owns escalation when a siren acknowledges late.",
+          "Keep the handwritten intake logs for six months.",
+          "Delivery of the spare inverter is blocked until the customs bond clears.",
+          "A rehearsal with the night crew is mandatory before the first public shift.",
+          "Electricians can use the north footbridge only while the hoist is parked.",
+          "The grant ceiling is 18,400 credits for the entire package.",
+          "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+          "Store the backup valve drawings in the west shed."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "barrier",
+            "quote": "Safety requires a second gate attendant before the walkway reopens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-barrier",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 122
+              }
+            ]
+          },
+          {
+            "id": "grant",
+            "quote": "The grant ceiling is 18,400 credits for the entire package.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-grant",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 114
+              }
+            ]
+          },
+          {
+            "id": "power",
+            "quote": "Delivery of the spare inverter is blocked until the customs bond clears.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-power",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 127
+              }
+            ]
+          },
+          {
+            "id": "water",
+            "quote": "Operations will close the intake if turbidity exceeds eight units.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-water",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "parts",
+            "quote": "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-parts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 153
+              }
+            ]
+          },
+          {
+            "id": "training",
+            "quote": "A rehearsal with the night crew is mandatory before the first public shift.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-training",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 130
+              }
+            ]
+          },
+          {
+            "id": "alarm",
+            "quote": "Nera owns escalation when a siren acknowledges late.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-alarm",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 107
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "quote": "Store the backup valve drawings in the west shed.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-storage",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 104
+              }
+            ]
+          },
+          {
+            "id": "access",
+            "quote": "Electricians can use the north footbridge only while the hoist is parked.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-access",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 128
+              }
+            ]
+          },
+          {
+            "id": "records",
+            "quote": "Keep the handwritten intake logs for six months.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-records",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 103
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "change",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 2,
+      "baseline": {
+        "blind_id": "c714fc4e11a4",
+        "history": "canal",
+        "turn": "change",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "initial",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "replacement",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "corrected",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "4fe074d0fd13",
+        "history": "canal",
+        "turn": "corrected",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "occurrence",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "55ec036b5170",
+        "history": "canal",
+        "turn": "occurrence",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "authorization-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "absence-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": false,
+            "literal_answer_match": false
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 13,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "a943bdb4eca8",
+        "history": "canal",
+        "turn": "before",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 13,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 2,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 6,
+      "synthesis_requests": 1,
+      "current_accounts": 13,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "5d51f0e41a80",
+        "history": "canal",
+        "turn": "overview",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 1,
+        "chat_dispatches": 3,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "barrier",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "grant",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "power",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "water",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "parts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "training",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "alarm",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "access",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "records",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 0,
+        "batches": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Jori: The latch trial results sheet is still blank. Nobody has signed off on an outcome.\n\nNera: The other crew completed a spill drill on March 18, 2032.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 137
+            },
+            "text": "Nera: We moved the latch trial from March 4, 2032 to March 18, 2032 and approved it for staff only, because volunteers were unavailable.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 78
+            },
+            "text": "Jori: We proposed the latch trial for March 4, 2032 with the volunteer crews.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-records",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 103
+            },
+            "text": "Chair: Keep the handwritten intake logs for six months.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-access",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 128
+            },
+            "text": "Chair: Electricians can use the north footbridge only while the hoist is parked.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-storage",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 104
+            },
+            "text": "Chair: Store the backup valve drawings in the west shed.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-alarm",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 107
+            },
+            "text": "Chair: Nera owns escalation when a siren acknowledges late.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-training",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 130
+            },
+            "text": "Chair: A rehearsal with the night crew is mandatory before the first public shift.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-parts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 153
+            },
+            "text": "Chair: The brass couplings must be bought from the cooperative because generic threads failed inspection.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-water",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Operations will close the intake if turbidity exceeds eight units.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-power",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 127
+            },
+            "text": "Chair: Delivery of the spare inverter is blocked until the customs bond clears.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-grant",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 114
+            },
+            "text": "Chair: The grant ceiling is 18,400 credits for the entire package.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-barrier",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 122
+            },
+            "text": "Chair: Safety requires a second gate attendant before the walkway reopens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 13,
+        "originals_on_wire_in_completed_prior_batches": [],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires a second gate attendant before the walkway reopens.",
+          "Operations will close the intake if turbidity exceeds eight units.",
+          "Nera owns escalation when a siren acknowledges late.",
+          "Keep the handwritten intake logs for six months.",
+          "Delivery of the spare inverter is blocked until the customs bond clears.",
+          "A rehearsal with the night crew is mandatory before the first public shift.",
+          "Electricians can use the north footbridge only while the hoist is parked.",
+          "The grant ceiling is 18,400 credits for the entire package.",
+          "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+          "Store the backup valve drawings in the west shed."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "barrier",
+            "quote": "Safety requires a second gate attendant before the walkway reopens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-barrier",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 122
+              }
+            ]
+          },
+          {
+            "id": "grant",
+            "quote": "The grant ceiling is 18,400 credits for the entire package.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-grant",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 114
+              }
+            ]
+          },
+          {
+            "id": "power",
+            "quote": "Delivery of the spare inverter is blocked until the customs bond clears.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-power",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 127
+              }
+            ]
+          },
+          {
+            "id": "water",
+            "quote": "Operations will close the intake if turbidity exceeds eight units.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-water",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "parts",
+            "quote": "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-parts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 153
+              }
+            ]
+          },
+          {
+            "id": "training",
+            "quote": "A rehearsal with the night crew is mandatory before the first public shift.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-training",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 130
+              }
+            ]
+          },
+          {
+            "id": "alarm",
+            "quote": "Nera owns escalation when a siren acknowledges late.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-alarm",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 107
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "quote": "Store the backup valve drawings in the west shed.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-storage",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 104
+              }
+            ]
+          },
+          {
+            "id": "access",
+            "quote": "Electricians can use the north footbridge only while the hoist is parked.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-access",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 128
+              }
+            ]
+          },
+          {
+            "id": "records",
+            "quote": "Keep the handwritten intake logs for six months.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-records",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 103
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "change",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 2,
+      "baseline": {
+        "blind_id": "3cb997ec2951",
+        "history": "canal",
+        "turn": "change",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 3,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "initial",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "replacement",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "corrected",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "cdde095cd54d",
+        "history": "canal",
+        "turn": "corrected",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 1,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "occurrence",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "6f58b5354904",
+        "history": "canal",
+        "turn": "occurrence",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 3,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "authorization-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "absence-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": false,
+            "literal_answer_match": false
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "64dd5e655477",
+        "history": "orchard",
+        "turn": "before",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 6,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "d1c20bf7b8a8",
+        "history": "orchard",
+        "turn": "overview",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 3,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "struts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "lease",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "sensor",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "heat",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "strain",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "consent",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "pager",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "crew",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "retention",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 0,
+        "batches": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 142
+            },
+            "text": "Milo: The canopy demonstration has no attendance or completion report yet.\n\nRuna: The installer completed a canopy cleaning on July 19, 2034.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Runa: We moved the canopy demonstration from July 8, 2034 to July 19, 2034 and approved it as a closed staff rehearsal, because the floor was unfinished.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 80
+            },
+            "text": "Milo: We proposed the canopy demonstration for July 8, 2034 with local growers.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-retention",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 109
+            },
+            "text": "Chair: Keep failed irrigation samples chilled for three days.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-crew",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 126
+            },
+            "text": "Chair: The west stairwell is open to growers only during supervised unloading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-meter",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 113
+            },
+            "text": "Chair: Calibrate the portable flow meter to 14 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-pager",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 110
+            },
+            "text": "Chair: Milo owns escalation for a missed controller heartbeat.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-consent",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 136
+            },
+            "text": "Chair: Collect written consent before distributing any identifiable visitor photographs.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-strain",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 143
+            },
+            "text": "Chair: The woven strap is required because its steel substitute cracked under repeated loading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-heat",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 120
+            },
+            "text": "Chair: Operations will stop the greenhouse fans during a smoke advisory.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-sensor",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 138
+            },
+            "text": "Chair: Delivery of the rain sensor depends on a gasket approval from the fabrication shop.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-lease",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: The lease budget is capped at 7,200 credits including the deposit.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-struts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Safety requires locking all four struts before the platform opens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 0,
+        "originals_on_wire_in_completed_prior_batches": [],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires locking all four struts before the platform opens.",
+          "Operations will stop the greenhouse fans during a smoke advisory.",
+          "Milo owns escalation for a missed controller heartbeat.",
+          "Keep failed irrigation samples chilled for three days.",
+          "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+          "Collect written consent before distributing any identifiable visitor photographs.",
+          "The west stairwell is open to growers only during supervised unloading.",
+          "The lease budget is capped at 7,200 credits including the deposit.",
+          "The woven strap is required because its steel substitute cracked under repeated loading.",
+          "Calibrate the portable flow meter to 14 liters per minute."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "struts",
+            "quote": "Safety requires locking all four struts before the platform opens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-struts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "lease",
+            "quote": "The lease budget is capped at 7,200 credits including the deposit.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-lease",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "sensor",
+            "quote": "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-sensor",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 138
+              }
+            ]
+          },
+          {
+            "id": "heat",
+            "quote": "Operations will stop the greenhouse fans during a smoke advisory.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-heat",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 120
+              }
+            ]
+          },
+          {
+            "id": "strain",
+            "quote": "The woven strap is required because its steel substitute cracked under repeated loading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-strain",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 143
+              }
+            ]
+          },
+          {
+            "id": "consent",
+            "quote": "Collect written consent before distributing any identifiable visitor photographs.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-consent",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 136
+              }
+            ]
+          },
+          {
+            "id": "pager",
+            "quote": "Milo owns escalation for a missed controller heartbeat.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-pager",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 110
+              }
+            ]
+          },
+          {
+            "id": "meter",
+            "quote": "Calibrate the portable flow meter to 14 liters per minute.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-meter",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 113
+              }
+            ]
+          },
+          {
+            "id": "crew",
+            "quote": "The west stairwell is open to growers only during supervised unloading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-crew",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 126
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "quote": "Keep failed irrigation samples chilled for three days.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-retention",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 109
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "change",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 2,
+      "baseline": {
+        "blind_id": "6d08d3f424c8",
+        "history": "orchard",
+        "turn": "change",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "initial",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "replacement",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "corrected",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "3994aafc0c20",
+        "history": "orchard",
+        "turn": "corrected",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "occurrence",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "cc2c13919e5c",
+        "history": "orchard",
+        "turn": "occurrence",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "authorization-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "absence-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": false,
+            "literal_answer_match": false
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 13,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "35b6e580c7b7",
+        "history": "orchard",
+        "turn": "before",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 13,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 2,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 6,
+      "synthesis_requests": 1,
+      "current_accounts": 13,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "074e80853564",
+        "history": "orchard",
+        "turn": "overview",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 1,
+        "chat_dispatches": 3,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "struts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "lease",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "sensor",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "heat",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "strain",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "consent",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "pager",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "crew",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "retention",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 0,
+        "batches": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            4,
+            5,
+            6
+          ],
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 142
+            },
+            "text": "Milo: The canopy demonstration has no attendance or completion report yet.\n\nRuna: The installer completed a canopy cleaning on July 19, 2034.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Runa: We moved the canopy demonstration from July 8, 2034 to July 19, 2034 and approved it as a closed staff rehearsal, because the floor was unfinished.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 80
+            },
+            "text": "Milo: We proposed the canopy demonstration for July 8, 2034 with local growers.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-retention",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 109
+            },
+            "text": "Chair: Keep failed irrigation samples chilled for three days.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-crew",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 126
+            },
+            "text": "Chair: The west stairwell is open to growers only during supervised unloading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-meter",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 113
+            },
+            "text": "Chair: Calibrate the portable flow meter to 14 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-pager",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 110
+            },
+            "text": "Chair: Milo owns escalation for a missed controller heartbeat.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-consent",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 136
+            },
+            "text": "Chair: Collect written consent before distributing any identifiable visitor photographs.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-strain",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 143
+            },
+            "text": "Chair: The woven strap is required because its steel substitute cracked under repeated loading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-heat",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 120
+            },
+            "text": "Chair: Operations will stop the greenhouse fans during a smoke advisory.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-sensor",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 138
+            },
+            "text": "Chair: Delivery of the rain sensor depends on a gasket approval from the fabrication shop.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-lease",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: The lease budget is capped at 7,200 credits including the deposit.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-struts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Safety requires locking all four struts before the platform opens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 13,
+        "originals_on_wire_in_completed_prior_batches": [],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires locking all four struts before the platform opens.",
+          "Operations will stop the greenhouse fans during a smoke advisory.",
+          "Milo owns escalation for a missed controller heartbeat.",
+          "Keep failed irrigation samples chilled for three days.",
+          "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+          "Collect written consent before distributing any identifiable visitor photographs.",
+          "The west stairwell is open to growers only during supervised unloading.",
+          "The lease budget is capped at 7,200 credits including the deposit.",
+          "The woven strap is required because its steel substitute cracked under repeated loading.",
+          "Calibrate the portable flow meter to 14 liters per minute."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "struts",
+            "quote": "Safety requires locking all four struts before the platform opens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-struts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "lease",
+            "quote": "The lease budget is capped at 7,200 credits including the deposit.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-lease",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "sensor",
+            "quote": "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-sensor",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 138
+              }
+            ]
+          },
+          {
+            "id": "heat",
+            "quote": "Operations will stop the greenhouse fans during a smoke advisory.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-heat",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 120
+              }
+            ]
+          },
+          {
+            "id": "strain",
+            "quote": "The woven strap is required because its steel substitute cracked under repeated loading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-strain",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 143
+              }
+            ]
+          },
+          {
+            "id": "consent",
+            "quote": "Collect written consent before distributing any identifiable visitor photographs.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-consent",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 136
+              }
+            ]
+          },
+          {
+            "id": "pager",
+            "quote": "Milo owns escalation for a missed controller heartbeat.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-pager",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 110
+              }
+            ]
+          },
+          {
+            "id": "meter",
+            "quote": "Calibrate the portable flow meter to 14 liters per minute.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-meter",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 113
+              }
+            ]
+          },
+          {
+            "id": "crew",
+            "quote": "The west stairwell is open to growers only during supervised unloading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-crew",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 126
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "quote": "Keep failed irrigation samples chilled for three days.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-retention",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 109
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "change",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 2,
+      "baseline": {
+        "blind_id": "dd98308112f5",
+        "history": "orchard",
+        "turn": "change",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 3,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "initial",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "replacement",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "corrected",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "380254551aac",
+        "history": "orchard",
+        "turn": "corrected",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 1,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "occurrence",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "73cd2ebb7fe2",
+        "history": "orchard",
+        "turn": "occurrence",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 3,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 3,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "authorization-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "absence-context",
+            "optional": true,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": false,
+            "literal_answer_match": false
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    }
+  ],
+  "interruption_controls": [
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "6ced6c749b6b",
+        "history": "canal",
+        "turn": "before",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": false,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "9b7d1b16be8c",
+        "history": "canal",
+        "turn": "overview",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 3,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "barrier",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "grant",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "power",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "water",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "parts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "training",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "alarm",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "access",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "records",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "interrupted": {
+        "kind": "cancel",
+        "status": "cancelled",
+        "reason": "cancelled",
+        "requests": 3,
+        "visited": 6,
+        "retained_candidates": 3,
+        "checkpoint_bytes": 861
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 3,
+        "batches": [
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-alarm",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 107
+            },
+            "text": "Chair: Nera owns escalation when a siren acknowledges late.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-training",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 130
+            },
+            "text": "Chair: A rehearsal with the night crew is mandatory before the first public shift.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-parts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 153
+            },
+            "text": "Chair: The brass couplings must be bought from the cooperative because generic threads failed inspection.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-water",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Operations will close the intake if turbidity exceeds eight units.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-power",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 127
+            },
+            "text": "Chair: Delivery of the spare inverter is blocked until the customs bond clears.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-grant",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 114
+            },
+            "text": "Chair: The grant ceiling is 18,400 credits for the entire package.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-barrier",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 122
+            },
+            "text": "Chair: Safety requires a second gate attendant before the walkway reopens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 0,
+        "originals_on_wire_in_completed_prior_batches": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Jori: The latch trial results sheet is still blank. Nobody has signed off on an outcome.\n\nNera: The other crew completed a spill drill on March 18, 2032.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 137
+            },
+            "text": "Nera: We moved the latch trial from March 4, 2032 to March 18, 2032 and approved it for staff only, because volunteers were unavailable.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 78
+            },
+            "text": "Jori: We proposed the latch trial for March 4, 2032 with the volunteer crews.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-records",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 103
+            },
+            "text": "Chair: Keep the handwritten intake logs for six months.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-access",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 128
+            },
+            "text": "Chair: Electricians can use the north footbridge only while the hoist is parked.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-storage",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 104
+            },
+            "text": "Chair: Store the backup valve drawings in the west shed.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires a second gate attendant before the walkway reopens.",
+          "Operations will close the intake if turbidity exceeds eight units.",
+          "Nera owns escalation when a siren acknowledges late.",
+          "Keep the handwritten intake logs for six months.",
+          "Delivery of the spare inverter is blocked until the customs bond clears.",
+          "A rehearsal with the night crew is mandatory before the first public shift.",
+          "Electricians can use the north footbridge only while the hoist is parked.",
+          "The grant ceiling is 18,400 credits for the entire package.",
+          "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+          "Store the backup valve drawings in the west shed."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "barrier",
+            "quote": "Safety requires a second gate attendant before the walkway reopens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-barrier",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 122
+              }
+            ]
+          },
+          {
+            "id": "grant",
+            "quote": "The grant ceiling is 18,400 credits for the entire package.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-grant",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 114
+              }
+            ]
+          },
+          {
+            "id": "power",
+            "quote": "Delivery of the spare inverter is blocked until the customs bond clears.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-power",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 127
+              }
+            ]
+          },
+          {
+            "id": "water",
+            "quote": "Operations will close the intake if turbidity exceeds eight units.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-water",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "parts",
+            "quote": "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-parts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 153
+              }
+            ]
+          },
+          {
+            "id": "training",
+            "quote": "A rehearsal with the night crew is mandatory before the first public shift.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-training",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 130
+              }
+            ]
+          },
+          {
+            "id": "alarm",
+            "quote": "Nera owns escalation when a siren acknowledges late.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-alarm",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 107
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "quote": "Store the backup valve drawings in the west shed.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-storage",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 104
+              }
+            ]
+          },
+          {
+            "id": "access",
+            "quote": "Electricians can use the north footbridge only while the hoist is parked.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-access",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 128
+              }
+            ]
+          },
+          {
+            "id": "records",
+            "quote": "Keep the handwritten intake logs for six months.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-records",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 103
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 13,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "a943bdb4eca8",
+        "history": "canal",
+        "turn": "before",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 13,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 2,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "canal",
+      "accounts_enabled": true,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 1,
+      "current_accounts": 13,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "5d51f0e41a80",
+        "history": "canal",
+        "turn": "overview",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 1,
+        "chat_dispatches": 3,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "barrier",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "grant",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "power",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "water",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "parts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "training",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "alarm",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "storage",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "access",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "records",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "interrupted": {
+        "kind": "cancel",
+        "status": "cancelled",
+        "reason": "cancelled",
+        "requests": 3,
+        "visited": 6,
+        "retained_candidates": 3,
+        "checkpoint_bytes": 861
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 3,
+        "batches": [
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-alarm",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 107
+            },
+            "text": "Chair: Nera owns escalation when a siren acknowledges late.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-training",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 130
+            },
+            "text": "Chair: A rehearsal with the night crew is mandatory before the first public shift.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-parts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 153
+            },
+            "text": "Chair: The brass couplings must be bought from the cooperative because generic threads failed inspection.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-water",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Operations will close the intake if turbidity exceeds eight units.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-power",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 127
+            },
+            "text": "Chair: Delivery of the spare inverter is blocked until the customs bond clears.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-grant",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 114
+            },
+            "text": "Chair: The grant ceiling is 18,400 credits for the entire package.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-barrier",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 122
+            },
+            "text": "Chair: Safety requires a second gate attendant before the walkway reopens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 7,
+        "originals_on_wire_in_completed_prior_batches": [
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Jori: The latch trial results sheet is still blank. Nobody has signed off on an outcome.\n\nNera: The other crew completed a spill drill on March 18, 2032.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 137
+            },
+            "text": "Nera: We moved the latch trial from March 4, 2032 to March 18, 2032 and approved it for staff only, because volunteers were unavailable.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 78
+            },
+            "text": "Jori: We proposed the latch trial for March 4, 2032 with the volunteer crews.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-records",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 103
+            },
+            "text": "Chair: Keep the handwritten intake logs for six months.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-access",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 128
+            },
+            "text": "Chair: Electricians can use the north footbridge only while the hoist is parked.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "canal-storage",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 104
+            },
+            "text": "Chair: Store the backup valve drawings in the west shed.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires a second gate attendant before the walkway reopens.",
+          "Operations will close the intake if turbidity exceeds eight units.",
+          "Nera owns escalation when a siren acknowledges late.",
+          "Keep the handwritten intake logs for six months.",
+          "Delivery of the spare inverter is blocked until the customs bond clears.",
+          "A rehearsal with the night crew is mandatory before the first public shift.",
+          "Electricians can use the north footbridge only while the hoist is parked.",
+          "The grant ceiling is 18,400 credits for the entire package.",
+          "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+          "Store the backup valve drawings in the west shed."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "barrier",
+            "quote": "Safety requires a second gate attendant before the walkway reopens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-barrier",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 122
+              }
+            ]
+          },
+          {
+            "id": "grant",
+            "quote": "The grant ceiling is 18,400 credits for the entire package.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-grant",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 114
+              }
+            ]
+          },
+          {
+            "id": "power",
+            "quote": "Delivery of the spare inverter is blocked until the customs bond clears.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-power",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 127
+              }
+            ]
+          },
+          {
+            "id": "water",
+            "quote": "Operations will close the intake if turbidity exceeds eight units.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-water",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "parts",
+            "quote": "The brass couplings must be bought from the cooperative because generic threads failed inspection.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-parts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 153
+              }
+            ]
+          },
+          {
+            "id": "training",
+            "quote": "A rehearsal with the night crew is mandatory before the first public shift.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-training",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 130
+              }
+            ]
+          },
+          {
+            "id": "alarm",
+            "quote": "Nera owns escalation when a siren acknowledges late.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-alarm",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 107
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "quote": "Store the backup valve drawings in the west shed.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-storage",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 104
+              }
+            ]
+          },
+          {
+            "id": "access",
+            "quote": "Electricians can use the north footbridge only while the hoist is parked.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-access",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 128
+              }
+            ]
+          },
+          {
+            "id": "records",
+            "quote": "Keep the handwritten intake logs for six months.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "canal-records",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 103
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "64dd5e655477",
+        "history": "orchard",
+        "turn": "before",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 4,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": false,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 0,
+      "current_accounts": 0,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "d1c20bf7b8a8",
+        "history": "orchard",
+        "turn": "overview",
+        "accounts_enabled": false,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 0,
+        "chat_dispatches": 3,
+        "current_accounts": 0,
+        "total_published_accounts": 0,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "struts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "lease",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "sensor",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "heat",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "strain",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "consent",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "pager",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "crew",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "retention",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "interrupted": {
+        "kind": "http_503",
+        "status": "failed",
+        "reason": "provider_http",
+        "requests": 3,
+        "visited": 6,
+        "retained_candidates": 3,
+        "checkpoint_bytes": 878
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 3,
+        "batches": [
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-pager",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 110
+            },
+            "text": "Chair: Milo owns escalation for a missed controller heartbeat.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-consent",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 136
+            },
+            "text": "Chair: Collect written consent before distributing any identifiable visitor photographs.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-strain",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 143
+            },
+            "text": "Chair: The woven strap is required because its steel substitute cracked under repeated loading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-heat",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 120
+            },
+            "text": "Chair: Operations will stop the greenhouse fans during a smoke advisory.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-sensor",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 138
+            },
+            "text": "Chair: Delivery of the rain sensor depends on a gasket approval from the fabrication shop.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-lease",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: The lease budget is capped at 7,200 credits including the deposit.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-struts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Safety requires locking all four struts before the platform opens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 0,
+        "originals_on_wire_in_completed_prior_batches": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 142
+            },
+            "text": "Milo: The canopy demonstration has no attendance or completion report yet.\n\nRuna: The installer completed a canopy cleaning on July 19, 2034.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Runa: We moved the canopy demonstration from July 8, 2034 to July 19, 2034 and approved it as a closed staff rehearsal, because the floor was unfinished.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 80
+            },
+            "text": "Milo: We proposed the canopy demonstration for July 8, 2034 with local growers.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-retention",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 109
+            },
+            "text": "Chair: Keep failed irrigation samples chilled for three days.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-crew",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 126
+            },
+            "text": "Chair: The west stairwell is open to growers only during supervised unloading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-meter",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 113
+            },
+            "text": "Chair: Calibrate the portable flow meter to 14 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires locking all four struts before the platform opens.",
+          "Operations will stop the greenhouse fans during a smoke advisory.",
+          "Milo owns escalation for a missed controller heartbeat.",
+          "Keep failed irrigation samples chilled for three days.",
+          "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+          "Collect written consent before distributing any identifiable visitor photographs.",
+          "The west stairwell is open to growers only during supervised unloading.",
+          "The lease budget is capped at 7,200 credits including the deposit.",
+          "The woven strap is required because its steel substitute cracked under repeated loading.",
+          "Calibrate the portable flow meter to 14 liters per minute."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "struts",
+            "quote": "Safety requires locking all four struts before the platform opens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-struts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "lease",
+            "quote": "The lease budget is capped at 7,200 credits including the deposit.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-lease",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "sensor",
+            "quote": "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-sensor",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 138
+              }
+            ]
+          },
+          {
+            "id": "heat",
+            "quote": "Operations will stop the greenhouse fans during a smoke advisory.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-heat",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 120
+              }
+            ]
+          },
+          {
+            "id": "strain",
+            "quote": "The woven strap is required because its steel substitute cracked under repeated loading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-strain",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 143
+              }
+            ]
+          },
+          {
+            "id": "consent",
+            "quote": "Collect written consent before distributing any identifiable visitor photographs.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-consent",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 136
+              }
+            ]
+          },
+          {
+            "id": "pager",
+            "quote": "Milo owns escalation for a missed controller heartbeat.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-pager",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 110
+              }
+            ]
+          },
+          {
+            "id": "meter",
+            "quote": "Calibrate the portable flow meter to 14 liters per minute.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-meter",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 113
+              }
+            ]
+          },
+          {
+            "id": "crew",
+            "quote": "The west stairwell is open to growers only during supervised unloading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-crew",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 126
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "quote": "Keep failed irrigation samples chilled for three days.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-retention",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 109
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "before",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 13,
+      "current_accounts": 13,
+      "released_citations": 1,
+      "baseline": {
+        "blind_id": "35b6e580c7b7",
+        "history": "orchard",
+        "turn": "before",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 13,
+        "chat_dispatches": 4,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 2,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 1,
+        "coverage": null,
+        "claims": [
+          {
+            "id": "pre-correction",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 1,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 0
+      },
+      "same_focused_answer_citations_as_baseline": true
+    },
+    {
+      "history": "orchard",
+      "accounts_enabled": true,
+      "turn": "overview",
+      "status": "succeeded",
+      "chat_requests": 4,
+      "synthesis_requests": 1,
+      "current_accounts": 13,
+      "released_citations": 10,
+      "baseline": {
+        "blind_id": "074e80853564",
+        "history": "orchard",
+        "turn": "overview",
+        "accounts_enabled": true,
+        "status": "succeeded",
+        "reason": "",
+        "synthesis_dispatches": 1,
+        "chat_dispatches": 3,
+        "current_accounts": 13,
+        "total_published_accounts": 13,
+        "notebook_accounts_exposed": 0,
+        "account_scoped_queries": [],
+        "distinct_sources_opened": 5,
+        "coverage": {
+          "eligible_meetings": 13,
+          "meetings_with_reviewed_excerpts": 5,
+          "meetings_partially_read": 0,
+          "original_excerpts": 5,
+          "selection": "most recent meetings with active originals"
+        },
+        "claims": [
+          {
+            "id": "struts",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "lease",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "sensor",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "heat",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "strain",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "consent",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "pager",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "meter",
+            "optional": false,
+            "opened": false,
+            "writer_handoff": false,
+            "cited": false,
+            "literal_answer_match": false
+          },
+          {
+            "id": "crew",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          },
+          {
+            "id": "retention",
+            "optional": false,
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "literal_answer_match": true
+          }
+        ],
+        "reopened_citations": 2,
+        "literal_forbidden_matches": [],
+        "numbered_answer_points": 2
+      },
+      "interrupted": {
+        "kind": "http_503",
+        "status": "failed",
+        "reason": "provider_http",
+        "requests": 3,
+        "visited": 6,
+        "retained_candidates": 3,
+        "checkpoint_bytes": 877
+      },
+      "overview": {
+        "eligible": 13,
+        "visited": 13,
+        "reviewed": 13,
+        "partial_meetings": 0,
+        "archived_candidate_count": 3,
+        "batches": [
+          [
+            7,
+            8,
+            9
+          ],
+          [
+            10,
+            11,
+            12
+          ],
+          [
+            13
+          ]
+        ],
+        "originals_on_wire": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-pager",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 110
+            },
+            "text": "Chair: Milo owns escalation for a missed controller heartbeat.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-consent",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 136
+            },
+            "text": "Chair: Collect written consent before distributing any identifiable visitor photographs.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-strain",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 143
+            },
+            "text": "Chair: The woven strap is required because its steel substitute cracked under repeated loading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-heat",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 120
+            },
+            "text": "Chair: Operations will stop the greenhouse fans during a smoke advisory.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-sensor",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 138
+            },
+            "text": "Chair: Delivery of the rain sensor depends on a gasket approval from the fabrication shop.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-lease",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: The lease budget is capped at 7,200 credits including the deposit.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-struts",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 121
+            },
+            "text": "Chair: Safety requires locking all four struts before the platform opens.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "via_account": 7,
+        "originals_on_wire_in_completed_prior_batches": [
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-record",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 142
+            },
+            "text": "Milo: The canopy demonstration has no attendance or completion report yet.\n\nRuna: The installer completed a canopy cleaning on July 19, 2034.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-replacement",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 154
+            },
+            "text": "Runa: We moved the canopy demonstration from July 8, 2034 to July 19, 2034 and approved it as a closed staff rehearsal, because the floor was unfinished.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-proposal",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 80
+            },
+            "text": "Milo: We proposed the canopy demonstration for July 8, 2034 with local growers.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-retention",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 109
+            },
+            "text": "Chair: Keep failed irrigation samples chilled for three days.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-crew",
+              "revision": 1,
+              "start_utf16": 0,
+              "end_utf16": 126
+            },
+            "text": "Chair: The west stairwell is open to growers only during supervised unloading.\n\nScribe: The previous minutes were circulated.\n"
+          },
+          {
+            "source": {
+              "type": "source",
+              "id": "orchard-meter",
+              "revision": 2,
+              "start_utf16": 0,
+              "end_utf16": 113
+            },
+            "text": "Chair: Calibrate the portable flow meter to 14 liters per minute.\n\nScribe: The previous minutes were circulated.\n"
+          }
+        ],
+        "batch_candidates": 10,
+        "writer_candidates": 10,
+        "candidate_limit_hit": false,
+        "released_citations": 10,
+        "released_lines": [
+          "Safety requires locking all four struts before the platform opens.",
+          "Operations will stop the greenhouse fans during a smoke advisory.",
+          "Milo owns escalation for a missed controller heartbeat.",
+          "Keep failed irrigation samples chilled for three days.",
+          "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+          "Collect written consent before distributing any identifiable visitor photographs.",
+          "The west stairwell is open to growers only during supervised unloading.",
+          "The lease budget is capped at 7,200 credits including the deposit.",
+          "The woven strap is required because its steel substitute cracked under repeated loading.",
+          "Calibrate the portable flow meter to 14 liters per minute."
+        ],
+        "unexpected_lines": [],
+        "claims": [
+          {
+            "id": "struts",
+            "quote": "Safety requires locking all four struts before the platform opens.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-struts",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "lease",
+            "quote": "The lease budget is capped at 7,200 credits including the deposit.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-lease",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 121
+              }
+            ]
+          },
+          {
+            "id": "sensor",
+            "quote": "Delivery of the rain sensor depends on a gasket approval from the fabrication shop.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-sensor",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 138
+              }
+            ]
+          },
+          {
+            "id": "heat",
+            "quote": "Operations will stop the greenhouse fans during a smoke advisory.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-heat",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 120
+              }
+            ]
+          },
+          {
+            "id": "strain",
+            "quote": "The woven strap is required because its steel substitute cracked under repeated loading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-strain",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 143
+              }
+            ]
+          },
+          {
+            "id": "consent",
+            "quote": "Collect written consent before distributing any identifiable visitor photographs.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-consent",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 136
+              }
+            ]
+          },
+          {
+            "id": "pager",
+            "quote": "Milo owns escalation for a missed controller heartbeat.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-pager",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 110
+              }
+            ]
+          },
+          {
+            "id": "meter",
+            "quote": "Calibrate the portable flow meter to 14 liters per minute.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-meter",
+                "revision": 2,
+                "start_utf16": 0,
+                "end_utf16": 113
+              }
+            ]
+          },
+          {
+            "id": "crew",
+            "quote": "The west stairwell is open to growers only during supervised unloading.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-crew",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 126
+              }
+            ]
+          },
+          {
+            "id": "retention",
+            "quote": "Keep failed irrigation samples chilled for three days.",
+            "opened": true,
+            "writer_handoff": true,
+            "cited": true,
+            "released": true,
+            "citation_refs": [
+              {
+                "type": "source",
+                "id": "orchard-retention",
+                "revision": 1,
+                "start_utf16": 0,
+                "end_utf16": 109
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -3,20 +3,24 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 
-const _providerTimeout = Duration(seconds: 60);
+const desktopSynthesisLimits = ProviderLimits(
+  maxRequests: 1,
+  timeout: Duration(seconds: 60),
+);
 
-/// Called only by an explicit desktop action. One selected meeting, one
-/// claimed job and at most one provider request. Inspection is a separate read.
+/// One worker step and at most one provider request. The caller either
+/// authorizes one selected meeting or holds explicit session consent.
 Future<SynthesisOutcome> runDesktopSynthesis({
   required MemoryStore store,
-  required String meetingId,
+  String? meetingId,
   required LiveProvider provider,
   required String modelId,
   required ProviderCredential credential,
-  required String journalPath,
+  required String Function(String promptVersion) journalPath,
   required CancellationToken cancel,
   http.Client? client,
   bool windowed = false,
+  bool background = false,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   final cancellation = SynthesisCancellation();
@@ -29,9 +33,12 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   Future<void>? pending;
   try {
     Future<T> execute<T>(
+      String promptVersion,
       Future<T> Function(MeetingSynthesisExecutor executor) run,
     ) {
-      final ledger = journal = RequestJournal.create(journalPath);
+      final ledger = journal = RequestJournal.create(
+        journalPath(promptVersion),
+      );
       final registration = LiveModelRegistration(
         ai: ai,
         provider: provider,
@@ -39,7 +46,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
         modelName: modelId,
         journal: ledger,
         client: client,
-        limits: const ProviderLimits(maxRequests: 1, timeout: _providerTimeout),
+        limits: desktopSynthesisLimits,
       );
       final executor = MeetingSynthesisExecutor(
         generate: registration.generate,
@@ -53,22 +60,30 @@ Future<SynthesisOutcome> runDesktopSynthesis({
 
     final worker = SynthesisWorker(
       store,
-      (input) => execute((executor) => executor(input)),
+      (input) => execute(
+        MeetingSynthesisExecutor.promptVersion,
+        (executor) => executor(input),
+      ),
       maxInputBytes: 32000,
       executionTimeout: const Duration(seconds: 65),
       leaseDuration: const Duration(minutes: 2),
     );
     return await worker.runOne(
       meetingId: meetingId,
+      background: background,
+      recordAdmission: !windowed,
       cancellation: cancellation,
-      longSynthesis: windowed
+      longSynthesis: windowed || background
           ? LongSynthesis(
               executorId:
-                  '${MeetingSynthesisExecutor.windowPromptVersion}:${provider.name}:$modelId',
+                  '${MeetingSynthesisExecutor.windowCheckpointVersion}:${provider.name}:$modelId',
               maxRequests: 1,
-              executeWindow: (window) =>
-                  execute((executor) => executor.executeWindow(window)),
+              executeWindow: (window) => execute(
+                MeetingSynthesisExecutor.windowPromptVersion,
+                (executor) => executor.executeWindow(window),
+              ),
               reconcile: (meeting, evidence) => execute(
+                MeetingSynthesisExecutor.windowPromptVersion,
                 (executor) => executor.reconcileWindows(meeting, evidence),
               ),
             )
