@@ -147,10 +147,26 @@ String? _askContextFailure(Object error) => switch (error) {
 /// Owns all disk/provider activity. The UI never handles database queries or
 /// transport execution. Investigations and synthesis serialize provider work.
 class DesktopController extends ChangeNotifier {
-  DesktopController._(this.directory, this.memory, this.chat, this._lock);
+  DesktopController._(
+    this.directory,
+    this.memory,
+    this.chat,
+    this._lock,
+    this._openEmbeddingWorker,
+  );
   final Directory directory;
   final MemoryStore memory;
-  late final embeddings = DesktopEmbeddings(directory, memory, newId);
+  final Future<DesktopEmbeddingWorker> Function(Directory)? _openEmbeddingWorker;
+  late final embeddings = DesktopEmbeddings(
+    directory,
+    memory,
+    newId,
+    () => !_closing && !providerBusy && _sourceBatches == 0,
+    () {
+      if (!_closing) notifyListeners();
+    },
+    openWorker: _openEmbeddingWorker,
+  );
   final ChatStore chat;
   final RandomAccessFile _lock;
   late WriterToken _writer;
@@ -234,7 +250,10 @@ class DesktopController extends ChangeNotifier {
 
   static const branch = 'desktop-main';
 
-  static Future<DesktopController> open(Directory directory) async {
+  static Future<DesktopController> open(
+    Directory directory, {
+    Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
+  }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
     if (Platform.isLinux) {
@@ -263,6 +282,7 @@ class DesktopController extends ChangeNotifier {
       MemoryStore.open(File(p.join(directory.path, 'memory.sqlite'))),
       ChatStore.open(File(p.join(directory.path, 'chat.sqlite'))),
       lock,
+      openEmbeddingWorker,
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -443,6 +463,7 @@ class DesktopController extends ChangeNotifier {
         }
       } finally {
         _backgroundCancellation = null;
+        embeddings.wake();
         if (!_closing) notifyListeners();
       }
       // Yield between jobs so a foreground action or another save can start.
@@ -464,6 +485,7 @@ class DesktopController extends ChangeNotifier {
       if (--_sourceBatches == 0) {
         _sourcesSaved?.complete();
         _scheduleBackgroundSynthesis();
+        embeddings.wake();
       }
     }
   }
@@ -576,7 +598,6 @@ class DesktopController extends ChangeNotifier {
       ),
     );
     await refresh();
-    await embeddings.refreshCoverage();
     await selectMeeting(meeting);
   });
 
@@ -598,42 +619,28 @@ class DesktopController extends ChangeNotifier {
         'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
   );
 
-  Future<void> enableEmbeddings({Directory? cache}) =>
-      _changeEmbeddings((_) => embeddings.enable(cache: cache));
+  Future<void> enableEmbeddings({Directory? cache, Directory? installedModels}) =>
+      _changeEmbeddings(
+        () => embeddings.enable(cache: cache, installedModels: installedModels),
+      );
 
-  Future<void> disableEmbeddings() =>
-      _changeEmbeddings((_) => embeddings.disable());
+  Future<void> disableEmbeddings() => _changeEmbeddings(embeddings.disable);
 
-  Future<void> buildEmbeddings() => _changeEmbeddings(
-    (token) => embeddings.build(
-      shouldPause: () => token.isCancelled,
-      onProgress: () {
-        if (!_closing) notifyListeners();
-      },
-    ),
-  );
-
-  Future<void> activateEmbeddings() =>
-      _changeEmbeddings((_) => embeddings.activate());
-
-  Future<void> _changeEmbeddings(
-    Future<void> Function(CancellationToken) operation,
-  ) async {
+  Future<void> _changeEmbeddings(Future<void> Function() operation) async {
     if (_closing || providerBusy) {
       throw StateError('Wait for current AGP work to finish.');
     }
     busy = true;
     _active = Completer<void>();
-    _cancellation = CancellationController();
     notifyListeners();
     try {
-      await operation(_cancellation!.token);
+      await operation();
     } finally {
-      _cancellation = null;
       busy = false;
       _active!.complete();
       _active = null;
       _scheduleBackgroundSynthesis();
+      embeddings.wake();
       if (!_closing) notifyListeners();
     }
   }
@@ -668,6 +675,7 @@ class DesktopController extends ChangeNotifier {
       _active?.complete();
       _active = null;
       _scheduleBackgroundSynthesis();
+      embeddings.wake();
       if (!_closing) notifyListeners();
     }
   }
@@ -679,19 +687,22 @@ class DesktopController extends ChangeNotifier {
     http.Client? client,
     bool windowed = false,
     bool background = false,
-  }) => runDesktopSynthesis(
-    store: memory,
-    meetingId: meetingId,
-    provider: config.provider,
-    modelId: config.modelId,
-    credential: config.credential,
-    journalPath: (promptVersion) =>
-        p.join(directory.path, 'synthesis-$promptVersion-${newId()}.jsonl'),
-    cancel: cancellation,
-    client: client,
-    windowed: windowed,
-    background: background,
-  );
+  }) async {
+    await embeddings.quiesce();
+    return runDesktopSynthesis(
+      store: memory,
+      meetingId: meetingId,
+      provider: config.provider,
+      modelId: config.modelId,
+      credential: config.credential,
+      journalPath: (promptVersion) =>
+          p.join(directory.path, 'synthesis-$promptVersion-${newId()}.jsonl'),
+      cancel: cancellation,
+      client: client,
+      windowed: windowed,
+      background: background,
+    );
+  }
 
   Future<void> ask(
     String question, {
@@ -730,6 +741,7 @@ class DesktopController extends ChangeNotifier {
       _activeRunId = id;
       if (isCancelled()) cancel();
       await refresh();
+      await embeddings.quiesce();
       // Use one archive frontier from pre-assembly through durable publication.
       final archive = await memory.observeRun(() async => null);
       final context =
@@ -945,6 +957,7 @@ class DesktopController extends ChangeNotifier {
           _active?.complete();
           _active = null;
           _scheduleBackgroundSynthesis();
+          embeddings.wake();
           if (!_closing) notifyListeners();
         }
       }
