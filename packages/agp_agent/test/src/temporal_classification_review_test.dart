@@ -28,6 +28,7 @@ Future<AssistantAnswer> _release(
   List<String> originals,
   String selected, {
   String question = 'When did the launch happen?',
+  List<String> alsoSelected = const [],
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   final store = MemoryStore.inMemory();
@@ -75,7 +76,8 @@ Future<AssistantAnswer> _release(
       return _reply({
         'text': '',
         'evidence': [
-          statements.singleWhere((line) => line['text'] == selected)['id'],
+          for (final quote in [selected, ...alsoSelected])
+            statements.singleWhere((line) => line['text'] == quote)['id'],
         ],
       });
     },
@@ -177,6 +179,61 @@ void main() {
       expect(answer.text, isNot(contains('Reported occurrence')));
     });
   }
+
+  test('weekday reports answer about two independent events', () async {
+    const positive = 'Alice: The beacon launch occurred on Thursday.';
+    const negative = 'Marek: The balloon launch did not happen on Thursday.';
+    final answer = await _release(
+      [positive, negative],
+      positive,
+      alsoSelected: [negative],
+      question:
+          'Did the beacon launch or the balloon launch happen on Thursday?',
+    );
+    expect(answer.text, contains('Reported occurrence: “$positive”'));
+    expect(answer.text, contains('“$negative”'));
+    expect(answer.text, isNot(contains(_limit)));
+    expect(answer.text, isNot(contains(_conflict)));
+    expect(
+      answer.excerpts.map((excerpt) => excerpt.text),
+      unorderedEquals([positive, negative]),
+    );
+  });
+
+  test('a reported weekday does not establish a full date', () async {
+    const report = 'The launch was held on Saturday.';
+    final answer = await _release([report], report);
+    expect(answer.text, startsWith('Reported occurrence: “$report”'));
+    expect(answer.text, contains('I couldn’t verify a full date'));
+    expect(answer.text, isNot(contains(_limit)));
+  });
+
+  test('a weekday report does not bypass a local retraction', () async {
+    const report = 'The launch took place on Sunday.';
+    const original = '$report That is incorrect.';
+    final answer = await _release([original], report);
+    expect(answer.text, contains('Original excerpt: “$original”'));
+    expect(answer.text, contains(_limit));
+  });
+
+  test('weekday-specific denial preserves its scope', () async {
+    const report = 'The launch took place on Monday.';
+    const denial = 'The launch did not take place on Wednesday.';
+    final answer = await _release([report, denial], report);
+    expect(answer.text, startsWith('Reported occurrence: “$report”'));
+    expect(answer.excerpts.single.text, report);
+  });
+
+  test('same-event weekday reports can disagree about occurrence', () async {
+    const report = 'The launch took place on Wednesday.';
+    const denial = 'The launch did not take place on Wednesday.';
+    final answer = await _release([report, denial], report);
+    expect(answer.text, startsWith(_conflict));
+    expect(
+      answer.excerpts.map((excerpt) => excerpt.text),
+      unorderedEquals([report, denial]),
+    );
+  });
 
   test('an affirmative timed occurrence still releases', () async {
     const quote = 'The launch took place from 10:00 to 11:00 UTC.';

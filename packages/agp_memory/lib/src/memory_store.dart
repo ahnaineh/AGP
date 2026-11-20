@@ -14,6 +14,7 @@ part 'capture_transcription.dart';
 part 'embedding_index.dart';
 part 'embedding_chunks.dart';
 part 'passage_search.dart';
+part 'meeting_overview.dart';
 part 'related_proposals.dart';
 part 'notebook_search.dart';
 part 'synthesis_storage.dart';
@@ -827,6 +828,7 @@ ORDER BY v.page_id LIMIT ?
       request,
     );
     if (synthesisManifest != null) {
+      await _retireCoveredSynthesisJobs(change.lease!, synthesisManifest);
       await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
         change.lease!.id,
         'completed',
@@ -991,17 +993,24 @@ ORDER BY v.page_id LIMIT ?
           .toList(growable: false);
 
   /// An optional meeting scope restricts the claim to its synthesis jobs.
+  /// Automatic claims select the newest trigger or resume a safe checkpoint.
   Future<JobLease?> claimJob({
     Duration leaseDuration = const Duration(minutes: 1),
     Set<String>? supportedKinds,
     String? synthesisMeetingId,
     bool longSynthesis = false,
+    bool backgroundSynthesis = false,
+    String? backgroundWindowExecutor,
   }) => _write(() async {
     if (leaseDuration.inMicroseconds <= 0 ||
-        (longSynthesis && synthesisMeetingId == null)) {
+        (longSynthesis && !backgroundSynthesis && synthesisMeetingId == null) ||
+        (backgroundSynthesis &&
+            (supportedKinds?.singleOrNull != 'synthesize_source' ||
+                longSynthesis != (backgroundWindowExecutor != null))) ||
+        (!backgroundSynthesis && backgroundWindowExecutor != null)) {
       _fail(
         'invalid_request',
-        'Use a positive lease and select a meeting for windowed synthesis',
+        'Invalid job lease duration or synthesis claim scope',
       );
     }
     if (supportedKinds != null && supportedKinds.isEmpty) return null;
@@ -1017,8 +1026,33 @@ ORDER BY v.page_id LIMIT ?
         'SELECT 1 FROM synthesis_progress p JOIN source_heads h '
         'ON h.meeting_id=p.meeting_id WHERE h.id=outbox_jobs.target_id '
         "AND outbox_jobs.kind='synthesize_source'";
+    // Existing checkpoints take precedence, even when a manual action picked
+    // an older trigger. Otherwise only the newest current trigger may run.
+    const currentHead =
+        "h.id=outbox_jobs.target_id AND h.state='active' "
+        "AND h.revision=outbox_jobs.target_revision AND h.meeting_id IS NOT NULL";
+    const currentTrigger =
+        "EXISTS (SELECT 1 FROM source_heads h WHERE $currentHead)";
+    const newestTrigger =
+        "EXISTS (SELECT 1 FROM source_heads h WHERE $currentHead AND NOT EXISTS ("
+        "SELECT 1 FROM outbox_jobs newer JOIN source_heads n ON n.id=newer.target_id "
+        "WHERE newer.kind='synthesize_source' AND n.meeting_id=h.meeting_id "
+        "AND n.state='active' AND n.revision=newer.target_revision "
+        "AND (newer.commit_sequence,newer.id)>(outbox_jobs.commit_sequence,outbox_jobs.id)))";
+    final resumable = backgroundWindowExecutor == null
+        ? '0'
+        : "$currentTrigger AND EXISTS (SELECT 1 FROM synthesis_progress p "
+              "LEFT JOIN synthesis_state s ON s.job_id=p.job_id "
+              "WHERE p.job_id=outbox_jobs.id AND p.stage_attempts=0 "
+              "AND (s.outcome IS NULL OR s.outcome IN ('in_progress','leased') "
+              "OR s.reason='cancelled' OR (s.reason='executor_mismatch' "
+              "AND json_extract(coalesce(s.manifest,'{}'),'\$.window_executor_mismatch') IS NOT ?)))";
+    final automatic = backgroundSynthesis
+        ? "AND (($newestTrigger AND ((status='pending' AND attempts=0) OR $oversized)) OR $resumable) "
+        : '';
     final rows = await _rows(
       "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=? OR $oversized)) OR (status='leased' AND lease_until<=?)) "
+      "$automatic"
       "AND ($oversized OR NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked')) "
       "AND NOT EXISTS ($progress${longSynthesis ? ' AND p.job_id<>outbox_jobs.id' : ''}) "
       "${kinds == null ? '' : 'AND kind IN (${List.filled(kinds.length, '?').join(',')}) '}"
@@ -1030,6 +1064,7 @@ ORDER BY v.page_id LIMIT ?
       [
         now.microsecondsSinceEpoch,
         now.microsecondsSinceEpoch,
+        ?backgroundWindowExecutor,
         ...?kinds,
         ?synthesisMeetingId,
         now.microsecondsSinceEpoch,

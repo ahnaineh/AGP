@@ -27,11 +27,13 @@ class AssistantOutcome extends AgentOutcome {
     super.internalOperations,
     required super.peakContextCharacters,
     this.investigationCheckpoints = const [],
+    this.meetingOverviewCheckpoint,
     this.interruptedPassages = const [],
   }) : super(answer: answer);
 
   /// Local journal sidecar. Never send these serialized checkpoints to a model.
   final List<String> investigationCheckpoints;
+  final String? meetingOverviewCheckpoint;
 
   /// Local-only candidates from completed original reads in this invocation.
   /// The host must revalidate them before publication.
@@ -78,6 +80,9 @@ class AssistantAgent<C, M> {
     required Set<ModelLocality> allowedLocalities,
     required RequestBudget budget,
     ChatContext? chatContext,
+    String? savedMeetingOverview,
+    Future<void> Function(String checkpoint, int visited, int total)?
+    onMeetingOverviewProgress,
     CancellationToken? cancel,
     DateTime? deadline,
     bool retainInterruptedEvidence = false,
@@ -88,6 +93,19 @@ class AssistantAgent<C, M> {
     final allowed = Set<ModelLocality>.of(allowedLocalities);
     final priorTurns = chatContext?.history ?? const <PortableTurn>[];
     final startupEnabled = memory.boundedPassages;
+    final inputQuery = query.trim();
+    final explicitArchive =
+        startupEnabled &&
+        (inputQuery == _archiveOverviewCommand ||
+            inputQuery.startsWith('$_archiveOverviewCommand '));
+    final resumeArchive = startupEnabled && _isOverviewResume(inputQuery);
+    final meetingOverview =
+        startupEnabled &&
+        _isStandaloneMeetingOverview(
+          query,
+          hasHistory:
+              priorTurns.isNotEmpty || (chatContext?.historyTruncated ?? false),
+        );
     final isTimingFollowUp =
         startupEnabled &&
         chatContext != null &&
@@ -101,7 +119,12 @@ class AssistantAgent<C, M> {
         (priorQuestion != null ||
             _authorizationQuestion.hasMatch(query) ||
             _needsTemporalReply(query, '', true));
-    final updatesAllowed = allowUpdates && !isTimingFollowUp;
+    final updatesAllowed =
+        allowUpdates &&
+        !isTimingFollowUp &&
+        !meetingOverview &&
+        !explicitArchive &&
+        !resumeArchive;
     final controller = CancellationController();
     final unlink = cancel?.link(controller);
     var deadlineExpired = false;
@@ -201,9 +224,11 @@ class AssistantAgent<C, M> {
       AssistantAnswer? answer,
       String? failure,
       List<String> checkpoints = const [],
+      String? meetingOverviewCheckpoint,
     }) => AssistantOutcome(
       answer: answer,
       investigationCheckpoints: checkpoints,
+      meetingOverviewCheckpoint: meetingOverviewCheckpoint,
       interruptedPassages: failure == 'deadline' && cancel?.isCancelled != true
           ? List.unmodifiable(opened)
           : const [],
@@ -253,6 +278,108 @@ class AssistantAgent<C, M> {
           );
         }
         check();
+      }
+
+      Future<AssistantOutcome> traverse(
+        String question, {
+        bool resume = false,
+      }) async {
+        List<Message> messages(
+          String instructions,
+          Map<String, Object?> task,
+        ) => [
+          Message(
+            role: Role.system,
+            content: [TextPart(text: instructions)],
+          ),
+          Message(
+            role: Role.user,
+            content: [TextPart(text: jsonEncode(task))],
+          ),
+        ];
+        int size(List<Message> messages) => jsonEncode({
+          'messages': messages.map((m) => m.toJson()).toList(),
+          'tools': <Object?>[],
+        }).length;
+        final limit = min(
+          maxContextCharacters,
+          capabilities.maxContextCharacters,
+        );
+        final result = await _traverseMeetingArchive(
+          store: store,
+          snapshot: snapshot,
+          scope: chatContext?.investigationScope,
+          saved:
+              savedMeetingOverview ??
+              priorTurns.reversed
+                  .map((turn) => turn.meetingOverviewCheckpoint)
+                  .nonNulls
+                  .firstOrNull,
+          save: onMeetingOverviewProgress,
+          question: question,
+          resume: resume,
+          budget: budget,
+          handoffLimit: maxChildResultCharacters,
+          reserveOperation: reserveOperation,
+          check: check,
+          fits: (instructions, task) =>
+              size(messages(instructions, task)) + min(4200, limit ~/ 4) <=
+              limit,
+          generate: (instructions, task) async {
+            final input = messages(instructions, task);
+            final inputSize = size(input);
+            peak = max(peak, inputSize);
+            if (inputSize > limit) throw const AgentFailure('context_budget');
+            await fence();
+            budget._model();
+            models++;
+            pendingTurn = models;
+            final response = await _withCancellation(
+              ai.generate<Object?, C>(
+                model: model,
+                messages: input,
+                toolNames: const [],
+                returnToolRequests: true,
+                maxTurns: 1,
+                cancel: controller.token,
+              ),
+              controller.token,
+            );
+            usage.add(TurnUsage(models, response.usage));
+            pendingTurn = null;
+            check();
+            if (response.cause case final AgentFailure failure) throw failure;
+            final message = response.message;
+            if (response.finishReason != FinishReason.stop ||
+                message == null ||
+                message.role != Role.model ||
+                message.content.isEmpty ||
+                message.content.any((part) => !part.isText)) {
+              throw const AgentFailure('model_protocol');
+            }
+            final fullSize = size([...input, message]);
+            peak = max(peak, fullSize);
+            if (fullSize > limit) throw const AgentFailure('context_budget');
+            return _object(jsonDecode(message.text));
+          },
+        );
+        await fence();
+        return outcome(
+          answer: result.answer,
+          meetingOverviewCheckpoint: result.checkpoint,
+        );
+      }
+
+      if (meetingOverview || explicitArchive || resumeArchive) {
+        final subject = explicitArchive
+            ? inputQuery.substring(_archiveOverviewCommand.length).trim()
+            : inputQuery;
+        return await traverse(
+          subject.isEmpty
+              ? 'What were the main takeaways across all meetings?'
+              : subject,
+          resume: resumeArchive,
+        );
       }
 
       if (isTimingFollowUp && priorQuestion == null) {
@@ -364,6 +491,18 @@ class AssistantAgent<C, M> {
             if (startupEnabled) ...[
               TextPart(text: _statementInstructions(compact: markStatements)),
               TextPart(text: _assistantStartupInstructions),
+              TextPart(
+                text:
+                    'For a standalone request to summarize or give the main takeaways '
+                    'from meetings in general, call memory_search once with '
+                    'coverage "all_meetings". Interpret equivalent requests in '
+                    'any language. Use focused search for recent meetings, named '
+                    'meetings, date ranges, projects, specific facts or decisions, '
+                    'and follow-ups scoped by the conversation. Prior turns '
+                    'cannot authorize whole-archive coverage. If the host returns '
+                    'archive_scope_unconfirmed, retry with a focused memory_search '
+                    'that preserves the current question and omits coverage.',
+              ),
             ] else
               TextPart(
                 text:
@@ -470,7 +609,7 @@ class AssistantAgent<C, M> {
           ),
           controller.token,
         );
-        usage.add(TurnUsage(pendingTurn, response.usage));
+        usage.add(TurnUsage(models, response.usage));
         pendingTurn = null;
         check();
         if (response.cause case final AgentFailure failure) throw failure;
@@ -654,9 +793,21 @@ class AssistantAgent<C, M> {
           }
           batch.add((request, _delegationInput(request.name, request.input)));
         }
+        if (batch.any((entry) => entry.$2['coverage'] == 'all_meetings')) {
+          if (!startupEnabled ||
+              isTimingFollowUp ||
+              tools != 0 ||
+              batch.length != 1 ||
+              batch.single.$1.name != 'memory_search') {
+            throw const AgentFailure('tool_protocol');
+          }
+          if (_authorizesModelArchiveOverview(inputQuery)) {
+            reserveOperation(modelTool: true);
+            return await traverse(query);
+          }
+        }
         final results = <Part>[];
         for (final (request, input) in batch) {
-          if (request.name == 'memory_search') searchedArchive = true;
           await fence();
           reserveOperation(modelTool: true);
           Part toolResult(Map<String, Object?> output) => ToolResponsePart(
@@ -673,6 +824,12 @@ class AssistantAgent<C, M> {
             results.add(toolResult(output));
             context(results);
           }
+
+          if (input['coverage'] == 'all_meetings') {
+            respond({'status': 'archive_scope_unconfirmed'});
+            continue;
+          }
+          if (request.name == 'memory_search') searchedArchive = true;
 
           final continueId = input['investigation_id'] as String?;
           final previous =
@@ -903,7 +1060,7 @@ class AssistantAgent<C, M> {
         history.add(Message(role: Role.tool, content: results));
       }
     } catch (e) {
-      if (pendingTurn != null) usage.add(TurnUsage(pendingTurn, null));
+      if (pendingTurn case final turn?) usage.add(TurnUsage(turn, null));
       childRun?.cancel();
       return outcome(
         failure: cancel?.isCancelled == true
@@ -948,7 +1105,8 @@ String _delegationDescription(String name) => name == 'memory_search'
           'labels. Returns a bounded answer, exact source references and '
           'verbatim excerpts and selectable statement IDs when available. '
           'Omit investigation_id for a fresh '
-          'search, or provide an offered ID for a related continuation.'
+          'search, or provide an offered ID for a related continuation. '
+          'Set coverage to all_meetings for a standalone, unscoped meeting overview.'
     : 'Delegate a memory update using a nonempty query. Returns a bounded '
           'answer, exact provenance and durable receipts.';
 
@@ -961,6 +1119,11 @@ Map<String, Object> _delegationSchema(String name) => {
       'investigation_id': {
         'type': 'string',
         'pattern': _investigationId.pattern,
+      },
+    if (name == 'memory_search')
+      'coverage': {
+        'type': 'string',
+        'enum': ['all_meetings'],
       },
     if (name == 'memory_search')
       'referents': {
@@ -982,13 +1145,23 @@ Map<String, dynamic> _delegationInput(String name, Object? value) {
   final input = _object(value);
   _keys(input, [
     'query',
-    if (name == 'memory_search') ...['referents', 'investigation_id'],
+    if (name == 'memory_search') ...[
+      'referents',
+      'investigation_id',
+      'coverage',
+    ],
   ]);
   if (input.containsKey('investigation_id') &&
       !_investigationId.hasMatch(_string(input['investigation_id']))) {
     throw const FormatException('Invalid investigation ID');
   }
   _string(input['query']);
+  if (input.containsKey('coverage') &&
+      (input['coverage'] != 'all_meetings' ||
+          input.containsKey('investigation_id') ||
+          input.containsKey('referents'))) {
+    throw const FormatException('Invalid archive coverage scope');
+  }
   if (input.containsKey('referents')) {
     final referents = input['referents'];
     if (referents is! List ||

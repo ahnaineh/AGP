@@ -20,7 +20,7 @@ Publication uses the existing `MemoryRun.commit` and `MemoryStore.commit` valida
 
 An accessible stale account can be regenerated from current originals through the ordinary validator. A purged/unavailable account is blocked; the worker never uses `rebuildUnavailable` or an alternate writer. Repair jobs remain unsupported.
 
-If the proposed supported account is identical apart from its change reason, the worker records a guarded no-change receipt and coverage, completes the job and creates no page revision, reindex job or semantic sequence change. It still checks the full source manifest, lease, policy and observed account. This allows multiple source-trigger jobs for the same frontier to finish without notebook churn; queue coalescing is not implemented.
+If the proposed supported account is identical apart from its change reason, the worker records a guarded no-change receipt and coverage, completes the job and creates no page revision, reindex job or semantic sequence change. It still checks the full source manifest, lease, policy and observed account. Manual jobs can finish without notebook churn. The desktop background mode selects the newest meeting trigger, durably records short-pass admission for the exact evidence, and retires redundant jobs in the same transaction as publication.
 
 After publication, final result release still checks the new semantic snapshot. If finalization fails, `recover(jobId)` returns the durable committed receipt, never a new publication. A recovered receipt describes a historical committed effect; it does not assert that its page remains current. Real process exits before and after commit are covered by reopen tests.
 
@@ -28,6 +28,6 @@ Schema version 4 adds only `synthesis_state` execution metadata, with upgrade pa
 
 ## Proposed boundaries still open
 
-The original worker demo uses a scripted executor. The desktop adapter adds a model integration and explicit actions for a short pass or one step of a windowed pass. Offline checks cover protocol, revision handling, interrupted window execution and persistence. Model entailment, temporal interpretation, semantic equivalence, prompt-injection resistance and quality improvement remain ungraded. Cross-meeting reconciliation, repair and background scheduling remain proposed.
+The original worker demo uses a scripted executor. The desktop adapter adds a model integration and explicit actions for a short pass or one step of a windowed pass. Offline checks cover protocol, revision handling, interrupted window execution and persistence. Model entailment, temporal interpretation, semantic equivalence, prompt-injection resistance and quality improvement remain ungraded. Cross-meeting reconciliation and repair remain proposed.
 
 See the [demo and verification evidence](../../demos/bounded-synthesis.md).

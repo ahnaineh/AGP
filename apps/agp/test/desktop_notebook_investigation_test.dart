@@ -278,8 +278,11 @@ void main() {
             expect(task['untrustedPriorQuestion'], related ? prior : isNull);
             if (scenario == 'resume') {
               final hints = task['untrustedInvestigationHints'] as _Json;
-              final checked = (hints['checked_passages'] as List).single;
-              expect(checked['source'], span(occurrence).toJson());
+              final checked = (hints['checked_passages'] as List).cast<_Json>();
+              expect(
+                checked.map((passage) => passage['source']),
+                contains(equals(span(occurrence).toJson())),
+              );
             } else {
               expect(task, isNot(contains('untrustedInvestigationHints')));
             }
@@ -439,7 +442,17 @@ void main() {
           5 => _assistantAnswer(readWriterHandoff(output!), delivered),
           _ => throw StateError('Unexpected model dispatch'),
         };
-        if (calls < 5) expect(request.body, isNot(contains(occurrence)));
+        if (calls == 1) expect(request.body, isNot(contains(occurrence)));
+        if (calls == 2) {
+          final task = jsonDecode(user as String) as _Json;
+          final opening = task['untrustedNotebookOriginal'] as _Json;
+          expect(opening['block_id'], 'completion');
+          expect(opening['text'], contains(occurrence));
+          expect(
+            opening['text'],
+            contains('The next crew changed the batteries.'),
+          );
+        }
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({

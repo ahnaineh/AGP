@@ -145,7 +145,7 @@ String? _askContextFailure(Object error) => switch (error) {
 };
 
 /// Owns all disk/provider activity. The UI never handles database queries or
-/// transport execution. Investigations and opt-in synthesis share the busy gate.
+/// transport execution. Investigations and synthesis serialize provider work.
 class DesktopController extends ChangeNotifier {
   DesktopController._(this.directory, this.memory, this.chat, this._lock);
   final Directory directory;
@@ -154,7 +154,23 @@ class DesktopController extends ChangeNotifier {
   final ChatStore chat;
   final RandomAccessFile _lock;
   late WriterToken _writer;
-  SessionProvider? configuration;
+  SessionProvider? _configuration;
+  SessionProvider? get configuration => _configuration;
+
+  ({SessionProvider provider, http.Client? client})? _backgroundConsent;
+  Future<void>? _backgroundDrain;
+  CancellationController? _backgroundCancellation;
+  Timer? _backgroundLeaseWake;
+  bool _backgroundWake = false;
+  int _sourceBatches = 0;
+  Completer<void>? _sourcesSaved;
+  int _backgroundSynthesisRevision = 0;
+  String? _backgroundSynthesisError;
+  bool get backgroundSynthesisEnabled => _backgroundConsent != null;
+  bool get backgroundSynthesisRunning => _backgroundCancellation != null;
+  bool get providerBusy => busy || backgroundSynthesisRunning;
+  int get backgroundSynthesisRevision => _backgroundSynthesisRevision;
+  String? get backgroundSynthesisError => _backgroundSynthesisError;
   List<Meeting> meetings = [];
   List<SourceSnapshot> sources = [];
   List<SavedTurn> turns = [];
@@ -176,6 +192,46 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration investigationTimeout = const Duration(seconds: 90);
+  String? _savedOverview;
+  ({int visited, int total})? _overviewProgress;
+  ({int visited, int total})? get overviewProgress => _overviewProgress;
+  ({int visited, int total})? get pendingOverview {
+    final saved = _savedOverview;
+    if (saved == null) return null;
+    final decoded = jsonDecode(saved);
+    if (decoded case {
+      'version': 1,
+      'complete': false,
+      'offset': final int visited,
+      'total': final int total,
+    }) {
+      return (visited: visited, total: total);
+    }
+    return null;
+  }
+
+  File get _overviewFile =>
+      File(p.join(directory.path, 'meeting-overview.json'));
+
+  Future<String?> _readOverviewCheckpoint(Map<String, SavedTurn> byRun) async {
+    if (!await _overviewFile.exists() || await _overviewFile.length() > 9000) {
+      return null;
+    }
+    try {
+      final entry = jsonDecode(await _overviewFile.readAsString());
+      if (entry is! Map) return null;
+      final turn = byRun[entry['runId']];
+      if (turn == null) return null;
+      // Publication supersedes the in-flight checkpoint for the same run.
+      final checkpoint =
+          turn.answer?['meetingOverviewCheckpoint'] ?? entry['checkpoint'];
+      if (checkpoint is! String || jsonDecode(checkpoint) is! Map) return null;
+      return checkpoint;
+    } on FormatException {
+      return null;
+    }
+  }
+
   static const branch = 'desktop-main';
 
   static Future<DesktopController> open(Directory directory) async {
@@ -286,13 +342,130 @@ class DesktopController extends ChangeNotifier {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
+    _savedOverview =
+        await _readOverviewCheckpoint(byRun) ??
+        turns.reversed
+            .map((turn) => turn.answer?['meetingOverviewCheckpoint'])
+            .whereType<String>()
+            .firstOrNull;
     if (notify) notifyListeners();
   }
 
   void configure(SessionProvider? value) {
-    if (busy) return;
-    configuration = value;
+    if (_closing || busy) return;
+    _stopBackgroundSynthesis();
+    _configuration = value;
+    _backgroundSynthesisError = null;
     notifyListeners();
+  }
+
+  /// Consent is tied to this connected session, including its provider/model.
+  /// Enabling it also makes existing eligible queue entries available.
+  void enableBackgroundSynthesis({http.Client? client}) {
+    final config = configuration;
+    if (_closing || config == null) {
+      throw StateError('Connect a provider first.');
+    }
+    if (backgroundSynthesisEnabled) return;
+    _backgroundConsent = (provider: config, client: client);
+    _backgroundSynthesisError = null;
+    _scheduleBackgroundSynthesis();
+    notifyListeners();
+  }
+
+  void pauseBackgroundSynthesis() {
+    _stopBackgroundSynthesis();
+    if (!_closing) notifyListeners();
+  }
+
+  void _stopBackgroundSynthesis() {
+    _backgroundConsent = null;
+    _backgroundWake = false;
+    _backgroundLeaseWake?.cancel();
+    _backgroundLeaseWake = null;
+    _backgroundCancellation?.cancel();
+  }
+
+  /// Wait for the currently scheduled drain. A later source save can wake it
+  /// again while the user still has background synthesis enabled.
+  Future<void> waitForBackgroundSynthesis() async {
+    await _backgroundDrain;
+  }
+
+  void _scheduleBackgroundSynthesis() {
+    if (_closing || !backgroundSynthesisEnabled) return;
+    _backgroundWake = true;
+    if (_backgroundDrain != null || busy || _sourceBatches != 0) return;
+    _backgroundLeaseWake?.cancel();
+    _backgroundLeaseWake = null;
+    // Coalesce successive saves and give foreground actions a turn first.
+    _backgroundDrain = Future<void>(_drainBackgroundSynthesis).whenComplete(() {
+      _backgroundDrain = null;
+      if (_backgroundWake) _scheduleBackgroundSynthesis();
+    });
+  }
+
+  Future<void> _drainBackgroundSynthesis() async {
+    while (_backgroundWake && !_closing && !busy && _sourceBatches == 0) {
+      final consent = _backgroundConsent;
+      if (consent == null) return;
+      _backgroundWake = false;
+      final cancellation = _backgroundCancellation = CancellationController();
+      notifyListeners();
+      try {
+        final outcome = await _runSynthesis(
+          consent.provider,
+          cancellation.token,
+          client: consent.client,
+          background: true,
+        );
+        if (outcome.jobId != null) _backgroundSynthesisRevision++;
+        if (cancellation.token.isCancelled) continue;
+        final reason = outcome.reason ?? '';
+        if (reason == 'executor_failed' ||
+            reason == 'execution_timeout' ||
+            reason.startsWith('provider_') ||
+            reason.startsWith('journal_')) {
+          _stopBackgroundSynthesis();
+          _backgroundSynthesisError = 'A synthesis request failed. Check the meeting’s job history and provider settings before enabling again.';
+        } else if (outcome.status == 'idle') {
+          final delay = await memory.timeUntilSynthesisLeaseExpiry();
+          if (delay != null && !cancellation.token.isCancelled) {
+            _backgroundLeaseWake = Timer(delay, _scheduleBackgroundSynthesis);
+          }
+        } else {
+          _backgroundWake = true;
+        }
+      } catch (_) {
+        if (!cancellation.token.isCancelled) {
+          _stopBackgroundSynthesis();
+          _backgroundSynthesisError = 'Background synthesis paused. Check local storage and provider settings.';
+        }
+      } finally {
+        _backgroundCancellation = null;
+        if (!_closing) notifyListeners();
+      }
+      // Yield between jobs so a foreground action or another save can start.
+      if (_backgroundWake) await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// A capture writes several finalized windows. Wait for any in-flight
+  /// synthesis before saving, then wake it once for the whole batch.
+  Future<void> withFinalizedSourceBatch(Future<void> Function() save) async {
+    if (_closing) throw StateError('AGP is closing.');
+    _sourceBatches++;
+    try {
+      // The drain exits after its current step while a source batch is waiting.
+      await _backgroundDrain;
+      if (_closing) throw StateError('AGP is closing.');
+      await save();
+    } finally {
+      if (--_sourceBatches == 0) {
+        _sourcesSaved?.complete();
+        _scheduleBackgroundSynthesis();
+      }
+    }
   }
 
   Future<void> selectMeeting(Meeting meeting) async {
@@ -372,7 +545,7 @@ class DesktopController extends ChangeNotifier {
     required int revision,
     required String text,
     String? reason,
-  }) async {
+  }) => withFinalizedSourceBatch(() async {
     if (busy) throw StateError('Wait for the investigation to finish.');
     if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
     final head = await memory.readSource(sourceId);
@@ -405,7 +578,7 @@ class DesktopController extends ChangeNotifier {
     await refresh();
     await embeddings.refreshCoverage();
     await selectMeeting(meeting);
-  }
+  });
 
   Future<void> seedSynthetic() => importTranscript(
     meeting: Meeting(
@@ -446,7 +619,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> _changeEmbeddings(
     Future<void> Function(CancellationToken) operation,
   ) async {
-    if (_closing || busy) {
+    if (_closing || providerBusy) {
       throw StateError('Wait for current AGP work to finish.');
     }
     busy = true;
@@ -460,6 +633,7 @@ class DesktopController extends ChangeNotifier {
       busy = false;
       _active!.complete();
       _active = null;
+      _scheduleBackgroundSynthesis();
       if (!_closing) notifyListeners();
     }
   }
@@ -471,7 +645,7 @@ class DesktopController extends ChangeNotifier {
   }) async {
     final config = configuration;
     if (_closing ||
-        busy ||
+        providerBusy ||
         config == null ||
         selectedMeeting?.id != meetingId) {
       throw StateError('Select a meeting and connect a provider first.');
@@ -481,17 +655,10 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     notifyListeners();
     try {
-      return await runDesktopSynthesis(
-        store: memory,
+      return await _runSynthesis(
+        config,
+        cancellation.token,
         meetingId: meetingId,
-        provider: config.provider,
-        modelId: config.modelId,
-        credential: config.credential,
-        journalPath: p.join(
-          directory.path,
-          'synthesis-${windowed ? MeetingSynthesisExecutor.windowPromptVersion : MeetingSynthesisExecutor.promptVersion}-${newId()}.jsonl',
-        ),
-        cancel: cancellation.token,
         client: client,
         windowed: windowed,
       );
@@ -500,9 +667,31 @@ class DesktopController extends ChangeNotifier {
       busy = false;
       _active?.complete();
       _active = null;
+      _scheduleBackgroundSynthesis();
       if (!_closing) notifyListeners();
     }
   }
+
+  Future<SynthesisOutcome> _runSynthesis(
+    SessionProvider config,
+    CancellationToken cancellation, {
+    String? meetingId,
+    http.Client? client,
+    bool windowed = false,
+    bool background = false,
+  }) => runDesktopSynthesis(
+    store: memory,
+    meetingId: meetingId,
+    provider: config.provider,
+    modelId: config.modelId,
+    credential: config.credential,
+    journalPath: (promptVersion) =>
+        p.join(directory.path, 'synthesis-$promptVersion-${newId()}.jsonl'),
+    cancel: cancellation,
+    client: client,
+    windowed: windowed,
+    background: background,
+  );
 
   Future<void> ask(
     String question, {
@@ -510,13 +699,14 @@ class DesktopController extends ChangeNotifier {
     bool primeDecisionSearch = true,
   }) async {
     final config = configuration;
-    if (_closing || busy || config == null) {
+    if (_closing || providerBusy || config == null) {
       throw StateError('Configure a provider first.');
     }
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
     busy = true;
+    _overviewProgress = null;
     _active = Completer<void>();
     error = null;
     final cancellation = _cancellation = CancellationController();
@@ -615,6 +805,17 @@ class DesktopController extends ChangeNotifier {
             chatContext: context,
             cancel: cancellation.token,
             deadline: deadline,
+            savedMeetingOverview: _savedOverview,
+            onMeetingOverviewProgress: (checkpoint, visited, total) async {
+              final temporary = File('${_overviewFile.path}.tmp');
+              await temporary.writeAsString(
+                jsonEncode({'runId': id, 'checkpoint': checkpoint}),
+                flush: true,
+              );
+              await temporary.rename(_overviewFile.path);
+              _overviewProgress = (visited: visited, total: total);
+              if (!_closing) notifyListeners();
+            },
             retainInterruptedEvidence: true,
             compactTemporalEvidence: true,
           );
@@ -639,6 +840,7 @@ class DesktopController extends ChangeNotifier {
           'internalOperations': result.internalOperations,
           if (result.investigationCheckpoints.isNotEmpty)
             'investigationCheckpoints': result.investigationCheckpoints,
+          'meetingOverviewCheckpoint': ?result.meetingOverviewCheckpoint,
           'sourceSequence': archive.sequence,
         });
         // Preserve complete Unicode scalar boundaries within bounded events.
@@ -739,8 +941,10 @@ class DesktopController extends ChangeNotifier {
           await refresh(notify: false);
         } finally {
           busy = false;
+          _overviewProgress = null;
           _active?.complete();
           _active = null;
+          _scheduleBackgroundSynthesis();
           if (!_closing) notifyListeners();
         }
       }
@@ -762,9 +966,15 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    _stopBackgroundSynthesis();
     cancel();
+    final saving = _sourceBatches == 0
+        ? null
+        : (_sourcesSaved = Completer<void>()).future;
     await _active?.future;
-    configuration = null;
+    await _backgroundDrain;
+    await saving;
+    _configuration = null;
     try {
       await embeddings.close();
     } finally {

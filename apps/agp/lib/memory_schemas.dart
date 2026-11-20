@@ -7,6 +7,7 @@ const memorySchemas = <int, List<String>>{
   4: [..._v1, ..._v2, ..._v3, ..._v4],
   5: [..._v1, ..._v2, ..._v3, ..._v4, ..._v5],
   6: [..._v1, ..._v2, ..._v3, ..._v4, ..._v5, ..._v6],
+  7: [..._v1, ..._v2, ..._v3, ..._v4, ..._v5, ..._v6, ..._v7],
 };
 
 const _v1 = [
@@ -48,4 +49,8 @@ const _v5 = [
 
 const _v6 = [
   r"""CREATE TABLE IF NOT EXISTS "archive_identity" ("id" INTEGER NOT NULL PRIMARY KEY CHECK (id = 1), "identity" TEXT NOT NULL);""",
+];
+
+const _v7 = [
+  r'''CREATE TABLE IF NOT EXISTS "synthesis_stage_admissions" ("frontier_key" TEXT NOT NULL, "stage" INTEGER NOT NULL, PRIMARY KEY(frontier_key, stage));''',
 ];

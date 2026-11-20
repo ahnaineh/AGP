@@ -8,8 +8,10 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
+part 'archive_scope.dart';
 part 'assistant.dart';
 part 'investigation.dart';
+part 'meeting_overview.dart';
 part 'temporal_release.dart';
 
 /// Synthetic means a scripted test model, never evidence of local inference.
@@ -826,7 +828,22 @@ class MemoryAgent<C> {
           };
         }
         reserveOperation();
-        final found = await run.notebookStartup(startup.notebookQuery);
+        // This optional opening shares the existing request budget. Leave
+        // room for the investigator, writer, fences and citation revalidation.
+        final canOpenNotebookOriginal =
+            !canPrime &&
+            startup.firstDelegation &&
+            !startup.continued &&
+            !task.containsKey('untrustedPriorQuestion') &&
+            budget.modelCalls + 2 <= budget.maxModelCalls &&
+            budget.toolCalls + budget.internalOperations + 8 <=
+                budget.maxToolCalls;
+        final found = await run.notebookStartup(
+          startup.notebookQuery,
+          openingQuery: canOpenNotebookOriginal
+              ? _notebookQuery([originalQuestion!])
+              : null,
+        );
         final pendingLeads = <String, SourceRef>{...citationLeads};
         task['untrustedNotebook'] = _startupNotebook(
           found,
@@ -841,6 +858,39 @@ class MemoryAgent<C> {
           addTask(jsonEncode(task));
         } else {
           citationLeads.addAll(pendingLeads);
+          final opening = found.opening;
+          final contextLimit = min(
+            maxContext,
+            capabilities.maxContextCharacters,
+          );
+          final openingLimit = contextLimit - min(4096, contextLimit ~/ 4);
+          if (opening != null &&
+              pendingLeads.containsValue(opening.ref) &&
+              contextSize([]) < openingLimit) {
+            reserveOperation();
+            final passage = await run.openCitedPassage(
+              opening.ref,
+              withContext: true,
+            );
+            if (passage != null) {
+              final original = acceptPassage(passage);
+              task['untrustedNotebookOriginal'] = {
+                'page_id': opening.pageId,
+                'block_id': opening.blockId,
+                ...original,
+              };
+              final previousTask = history.removeLast();
+              addTask(jsonEncode(task));
+              if (contextSize([]) <= openingLimit) {
+                onPassage?.call(passage);
+              } else {
+                history.removeLast();
+                history.add(previousTask);
+                task.remove('untrustedNotebookOriginal');
+                deliveredPassages.remove(original['passage_id']);
+              }
+            }
+          }
         }
         if (canPrime) {
           contextCheck();

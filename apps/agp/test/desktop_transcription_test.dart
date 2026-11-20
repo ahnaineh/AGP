@@ -6,11 +6,14 @@ import 'dart:typed_data';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_transcription_controller.dart';
 import 'package:agp/desktop_transcription_engines.dart';
+import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:agp_transcription/agp_transcription.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 const _session = 'capture-1795000000000000-a1';
 const _rate = 48000;
@@ -518,6 +521,108 @@ void main() {
       await memory.close();
     }
   });
+
+  test(
+    'finalized transcription wakes synthesis once for the saved batch',
+    () async {
+      final library = await MediaLibrary.open(libraryRoot: media);
+      try {
+        await _write(
+          library,
+          'microphone',
+          'part-1',
+          seconds: 26,
+          values: (800, 1000),
+        );
+      } finally {
+        await library.close();
+      }
+      final desktop = await DesktopController.open(workspace);
+      addTearDown(desktop.close);
+      var decoded = 0;
+      final engine = _Transport((wav, language) {
+        decoded++;
+        return _report(language, text: 'Transcript window $decoded.');
+      });
+      final transcription = DesktopTranscriptionController(
+        memory: desktop.memory,
+        mediaRoot: media,
+        inspectMedia: () => _catalog(media),
+        engines: DesktopTranscriptionRegistry([
+          whisperCppEngine(transport: (_, _) => engine),
+        ]),
+        runSourceBatch: desktop.withFinalizedSourceBatch,
+      );
+      addTearDown(transcription.dispose);
+
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        expect(decoded, 2);
+        final wire = jsonDecode(request.body) as Map<String, dynamic>;
+        final input = (wire['input'] as List).last as Map;
+        final packet = jsonDecode(input['content'] as String) as Map;
+        final sources = (packet['sources'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(sources.map((source) => source['text']), [
+          'Transcript window 1.',
+          'Transcript window 2.',
+        ]);
+        return http.Response(
+          jsonEncode({
+            'model': 'offline-model',
+            'status': 'completed',
+            'output': [
+              {
+                'type': 'message',
+                'status': 'completed',
+                'role': 'assistant',
+                'content': [
+                  {
+                    'type': 'output_text',
+                    'text': jsonEncode({
+                      'blocks': [
+                        {
+                          'id': 'summary',
+                          'heading': 'Transcript',
+                          'body': 'Both windows were reviewed.',
+                          'sources': [1, 2],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      desktop.configure(
+        SessionProvider(LiveProvider.openai, 'offline-model', 'OFFLINE-ONLY'),
+      );
+      desktop.enableBackgroundSynthesis(client: client);
+      await desktop.waitForBackgroundSynthesis();
+      expect(requests, 0);
+
+      await transcription.transcribe(_session, selection);
+      await desktop.waitForBackgroundSynthesis();
+      expect(requests, 1);
+      expect(
+        (await desktop.memory.readPage(SynthesisWorker.accountId(_session)))
+            ?.page
+            ?.blocks
+            .single
+            .evidence,
+        hasLength(2),
+      );
+      await transcription.transcribe(_session, selection);
+      await desktop.waitForBackgroundSynthesis();
+      expect(decoded, 2);
+      expect(requests, 1);
+    },
+  );
 }
 
 String _report(

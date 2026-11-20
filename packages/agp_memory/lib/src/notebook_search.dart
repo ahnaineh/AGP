@@ -24,7 +24,10 @@ v.payload IS NOT NULL AND NOT EXISTS (
 )
 ''';
 
+typedef NotebookOpening = ({String pageId, String blockId, SourceRef ref});
+
 typedef NotebookStartup = ({
+  NotebookOpening? opening,
   List<({PageSnapshot snapshot, List<String> blockIds})> pages,
   bool limited,
   Map<String, int> recentSynthesisGaps,
@@ -115,6 +118,7 @@ extension NotebookSearch on MemoryStore {
   Future<NotebookStartup> notebookStartup(
     String query, {
     required bool orientation,
+    String? openingQuery,
   }) async {
     final terms = _passageTerms(query);
     final rows = await _rows(
@@ -180,6 +184,37 @@ extension NotebookSearch on MemoryStore {
     if (orientation && recent != null && !selected.contains(recent)) {
       selected.add(recent);
     }
+    // Use the user's wording to select an original to open. Delegation and
+    // title matches can help discover a page, but neither is enough to open
+    // a claim automatically. Keep explicit numeric lookups on the direct path.
+    NotebookOpening? opening;
+    if (!orientation && openingQuery != null) {
+      final openingTerms = _passageTerms(openingQuery);
+      if (!openingTerms.any(_containsNumber.hasMatch)) {
+        var best = 1;
+        for (final entry in selected) {
+          for (final block in entry.snapshot.page!.blocks) {
+            if (!entry.blockIds.take(3).contains(block.id)) continue;
+            final score = _notebookTermMatches(
+              block.heading,
+              openingTerms,
+            ).union(_notebookTermMatches(block.body, openingTerms)).length;
+            if (score <= best) continue;
+            final ref = block.evidence
+                .take(4)
+                .where(_eligibleNotebookRef)
+                .firstOrNull;
+            if (ref == null) continue;
+            best = score;
+            opening = (
+              pageId: entry.snapshot.pageId,
+              blockId: block.id,
+              ref: ref,
+            );
+          }
+        }
+      }
+    }
     // Bounded recent active meeting sources are a sample, not an archive-wide
     // census. Excluded and deleted jobs never contribute to these counts.
     final gaps = <String, int>{};
@@ -210,6 +245,7 @@ extension NotebookSearch on MemoryStore {
         for (final entry in selected)
           (snapshot: entry.snapshot, blockIds: entry.blockIds),
       ],
+      opening: opening,
       limited: limited || ranked.length > limit,
       recentSynthesisGaps: gaps,
     );

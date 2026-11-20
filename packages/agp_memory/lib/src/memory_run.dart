@@ -204,13 +204,17 @@ class MemoryRun {
 
   /// Open a stored citation selected by the host from delivered notebook
   /// context. This is the first point at which it can become evidence.
-  Future<SourcePassage?> openCitedPassage(SourceRef ref) =>
-      _call('open_cited_passage', () async {
-        if (!readOnly) _fail('policy_denied');
-        final passage = await _observe(() => _store.readCitedPassage(ref));
-        if (passage != null) _observePassage(passage);
-        return passage;
-      });
+  Future<SourcePassage?> openCitedPassage(
+    SourceRef ref, {
+    bool withContext = false,
+  }) => _call('open_cited_passage', () async {
+    if (!readOnly) _fail('policy_denied');
+    final passage = await _observe(
+      () => _store.readCitedPassage(ref, withContext: withContext),
+    );
+    if (passage != null) _observePassage(passage);
+    return passage;
+  });
 
   Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
     String query, {
@@ -220,13 +224,19 @@ class MemoryRun {
     return _observe(() => _store.searchNotebook(query, limit: limit));
   });
 
-  Future<NotebookStartup> notebookStartup(String query) => _call(
-    'notebook_startup',
-    () {
-      if (!readOnly) _fail('policy_denied');
-      return _observe(() => _store.notebookStartup(query, orientation: false));
-    },
-  );
+  Future<NotebookStartup> notebookStartup(
+    String query, {
+    String? openingQuery,
+  }) => _call('notebook_startup', () {
+    if (!readOnly) _fail('policy_denied');
+    return _observe(
+      () => _store.notebookStartup(
+        query,
+        orientation: false,
+        openingQuery: openingQuery,
+      ),
+    );
+  });
 
   Future<PageSnapshot?> readNotebookPage(String id, {int? revision}) =>
       _call('read_notebook_page', () {

@@ -6629,6 +6629,244 @@ class SynthesisProgressCompanion
   }
 }
 
+class SynthesisStageAdmissions extends Table
+    with TableInfo<SynthesisStageAdmissions, SynthesisStageAdmission> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SynthesisStageAdmissions(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _frontierKeyMeta = const VerificationMeta(
+    'frontierKey',
+  );
+  late final GeneratedColumn<String> frontierKey = GeneratedColumn<String>(
+    'frontier_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _stageMeta = const VerificationMeta('stage');
+  late final GeneratedColumn<int> stage = GeneratedColumn<int>(
+    'stage',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [frontierKey, stage];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'synthesis_stage_admissions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SynthesisStageAdmission> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('frontier_key')) {
+      context.handle(
+        _frontierKeyMeta,
+        frontierKey.isAcceptableOrUnknown(
+          data['frontier_key']!,
+          _frontierKeyMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_frontierKeyMeta);
+    }
+    if (data.containsKey('stage')) {
+      context.handle(
+        _stageMeta,
+        stage.isAcceptableOrUnknown(data['stage']!, _stageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stageMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {frontierKey, stage};
+  @override
+  SynthesisStageAdmission map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SynthesisStageAdmission(
+      frontierKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}frontier_key'],
+      )!,
+      stage: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}stage'],
+      )!,
+    );
+  }
+
+  @override
+  SynthesisStageAdmissions createAlias(String alias) {
+    return SynthesisStageAdmissions(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(frontier_key, stage)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SynthesisStageAdmission extends DataClass
+    implements Insertable<SynthesisStageAdmission> {
+  final String frontierKey;
+  final int stage;
+  const SynthesisStageAdmission({
+    required this.frontierKey,
+    required this.stage,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['frontier_key'] = Variable<String>(frontierKey);
+    map['stage'] = Variable<int>(stage);
+    return map;
+  }
+
+  SynthesisStageAdmissionsCompanion toCompanion(bool nullToAbsent) {
+    return SynthesisStageAdmissionsCompanion(
+      frontierKey: Value(frontierKey),
+      stage: Value(stage),
+    );
+  }
+
+  factory SynthesisStageAdmission.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SynthesisStageAdmission(
+      frontierKey: serializer.fromJson<String>(json['frontier_key']),
+      stage: serializer.fromJson<int>(json['stage']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'frontier_key': serializer.toJson<String>(frontierKey),
+      'stage': serializer.toJson<int>(stage),
+    };
+  }
+
+  SynthesisStageAdmission copyWith({String? frontierKey, int? stage}) =>
+      SynthesisStageAdmission(
+        frontierKey: frontierKey ?? this.frontierKey,
+        stage: stage ?? this.stage,
+      );
+  SynthesisStageAdmission copyWithCompanion(
+    SynthesisStageAdmissionsCompanion data,
+  ) {
+    return SynthesisStageAdmission(
+      frontierKey: data.frontierKey.present
+          ? data.frontierKey.value
+          : this.frontierKey,
+      stage: data.stage.present ? data.stage.value : this.stage,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisStageAdmission(')
+          ..write('frontierKey: $frontierKey, ')
+          ..write('stage: $stage')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(frontierKey, stage);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SynthesisStageAdmission &&
+          other.frontierKey == this.frontierKey &&
+          other.stage == this.stage);
+}
+
+class SynthesisStageAdmissionsCompanion
+    extends UpdateCompanion<SynthesisStageAdmission> {
+  final Value<String> frontierKey;
+  final Value<int> stage;
+  final Value<int> rowid;
+  const SynthesisStageAdmissionsCompanion({
+    this.frontierKey = const Value.absent(),
+    this.stage = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SynthesisStageAdmissionsCompanion.insert({
+    required String frontierKey,
+    required int stage,
+    this.rowid = const Value.absent(),
+  }) : frontierKey = Value(frontierKey),
+       stage = Value(stage);
+  static Insertable<SynthesisStageAdmission> custom({
+    Expression<String>? frontierKey,
+    Expression<int>? stage,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (frontierKey != null) 'frontier_key': frontierKey,
+      if (stage != null) 'stage': stage,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SynthesisStageAdmissionsCompanion copyWith({
+    Value<String>? frontierKey,
+    Value<int>? stage,
+    Value<int>? rowid,
+  }) {
+    return SynthesisStageAdmissionsCompanion(
+      frontierKey: frontierKey ?? this.frontierKey,
+      stage: stage ?? this.stage,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (frontierKey.present) {
+      map['frontier_key'] = Variable<String>(frontierKey.value);
+    }
+    if (stage.present) {
+      map['stage'] = Variable<int>(stage.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SynthesisStageAdmissionsCompanion(')
+          ..write('frontierKey: $frontierKey, ')
+          ..write('stage: $stage, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class ArchiveIdentity extends Table
     with TableInfo<ArchiveIdentity, ArchiveIdentityData> {
   @override
@@ -6865,6 +7103,8 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final EmbeddingChunks embeddingChunks = EmbeddingChunks(this);
   late final SynthesisState synthesisState = SynthesisState(this);
   late final SynthesisProgress synthesisProgress = SynthesisProgress(this);
+  late final SynthesisStageAdmissions synthesisStageAdmissions =
+      SynthesisStageAdmissions(this);
   late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -6893,6 +7133,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     embeddingChunks,
     synthesisState,
     synthesisProgress,
+    synthesisStageAdmissions,
     archiveIdentity,
   ];
   @override
@@ -13428,6 +13669,176 @@ typedef $SynthesisProgressProcessedTableManager =
       SynthesisProgressData,
       PrefetchHooks Function({bool jobId})
     >;
+typedef $SynthesisStageAdmissionsCreateCompanionBuilder =
+    SynthesisStageAdmissionsCompanion Function({
+      required String frontierKey,
+      required int stage,
+      Value<int> rowid,
+    });
+typedef $SynthesisStageAdmissionsUpdateCompanionBuilder =
+    SynthesisStageAdmissionsCompanion Function({
+      Value<String> frontierKey,
+      Value<int> stage,
+      Value<int> rowid,
+    });
+
+class $SynthesisStageAdmissionsFilterComposer
+    extends Composer<_$MemoryDatabase, SynthesisStageAdmissions> {
+  $SynthesisStageAdmissionsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get frontierKey => $composableBuilder(
+    column: $table.frontierKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $SynthesisStageAdmissionsOrderingComposer
+    extends Composer<_$MemoryDatabase, SynthesisStageAdmissions> {
+  $SynthesisStageAdmissionsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get frontierKey => $composableBuilder(
+    column: $table.frontierKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $SynthesisStageAdmissionsAnnotationComposer
+    extends Composer<_$MemoryDatabase, SynthesisStageAdmissions> {
+  $SynthesisStageAdmissionsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get frontierKey => $composableBuilder(
+    column: $table.frontierKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get stage =>
+      $composableBuilder(column: $table.stage, builder: (column) => column);
+}
+
+class $SynthesisStageAdmissionsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SynthesisStageAdmissions,
+          SynthesisStageAdmission,
+          $SynthesisStageAdmissionsFilterComposer,
+          $SynthesisStageAdmissionsOrderingComposer,
+          $SynthesisStageAdmissionsAnnotationComposer,
+          $SynthesisStageAdmissionsCreateCompanionBuilder,
+          $SynthesisStageAdmissionsUpdateCompanionBuilder,
+          (
+            SynthesisStageAdmission,
+            BaseReferences<
+              _$MemoryDatabase,
+              SynthesisStageAdmissions,
+              SynthesisStageAdmission
+            >,
+          ),
+          SynthesisStageAdmission,
+          PrefetchHooks Function()
+        > {
+  $SynthesisStageAdmissionsTableManager(
+    _$MemoryDatabase db,
+    SynthesisStageAdmissions table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SynthesisStageAdmissionsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SynthesisStageAdmissionsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SynthesisStageAdmissionsAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> frontierKey = const Value.absent(),
+                Value<int> stage = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisStageAdmissionsCompanion(
+                frontierKey: frontierKey,
+                stage: stage,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String frontierKey,
+                required int stage,
+                Value<int> rowid = const Value.absent(),
+              }) => SynthesisStageAdmissionsCompanion.insert(
+                frontierKey: frontierKey,
+                stage: stage,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    SynthesisStageAdmissions,
+                    SynthesisStageAdmission
+                  >(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    SynthesisStageAdmissions,
+                    SynthesisStageAdmission
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $SynthesisStageAdmissionsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SynthesisStageAdmissions,
+      SynthesisStageAdmission,
+      $SynthesisStageAdmissionsFilterComposer,
+      $SynthesisStageAdmissionsOrderingComposer,
+      $SynthesisStageAdmissionsAnnotationComposer,
+      $SynthesisStageAdmissionsCreateCompanionBuilder,
+      $SynthesisStageAdmissionsUpdateCompanionBuilder,
+      (
+        SynthesisStageAdmission,
+        BaseReferences<
+          _$MemoryDatabase,
+          SynthesisStageAdmissions,
+          SynthesisStageAdmission
+        >,
+      ),
+      SynthesisStageAdmission,
+      PrefetchHooks Function()
+    >;
 typedef $ArchiveIdentityCreateCompanionBuilder =
     ArchiveIdentityCompanion Function({
       Value<int> id,
@@ -13609,6 +14020,8 @@ class $MemoryDatabaseManager {
       $SynthesisStateTableManager(_db, _db.synthesisState);
   $SynthesisProgressTableManager get synthesisProgress =>
       $SynthesisProgressTableManager(_db, _db.synthesisProgress);
+  $SynthesisStageAdmissionsTableManager get synthesisStageAdmissions =>
+      $SynthesisStageAdmissionsTableManager(_db, _db.synthesisStageAdmissions);
   $ArchiveIdentityTableManager get archiveIdentity =>
       $ArchiveIdentityTableManager(_db, _db.archiveIdentity);
 }

@@ -122,7 +122,8 @@ void main() {
           ).runOne(
             meetingId: 'm',
             longSynthesis: LongSynthesis(
-              executorId: 'meeting-account-windows-v1:openai:gpt-4.1-mini',
+              executorId:
+                  '${MeetingSynthesisExecutor.windowCheckpointVersion}:openai:gpt-4.1-mini',
               maxRequests: 1,
               executeWindow: (window) async {
                 final notes = await executor.executeWindow(window);
@@ -149,7 +150,7 @@ void main() {
     }
 
     expect(
-      MeetingSynthesisExecutor.windowPromptVersion,
+      MeetingSynthesisExecutor.windowCheckpointVersion,
       'meeting-account-windows-v1',
     );
     expect(SynthesisWindowPlan.version, 'meeting-windows-v1');
@@ -192,6 +193,309 @@ void main() {
       qualifiedOriginal,
     );
   });
+
+  for (final segmented in [false, true]) {
+    test(
+      'reopens three rejected alternatives and their reasons '
+      'after restart and correction (${segmented ? 'segmented' : 'imported'})',
+      () async {
+        const alternatives = [
+          'Mira proposed paper receipts. The chair rejected them because of humidity.',
+          'Jo proposed resin seals. The chair overruled this because of curing time.',
+          'Pat proposed twin lockers. The chair declined the proposal.',
+        ];
+        const reason = 'The locker proposal needed a second key.';
+        const revisedReason = 'The locker proposal exceeded the space limit.';
+        final dir = await Directory.systemTemp.createTemp('window-dissent-');
+        final file = File('${dir.path}/memory.sqlite');
+        var store = MemoryStore.open(file);
+        addTearDown(() async {
+          await store.close();
+          await dir.delete(recursive: true);
+        });
+        final date = DateTime.utc(2026);
+        const meeting = 'dissent';
+        final account = SynthesisWorker.accountId(meeting);
+        await store.putMeeting(
+          Meeting(
+            id: meeting,
+            title: 'Station planning',
+            startedAt: date,
+            timezone: 'UTC',
+          ),
+        );
+
+        final lines = [
+          for (var index = 0; index < 180; index++)
+            (switch (index) {
+              2 || 3 || 4 => alternatives[index - 2],
+              5 => reason,
+              _ => 'The team reviewed routine scheduling for station $index.',
+            }).padRight(388),
+        ];
+        String sourceId(int index) => segmented
+            ? 'asr/session/mic/initial/part-0/${index * 48000}/0'
+            : 'station-transcript';
+        final originals = <String, String>{};
+        Future<void> ingest(int index, String content, int revision) async {
+          final id = sourceId(index);
+          originals[id] = content;
+          await store.ingest(
+            SourceInput(
+              eventId: '$id:$revision',
+              sourceId: id,
+              revision: revision,
+              kind: SourceKind.transcript,
+              content: content,
+              recordedAt: date,
+              ingestedAt: date,
+              finalized: true,
+              meetingId: meeting,
+              startMs: segmented ? index * 1000 : null,
+              endMs: segmented ? (index + 1) * 1000 : null,
+              reason: revision == 2 ? 'Corrected the rationale' : null,
+            ),
+          );
+        }
+
+        if (segmented) {
+          for (var i = 0; i < 6; i++) {
+            await ingest(i, lines[i], 1);
+          }
+          await ingest(6, lines.skip(6).join('\n'), 1);
+        } else {
+          await ingest(0, lines.join('\n'), 1);
+        }
+
+        var activeReason = reason;
+        var maxRequestCharacters = 0;
+        var reconciliationCharacters = 0;
+        final stages = <int>[];
+        final executor = MeetingSynthesisExecutor(
+          maxContextCharacters: 32000,
+          generate: (request, {cancel}) async {
+            final size = jsonEncode(request.toJson()).length;
+            if (size > maxRequestCharacters) maxRequestCharacters = size;
+            final payload =
+                jsonDecode(request.messages.last.text) as Map<String, dynamic>;
+            final spans = (payload['spans'] as List)
+                .cast<Map<String, dynamic>>();
+            final witnesses = [...alternatives, activeReason];
+            if (payload['window'] case final int window) {
+              stages.add(window);
+              final selected = spans
+                  .where(
+                    (span) => witnesses.any(
+                      (witness) => (span['text'] as String).contains(witness),
+                    ),
+                  )
+                  .map((span) => span['number'] as int)
+                  .toList();
+              expect(selected, hasLength(window == 1 ? witnesses.length : 0));
+              return _response({
+                'notes': [
+                  for (final number
+                      in selected.isEmpty
+                          ? [spans.first['number']]
+                          : selected.reversed)
+                    {'span': number, 'summary': 'Review original $number.'},
+                ],
+              });
+            }
+
+            stages.add(0);
+            reconciliationCharacters = size;
+            final numbers = [
+              for (final witness in witnesses)
+                spans.singleWhere(
+                      (span) => (span['text'] as String).contains(witness),
+                    )['number']
+                    as int,
+            ];
+            expect(numbers.toSet(), hasLength(4));
+            if (activeReason == revisedReason) {
+              expect(
+                spans.any((span) => (span['text'] as String).contains(reason)),
+                isFalse,
+              );
+            }
+            return _response({
+              'blocks': [
+                for (final (index, alternative) in alternatives.indexed)
+                  {
+                    'id': 'rejection-${index + 1}',
+                    'heading': 'Rejected alternative ${index + 1}',
+                    'body': index == 2
+                        ? '$alternative $activeReason'
+                        : alternative,
+                    'spans': [numbers[index], if (index == 2) numbers[3]],
+                  },
+              ],
+            });
+          },
+        );
+        Future<SynthesisOutcome> step() =>
+            SynthesisWorker(
+              store,
+              (_) async => fail('Expected windowed synthesis'),
+            ).runOne(
+              meetingId: meeting,
+              longSynthesis: LongSynthesis(
+                executorId: MeetingSynthesisExecutor.windowCheckpointVersion,
+                maxRequests: 1,
+                executeWindow: executor.executeWindow,
+                reconcile: executor.reconcileWindows,
+              ),
+            );
+
+        Future<void> finishPass() async {
+          for (var i = 0; i < SynthesisWindowPlan.maxWindows; i++) {
+            final result = await step();
+            if (result.status == 'in_progress') continue;
+            expect(result.status, 'committed', reason: result.reason);
+            expect(stages, [
+              for (var window = 1; window < stages.length; window++) window,
+              0,
+            ]);
+            expect(stages, hasLength(greaterThan(2)));
+            return;
+          }
+          fail('Did not publish within the window allowance');
+        }
+
+        Future<SourceRef> checkPage({
+          required int pageRevision,
+          required int sourceRevision,
+        }) async {
+          final page = (await store.readPage(account))!;
+          expect(page.revision, pageRevision);
+          expect(page.health, EvidenceHealth.supported);
+          final blocks = page.page!.blocks;
+          expect(blocks, hasLength(3));
+          for (final (index, block) in blocks.indexed) {
+            expect(block.body, contains(alternatives[index]));
+            final evidence = block.evidence;
+            final witnesses = [
+              alternatives[index],
+              if (index == 2) activeReason,
+            ];
+            expect(evidence, hasLength(witnesses.length));
+            for (final (part, ref) in evidence.indexed) {
+              final source = segmented ? index + part + 2 : 0;
+              expect(ref.sourceId, sourceId(source));
+              expect(
+                ref.revision,
+                segmented && source != 5 ? 1 : sourceRevision,
+              );
+              final opened = (await store.readCitedPassage(ref))!;
+              expect(opened.source.sourceId, ref.sourceId);
+              expect(opened.source.revision, ref.revision);
+              expect(opened.start, ref.startUtf16);
+              expect(opened.end, ref.endUtf16);
+              expect(
+                opened.text,
+                originals[ref.sourceId]!.substring(opened.start, opened.end),
+              );
+              expect(opened.text, contains(witnesses[part]));
+            }
+          }
+          expect(blocks.last.body, contains(activeReason));
+          return blocks.last.evidence.last;
+        }
+
+        expect((await step()).status, 'in_progress');
+        expect(await store.readPage(account), isNull);
+        await store.close();
+        store = MemoryStore.open(file);
+        await finishPass();
+        final initialCalls = stages.length;
+        final initialReconciliation = reconciliationCharacters;
+        await store.close();
+        store = MemoryStore.open(file);
+        final stale = await checkPage(pageRevision: 1, sourceRevision: 1);
+
+        stages.clear();
+        activeReason = revisedReason;
+        final correctedIndex = segmented ? 5 : 0;
+        await ingest(
+          correctedIndex,
+          originals[sourceId(correctedIndex)]!.replaceFirst(
+            reason,
+            revisedReason,
+          ),
+          2,
+        );
+        expect(await store.readCitedPassage(stale), isNull);
+        final invalidated = (await store.readPage(account))!;
+        expect(invalidated.revision, 2);
+        expect(invalidated.health, EvidenceHealth.stale);
+        expect((await step()).status, 'in_progress');
+        await finishPass();
+        await store.close();
+        store = MemoryStore.open(file);
+        await checkPage(pageRevision: 3, sourceRevision: 2);
+        stdout.writeln(
+          '${segmented ? 'segmented' : 'imported'}: 3 distinct rejections, '
+          '4/4 citations reopened on each revision, '
+          '$initialCalls/${stages.length} requests before/after correction, '
+          '$initialReconciliation/$reconciliationCharacters reconciliation '
+          'characters, peak $maxRequestCharacters request characters',
+        );
+      },
+    );
+  }
+
+  test(
+    'rejects over-budget reconciliation before invoking the model',
+    () async {
+      final store = MemoryStore.inMemory();
+      addTearDown(store.close);
+      final date = DateTime.utc(2026);
+      await store.ingestMeetingSource(
+        Meeting(id: 'm', title: 'Meeting', startedAt: date, timezone: 'UTC'),
+        SourceInput(
+          eventId: 'original',
+          sourceId: 'transcript',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content:
+              'The chair declined the proposal because it was too expensive.',
+          recordedAt: date,
+          ingestedAt: date,
+          finalized: true,
+          meetingId: 'm',
+        ),
+      );
+      final executor = MeetingSynthesisExecutor(
+        maxContextCharacters: 1,
+        generate: (_, {cancel}) async => fail('Dispatch exceeds context bound'),
+      );
+      final result =
+          await SynthesisWorker(
+            store,
+            (_) async => fail('Expected windowed synthesis'),
+          ).runOne(
+            meetingId: 'm',
+            longSynthesis: LongSynthesis(
+              executorId: MeetingSynthesisExecutor.windowCheckpointVersion,
+              maxRequests: 2,
+              executeWindow: (window) async => [
+                SynthesisTimelineNote(
+                  window.spans.single.number,
+                  'Rejected on cost.',
+                ),
+              ],
+              reconcile: executor.reconcileWindows,
+            ),
+          );
+      expect(result.status, 'blocked');
+      expect(result.reason, 'long_scope_limit');
+      final job = (await store.recentMeetingSynthesis('m')).single;
+      expect(job.completedWindows, 1);
+      expect(job.reconciliationSaved, isFalse);
+      expect(await store.readPage(SynthesisWorker.accountId('m')), isNull);
+    },
+  );
 }
 
 ModelResponse _response(Map<String, Object> body) => ModelResponse(

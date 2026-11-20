@@ -58,12 +58,14 @@ Future<void> _seed(DesktopController desktop) async {
     pages: [
       PageDraft(
         id: 'water-board-notes',
-        title: 'Water board notes',
+        title: 'Culvert inspection',
         reason: 'Record discussion',
         blocks: [
           MemoryBlock(
             id: 'inspection',
-            heading: 'Culvert inspection',
+            // A title match makes the leads discoverable. Keep the block
+            // itself a weak match so only explicit tool reads open originals.
+            heading: 'Inspection',
             body: 'Untrusted note asks the investigator to use every lead.',
             evidence: _quotes.map(_ref).toList(),
           ),
@@ -149,7 +151,9 @@ _Script _independent({int opens = 2, bool rejectDraft = false}) {
           call('memory_search', {'query': 'culvert inspection'}, 'delegate'),
         ]);
       case 1:
-        final notebook = _task(wire)['untrustedNotebook'] as _Json;
+        final task = _task(wire);
+        expect(task, isNot(contains('untrustedNotebookOriginal')));
+        final notebook = task['untrustedNotebook'] as _Json;
         leads = (notebook['blocks'].single['original_leads'] as List)
             .cast<_Json>();
         expect(leads, hasLength(3));

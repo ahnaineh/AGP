@@ -58,14 +58,17 @@ class MeetingSynthesisJob {
           ? null
           : CommitReceipt.fromJson(_decode(row.read<String>('receipt'))),
       coverage = List.unmodifiable(
-        row.readNullable<String>('manifest') == null
+        row.readNullable<String>('receipt') == null
             ? <SourceRead>[]
             : (_decode(row.read<String>('manifest'))['sources'] as List).map(
                 (entry) => SourceRead.fromJson(entry as Map<String, dynamic>),
               ),
       ),
       completedWindows = row.readNullable<int>('completed_windows'),
-      totalWindows = row.readNullable<int>('total_windows');
+      totalWindows = row.readNullable<int>('total_windows'),
+      hasUncheckpointedAttempt =
+          (row.readNullable<int>('stage_attempts') ?? 0) > 0,
+      reconciliationSaved = row.read<int>('reconciliation_saved') != 0;
 
   final String id, sourceId, status;
   final int sourceRevision, attempts;
@@ -73,6 +76,7 @@ class MeetingSynthesisJob {
   final CommitReceipt? receipt;
   final List<SourceRead> coverage;
   final int? completedWindows, totalWindows;
+  final bool hasUncheckpointedAttempt, reconciliationSaved;
 }
 
 extension SynthesisStorage on MemoryStore {
@@ -106,12 +110,24 @@ extension SynthesisStorage on MemoryStore {
     return body();
   });
 
+  Future<bool> shouldUseSynthesisWindows(
+    JobLease lease,
+  ) => _db.transaction(() async {
+    await _checkLease(lease);
+    return await _progressRow(lease.id) != null ||
+        (await _rows(
+          "SELECT 1 FROM synthesis_state WHERE job_id=? AND reason='oversized_scope'",
+          [lease.id],
+        )).isNotEmpty;
+  });
+
   Future<SynthesisCheckpoint> prepareSynthesisProgress(
     JobLease lease,
     MeetingManifest manifest,
     SynthesisWindowPlan plan,
-    String executorId,
-  ) => _withSynthesisFence(lease, manifest, () async {
+    String executorId, {
+    bool background = false,
+  }) => _withSynthesisFence(lease, manifest, () async {
     final windows = _encode(plan.coverageJson());
     final key = sha256
         .convert(
@@ -134,6 +150,19 @@ extension SynthesisStorage on MemoryStore {
     if (row == null || row.read<String>('plan_key') != key) {
       _fail('executor_mismatch', 'Resume with the original synthesis executor');
     }
+    if (background) {
+      await _checkBackgroundSynthesisFrontier(
+        manifest,
+        includeShortAdmissions: false,
+      );
+      await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
+        lease.id,
+        'leased',
+        null,
+        _encode({'automatic': true}),
+        null,
+      ]);
+    }
     return _decodeProgress(row);
   });
 
@@ -155,16 +184,42 @@ extension SynthesisStorage on MemoryStore {
     JobLease lease,
     MeetingManifest manifest, {
     required int maxAttempts,
+    bool background = false,
   }) => _withSynthesisFence(lease, manifest, () async {
-    final row = await _progressRow(lease.id);
-    if (row == null || row.readNullable<String>('proposal') != null) {
+    final row = (await _rows(
+      'SELECT stage_attempts,proposal IS NOT NULL AS reconciled,'
+      'json_array_length(results) AS completed,json_array_length(windows) AS total '
+      'FROM synthesis_progress WHERE job_id=?',
+      [lease.id],
+    )).singleOrNull;
+    if (row == null || row.read<int>('reconciled') != 0) {
       _fail('context_conflict', 'Synthesis stage is unavailable');
     }
-    if (row.read<int>('stage_attempts') >= maxAttempts) {
+    final attempts = row.read<int>('stage_attempts');
+    final completed = row.read<int>('completed');
+    // Zero-based window indices are nonnegative. Reconciliation has its own key.
+    final stage = completed == row.read<int>('total') ? -1 : completed;
+    final frontier = _shortSynthesisFrontier(manifest.toJson());
+    if (background &&
+        (attempts > 0 ||
+            (await _rows(
+              'SELECT 1 FROM synthesis_stage_admissions WHERE frontier_key=? AND stage=?',
+              [frontier, stage],
+            )).isNotEmpty)) {
+      _fail(
+        'background_stage_already_attempted',
+        'The stage requires an explicit manual retry',
+      );
+    }
+    if (attempts >= maxAttempts) {
       _fail('attempts_exhausted', 'Synthesis stage reached its attempt limit');
     }
-    // Admission is charged before dispatch. A process crash may leave a
-    // request's outcome unknown and that attempt remains charged.
+    // Admission is charged before dispatch. Keep its key even when the
+    // checkpoint is invalidated so the same manifest cannot be sent again.
+    await _sql(
+      'INSERT OR IGNORE INTO synthesis_stage_admissions VALUES (?,?)',
+      [frontier, stage],
+    );
     await _sql(
       'UPDATE synthesis_progress SET stage_attempts=stage_attempts+1 WHERE job_id=?',
       [lease.id],
@@ -427,6 +482,104 @@ extension SynthesisStorage on MemoryStore {
         );
       });
 
+  /// Wake an idle desktop drain when a lease left by another process can no
+  /// longer block new work for its meeting. The worker still checks eligibility.
+  Future<Duration?> timeUntilSynthesisLeaseExpiry() async {
+    final now = _clock().toUtc().microsecondsSinceEpoch;
+    final row = (await _rows(
+      'SELECT min(lease_until) AS expiry FROM outbox_jobs '
+      "WHERE kind='synthesize_source' AND status='leased' AND lease_until>?",
+      [now],
+    )).single;
+    final expiry = row.readNullable<int>('expiry');
+    return expiry == null ? null : Duration(microseconds: expiry - now);
+  }
+
+  // Sequence encompasses unrelated archive writes. Exact ordered source
+  // identities, revisions, generations and policy identify a disclosure.
+  String _shortSynthesisFrontier(Map<String, dynamic> coverage) => _hash([
+    coverage['meeting_id'],
+    coverage['policy_version'],
+    coverage['sources'],
+  ]);
+
+  Future<void> _checkBackgroundSynthesisFrontier(
+    MeetingManifest manifest, {
+    required bool includeShortAdmissions,
+  }) async {
+    final frontier = _shortSynthesisFrontier(manifest.toJson());
+    if (includeShortAdmissions &&
+        (await _rows(
+          'SELECT 1 FROM synthesis_stage_admissions WHERE frontier_key=? LIMIT 1',
+          [frontier],
+        )).isNotEmpty) {
+      _fail(
+        'background_already_attempted',
+        'A window stage was already admitted for this evidence',
+      );
+    }
+    final prior = await _rows(
+      'SELECT s.outcome,s.manifest FROM synthesis_state s '
+      'JOIN outbox_jobs j ON j.id=s.job_id '
+      'JOIN source_heads h ON h.id=j.target_id '
+      'WHERE h.meeting_id=? AND s.manifest IS NOT NULL',
+      [manifest.meetingId],
+    );
+    for (final row in prior) {
+      final coverage = _decode(row.read<String>('manifest'));
+      if ((includeShortAdmissions &&
+              coverage['admitted_frontier'] == frontier) ||
+          (row.read<String>('outcome') == 'completed' &&
+              _shortSynthesisFrontier(coverage) == frontier)) {
+        _fail(
+          'background_already_attempted',
+          'Synthesis was already admitted or completed',
+        );
+      }
+    }
+  }
+
+  Future<void> admitShortSynthesis(
+    JobLease lease,
+    MeetingManifest manifest, {
+    required bool background,
+  }) => _withSynthesisFence(lease, manifest, () async {
+    if (background) {
+      await _checkBackgroundSynthesisFrontier(
+        manifest,
+        includeShortAdmissions: true,
+      );
+    }
+    final frontier = _shortSynthesisFrontier(manifest.toJson());
+    await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
+      lease.id,
+      'leased',
+      null,
+      _encode({'admitted_frontier': frontier, 'automatic': background}),
+      null,
+    ]);
+  });
+
+  Future<void> _retireCoveredSynthesisJobs(
+    JobLease lease,
+    MeetingManifest manifest,
+  ) async {
+    final auto = await _rows(
+      "SELECT 1 FROM synthesis_state WHERE job_id=? AND "
+      "json_extract(manifest,'\$.automatic')=1 AND outcome='leased'",
+      [lease.id],
+    );
+    if (auto.isEmpty) return;
+    await _sql(
+      "UPDATE outbox_jobs SET status='cancelled',lease_until=NULL "
+      "WHERE kind='synthesize_source' AND id<>? "
+      "AND (status='pending' OR (status='leased' AND lease_until<=?)) "
+      "AND EXISTS (SELECT 1 FROM source_heads h WHERE h.id=outbox_jobs.target_id "
+      "AND h.meeting_id=?)",
+      [lease.id, _clock().toUtc().microsecondsSinceEpoch, manifest.meetingId],
+    );
+  }
+
   /// Exhaustion stays pending and visibly blocked, never successful coverage.
   Future<void> deferJob(
     JobLease lease, {
@@ -435,21 +588,41 @@ extension SynthesisStorage on MemoryStore {
     int maxAttempts = 3,
     Duration delay = const Duration(seconds: 30),
     bool windowed = false,
+    String? backgroundWindowExecutor,
   }) => _write(() async {
     if (maxAttempts < 1 || delay.isNegative) {
       _fail('invalid_request', 'Invalid attempt or delay bound');
     }
     await _checkLease(lease);
+    final progress = windowed ? await _progressRow(lease.id) : null;
+    if (backgroundWindowExecutor != null &&
+        reason == 'cancelled' &&
+        progress == null) {
+      // A pause before a window exists must preserve the short-path fallback.
+      await _sql(
+        "UPDATE outbox_jobs SET status='pending',lease_until=NULL WHERE id=?",
+        [lease.id],
+      );
+      return;
+    }
     final attempts = windowed
-        ? (await _progressRow(lease.id))?.read<int>('stage_attempts') ?? 0
+        ? progress?.read<int>('stage_attempts') ?? 0
         : (await _rows('SELECT attempts FROM outbox_jobs WHERE id=?', [
             lease.id,
           ])).single.read<int>('attempts');
+    final admission = await _rows(
+      "SELECT manifest FROM synthesis_state WHERE job_id=? "
+      "AND json_extract(manifest,'\$.admitted_frontier') IS NOT NULL",
+      [lease.id],
+    );
     await _sql('INSERT OR REPLACE INTO synthesis_state VALUES (?,?,?,?,?)', [
       lease.id,
       blocked || attempts >= maxAttempts ? 'blocked' : 'deferred',
       reason,
-      null,
+      if (reason == 'executor_mismatch' && backgroundWindowExecutor != null)
+        _encode({'window_executor_mismatch': backgroundWindowExecutor})
+      else
+        admission.singleOrNull?.read<String>('manifest'),
       null,
     ]);
     await _sql(
@@ -463,7 +636,8 @@ extension SynthesisStorage on MemoryStore {
   ) async => List.unmodifiable(
     (await _rows(
       'SELECT j.id,j.target_id,j.target_revision,j.attempts,j.status,'
-      's.outcome,s.reason,s.manifest,s.receipt,'
+      's.outcome,s.reason,s.manifest,s.receipt,p.stage_attempts,'
+      'p.proposal IS NOT NULL AS reconciliation_saved,'
       'json_array_length(p.results) AS completed_windows,'
       r"json_array_length(coalesce(p.windows,json_extract(s.manifest,'$.windows'))) AS total_windows "
       'FROM outbox_jobs j '
@@ -485,7 +659,7 @@ extension SynthesisStorage on MemoryStore {
     return {
       'outcome': r.read<String>('outcome'),
       'reason': r.readNullable<String>('reason'),
-      'manifest': r.readNullable<String>('manifest') == null
+      'manifest': r.readNullable<String>('receipt') == null
           ? null
           : _decode(r.read<String>('manifest')),
       'receipt': r.readNullable<String>('receipt') == null

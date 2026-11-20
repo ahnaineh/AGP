@@ -1,0 +1,92 @@
+import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
+
+import 'desktop_controller.dart';
+import 'desktop_synthesis.dart';
+
+Future<void> showBackgroundSynthesisSettings(
+  BuildContext context,
+  DesktopController controller,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final config = controller.configuration;
+      final enabled = controller.backgroundSynthesisEnabled;
+      final running = controller.backgroundSynthesisRunning;
+      final status = enabled
+          ? (running ? 'Running' : 'On · waiting for eligible transcripts')
+          : (running ? 'Pausing' : 'Off');
+      return AlertDialog(
+        title: const Text('Background synthesis'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(status, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                Text(
+                  config == null
+                      ? 'Connect a provider to enable background synthesis.'
+                      : 'Enable to automatically synthesize eligible queued and future '
+                            'transcripts in this workspace. AGP may send finalized meeting '
+                            'evidence and existing accounts to ${config.provider.name} / '
+                            '${config.modelId}. Each request may incur charges.',
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'For each set of finalized meeting evidence, AGP can send one '
+                  'full-meeting request or up to ${SynthesisWindowPlan.maxWindows} '
+                  'window requests plus one reconciliation request. Reconciliation '
+                  'sends timeline notes and selected original passages. Each request '
+                  'is capped at ${desktopSynthesisLimits.maxOutputTokens} output tokens '
+                  'and ${desktopSynthesisLimits.timeout.inSeconds} seconds.',
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Charges depend on your provider and model. New evidence can start '
+                  'another pass, and there is no session spending cap. A request already '
+                  'sent may still incur a charge after pausing. AGP attempts each stage '
+                  'at most once automatically. An attempt without a saved result '
+                  'requires a manual retry from Meeting account.',
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Permission lasts for this app session and resets when you change '
+                  'or disconnect the provider. Meeting account shows requests still '
+                  'needed and evidence that exceeds the plan limits.',
+                ),
+                if (controller.backgroundSynthesisError case final error?) ...[
+                  const SizedBox(height: 12),
+                  Text(error),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+          if (enabled)
+            FilledButton(
+              onPressed: controller.pauseBackgroundSynthesis,
+              child: const Text('Pause background synthesis'),
+            )
+          else
+            FilledButton(
+              onPressed: config == null || running
+                  ? null
+                  : () => controller.enableBackgroundSynthesis(),
+              child: const Text('Enable for this session'),
+            ),
+        ],
+      );
+    },
+  ),
+);

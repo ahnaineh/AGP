@@ -94,7 +94,8 @@ WHERE s.state = 'active'
 extension PassageSearch on MemoryStore {
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
-  /// search can reserve its last slot for one nonoverlapping cited original.
+  /// search can reserve its last slot for one nonoverlapping cited original
+  /// when that preserves the exact query terms covered by the raw hits.
   /// A named [decisionTopic] can prioritize one original proposal window and
   /// one change window within the same scan and hit limit. With [outside],
   /// both lexical and notebook results skip overlaps with that original.
@@ -213,15 +214,21 @@ extension PassageSearch on MemoryStore {
         meetingId == null &&
         terms.length > 1 &&
         !terms.any(_containsNumber.hasMatch)) {
-      final protectedHits = [?outside, ...hits.take(limit - 1)];
-      final (candidate, limited) = await _notebookPassage(
-        query,
-        terms,
-        protectedHits,
-      );
+      final retainedHits = hits.take(limit - 1);
+      final (candidate, limited) = await _notebookPassage(query, terms, [
+        ?outside,
+        ...retainedHits,
+      ]);
       scanLimited |= limited;
       if (candidate != null &&
-          !hits.any((hit) => _samePassage(hit, candidate))) {
+          !hits.any((hit) => _samePassage(hit, candidate)) &&
+          (hits.length < limit ||
+              _preservesQueryCoverage(
+                hits.last,
+                candidate,
+                retainedHits,
+                terms,
+              ))) {
         if (hits.length == limit) hits.removeLast();
         hits.add(candidate);
         notebookPassage = candidate;
@@ -363,10 +370,12 @@ extension PassageSearch on MemoryStore {
     return _makePassage(rows.single, text, start, end, sourceLimited: limited);
   }
 
-  /// Reopens exactly the referenced scalar-aligned span of a current
-  /// original. A reference without offsets is never an exact passage.
-  Future<SourcePassage?> readCitedPassage(SourceRef ref) =>
-      _readCitedPassage(ref);
+  /// Reopens the referenced scalar-aligned span of a current original.
+  /// A short citation can also be opened with its surrounding original text.
+  Future<SourcePassage?> readCitedPassage(
+    SourceRef ref, {
+    bool withContext = false,
+  }) => _readCitedPassage(ref, withContext: withContext);
 
   Future<SourcePassage?> _readCitedPassage(
     SourceRef ref, {
@@ -496,6 +505,21 @@ bool _samePassage(SourcePassage left, SourcePassage right) =>
     left.source.sourceId == right.source.sourceId &&
     left.start == right.start &&
     left.end == right.end;
+
+bool _preservesQueryCoverage(
+  SourcePassage displaced,
+  SourcePassage candidate,
+  Iterable<SourcePassage> retained,
+  List<String> terms,
+) {
+  // A synthesis window can omit material discussion. Keep the raw opening
+  // when a notebook substitution would discard its distinctive query wording.
+  final covered = _notebookTermMatches(candidate.text, terms);
+  for (final passage in retained) {
+    covered.addAll(_notebookTermMatches(passage.text, terms));
+  }
+  return covered.containsAll(_notebookTermMatches(displaced.text, terms));
+}
 
 Set<String> _passageVocabulary(String text) => _passageWord
     .allMatches(text.toLowerCase())

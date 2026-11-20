@@ -223,7 +223,7 @@ _ReleasedTemporal _renderTimeline(
       if (occurrenceConflict.isEmpty && denials.isNotEmpty) {
         for (final report in occurred) {
           final denial = denials
-              .where((line) => _contradictsOccurrence(report.date, line.date))
+              .where((line) => _contradictsOccurrence(report, line))
               .firstOrNull;
           if (denial != null) {
             occurrenceConflict = [report, denial];
@@ -386,14 +386,20 @@ String? _immediateQualification(
   return original.substring(contextStart, following.end);
 }
 
-bool _contradictsOccurrence(_EventDate? occurrence, _EventDate? denial) {
-  if (denial == null) return true;
-  return occurrence != null &&
-      occurrence.month == denial.month &&
-      occurrence.day == denial.day &&
-      (occurrence.year == null ||
-          denial.year == null ||
-          occurrence.year == denial.year);
+bool _contradictsOccurrence(
+  _TemporalStatement occurrence,
+  _TemporalStatement denial,
+) {
+  if (denial.weekday case final weekday?) return occurrence.weekday == weekday;
+  final denialDate = denial.date;
+  if (denialDate == null) return true;
+  final occurrenceDate = occurrence.date;
+  return occurrenceDate != null &&
+      occurrenceDate.month == denialDate.month &&
+      occurrenceDate.day == denialDate.day &&
+      (occurrenceDate.year == null ||
+          denialDate.year == null ||
+          occurrenceDate.year == denialDate.year);
 }
 
 List<_TemporalStatement> _differentDates(Iterable<_TemporalStatement> lines) {
@@ -436,6 +442,7 @@ class _TemporalStatement {
     this.anchor, {
     this.event,
     this.start,
+    this.weekday,
   });
   final SourceRef source;
   final String quote;
@@ -444,6 +451,7 @@ class _TemporalStatement {
   final _RecordAnchor? anchor;
   final String? event;
   final int? start; // UTF-16 offset within the delivered excerpt.
+  final String? weekday; // A reported weekday alone cannot anchor a date.
 
   String render() {
     final event = date;
@@ -497,6 +505,10 @@ final _literalDate = RegExp(
 );
 final _relativeMention = RegExp(
   r'\b(?:' + _monthPattern + r') \d{1,2} (?:this|last) year\b',
+  caseSensitive: false,
+);
+final _weekday = RegExp(
+  r'^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$',
   caseSensitive: false,
 );
 final _recordHeader = RegExp(
@@ -659,19 +671,33 @@ class _TemporalStatements {
         if (date != null) {
           return _TemporalStatement(source, quote, entry.key, date, used);
         }
+        if (entry.key == _TemporalStatus.occurred && _weekday.hasMatch(tail)) {
+          return _TemporalStatement(
+            source,
+            quote,
+            entry.key,
+            null,
+            null,
+            weekday: tail.toLowerCase(),
+          );
+        }
       }
       if (denied.firstMatch(quote) case final match?) {
         final tail = match[1];
         final (date, used) = tail == null
             ? (null, null)
             : _parseTemporalDate(tail, anchor);
-        if (tail == null || date != null) {
+        final weekday = tail != null && _weekday.hasMatch(tail)
+            ? tail.toLowerCase()
+            : null;
+        if (tail == null || date != null || weekday != null) {
           return _TemporalStatement(
             source,
             quote,
             _TemporalStatus.denied,
             date,
             used,
+            weekday: weekday,
           );
         }
       }
@@ -792,9 +818,13 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
           )),
         )
         .toList();
+    // Weekday reports keep their existing offer priority. The release change
+    // must not displace other statements within the writer's fixed budget.
+    bool priority(_TemporalStatement line) =>
+        line.status != _TemporalStatus.excerpt && line.weekday == null;
     return [
-      ...statements.where((line) => line.status != _TemporalStatus.excerpt),
-      ...statements.where((line) => line.status == _TemporalStatus.excerpt),
+      ...statements.where(priority),
+      ...statements.where((line) => !priority(line)),
     ].iterator;
   }).toList();
   var advanced = true;
@@ -971,6 +1001,7 @@ _TemporalStatement _classifyWriterStatement(
     _EventDate? date,
     _RecordAnchor? used, [
     String? event,
+    String? weekday,
   ]) => _TemporalStatement(
     source,
     quote,
@@ -979,6 +1010,7 @@ _TemporalStatement _classifyWriterStatement(
     used,
     event: event?.toLowerCase(),
     start: start,
+    weekday: weekday,
   );
 
   final event =
@@ -995,6 +1027,7 @@ _TemporalStatement _classifyWriterStatement(
         classified.date,
         classified.anchor,
         event,
+        classified.weekday,
       );
     }
   }

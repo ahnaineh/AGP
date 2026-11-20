@@ -30,6 +30,28 @@ Keep the entire `bundle` directory together, including `data` and `lib`. The exe
 4. Ask a specific question or follow up on an earlier turn. Send permits remote processing of recent conversation context and relevant transcript evidence. The assistant can delegate to the existing read-only MemoryAgent. Requests use the selected adapter only, with no retry/fallback. Open citation chips to inspect the exact original revision.
 5. A correction reuses the meeting/source identities, increments the source revision by one and requires a reason. Existing meeting metadata is immutable. Previous source revisions and saved answers remain inspectable. Opening an old citation warns if a newer head exists; unavailable sources cannot be opened as valid citations.
 
+Ask a broad question like “What are these meetings about? What are the 10
+main points?” in the chat. The assistant reviews the archive in batches of
+three, newest first, and selects up to ten highlights with citations to current
+originals. Questions about recent or named meetings, a time range, a topic, or
+a specific decision use focused search.
+
+The chat shows how many eligible meetings the overview has visited. Under the
+shared eight-request budget, a direct overview can visit up to 21 meetings in
+one Send. A question that takes a model request to route can visit up to 18.
+The same 90-second deadline and 100-operation cap apply. A meeting can contribute
+up to three sampled windows and four account-guided passages. Coverage reports
+which fraction of eligible meetings was visited and how many had partial or
+missing transcript coverage. Visiting every meeting still leaves some transcript
+text unread.
+
+After reaching a limit or being interrupted, choose **Continue overview** or
+type “Continue the overview” in the same chat. Progress is saved locally after
+each completed batch and survives reopening the app. Only an explicit Send or
+Continue authorizes more requests. Changes to the archive or processing policy
+restart coverage against the current originals. The local checkpoint contains
+the original question, coverage counts and a bounded set of cited highlights.
+
 For audio recording, use **Audio routes** in **Meetings & evidence** and save
 a microphone, an app playback stream, or both. After stopping, open **Saved
 media** to inspect the local tracks. See [Linux capture and tray controls](../../docs/subsystems/capture/desktop-tray.md)
@@ -37,7 +59,7 @@ for requirements and a private-graph verification run.
 
 ## Contracts and intermediate boundaries
 
-- Platform `getApplicationSupportDirectory()/workspace-v1` owns separate `memory.sqlite`, `chat.sqlite`, an OS writer lock and per-investigation metadata journals. Linux workspace permissions are restricted to the owner. The desktop checks the schema of an existing memory database in read-only mode before opening it for migrations. The selected text file is only read; canonical imported text lives in SQLite. No repository-relative runtime data or source manifest is created. There is no at-rest encryption/backup/deletion UI yet.
+- Platform `getApplicationSupportDirectory()/workspace-v1` owns separate `memory.sqlite`, `chat.sqlite`, an OS writer lock, per-investigation metadata journals, and the latest in-progress overview checkpoint. Linux workspace permissions are restricted to the owner. The desktop checks the schema of an existing memory database in read-only mode before opening it for migrations. The selected text file is only read; canonical imported text lives in SQLite. No repository-relative runtime data or source manifest is created. There is no at-rest encryption/backup/deletion UI yet.
 - Meeting plus source ingestion is transactional in `MemoryStore`. Canonical IDs, revision ordering, correction reasons and immutable meeting metadata are validated. Lexical search uses the actual current eligible source text, with a visible 100-result limit. The [Meeting account action](../../docs/subsystems/memory/desktop-synthesis.md) can synthesize one eligible short meeting on demand.
 - Chat submission/start, terminal outcome and successful answer/citations are durable in `ChatStore`. Completed answer envelopes are split at Unicode scalar boundaries into bounded events. Interrupted/running work is explicitly recovered on startup; queued work is cancelled rather than replayed. Partial answers never render as completed. A native OS lock prevents another desktop process taking over the workspace writer.
 - Each Send starts a fresh assistant run with bounded context assembled from the durable journal, including after reopening the app. Earlier questions and eligible cited answers are conversation context. A correction can invalidate the reuse of an earlier answer without removing it from the visible journal. Uncited answers and answers with any unavailable citation are omitted from the prompt. Final citations must come from evidence collected in the new run. Compaction, branch/edit/regeneration and cross-turn provider continuations remain separate work.
@@ -58,5 +80,20 @@ flutter run -d linux --target tool/native_smoke.dart
 ```
 
 The integration tests inject HTTP transports through the same controller/agent/adapters used by Send. They exercise both providers, delegation/search/read/citations, restart durability, source correction/conflict, cancellation, HTTP auth failure, shared budgets, stale release suppression and in-flight exit. Tests never read a credential or contact a provider. See [native evidence and acceptance](../../docs/demos/linux-desktop.md).
+
+To reproduce the overview in the Linux window with a scripted transport and
+13 synthetic meetings, build the offline target and give it a fresh workspace.
+
+```sh
+flutter build linux --debug --target tool/native_overview.dart
+overview_workspace="$(mktemp -d)"
+./build/linux/x64/debug/bundle/agp "$overview_workspace"
+```
+
+Enter `what are these meetings about what are the 10 main points`. To check
+restart, launch with a second fresh workspace and add `--interrupt`. Once
+progress reaches six meetings, terminate that fixture process and reopen the
+same workspace without `--interrupt`. Click **Continue overview**. The fixture
+prints batch numbers and request counts to stdout.
 
 Set `AGP_TRANSCRIPT_FIXTURE` to an absolute path to a private UTF-8 transcript to include it in the byte-for-byte reopen test. The synthetic long-transcript test runs by default.
