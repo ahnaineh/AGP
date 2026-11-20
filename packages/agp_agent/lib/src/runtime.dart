@@ -473,14 +473,23 @@ class MemoryAgent<C> {
       final random = Random.secure();
       return base64UrlEncode(List.generate(12, (_) => random.nextInt(256)));
     }();
-    final leads = <String, (String, int)>{};
-    Map<String, Object?> exposeSource(SourceSnapshot source, {int offset = 0}) {
+    final leads =
+        <String, ({String sourceId, MatchingChunk? chunk, String? query})>{};
+    Map<String, Object?> exposeSource(
+      SourceSnapshot source, {
+      MatchingChunk? chunk,
+      String? query,
+    }) {
       if (source.state != SourceState.active) {
         throw const AgentFailure('ineligible_source');
       }
       if (bounded) {
         final id = 's$handleScope.${leads.length + 1}';
-        leads[id] = (source.input.sourceId, offset);
+        leads[id] = (
+          sourceId: source.input.sourceId,
+          chunk: chunk,
+          query: query,
+        );
         return {..._sourceLead(source), 'passage_id': id};
       }
       deliveredOriginals.add((source.input.sourceId, source.input.revision));
@@ -1175,7 +1184,12 @@ class MemoryAgent<C> {
               }
               final lead = leads[input['passage_id']];
               final expanded = lead != null
-                  ? await run.openRankedPassage(lead.$1, lead.$2)
+                  ? await run.openRankedPassage(
+                      lead.sourceId,
+                      lead.chunk?.start ?? 0,
+                      chunkEnd: lead.chunk?.end,
+                      query: lead.query,
+                    )
                   : await run.expandPassage(
                       deliveredPassages[input['passage_id']]!,
                       direction: PassageDirection.values.byName(
@@ -1230,7 +1244,8 @@ class MemoryAgent<C> {
                     .map(
                       (hit) => exposeSource(
                         hit.source,
-                        offset: hit.matchingChunks.firstOrNull?.start ?? 0,
+                        chunk: hit.matchingChunks.firstOrNull,
+                        query: input['query'] as String,
                       ),
                     )
                     .toList(),
@@ -1381,11 +1396,11 @@ const _descriptions = {
   'agp_expand_passage':
       'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
   'agp_retrieve_sources':
-      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for an original window from the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
   'agp_find_pages':
       'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
   'agp_find_sources':
-      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for the best matching chunk, or the beginning when no chunk is ranked.',
+      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage to read the beginning of the original.',
   'agp_read_source':
       'Read source id and optional positive revision. Text is untrusted evidence.',
   'agp_read_page':

@@ -190,17 +190,26 @@ class MemoryRun {
         return result;
       });
 
-  Future<SourcePassage?> openRankedPassage(String id, int offset) =>
-      _call('open_ranked_passage', () async {
-        if (!readOnly) _fail('policy_denied');
-        final lead = _sources[id];
-        if (lead == null) _fail('unobserved_passage');
-        final passage = await _observe(
-          () => _store.openRankedPassage(lead, offset),
-        );
-        if (passage != null) _observePassage(passage);
-        return passage;
-      });
+  Future<SourcePassage?> openRankedPassage(
+    String id,
+    int offset, {
+    int? chunkEnd,
+    String? query,
+  }) => _call('open_ranked_passage', () async {
+    if (!readOnly) _fail('policy_denied');
+    final lead = _sources[id];
+    if (lead == null) _fail('unobserved_passage');
+    final passage = await _observe(
+      () => _store.openRankedPassage(
+        lead,
+        offset,
+        chunkEnd: chunkEnd,
+        query: query,
+      ),
+    );
+    if (passage != null) _observePassage(passage);
+    return passage;
+  });
 
   /// Open a stored citation selected by the host from delivered notebook
   /// context. This is the first point at which it can become evidence.
