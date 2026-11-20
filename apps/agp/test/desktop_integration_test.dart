@@ -11,6 +11,7 @@ import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -1068,6 +1069,8 @@ void main() {
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
     expect(find.text('Import transcript text'), findsNothing);
+    expect(find.text('Meetings library'), findsOneWidget);
+    expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -1082,19 +1085,30 @@ void main() {
     await tester.pumpWidget(AgpApp(controller: c));
     await tester.tap(find.text('Connect provider'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('may share recent chat'), findsOneWidget);
     await tester.enterText(
-      find.widgetWithText(TextField, 'Exact model ID from your provider'),
+      find.widgetWithText(TextField, 'Model ID'),
       'offline-openai',
     );
+    await tester.tap(find.text('Connect for this session'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid API key.'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextField, 'API key (session only)'),
       'OFFLINE-ONLY-SECRET',
     );
+    await tester.tap(find.text('Review background synthesis after connecting'));
     await tester.tap(find.text('Connect for this session'));
     await tester.pumpAndSettle();
     expect(c.configuration!.modelId, 'offline-openai');
     expect(c.turns, isEmpty);
-    await tester.tap(find.byIcon(Icons.tune));
+    expect(c.backgroundSynthesisEnabled, isFalse);
+    expect(find.text('Enable for this session'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chat provider'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
@@ -1137,121 +1151,180 @@ void main() {
     ];
     await tester.pumpWidget(AgpApp(controller: c));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('3 model tool calls • 8 internal operations'),
-      findsOneWidget,
+    final details = find.text('Answer details');
+    final currentCounts = find.textContaining(
+      '3 model tool calls • 8 internal operations',
     );
-    expect(find.textContaining('11 total operations'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('saved citation opens only its pinned UTF-16 passage', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    const prefix = 'Other discussion.\n';
-    const excerpt = '  🎙️ Jon volunteered.\nApproval is pending.  ';
-    final ref = SourceRef(
-      sourceId: planningSource,
-      revision: 2,
-      startUtf16: prefix.length,
-      endUtf16: prefix.length + excerpt.length,
-    );
-    await tester.runAsync(() async {
-      await c.seedSynthetic();
-      await c.importTranscript(
-        meeting: c.meetings.single,
-        sourceId: planningSource,
-        revision: 2,
-        text: '$prefix$excerpt\nOther business.',
-        reason: 'Record the complete planning discussion',
-      );
-      await c.importTranscript(
-        meeting: c.meetings.single,
-        sourceId: planningSource,
-        revision: 3,
-        text: 'Jon did not volunteer.',
-        reason: 'Correct the planning transcript',
-      );
-    });
-    c.turns = [
-      SavedTurn('past-investigation', 'Who volunteered?')
-        ..status = RunStatus.succeeded
-        ..encodedAnswer = jsonEncode({
-          'version': 2,
-          'text': 'Jon volunteered.',
-          'provider': 'openai',
-          'model': 'offline-model',
-          'modelCalls': 4,
-          'toolCalls': 2,
-          'internalOperations': 14,
-          'sourceSequence': 2,
-          'evidence': [ref.toJson()],
-        }),
-    ];
-    final observer = _DialogObserver();
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorObservers: [observer],
-        home: DesktopShell(controller: c),
-      ),
-    );
-    final chip = find.widgetWithText(
-      ActionChip,
-      '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
-    );
-    await tester.runAsync(() async {
-      final opened = Completer<void>();
-      observer.onPush = opened.complete;
-      await tester.tap(chip);
-      await opened.future.timeout(const Duration(seconds: 5));
-    });
+    final legacyCounts = find.textContaining('11 total operations');
+    expect(details, findsNWidgets(2));
+    expect(currentCounts, findsNothing);
+    expect(legacyCounts, findsNothing);
+    await tester.tap(details.first);
     await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    final text = find.descendant(
-      of: dialog,
-      matching: find.byType(SelectableText),
-    );
-    expect(tester.widget<SelectableText>(text).data, excerpt);
-    expect(
-      find.textContaining('A newer source revision exists'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    expect(legacyCounts, findsOneWidget);
+    expect(currentCounts, findsNothing);
+    await tester.tap(details.last);
     await tester.pumpAndSettle();
-    expect(dialog, findsNothing);
-    await tester.runAsync(() async {
-      await c.memory.excludeSource(planningSource, operationId: 'hide-source');
-      await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
-    });
-    expect(tester.takeException(), isNull);
+    expect(currentCounts, findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(
-    'real shell displays durable evidence and explains follow-up sharing',
+    'saved span and legacy source citations open their original revision',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const prefix = 'Other discussion.\n';
+      const excerpt = '  🎙️ Jon volunteered.\nApproval is pending.  ';
+      const transcript = '$prefix$excerpt\nOther business.';
+      final wholeSource = SourceRef(sourceId: planningSource, revision: 2);
+      final ref = SourceRef(
+        sourceId: planningSource,
+        revision: 2,
+        startUtf16: prefix.length,
+        endUtf16: prefix.length + excerpt.length,
+      );
+      await tester.runAsync(() async {
+        await c.seedSynthetic();
+        await c.importTranscript(
+          meeting: c.meetings.single,
+          sourceId: planningSource,
+          revision: 2,
+          text: transcript,
+          reason: 'Record the complete planning discussion',
+        );
+        await c.importTranscript(
+          meeting: c.meetings.single,
+          sourceId: planningSource,
+          revision: 3,
+          text: 'Jon did not volunteer.',
+          reason: 'Correct the planning transcript',
+        );
+      });
+      c.turns = [
+        SavedTurn('past-investigation', 'Who volunteered?')
+          ..status = RunStatus.succeeded
+          ..encodedAnswer = jsonEncode({
+            'version': 2,
+            'text': 'Jon volunteered.',
+            'provider': 'openai',
+            'model': 'offline-model',
+            'modelCalls': 4,
+            'toolCalls': 2,
+            'internalOperations': 14,
+            'sourceSequence': 2,
+            'evidence': [ref.toJson(), wholeSource.toJson()],
+          }),
+      ];
+      final observer = _DialogObserver();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [observer],
+          home: DesktopShell(controller: c),
+        ),
+      );
+      final chip = find.widgetWithText(
+        ActionChip,
+        '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
+      );
+      Future<void> openCitation(Finder citation) async {
+        await tester.runAsync(() async {
+          final opened = Completer<void>();
+          observer.onPush = opened.complete;
+          await tester.tap(citation);
+          await opened.future.timeout(const Duration(seconds: 5));
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await openCitation(chip);
+      final dialog = find.byType(AlertDialog);
+      final text = find.descendant(
+        of: dialog,
+        matching: find.byType(SelectableText),
+      );
+      expect(tester.widget<SelectableText>(text).data, excerpt);
+      expect(
+        find.textContaining('A newer source revision exists'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      await openCitation(
+        find.widgetWithText(ActionChip, '$planningSource / r2'),
+      );
+      expect(tester.widget<SelectableText>(text).data, transcript);
+      expect(
+        find.textContaining('A newer source revision exists'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await c.memory.excludeSource(
+          planningSource,
+          operationId: 'hide-source',
+        );
+        await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
+      });
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'chat is home and keyboard navigation preserves a draft through resize',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 540);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.runAsync(c.seedSynthetic);
       await tester.pumpWidget(AgpApp(controller: c));
       await tester.pumpAndSettle();
-      expect(find.text('Meetings & evidence'), findsOneWidget);
+
+      final composer = find.widgetWithText(
+        TextField,
+        'Ask a question or follow up',
+      );
+      expect(composer, findsOneWidget);
+      expect(find.text('Meetings library'), findsNothing);
+      expect(find.text('Import text'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Meetings library'), findsOneWidget);
       expect(
         find.textContaining('SYNTHETIC EXPLORATION FIXTURE'),
-        findsNWidgets(2),
+        findsWidgets,
       );
-      expect(
-        find.textContaining('Sending may share recent chat history'),
-        findsOneWidget,
-      );
-      expect(find.text('Ask a question or follow up'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Send'), findsOneWidget);
+      expect(composer, findsNothing);
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      await tester.enterText(composer, 'Who owns the room booking?');
+
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      expect(find.text('Who owns the room booking?'), findsOneWidget);
+      expect(find.text('Meetings library'), findsNothing);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Background synthesis'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Background synthesis'), findsNothing);
+      expect(find.text('Who owns the room booking?'), findsOneWidget);
+
+      await tester.tap(find.text('Meetings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Who owns the room booking?'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

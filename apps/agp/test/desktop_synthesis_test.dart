@@ -963,7 +963,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(AgpApp(controller: controller));
-    await tester.tap(find.byTooltip('Background synthesis off'));
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Background synthesis'));
     await tester.pumpAndSettle();
     final enable = find.widgetWithText(FilledButton, 'Enable for this session');
     expect(tester.widget<FilledButton>(enable).onPressed, isNull);
@@ -997,6 +999,8 @@ void main() {
   ) async {
     await tester.runAsync(() => source('a', 'Monday was suggested.'));
     await tester.pumpWidget(AgpApp(controller: controller));
+    await tester.tap(find.text('Meetings'));
+    await tester.pumpAndSettle();
     Future<void> openDialog() async {
       await tester.tap(find.text('Meeting account'));
       await tester.runAsync(() async {
