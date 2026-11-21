@@ -8,16 +8,84 @@ import 'package:agp/desktop_embeddings.dart';
 import 'package:agp/main.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 const _sourceId = 'synthetic-planning-transcript';
 
 void main() {
   final installed = Platform.environment['AGP_E5_TEST_INSTALLATION'];
   final cache = Platform.environment['AGP_E5_TEST_CACHE'];
+
+  test(
+    'bundled E5 starts by default and a saved off survives relocation',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('agp-e5-bundle');
+      addTearDown(() => directory.delete(recursive: true));
+      final workspace = await Directory(p.join(directory.path, 'workspace'))
+          .create();
+      final store = MemoryStore.open(
+        File(p.join(workspace.path, 'memory.sqlite')),
+      );
+      addTearDown(store.close);
+      final fixture = _FixtureEncoder();
+      final bundle = Directory(p.join(directory.path, 'embedding-models'));
+      final modelId = LinuxX64E5Bundle.manifest.id;
+      await Directory(p.join(bundle.path, modelId)).create(recursive: true);
+      final settings = File(p.join(workspace.path, 'embeddings.json'));
+
+      DesktopEmbeddings open(Directory root) => DesktopEmbeddings(
+        workspace,
+        store,
+        () => 'auto-generation',
+        () => true,
+        () {},
+        bundledModels: root,
+        openWorker: (selected) async {
+          expect(selected.path, root.path);
+          return fixture.open(selected);
+        },
+      );
+
+      expect(await settings.exists(), isFalse);
+      var embeddings = open(bundle);
+      addTearDown(() => embeddings.close());
+      await embeddings.restore();
+      await embeddings.waitForMaintenance();
+      expect(embeddings.active?.complete, isTrue);
+      expect(embeddings.installedPath, p.join(bundle.path, modelId));
+      expect(fixture.opens, 1);
+      expect(await embeddings.models.exists(), isFalse);
+      expect(
+        jsonDecode(await settings.readAsString()),
+        isNot(contains('modelRoot')),
+      );
+
+      await embeddings.disable();
+      await embeddings.close();
+      final moved = await bundle.rename(
+        p.join(directory.path, 'relocated-models'),
+      );
+      embeddings = open(moved);
+      await embeddings.restore();
+      await embeddings.waitForMaintenance();
+      expect(embeddings.optedIn, isFalse);
+      expect(fixture.opens, 1);
+      expect(await embeddings.capability(), isNull);
+
+      await embeddings.enable();
+      await embeddings.waitForMaintenance();
+      expect(fixture.opens, 2);
+      expect(embeddings.installedPath, p.join(moved.path, modelId));
+      expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
+    },
+    skip: Abi.current() != Abi.linuxX64,
+  );
 
   testWidgets('desktop exposes the offline opt-in with a fresh workspace', (
     tester,
@@ -39,7 +107,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Local semantic retrieval'), findsOneWidget);
     expect(find.text('Import offline cache'), findsOneWidget);
-    expect(find.text('Choose installed bundle'), findsOneWidget);
+    expect(find.text('Browse…'), findsOneWidget);
+    expect(find.text('Model folder path'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'relative/models');
+    await tester.tap(find.text('Enable local embeddings'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Paste the full folder path starting with /.'),
+      findsOneWidget,
+    );
+    expect(controller.embeddings.optedIn, isFalse);
+    expect(find.text('Test local model'), findsNothing);
     expect(find.text('Advanced index controls'), findsOneWidget);
     expect(find.text('Build E5 index'), findsNothing);
     expect(find.text('Activate E5 index'), findsNothing);

@@ -493,6 +493,7 @@ ORDER BY v.page_id LIMIT ?
     ChangeSet change, {
     bool rebuildUnavailable = false,
     MeetingManifest? synthesisManifest,
+    bool synthesisAccountHeadOnly = false,
     void Function()? beforePublish,
   }) => _write(() async {
     final request = {
@@ -500,6 +501,7 @@ ORDER BY v.page_id LIMIT ?
       'change': change.toJson(),
       'rebuild_unavailable': rebuildUnavailable,
       if (synthesisManifest != null) 'manifest': synthesisManifest.toJson(),
+      if (synthesisAccountHeadOnly) 'synthesis_account_head_only': true,
     };
     final replay = await _replay(change.operationId, request);
     if (replay != null) return replay;
@@ -533,7 +535,8 @@ ORDER BY v.page_id LIMIT ?
             );
           }
         case 'repair_page':
-          if (!change.pages.any((p) => p.id == lease.targetId) ||
+          if ((synthesisManifest == null &&
+                  !change.pages.any((p) => p.id == lease.targetId)) ||
               change.expectedPageRevisions[lease.targetId] !=
                   lease.targetRevision) {
             _fail(
@@ -546,8 +549,23 @@ ORDER BY v.page_id LIMIT ?
       }
     }
     Map<String, dynamic>? synthesisCoverage;
+    final account = synthesisManifest == null
+        ? null
+        : 'meeting-account:${synthesisManifest.meetingId}';
+    final retireAccount =
+        change.lease?.kind == 'repair_page' &&
+        synthesisManifest?.sources.isEmpty == true &&
+        change.pages.isEmpty;
+    if (synthesisAccountHeadOnly && account == null) {
+      _fail('invalid_request', 'Head-only account requires synthesis coverage');
+    }
     if (synthesisManifest != null) {
-      await _validateManifest(change, synthesisManifest);
+      await _validateManifest(
+        change,
+        synthesisManifest,
+        accountHeadOnly: synthesisAccountHeadOnly,
+        retireAccount: retireAccount,
+      );
       synthesisCoverage = await _synthesisCoverage(change, synthesisManifest);
     } else if (change.pages.isEmpty) {
       _fail('invalid_request', 'No-change requires synthesis coverage');
@@ -593,7 +611,9 @@ ORDER BY v.page_id LIMIT ?
     }
     final contextPages = <(String, int)>{
       for (final entry in change.expectedPageRevisions.entries)
-        if (entry.value > 0) (entry.key, entry.value),
+        if (entry.value > 0 &&
+            !(synthesisAccountHeadOnly && entry.key == account))
+          (entry.key, entry.value),
       for (final entry in change.pinnedPageRevisions.entries)
         for (final revision in entry.value) (entry.key, revision),
     };
@@ -754,8 +774,7 @@ ORDER BY v.page_id LIMIT ?
           ])).single.read<int>('lease_until');
     beforePublish?.call();
     var dependenciesChanged = false;
-    if (change.pages.isEmpty && synthesisManifest != null) {
-      final account = 'meeting-account:${synthesisManifest.meetingId}';
+    if (change.pages.isEmpty && account != null && !retireAccount) {
       final revision = change.expectedPageRevisions[account]!;
       for (final dependency in inherited) {
         if ((await _rows(
@@ -772,11 +791,23 @@ ORDER BY v.page_id LIMIT ?
         }
       }
     }
-    final seq = change.pages.isEmpty && !dependenciesChanged
+    final seq = change.pages.isEmpty && !dependenciesChanged && !retireAccount
         ? await sequence
         : await _advance();
     final changed = <String, int>{};
     final jobs = <String>[];
+    if (retireAccount) {
+      final revision = revisions[account]! + 1;
+      changed[account!] = revision;
+      await _sql(
+        "INSERT INTO page_versions VALUES (?,?,NULL,'sourceRemoved',?)",
+        [account, revision, seq],
+      );
+      await _sql('UPDATE page_heads SET revision=? WHERE id=?', [
+        revision,
+        account,
+      ]);
+    }
     for (final page in change.pages) {
       final revision = (revisions[page.id] ?? 0) + 1;
       changed[page.id] = revision;
@@ -805,7 +836,10 @@ ORDER BY v.page_id LIMIT ?
           );
         }
       }
-      await _cancelJobs(page.id, ['reindex_page', 'repair_page']);
+      await _cancelJobs(page.id, [
+        'reindex_page',
+        'repair_page',
+      ], except: change.lease?.id);
       jobs.add(await _enqueue('reindex_page', page.id, revision, seq));
     }
     if (change.lease != null) {
@@ -964,11 +998,16 @@ ORDER BY v.page_id LIMIT ?
     return jobs;
   }
 
-  Future<void> _cancelJobs(String target, List<String> kinds) async {
+  Future<void> _cancelJobs(
+    String target,
+    List<String> kinds, {
+    String? except,
+  }) async {
     for (final kind in kinds) {
       await _sql(
-        'UPDATE outbox_jobs SET status=\'cancelled\',lease_until=NULL WHERE target_id=? AND kind=? AND status IN (\'pending\',\'leased\')',
-        [target, kind],
+        'UPDATE outbox_jobs SET status=\'cancelled\',lease_until=NULL WHERE target_id=? AND kind=? AND status IN (\'pending\',\'leased\')'
+        "${except == null ? '' : ' AND id<>?'}",
+        [target, kind, ?except],
       );
     }
   }
@@ -998,6 +1037,7 @@ ORDER BY v.page_id LIMIT ?
     Duration leaseDuration = const Duration(minutes: 1),
     Set<String>? supportedKinds,
     String? synthesisMeetingId,
+    bool includeAccountRepairs = false,
     bool longSynthesis = false,
     bool backgroundSynthesis = false,
     String? backgroundWindowExecutor,
@@ -1005,8 +1045,15 @@ ORDER BY v.page_id LIMIT ?
     if (leaseDuration.inMicroseconds <= 0 ||
         (longSynthesis && !backgroundSynthesis && synthesisMeetingId == null) ||
         (backgroundSynthesis &&
-            (supportedKinds?.singleOrNull != 'synthesize_source' ||
+            ((!includeAccountRepairs &&
+                    supportedKinds?.singleOrNull != 'synthesize_source') ||
                 longSynthesis != (backgroundWindowExecutor != null))) ||
+        (includeAccountRepairs &&
+            (supportedKinds?.length != 2 ||
+                !supportedKinds!.containsAll({
+                  'synthesize_source',
+                  'repair_page',
+                }))) ||
         (!backgroundSynthesis && backgroundWindowExecutor != null)) {
       _fail(
         'invalid_request',
@@ -1022,10 +1069,13 @@ ORDER BY v.page_id LIMIT ?
         ? "EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id "
               "AND s.outcome='blocked' AND s.reason='oversized_scope')"
         : '0';
-    const progress =
-        'SELECT 1 FROM synthesis_progress p JOIN source_heads h '
-        'ON h.meeting_id=p.meeting_id WHERE h.id=outbox_jobs.target_id '
-        "AND outbox_jobs.kind='synthesize_source'";
+    final jobMeeting = includeAccountRepairs
+        ? _synthesisJobMeeting('outbox_jobs')
+        : """CASE WHEN outbox_jobs.kind='synthesize_source' THEN
+             (SELECT h.meeting_id FROM source_heads h WHERE h.id=outbox_jobs.target_id)
+             END""";
+    final progress =
+        'SELECT 1 FROM synthesis_progress p WHERE p.meeting_id=($jobMeeting)';
     // Existing checkpoints take precedence, even when a manual action picked
     // an older trigger. Otherwise only the newest current trigger may run.
     const currentHead =
@@ -1039,28 +1089,43 @@ ORDER BY v.page_id LIMIT ?
         "WHERE newer.kind='synthesize_source' AND n.meeting_id=h.meeting_id "
         "AND n.state='active' AND n.revision=newer.target_revision "
         "AND (newer.commit_sequence,newer.id)>(outbox_jobs.commit_sequence,outbox_jobs.id)))";
+    final currentRepair = includeAccountRepairs
+        ? "(kind='repair_page' AND ($jobMeeting) IS NOT NULL)"
+        : '0';
     final resumable = backgroundWindowExecutor == null
         ? '0'
-        : "$currentTrigger AND EXISTS (SELECT 1 FROM synthesis_progress p "
+        : "($currentTrigger OR $currentRepair) AND EXISTS (SELECT 1 FROM synthesis_progress p "
               "LEFT JOIN synthesis_state s ON s.job_id=p.job_id "
               "WHERE p.job_id=outbox_jobs.id AND p.stage_attempts=0 "
               "AND (s.outcome IS NULL OR s.outcome IN ('in_progress','leased') "
               "OR s.reason='cancelled' OR (s.reason='executor_mismatch' "
               "AND json_extract(coalesce(s.manifest,'{}'),'\$.window_executor_mismatch') IS NOT ?)))";
+    final unstartedRepair =
+        "$currentRepair AND (attempts=0 OR $oversized OR "
+        "(NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id) "
+        "AND NOT EXISTS (SELECT 1 FROM synthesis_progress p WHERE p.job_id=outbox_jobs.id)) OR "
+        "EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id "
+        "AND s.outcome='deferred' AND s.reason='context_conflict'))";
     final automatic = backgroundSynthesis
-        ? "AND (($newestTrigger AND ((status='pending' AND attempts=0) OR $oversized)) OR $resumable) "
+        ? "AND (($newestTrigger AND ((status='pending' AND attempts=0) OR $oversized)) "
+              "OR ($unstartedRepair) OR ($resumable)) "
         : '';
+    final activeMeeting = includeAccountRepairs
+        ? _synthesisJobMeeting('a')
+        : "CASE WHEN a.kind='synthesize_source' THEN "
+              '(SELECT h.meeting_id FROM source_heads h WHERE h.id=a.target_id) END';
     final rows = await _rows(
       "SELECT * FROM outbox_jobs WHERE ((status='pending' AND (lease_until IS NULL OR lease_until<=? OR $oversized)) OR (status='leased' AND lease_until<=?)) "
       "$automatic"
       "AND ($oversized OR NOT EXISTS (SELECT 1 FROM synthesis_state s WHERE s.job_id=outbox_jobs.id AND s.outcome='blocked')) "
       "AND NOT EXISTS ($progress${longSynthesis ? ' AND p.job_id<>outbox_jobs.id' : ''}) "
       "${kinds == null ? '' : 'AND kind IN (${List.filled(kinds.length, '?').join(',')}) '}"
-      "${synthesisMeetingId == null ? '' : "AND kind='synthesize_source' AND EXISTS (SELECT 1 FROM source_heads h WHERE h.id=target_id AND h.meeting_id=?) "}"
-      "AND (kind<>'synthesize_source' OR NOT EXISTS (SELECT 1 FROM outbox_jobs a "
-      "JOIN source_heads h ON h.id=a.target_id JOIN source_heads target ON target.id=outbox_jobs.target_id "
-      "WHERE a.kind='synthesize_source' AND a.status='leased' AND a.lease_until>? "
-      "AND h.meeting_id=target.meeting_id)) ORDER BY commit_sequence,id LIMIT 1",
+      "${includeAccountRepairs ? "AND (kind<>'repair_page' OR $currentRepair) " : ''}"
+      "${synthesisMeetingId == null ? '' : 'AND ($jobMeeting)=? '}"
+      "AND NOT EXISTS (SELECT 1 FROM outbox_jobs a "
+      "WHERE a.status='leased' AND a.lease_until>? "
+      "AND ($activeMeeting)=($jobMeeting)) "
+      "ORDER BY ${includeAccountRepairs ? "kind<>'repair_page'," : ''} commit_sequence,id LIMIT 1",
       [
         now.microsecondsSinceEpoch,
         now.microsecondsSinceEpoch,

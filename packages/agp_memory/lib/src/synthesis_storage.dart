@@ -1,5 +1,22 @@
 part of 'memory_store.dart';
 
+// A worker owns meeting-account repairs only. Other notebook repairs remain
+// available to their own consumers. A repair must still target the current head.
+String _synthesisJobMeeting(String job, {bool currentRepairOnly = true}) =>
+    '''
+CASE $job.kind
+  WHEN 'synthesize_source' THEN (
+    SELECT h.meeting_id FROM source_heads h WHERE h.id=$job.target_id
+  )
+  WHEN 'repair_page' THEN (
+    SELECT m.id FROM meeting_records m JOIN page_heads h ON h.id=$job.target_id
+    WHERE m.id=substr($job.target_id, length('meeting-account:')+1)
+      AND $job.target_id='meeting-account:' || m.id
+      ${currentRepairOnly ? 'AND h.revision=$job.target_revision' : ''}
+  )
+END
+''';
+
 /// Exact current eligible revisions examined by one meeting pass.
 class MeetingManifest {
   MeetingManifest._(
@@ -80,6 +97,23 @@ class MeetingSynthesisJob {
 }
 
 extension SynthesisStorage on MemoryStore {
+  /// Read the head revision and only materialize prose with current evidence.
+  Future<(int, PageDraft?)> readSynthesisAccount(String id) async {
+    final row = (await _rows(
+      'SELECT v.revision, CASE WHEN v.health=\'supported\' AND '
+      '$_availableNotebookPage AND $_currentNotebookDependencies '
+      'THEN v.payload END AS prior FROM page_heads h '
+      'JOIN page_versions v ON v.page_id=h.id AND v.revision=h.revision '
+      'WHERE h.id=?',
+      [id],
+    )).singleOrNull;
+    final prior = row?.readNullable<String>('prior');
+    return (
+      row?.read<int>('revision') ?? 0,
+      prior == null ? null : PageDraft.fromJson(_decode(prior)),
+    );
+  }
+
   Future<void> _clearSynthesisProgress(String? meetingId) async {
     if (meetingId == null) return;
     await _sql(
@@ -347,19 +381,20 @@ extension SynthesisStorage on MemoryStore {
     int maxBytes = 64000,
   }) => _db.transaction(() async {
     await _checkLease(lease);
-    if (lease.kind != 'synthesize_source' || maxSources < 1 || maxBytes < 1) {
-      _fail('invalid_request', 'A bounded synthesis source lease is required');
+    if (maxSources < 1 || maxBytes < 1) {
+      _fail('invalid_request', 'Positive synthesis bounds are required');
     }
-    final heads = await _rows(
-      'SELECT revision,state,meeting_id FROM source_heads WHERE id=?',
-      [lease.targetId],
-    );
-    if (heads.isEmpty ||
-        heads.single.read<String>('state') != 'active' ||
-        heads.single.read<int>('revision') != lease.targetRevision) {
-      _fail('context_conflict', 'Synthesis trigger changed');
+    if (lease.kind == 'synthesize_source') {
+      final heads = await _rows(
+        "SELECT 1 FROM source_heads WHERE id=? AND revision=? AND state='active'",
+        [lease.targetId, lease.targetRevision],
+      );
+      if (heads.isEmpty) _fail('context_conflict', 'Synthesis trigger changed');
     }
-    final meeting = heads.single.readNullable<String>('meeting_id');
+    final meeting = (await _rows(
+      'SELECT ${_synthesisJobMeeting('j')} AS meeting_id FROM outbox_jobs j WHERE j.id=?',
+      [lease.id],
+    )).single.readNullable<String>('meeting_id');
     if (meeting == null) {
       _fail('unsupported_scope', 'Only meeting accounts are implemented');
     }
@@ -401,10 +436,13 @@ extension SynthesisStorage on MemoryStore {
 
   Future<void> _validateManifest(
     ChangeSet change,
-    MeetingManifest manifest,
-  ) async {
+    MeetingManifest manifest, {
+    required bool accountHeadOnly,
+    required bool retireAccount,
+  }) async {
     final lease = change.lease;
-    if (lease == null || lease.kind != 'synthesize_source') {
+    if (lease == null ||
+        !const {'synthesize_source', 'repair_page'}.contains(lease.kind)) {
       _fail('lease_conflict', 'Coverage requires a synthesis lease');
     }
     final account = 'meeting-account:${manifest.meetingId}';
@@ -416,27 +454,38 @@ extension SynthesisStorage on MemoryStore {
         'Only the observed meeting account may be written',
       );
     }
-    final page = await readPage(account);
-    if (page != null && page.page == null) {
-      _fail(
-        'source_unavailable',
-        'Unavailable accounts cannot be repaired by synthesis',
-      );
+    if (manifest.sources.isEmpty && (!retireAccount || !accountHeadOnly)) {
+      _fail('invalid_request', 'Empty coverage requires account retirement');
     }
-    if (change.pages.isEmpty &&
-        (page == null || page.health != EvidenceHealth.supported)) {
+    final (revision, prior) = await readSynthesisAccount(account);
+    if (change.pages.isEmpty && !retireAccount && prior == null) {
       _fail(
         'invalid_request',
         'No-change requires an existing supported account',
       );
     }
+    final rebuild =
+        lease.kind == 'repair_page' ||
+        (accountHeadOnly && revision > 0 && prior == null);
+    if (rebuild &&
+        !retireAccount &&
+        (change.pages.singleOrNull?.blocks.isNotEmpty != true ||
+            change.pages.single.blocks.any(
+              (b) => b.inference || b.evidence.isEmpty,
+            ))) {
+      _fail(
+        'invalid_proposal',
+        'Account repair requires evidence-backed blocks',
+      );
+    }
+    final bytes = manifest.sources.fold<int>(
+      0,
+      (n, s) => n + utf8.encode(_encode(s.input.toJson())).length,
+    );
     final current = await meetingManifest(
       lease,
-      maxSources: manifest.sources.length,
-      maxBytes: manifest.sources.fold<int>(
-        0,
-        (n, s) => n + utf8.encode(_encode(s.input.toJson())).length,
-      ),
+      maxSources: manifest.sources.isEmpty ? 1 : manifest.sources.length,
+      maxBytes: bytes == 0 ? 1 : bytes,
     );
     if (_encode(current.toJson()) != _encode(manifest.toJson()) ||
         manifest.sources.any(
@@ -487,8 +536,9 @@ extension SynthesisStorage on MemoryStore {
   Future<Duration?> timeUntilSynthesisLeaseExpiry() async {
     final now = _clock().toUtc().microsecondsSinceEpoch;
     final row = (await _rows(
-      'SELECT min(lease_until) AS expiry FROM outbox_jobs '
-      "WHERE kind='synthesize_source' AND status='leased' AND lease_until>?",
+      'SELECT min(lease_until) AS expiry FROM outbox_jobs j '
+      "WHERE status='leased' AND lease_until>? AND "
+      "(kind='synthesize_source' OR ${_synthesisJobMeeting('j')} IS NOT NULL)",
       [now],
     )).single;
     final expiry = row.readNullable<int>('expiry');
@@ -521,8 +571,8 @@ extension SynthesisStorage on MemoryStore {
     final prior = await _rows(
       'SELECT s.outcome,s.manifest FROM synthesis_state s '
       'JOIN outbox_jobs j ON j.id=s.job_id '
-      'JOIN source_heads h ON h.id=j.target_id '
-      'WHERE h.meeting_id=? AND s.manifest IS NOT NULL',
+      'WHERE ${_synthesisJobMeeting('j', currentRepairOnly: false)}=? '
+      'AND s.manifest IS NOT NULL',
       [manifest.meetingId],
     );
     for (final row in prior) {
@@ -564,12 +614,14 @@ extension SynthesisStorage on MemoryStore {
     JobLease lease,
     MeetingManifest manifest,
   ) async {
-    final auto = await _rows(
-      "SELECT 1 FROM synthesis_state WHERE job_id=? AND "
-      "json_extract(manifest,'\$.automatic')=1 AND outcome='leased'",
-      [lease.id],
-    );
-    if (auto.isEmpty) return;
+    if (lease.kind != 'repair_page') {
+      final auto = await _rows(
+        "SELECT 1 FROM synthesis_state WHERE job_id=? AND "
+        "json_extract(manifest,'\$.automatic')=1 AND outcome='leased'",
+        [lease.id],
+      );
+      if (auto.isEmpty) return;
+    }
     await _sql(
       "UPDATE outbox_jobs SET status='cancelled',lease_until=NULL "
       "WHERE kind='synthesize_source' AND id<>? "
@@ -641,10 +693,9 @@ extension SynthesisStorage on MemoryStore {
       'json_array_length(p.results) AS completed_windows,'
       r"json_array_length(coalesce(p.windows,json_extract(s.manifest,'$.windows'))) AS total_windows "
       'FROM outbox_jobs j '
-      'JOIN source_heads h ON h.id=j.target_id '
       'LEFT JOIN synthesis_state s ON s.job_id=j.id '
       'LEFT JOIN synthesis_progress p ON p.job_id=j.id '
-      "WHERE j.kind='synthesize_source' AND h.meeting_id=? "
+      "WHERE ${_synthesisJobMeeting('j', currentRepairOnly: false)}=? "
       'ORDER BY j.commit_sequence DESC,j.id DESC LIMIT 20',
       [meetingId],
     )).map(MeetingSynthesisJob._),

@@ -378,6 +378,10 @@ void main() {
         ], isCancelled: () => false);
         switch (change) {
           case 'corrected' || 'historical':
+            // A manual import also writes a meeting notice. Reopen the
+            // controller after the simulated prior session took its writer.
+            await c.close();
+            c = await DesktopController.open(dir);
             await c.importTranscript(
               meeting: c.meetings.single,
               sourceId: planningSource,
@@ -1086,25 +1090,30 @@ void main() {
     await tester.tap(find.text('Connect provider'));
     await tester.pumpAndSettle();
     expect(find.textContaining('may share recent chat'), findsOneWidget);
+    await tester.tap(find.text('Session only'));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Model ID'),
       'offline-openai',
     );
-    await tester.tap(find.text('Connect for this session'));
+    await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid API key.'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextField, 'API key (session only)'),
       'OFFLINE-ONLY-SECRET',
     );
-    await tester.tap(find.text('Review background synthesis after connecting'));
-    await tester.tap(find.text('Connect for this session'));
+    await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
     expect(c.configuration!.modelId, 'offline-openai');
     expect(c.turns, isEmpty);
     expect(c.backgroundSynthesisEnabled, isFalse);
+    await tester.tap(find.text('Review background synthesis'));
+    await tester.pumpAndSettle();
     expect(find.text('Enable for this session'), findsOneWidget);
     await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
@@ -1149,6 +1158,8 @@ void main() {
           'toolCalls': 11,
         }),
     ];
+    // Saved-answer fixtures seed the same ordered projection as refresh().
+    c.timeline = [...c.turns];
     await tester.pumpWidget(AgpApp(controller: c));
     await tester.pumpAndSettle();
     final details = find.text('Answer details');
@@ -1218,6 +1229,7 @@ void main() {
             'evidence': [ref.toJson(), wholeSource.toJson()],
           }),
       ];
+      c.timeline = [...c.turns];
       final observer = _DialogObserver();
       await tester.pumpWidget(
         MaterialApp(

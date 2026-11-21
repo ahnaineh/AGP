@@ -14,6 +14,8 @@ typedef Json = Map<String, dynamic>;
 
 void main() {
   const question = 'What was the original target for the observatory evening?';
+  // The desktop's opaque IDs have a variable-width decimal random suffix.
+  final desktopId = RegExp(r'd\d{16}-\d{1,10}\b');
   const intent = 'original target for the observatory evening';
   for (final (label, ask, delegate, search, eligible) in [
     ('matching label', question, intent, 'observatory evening', true),
@@ -50,6 +52,7 @@ void main() {
         final dir = await Directory.systemTemp.createTemp('agp-first-search-');
         final desktop = await DesktopController.open(dir);
         final sizes = <int>[];
+        final normalizedSizes = <int>[];
         final selected = <Object?>[];
         var child = 0;
         String? firstHandle;
@@ -58,6 +61,11 @@ void main() {
         final client = MockClient((request) async {
           try {
             sizes.add(request.bodyBytes.length);
+            normalizedSizes.add(
+              utf8
+                  .encode(request.body.replaceAll(desktopId, 'fixture-id'))
+                  .length,
+            );
             final json = jsonDecode(request.body) as Json;
             final input = (json['input'] as List).cast<Json>();
             final task = jsonDecode(
@@ -168,6 +176,7 @@ void main() {
           metrics.add({
             'requests': sizes.length,
             'bytes': sizes.reduce((a, b) => a + b),
+            'normalizedBytes': normalizedSizes.reduce((a, b) => a + b),
             'selected': selected,
             'answer': turn.answer?['text'],
           });
@@ -187,7 +196,12 @@ void main() {
       );
       expect(metrics.last['selected'], metrics.first['selected']);
       expect(metrics.last['answer'], metrics.first['answer']);
-      if (!eligible) expect(metrics.last['bytes'], metrics.first['bytes']);
+      if (!eligible) {
+        expect(
+          metrics.last['normalizedBytes'],
+          metrics.first['normalizedBytes'],
+        );
+      }
       stdout.writeln(
         '$label: ${metrics.map((m) => "${m['requests']} requests, ${m['bytes']} bytes").join(" -> ")}',
       );

@@ -31,6 +31,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     required this.inspectMedia,
     required this.engines,
     this.runSourceBatch,
+    this.onWindowSaved,
   });
 
   final MemoryStore memory;
@@ -38,6 +39,8 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   final Future<MediaCatalog?> Function() inspectMedia;
   final DesktopTranscriptionRegistry engines;
   final Future<void> Function(Future<void> Function())? runSourceBatch;
+
+  final Future<void> Function(String sourceId, int revision)? onWindowSaved;
 
   Future<void>? _running;
   bool get isRunning => _running != null;
@@ -270,6 +273,12 @@ final class DesktopTranscriptionController extends ChangeNotifier {
             segments: segments,
           );
           notifyListeners();
+          if (onWindowSaved case final onSaved?) {
+            final sourceIds = receipt.changedRevisions.keys.toList()..sort();
+            if (sourceIds.firstOrNull case final sourceId?) {
+              await onSaved(sourceId, receipt.changedRevisions[sourceId]!);
+            }
+          }
         }
       } finally {
         await pcm?.close();

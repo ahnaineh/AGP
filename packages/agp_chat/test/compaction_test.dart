@@ -1,0 +1,329 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp_chat/agp_chat.dart';
+import 'package:test/test.dart';
+
+final class _Archive implements ContextEvidenceReader {
+  int revision = 1;
+  @override
+  Future<bool> isEligible(ContextSourceRef ref) async =>
+      ref.sourceId == 'archive-source' && ref.revision == revision;
+
+  @override
+  Future<String?> readExcerpt(ContextSourceRef ref) async => null;
+
+  @override
+  Future<int> version() async => revision;
+}
+
+void main() {
+  late ChatStore chat;
+  late WriterToken writer;
+  late File path;
+  late _Archive archive;
+  late ChatContextAssembler assembler;
+  final limits = ContextLimits(maxHistoryTurns: 2);
+
+  Future<void> start(
+    int i, {
+    String? text,
+    bool withholdFromContext = false,
+  }) async {
+    await chat.submit(
+      writer,
+      branchId: 'branch',
+      expectedVersion: (await chat.branchHead('branch')).version,
+      submissionId: 's$i',
+      runId: 'r$i',
+      text:
+          text ??
+          (i == 1
+              ? 'Keep the name Quartz for the unresolved launch.'
+              : 'Turn $i'),
+      withholdFromContext: withholdFromContext,
+    );
+    await chat.startRun(writer, 'r$i');
+  }
+
+  Future<void> answer(int i) =>
+      chat.completeText(writer, 'r$i', ['Answer $i'], isCancelled: () => false);
+
+  Future<ChatContext> assemble(
+    int i,
+    Future<String?> Function(ContinuationInput input) summarize,
+  ) => assembler.assemble(
+    writer: writer,
+    branchId: 'branch',
+    runId: 'r$i',
+    limits: limits,
+    compaction: ChatCompaction(
+      maxInputBytes: 10000,
+      maxSummaryBytes: 1800,
+      summarize: (input, ensureCurrent) async {
+        await ensureCurrent();
+        return summarize(input);
+      },
+    ),
+  );
+
+  Future<void> reopen() async {
+    chat = ChatStore.open(path);
+    writer = await chat.acquireWriter('writer');
+    await chat.recoverInterrupted(writer);
+    assembler = ChatContextAssembler(
+      chat,
+      evidenceReader: archive,
+      decodeAnswer: (text) => HistoricalAnswer(
+        text,
+        references: [
+          (sourceId: 'archive-source', revision: 1, historical: false),
+        ],
+      ),
+    );
+  }
+
+  setUp(() async {
+    final dir = await Directory.systemTemp.createTemp('agp-compaction-test');
+    path = File('${dir.path}/chat.db');
+    archive = _Archive();
+    await reopen();
+    await chat.createConversation(
+      writer,
+      conversationId: 'conversation',
+      branchId: 'branch',
+      title: 'Compaction target',
+    );
+    addTearDown(() async {
+      await chat.close();
+      await dir.delete(recursive: true);
+    });
+  });
+
+  test(
+    'preserves a completed prefix across reopen and invalidates it on deletion',
+    () async {
+      await start(1);
+      await answer(1);
+      await start(2);
+      await answer(2);
+      await start(3);
+      await answer(3);
+      await start(4);
+      final before = await chat.branchHead('branch');
+      final first = await assemble(4, (input) async {
+        final payload = jsonEncode(input.toJson());
+        expect(payload, contains('name Quartz'));
+        expect(payload, contains('Answer 1'));
+        expect(payload, isNot(contains('Turn 2')));
+        return 'Quartz is the user\'s label for the unresolved launch.';
+      });
+      expect(first.historyTruncated, isFalse);
+      expect(first.history.map((turn) => turn.request.runId), ['r2', 'r3']);
+      expect(first.continuation!.text, contains('Quartz'));
+      expect((await chat.branchHead('branch')).sequence, before.sequence);
+      await answer(4);
+      await chat.close();
+      await reopen();
+      await start(5);
+      final second = await assemble(5, (input) async {
+        expect(input.previous!.text, contains('Quartz'));
+        return '${input.previous!.text} Answer 2 was recorded.';
+      });
+      expect(second.continuation!.text, contains('Quartz'));
+      expect(second.history.map((turn) => turn.request.runId), ['r3', 'r4']);
+      await chat.deleteTurn(writer, branchId: 'branch', runId: 'r1');
+      await expectLater(
+        second.ensureCurrent(),
+        throwsA(isA<ChatContextException>()),
+      );
+      final deleted = await assemble(5, (input) async {
+        expect(input.previous, isNull);
+        expect(jsonEncode(input.toJson()), isNot(contains('Quartz')));
+        return 'Rebuilt from retained turns.';
+      });
+      expect(deleted.continuation!.text, isNot(contains('Quartz')));
+      expect(
+        (await chat.replay(branchId: 'branch')).any(
+          (entry) =>
+              entry.data is UserSubmitted &&
+              (entry.data as UserSubmitted).runId == 'r2',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'retains structured operation outcomes and rejects stale evidence and late receipts',
+    () async {
+      await start(1);
+      await chat.intendTool(
+        writer,
+        ToolIntended('r1', 'operation-1', 'call-1', 'writePage', {
+          'private': 'sealed input',
+        }),
+      );
+      await chat.reserveDispatch(writer, 'operation-1');
+      await chat.finish(writer, 'r1', RunStatus.failed);
+      await start(2);
+      await answer(2);
+      await start(3);
+      await answer(3);
+      await start(4);
+      await answer(4);
+      await start(5);
+      final staleInput = await assemble(5, (input) async {
+        final payload = jsonEncode(input.toJson());
+        expect(payload, contains('operation-1'));
+        expect(payload, contains('unresolved'));
+        expect(payload, isNot(contains('sealed input')));
+        expect(payload, contains('Answer 2'));
+        return 'Operation-1 is unresolved. Answer 2 was saved.';
+      });
+      archive.revision++;
+      await expectLater(
+        staleInput.ensureCurrent(),
+        throwsA(isA<ChatContextException>()),
+      );
+      final rebuilt = await assemble(5, (input) async {
+        expect(input.previous, isNull);
+        expect(jsonEncode(input.toJson()), isNot(contains('Answer 2')));
+        return 'Operation-1 is unresolved.';
+      });
+      await chat.recordReceipt(
+        writer,
+        ToolReceipted(
+          'r1',
+          'operation-1',
+          'receipt-1',
+          ReceiptOutcome.succeeded,
+          {'private': 'sealed result'},
+        ),
+      );
+      await expectLater(
+        rebuilt.ensureCurrent(),
+        throwsA(isA<ChatContextException>()),
+      );
+      final reconciled = await assemble(5, (input) async {
+        expect(input.previous, isNull);
+        final payload = jsonEncode(input.toJson());
+        expect(
+          payload,
+          contains('"state":"succeeded","receiptId":"receipt-1"'),
+        );
+        expect(payload, isNot(contains('sealed result')));
+        return 'Operation-1 has a successful receipt.';
+      });
+      expect(reconciled.continuation!.text, contains('successful receipt'));
+    },
+  );
+
+  test('an unusable or stale summary cannot replace a valid prefix', () async {
+    for (var i = 1; i <= 3; i++) {
+      await start(i);
+      await answer(i);
+    }
+    await start(4);
+    final valid = await assemble(4, (_) async => 'Valid saved prefix');
+    await answer(4);
+    await start(5);
+    final incomplete = await assemble(5, (_) async => null);
+    expect(
+      incomplete.continuation!.throughSequence,
+      valid.continuation!.throughSequence,
+    );
+    expect(incomplete.historyTruncated, isTrue);
+    await expectLater(
+      assemble(5, (_) async {
+        await chat.cancel(writer, 'r5');
+        return 'Stale response';
+      }),
+      throwsA(isA<ChatContextException>()),
+    );
+    await chat.finish(writer, 'r5', RunStatus.cancelled);
+    await start(6);
+    final resumed = await assemble(6, (input) async {
+      expect(input.previous!.text, 'Valid saved prefix');
+      return 'Continued prefix';
+    });
+    expect(resumed.continuation!.text, 'Continued prefix');
+  });
+
+  test(
+    'a corrected meeting survives compaction beside a withheld turn',
+    () async {
+      const clarification = 'No, I meant the other meeting';
+      const corrected = 'Use the Birch meeting for this discussion.';
+      await start(1, text: 'Compare Cedar and Birch. Start with Cedar.');
+      await answer(1);
+      await start(2, text: clarification);
+      await answer(2);
+      await start(
+        3,
+        text: 'Withheld private fixture',
+        withholdFromContext: true,
+      );
+      await answer(3);
+      await start(4);
+      await answer(4);
+      await start(5);
+      await answer(5);
+      await start(6);
+      final context = await assemble(6, (input) async {
+        final payload = jsonEncode(input.toJson());
+        expect(payload, contains('Cedar and Birch'));
+        expect(payload, contains(clarification));
+        expect(payload, isNot(contains('Withheld private fixture')));
+        return corrected;
+      });
+      expect(context.continuation!.text, corrected);
+      await answer(6);
+      await chat.close();
+      await reopen();
+      await start(7);
+      final resumed = await assemble(7, (input) async {
+        expect(input.previous!.text, corrected);
+        expect(
+          jsonEncode(input.toJson()),
+          isNot(contains('Withheld private fixture')),
+        );
+        return input.previous!.text;
+      });
+      expect(resumed.continuation!.text, corrected);
+      expect(resumed.historyTruncated, isFalse);
+    },
+  );
+
+  test('meeting activity is idempotent, bounded and revalidated', () async {
+    final activity = MeetingActivity(
+      eventId: 'record-1',
+      meetingId: 'meeting-a',
+      kind: MeetingActivityKind.transcriptSaved,
+      occurredAt: DateTime.utc(2026, 11, 20),
+      sourceId: 'archive-source',
+      revision: 1,
+    );
+    await chat.recordMeetingActivity(
+      writer,
+      branchId: 'branch',
+      activity: activity,
+    );
+    final head = await chat.branchHead('branch');
+    await chat.recordMeetingActivity(
+      writer,
+      branchId: 'branch',
+      activity: activity,
+    );
+    expect((await chat.branchHead('branch')).sequence, head.sequence);
+    await start(1);
+    final context = await assemble(
+      1,
+      (_) async => throw StateError('No previous turns'),
+    );
+    expect(context.meetingActivity.single.toJson()['meetingId'], 'meeting-a');
+    expect(jsonEncode(context.toJson()), isNot(contains('archive-source')));
+    archive.revision++;
+    expect((await assemble(1, (_) async => null)).meetingActivity, isEmpty);
+  });
+}

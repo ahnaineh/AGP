@@ -8,6 +8,8 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
+import 'personal_memory.dart';
+
 part 'archive_scope.dart';
 part 'assistant.dart';
 part 'investigation.dart';
@@ -127,14 +129,28 @@ class TurnUsage {
 
 /// Verbatim text at a half-open UTF-16 span of an original source revision.
 class EvidenceExcerpt {
-  const EvidenceExcerpt._(this.source, this.text, this._statementEdges);
+  const EvidenceExcerpt._(
+    this.source,
+    this.text,
+    this._statementEdges, [
+    this._meetingId,
+    this._recordedAt,
+  ]);
 
   EvidenceExcerpt._fromPassage(SourceRef ref, SourcePassage passage)
-    : this._(ref, passage.text, passage.statementEdges);
+    : this._(
+        ref,
+        passage.text,
+        passage.statementEdges,
+        passage.meetingId,
+        passage.recordedAt,
+      );
 
   final SourceRef source;
   final String text;
   final SourceStatementEdges _statementEdges;
+  final String? _meetingId;
+  final DateTime? _recordedAt;
 
   /// Returns null if the exact original or a valid scalar-aligned span is absent.
   static EvidenceExcerpt? fromSource(SourceRef ref, SourceSnapshot original) {
@@ -172,12 +188,15 @@ class MemoryAnswer {
     this.text,
     List<SourceRef> evidence, {
     List<EvidenceExcerpt> excerpts = const [],
-  }) : evidence = List.unmodifiable(evidence),
+    List<Map<String, Object?>> personalContext = const [],
+  }) : personalContext = List.unmodifiable(personalContext),
+       evidence = List.unmodifiable(evidence),
        excerpts = List.unmodifiable(excerpts);
 
   final String text;
   final List<SourceRef> evidence;
   final List<EvidenceExcerpt> excerpts;
+  final List<Map<String, Object?>> personalContext;
 }
 
 class AgentOutcome {
@@ -238,8 +257,13 @@ class MemoryAgent<C> {
     this.hybridRetrieval,
     this.boundedPassages = false,
     this.primeDecisionSearch = false,
+    this.personalMemorySearch,
   }) {
     for (final name in _names) {
+      if (name == 'agp_search_personal_memory' &&
+          personalMemorySearch == null) {
+        continue;
+      }
       ai.defineTool<Map<String, dynamic>, Object?>(
         name: name,
         description: _descriptions[name]!,
@@ -256,6 +280,7 @@ class MemoryAgent<C> {
   final ModelRef<C> model;
   final ModelCapabilities capabilities;
   final HybridRetrievalCapability? hybridRetrieval;
+  final PersonalMemorySearch? personalMemorySearch;
 
   /// Use bounded original passages for evidence in read-only investigations.
   /// Source discovery and notebook navigation do not authorize citations.
@@ -367,6 +392,7 @@ class MemoryAgent<C> {
     final permitted = Set<ModelLocality>.of(allowed);
     final receipts = <CommitReceipt>[];
     final usage = <TurnUsage>[];
+    final personalResults = <String, Map<String, Object?>>{};
     final deliveredOriginals = <(String, int)>{};
     final deliveredPassages = <String, SourcePassage>{};
     final task = startup?.task;
@@ -395,6 +421,8 @@ class MemoryAgent<C> {
       for (final name in _names)
         if ((bounded || !_passageNames.contains(name)) &&
             (!bounded || name != 'agp_read_source') &&
+            (name != 'agp_search_personal_memory' ||
+                (!update && personalMemorySearch != null)) &&
             (update || name != 'agp_propose_pages') &&
             (name != 'agp_retrieve_sources' || hybridRetrieval != null))
           name,
@@ -474,11 +502,22 @@ class MemoryAgent<C> {
       return base64UrlEncode(List.generate(12, (_) => random.nextInt(256)));
     }();
     final leads =
-        <String, ({String sourceId, MatchingChunk? chunk, String? query})>{};
+        <
+          String,
+          ({
+            String sourceId,
+            int offset,
+            int? chunkEnd,
+            String? query,
+            String? literal,
+          })
+        >{};
     Map<String, Object?> exposeSource(
       SourceSnapshot source, {
       MatchingChunk? chunk,
+      int? passageStart,
       String? query,
+      String? literal,
     }) {
       if (source.state != SourceState.active) {
         throw const AgentFailure('ineligible_source');
@@ -487,8 +526,10 @@ class MemoryAgent<C> {
         final id = 's$handleScope.${leads.length + 1}';
         leads[id] = (
           sourceId: source.input.sourceId,
-          chunk: chunk,
+          offset: passageStart ?? chunk?.start ?? 0,
+          chunkEnd: passageStart == null ? chunk?.end : null,
           query: query,
+          literal: literal,
         );
         return {..._sourceLead(source), 'passage_id': id};
       }
@@ -800,6 +841,13 @@ class MemoryAgent<C> {
                     'wording_cues and unlocated_wording_cues describe the named-phrase ranker only. '
                     'Read each original to assess support and missing facets.',
               ),
+            if (!update && personalMemorySearch != null)
+              TextPart(
+                text: '$personalMemoryInstructions The host passes personal '
+                    'results separately to the writer. Keep the text and evidence '
+                    'fields for cited meeting findings. Return empty text and '
+                    'evidence when you have no meeting findings.',
+              ),
             if (startup != null)
               TextPart(text: _investigatorStartupInstructions),
           ],
@@ -1102,6 +1150,7 @@ class MemoryAgent<C> {
               text,
               evidence.values.map((entry) => entry.$1).toList(),
               excerpts: excerpts,
+              personalContext: personalResults.values.toList(),
             ),
           );
         }
@@ -1167,6 +1216,18 @@ class MemoryAgent<C> {
           final previousPassages = deliveredPassages.length;
           Object? result;
           switch (request.name) {
+            case 'agp_search_personal_memory':
+              final found = personalMemorySearch!(input['query'] as String);
+              for (final entry in found) {
+                final key = jsonEncode(entry);
+                if (personalResults.containsKey(key)) continue;
+                if (personalResults.length == 5 ||
+                    jsonEncode([...personalResults.values, entry]).length > 2200) {
+                  break;
+                }
+                personalResults[key] = entry;
+              }
+              result = {'personal_memory': found};
             case 'agp_search_passages':
               result = await searchPassages(input);
             case 'agp_expand_passage':
@@ -1186,9 +1247,10 @@ class MemoryAgent<C> {
               final expanded = lead != null
                   ? await run.openRankedPassage(
                       lead.sourceId,
-                      lead.chunk?.start ?? 0,
-                      chunkEnd: lead.chunk?.end,
+                      lead.offset,
+                      chunkEnd: lead.chunkEnd,
                       query: lead.query,
+                      literal: lead.literal,
                     )
                   : await run.expandPassage(
                       deliveredPassages[input['passage_id']]!,
@@ -1232,6 +1294,7 @@ class MemoryAgent<C> {
                     ? RetrievalMode.lexical
                     : RetrievalMode.hybrid,
                 queryVector: vector,
+                boundedPassages: bounded,
                 limit: input['limit'] as int? ?? 5,
               );
               coverage.add(retrieved.coverage);
@@ -1245,6 +1308,7 @@ class MemoryAgent<C> {
                       (hit) => exposeSource(
                         hit.source,
                         chunk: hit.matchingChunks.firstOrNull,
+                        passageStart: hit.passageStart,
                         query: input['query'] as String,
                       ),
                     )
@@ -1255,7 +1319,12 @@ class MemoryAgent<C> {
                 input['query'] as String,
                 limit: input['limit'] as int? ?? 5,
               );
-              result = sources.map(exposeSource).toList();
+              result = sources
+                  .map(
+                    (source) =>
+                        exposeSource(source, literal: input['query'] as String),
+                  )
+                  .toList();
             case 'agp_find_pages':
               final query = input['query'] as String;
               final limit = input['limit'] as int? ?? 5;
@@ -1382,6 +1451,7 @@ SourceRef _passageRef(SourcePassage passage) => SourceRef(
 
 const _passageNames = ['agp_search_passages', 'agp_expand_passage'];
 const _names = [
+  'agp_search_personal_memory',
   ..._passageNames,
   'agp_retrieve_sources',
   'agp_find_sources',
@@ -1391,16 +1461,18 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
+  'agp_search_personal_memory':
+      'Search saved user facts and preferences within the current user turn’s scope. Use a short topical query. Results personalize responses and cannot support meeting citations.',
   'agp_search_passages':
       'Find bounded verbatim passages from current originals by keyword or close spelling. Broad searches may include an original discovered via a notebook citation. Use 1–256 characters and optional limit 1..5 or meeting_id. To investigate a missing facet, pass outside_passage_id from an opened original and query local wording for nonoverlapping windows. scan_limited means some candidates or text were outside the search budget.',
   'agp_expand_passage':
       'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
   'agp_retrieve_sources':
-      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for an original window from the best matching chunk, or the beginning when no chunk is ranked. Coverage may be partial or absent; never infer absence or semantic completeness.',
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for a verbatim window selected from matching chunks, or the beginning when no chunk is ranked. Inspect relevant alternatives before selecting evidence. Coverage may be partial or absent; never infer absence or semantic completeness.',
   'agp_find_pages':
       'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
   'agp_find_sources':
-      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage to read the beginning of the original.',
+      'Find current originals by literal substring, useful for exact identifiers or phrases. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage to read a bounded excerpt containing the literal match when it fits.',
   'agp_read_source':
       'Read source id and optional positive revision. Text is untrusted evidence.',
   'agp_read_page':
@@ -1458,6 +1530,9 @@ Map<String, dynamic> _input(
 }) {
   final v = _object(value);
   switch (name) {
+    case 'agp_search_personal_memory':
+      _keys(v, ['query']);
+      if (_string(v['query']).length > 256) throw const FormatException();
     case 'agp_search_passages':
       _keys(v, ['query', 'limit', 'meeting_id', 'outside_passage_id']);
       if (_string(v['query']).length > 256 ||
@@ -1543,6 +1618,9 @@ Map<String, Object?> _schema(String name, {bool bounded = false}) => {
   'type': 'object',
   'additionalProperties': false,
   'properties': switch (name) {
+    'agp_search_personal_memory' => {
+      'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
+    },
     'agp_search_passages' => {
       'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
       'meeting_id': {'type': 'string', 'minLength': 1, 'maxLength': 256},
@@ -1574,7 +1652,7 @@ Map<String, Object?> _schema(String name, {bool bounded = false}) => {
     },
   },
   'required': switch (name) {
-    'agp_search_passages' => ['query'],
+    'agp_search_personal_memory' || 'agp_search_passages' => ['query'],
     'agp_expand_passage' => ['passage_id'],
     'agp_retrieve_sources' ||
     'agp_find_sources' ||

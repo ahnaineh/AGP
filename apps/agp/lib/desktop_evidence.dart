@@ -40,11 +40,13 @@ class SavedEvidence extends StatelessWidget {
     required this.evidence,
     required this.act,
     this.interruptedRunId,
+    this.onSaveNote,
   });
 
   final DesktopController controller;
   final List<SourceRef> evidence;
   final String? interruptedRunId;
+  final Future<void> Function(SourceRef)? onSaveNote;
   final Future<void> Function(Future<void> Function()) act;
 
   Future<void> _open(BuildContext context, SourceRef ref) async {
@@ -87,6 +89,34 @@ class SavedEvidence extends StatelessWidget {
           ),
         ),
         actions: [
+          if (onSaveNote case final save?
+              when ref.startUtf16 != null && !ref.historical)
+            TextButton(
+              onPressed: () async {
+                try {
+                  await save(ref);
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Assistant answer saved to the cited meeting.',
+                      ),
+                    ),
+                  );
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not save the note. Check the citation and note length.',
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save answer at this passage'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),

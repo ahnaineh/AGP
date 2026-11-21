@@ -20,13 +20,35 @@ cd apps/agp
 ./build/linux/x64/release/bundle/agp
 ```
 
-Keep the entire `bundle` directory together, including `data` and `lib`. The executable includes the Dart runtime; end users do not need Flutter, Dart, Python or a repository checkout. It targets Linux x64 with GTK3, system SQLite3 and the usual Flutter Linux graphics/runtime libraries. It has been built and launched on this Linux host; portability to another distribution has not been tested. Build dependencies: Flutter 3.47.6/Dart 3.13.5, clang, CMake, Ninja, pkg-config, GTK3 development files and SQLite3. A distributable OS package/installer is a later packaging task.
+Keep the entire `bundle` directory together, including `data`, `lib` and
+`licenses`. The bundle includes the Dart runtime and SQLite. Linux x64 needs
+GTK3, libsecret and the usual Flutter Linux runtime libraries. Capture uses
+PipeWire and its command-line tools.
+Builds require Flutter 3.47.6, clang, CMake, Ninja, pkg-config and the development
+packages for GTK3, SQLite3 and libsecret. To create the same archive layout as CI:
+
+```sh
+tar -C build/linux/x64/release/bundle -czf agp-linux-x64.tar.gz .
+```
+
+Linux x64 builds resolve the pinned E5 CPU bundle at build time and include
+it under `data/embedding-models`. The installer verifies file sizes and SHA-256
+digests. For an offline build with Flutter and pub dependencies already cached,
+set `AGP_E5_PACKAGE_SOURCE` to the absolute path of an existing verified bundle
+or its parent and run `flutter build linux --release --no-pub`. Model licenses
+and dependency notices ship under `licenses/e5`.
+
+On launch, a workspace without an embedding preference discovers the shipped
+model beside the executable and indexes eligible transcripts locally. Use
+**Settings → Local embeddings → Turn off** to persist an opt-out. The app
+reopens the saved index on later launches and uses the bundled model from the
+current app location. Exact transcript search is available while indexing.
 
 ## First use
 
 1. Choose **Import text**. Supply stable meeting/source IDs, meeting title, explicit start instant with UTC offset, and timezone label. Paste non-blank text or choose a UTF-8 `.txt` file. Each source revision accepts up to 256 KiB (262,144 UTF-8 bytes). The app saves the complete accepted text, including whitespace and line endings. Oversized inputs are rejected in full. Split larger transcripts into named sources under the same meeting. Timestamps inside text remain text.
-2. In **Meetings**, the optional **synthetic example** is labelled throughout and contains no real meeting. It imports evidence only, never an answer. All answers require an actual provider invocation after Send.
-3. Open **Chat** and choose **Connect provider**, select OpenAI or Gemini, enter an exact provider model ID supporting the adapter's tool protocol, and enter your API key. There is no default model, credential discovery or connectivity/model call on Connect. The key is obscured and stays in process memory only; Disconnect/exit drops the app's references. The desktop does not use environment credentials or existing key files.
+2. In **Meetings**, the optional **synthetic example** is labelled throughout and contains no real meeting. It imports evidence only, never an answer. Provider answers require a request after Send. Explicit meeting-note actions run locally.
+3. Open **Chat → Connect provider** or **Settings → Chat provider**. Choose **Session only** to enter an OpenAI or Gemini model ID and API key for this run, or **Add profile** to save the provider and model for later. A profile remembers its key only when you opt in, and then stores it in the desktop's default Secret Service keyring. Connect explicitly after each restart. Connect makes no provider request and uses only the key you enter or the key attached to the selected profile. If the keyring is locked, missing a key, or unavailable, you can enter a session key. After deleting or replacing a remembered key, use **Retry keyring cleanup** if the app reports that removal is pending.
 4. Ask a specific question or follow up on an earlier turn. Choose **Send** or press **Ctrl+Enter**. Send permits remote processing of recent conversation context and relevant transcript evidence. The assistant can delegate to the existing read-only MemoryAgent. Requests use the selected adapter only, with no retry/fallback. Open citation chips to inspect the exact original revision. **Answer details** shows provider and operation counts.
 5. A correction reuses the meeting/source identities, increments the source revision by one and requires a reason. Existing meeting metadata is immutable. Previous source revisions and saved answers remain inspectable. Opening an old citation warns if a newer head exists; unavailable sources cannot be opened as valid citations.
 
@@ -58,6 +80,18 @@ stream, or both. Choose **Start meeting** to record. After stopping, open
 contains **Transcribe**, **Meeting records**, and exact transcript search. See [Linux capture and tray controls](../../docs/subsystems/capture/desktop-tray.md)
 for requirements and a private-graph verification run.
 
+Use **Notes** in the recording overlay to save notes with the current audio
+time. Notes entered while paused have no audio anchor. Open **Notes** from
+the notebook after capture to review or add a note. To correct a saved note
+from Chat, enter `Fix note "original wording" to corrected wording`.
+The local action keeps the original audio anchor and links the updated note
+from the saved turn.
+
+**Settings → Personal memory** lets you review, edit, and forget saved
+preferences. Learning and recall require a separate session opt-in after
+connecting a chat provider. Personal memory and meeting notes have separate
+controls and records.
+
 Open **Settings** for the chat provider, local embeddings, recording controls,
 and the workspace path. Background synthesis starts off each session. You can
 review it during provider setup or under **Settings → Background synthesis**.
@@ -69,7 +103,7 @@ to be sent to the selected provider and may incur charges.
 - Platform `getApplicationSupportDirectory()/workspace-v1` owns separate `memory.sqlite`, `chat.sqlite`, an OS writer lock, per-investigation metadata journals, and the latest in-progress overview checkpoint. Linux workspace permissions are restricted to the owner. The desktop checks the schema of an existing memory database in read-only mode before opening it for migrations. The selected text file is only read; canonical imported text lives in SQLite. No repository-relative runtime data or source manifest is created. There is no at-rest encryption/backup/deletion UI yet.
 - Meeting plus source ingestion is transactional in `MemoryStore`. Canonical IDs, revision ordering, correction reasons and immutable meeting metadata are validated. Lexical search uses the actual current eligible source text, with a visible 100-result limit. The [Meeting account action](../../docs/subsystems/memory/desktop-synthesis.md) can synthesize one eligible short meeting on demand.
 - Chat submission/start, terminal outcome and successful answer/citations are durable in `ChatStore`. Completed answer envelopes are split at Unicode scalar boundaries into bounded events. Interrupted/running work is explicitly recovered on startup; queued work is cancelled rather than replayed. Partial answers never render as completed. A native OS lock prevents another desktop process taking over the workspace writer.
-- Each Send starts a fresh assistant run with bounded context assembled from the durable journal, including after reopening the app. Earlier questions and eligible cited answers are conversation context. A correction can invalidate the reuse of an earlier answer without removing it from the visible journal. Uncited answers and answers with any unavailable citation are omitted from the prompt. Final citations must come from evidence collected in the new run. Compaction, branch/edit/regeneration and cross-turn provider continuations remain separate work.
+- Each Send starts a fresh assistant run with bounded context assembled from the durable journal, including after reopening the app. Earlier questions and eligible cited answers are conversation context. A correction can invalidate the reuse of an earlier answer without removing it from the visible journal. Uncited answers and answers with any unavailable citation are omitted from the prompt. Final citations must come from evidence collected in the new run. The app compacts eligible older context into a local continuation note as history grows, and reuses it after restart. Branching, editing, regeneration, and provider-managed continuations remain separate work.
 - MemoryAgent search is read-only. Explicit meeting synthesis publishes only through the bounded, lease-bound worker. Read-only internal tools do not create external effects; no durable effect-dispatch/receipt integration is claimed. Effectful execution needs the planned hooks and correlated authoritative receipts before it can be enabled.
 - Every question shares at most 8 model calls and 100 operations across parent and children. Saved answers show the model tool calls and internal operations charged to that combined limit. Investigations have a 90-second deadline and a 32,000-character context bound. The adapter caps each HTTP request at a 60,000-byte body and 2,048 output tokens. Cancellation aborts the owned HTTP client and can stop answer publication up to the SQLite commit. Provider-side completion and charges may still occur. Journals contain metadata only. Dollar estimates in the journal are unverified bookkeeping. The enforced limits are based on requests and tokens.
 - The transport checks chat and archive freshness before each provider request. Publication holds the archive sequence/policy fence while the chat transaction checks the current run and journal head. Saved answers are explicitly historical outputs. Empty-citation conversational replies are marked as unverified meeting evidence. Valid citation provenance does not establish that every model claim is true.

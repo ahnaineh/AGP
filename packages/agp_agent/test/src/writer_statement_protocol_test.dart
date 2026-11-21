@@ -815,6 +815,82 @@ void main() {
     },
   );
 
+  test('a proposal alone cannot establish a current decision', () async {
+    const proposal =
+        "Jo: For the equipment counter, let's accept late returns.";
+    const decision = 'Mo: We adopted late returns at the equipment counter.';
+    const currentQuestion = 'Can visitors still bring equipment back late?';
+    for (final (question, decisionSelected, checked) in [
+      (currentQuestion, false, true),
+      ('Which current proposals are on the table?', false, false),
+      (currentQuestion, true, false),
+    ]) {
+      final spans = _convenientSpans([proposal, decision]);
+      final draft = question == currentQuestion
+          ? 'Late returns are allowed.'
+          : 'Jo proposed allowing late returns.';
+      final result = await _run(
+        question: question,
+        spans: spans,
+        respond: (handoff) => _response({
+          'text': draft,
+          'evidence': [
+            _pick(handoff, proposal),
+            if (decisionSelected) _pick(handoff, decision),
+          ],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      if (checked) {
+        expect(
+          result.answer!.text,
+          contains('couldn’t verify a final decision'),
+        );
+        expect(result.answer!.text, contains(proposal));
+        expect(
+          result.answer!.text,
+          isNot(contains('Late returns are allowed.')),
+        );
+        expect(result.answer!.evidence.single.toJson(), spans.first['source']);
+      } else {
+        expect(result.answer!.text, draft);
+      }
+    }
+  });
+
+  for (final compact in [false, true]) {
+    test(
+      'crowded handoff offers an explicit correction (compact=$compact)',
+      () async {
+        const ruling = 'Correction: visitors must no longer use the saw bench.';
+        final original = [
+          for (var index = 0; index < 48; index++)
+            'Shelf $index has spare labels.',
+          ruling,
+        ].join('\n');
+        final spans = _convenientSpans([original]);
+        final result = await _run(
+          question: 'What rule is currently approved for the saw bench?',
+          spans: spans,
+          compact: compact,
+          inspectWire: (wire) =>
+              expect(wire.containsKey('statements'), !compact),
+          respond: (handoff) {
+            expect(handoff['statements'], hasLength(48));
+            return _response({
+              'text': '',
+              'evidence': [_pick(handoff, ruling)],
+            });
+          },
+        );
+        expect(result.succeeded, isTrue, reason: result.failure);
+        expect(result.answer!.text, contains(ruling));
+        expect(result.answer!.excerpts.single.text, original);
+        expect(result.answer!.evidence.single.toJson(), spans.single['source']);
+      },
+    );
+  }
+
   test(
     'tight writer context sheds markers before losing original text',
     () async {

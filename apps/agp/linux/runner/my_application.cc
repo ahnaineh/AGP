@@ -7,12 +7,14 @@
 
 #include "capture_tray.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "provider_keyring.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   GtkWindow* notebook;
   CaptureTray* capture_tray;
+  FlMethodChannel* provider_keyring;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -74,8 +76,10 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
-  self->capture_tray = capture_tray_new(
-      window, fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  FlBinaryMessenger* messenger =
+      fl_engine_get_binary_messenger(fl_view_get_engine(view));
+  self->capture_tray = capture_tray_new(window, messenger);
+  self->provider_keyring = register_provider_keyring(messenger);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
@@ -122,6 +126,11 @@ static void my_application_startup(GApplication* application) {
 static void my_application_shutdown(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   g_clear_pointer(&self->capture_tray, capture_tray_free);
+  if (self->provider_keyring != nullptr) {
+    fl_method_channel_set_method_call_handler(self->provider_keyring, nullptr,
+                                            nullptr, nullptr);
+    g_clear_object(&self->provider_keyring);
+  }
   g_clear_object(&self->notebook);
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
@@ -19,6 +18,13 @@ import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
 import 'desktop_evidence.dart';
 import 'desktop_meeting_records.dart';
+import 'desktop_notes.dart';
+import 'desktop_notes_actions.dart';
+import 'desktop_notes_dialog.dart';
+
+import 'desktop_personal_memory_dialog.dart';
+import 'desktop_provider_dialog.dart';
+import 'desktop_provider_profiles.dart' show providerName;
 import 'desktop_transcription_controller.dart';
 import 'desktop_transcription_dialog.dart';
 import 'desktop_transcription_engines.dart';
@@ -35,7 +41,11 @@ Future<void> main() async {
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux
-          ? await DesktopCaptureHost.open(controller.directory)
+          ? await DesktopCaptureHost.open(
+              controller.directory,
+              notes: controller.notes,
+              onLifecycle: controller.captureTimelineChanged,
+            )
           : null;
     } catch (_) {
       await controller.close();
@@ -109,6 +119,7 @@ class _DesktopShellState extends State<DesktopShell>
         inspectMedia: capture.inspectMedia,
         engines: DesktopTranscriptionRegistry([whisperCppEngine()]),
         runSourceBatch: c.withFinalizedSourceBatch,
+        onWindowSaved: c.recordSavedTranscriptWindow,
       );
       unawaited(capture.connect());
     }
@@ -280,6 +291,13 @@ class _DesktopShellState extends State<DesktopShell>
           controls.canStop ? controls.stop : null,
         ),
         DesktopCaptureState.starting => ('Starting…', Icons.mic_none, null),
+        DesktopCaptureState.pausing => ('Pausing…', Icons.pause, null),
+        DesktopCaptureState.paused => (
+          'Recording paused',
+          Icons.pause_circle_outline,
+          () => _showCapture(capture),
+        ),
+        DesktopCaptureState.resuming => ('Resuming…', Icons.mic_none, null),
         DesktopCaptureState.stopping => ('Saving…', Icons.stop, null),
       };
       return FilledButton.icon(
@@ -347,10 +365,20 @@ class _DesktopShellState extends State<DesktopShell>
                   title: const Text('Chat provider'),
                   subtitle: Text(
                     configuration == null
-                        ? 'Connect for this session'
-                        : '${_providerName(configuration.provider)} / ${configuration.modelId}',
+                        ? 'Manage saved profiles and connect'
+                        : '${providerName(configuration.provider)} / ${configuration.modelId}',
                   ),
-                  onTap: c.busy ? null : () => providerDialog(context, c),
+                  onTap: c.busy || c.changingProvider
+                      ? null
+                      : () => providerDialog(context, c),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.bookmark_outline),
+                  title: const Text('Personal memory'),
+                  subtitle: Text(
+                    c.personalMemoryEnabled ? 'On for this session' : 'Off',
+                  ),
+                  onTap: () => showPersonalMemorySettings(context, c),
                 ),
                 ListTile(
                   leading: const Icon(Icons.auto_awesome_outlined),
@@ -416,6 +444,12 @@ class _DesktopShellState extends State<DesktopShell>
             Wrap(
               spacing: 8,
               children: [
+                TextButton.icon(
+                  onPressed: () =>
+                      showMeetingNotes(context, c.notes, memory: c.memory),
+                  icon: const Icon(Icons.notes_outlined),
+                  label: const Text('Recording notes'),
+                ),
                 DesktopMeetingRecordsButton(
                   workspace: c.directory,
                   inspectMedia: capture.inspectMedia,
@@ -506,6 +540,21 @@ class _DesktopShellState extends State<DesktopShell>
                   setState(() => hits = null);
                 }
               }),
+            ),
+          if (c.selectedMeeting case final meeting?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => showMeetingNotes(
+                  context,
+                  c.notes,
+                  memory: c.memory,
+                  meetingId: meeting.id,
+                  title: meeting.title,
+                ),
+                icon: const Icon(Icons.notes_outlined),
+                label: const Text('Meeting notes'),
+              ),
             ),
           if (c.selectedMeeting case final meeting?)
             Align(
@@ -605,12 +654,14 @@ class _DesktopShellState extends State<DesktopShell>
 
   void _send() {
     final text = question.text;
-    if (c.providerBusy || c.configuration == null || text.trim().isEmpty) {
-      return;
-    }
+    if (!c.canSend(text)) return;
     question.clear();
     if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
-    unawaited(act(() => c.ask(text)));
+    unawaited(
+      act(
+        () => c.ask(text, activeRecordingId: widget.capture?.activeMeetingId),
+      ),
+    );
   }
 
   Widget _chat() => Center(
@@ -622,7 +673,7 @@ class _DesktopShellState extends State<DesktopShell>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: c.turns.isEmpty
+              child: c.timeline.isEmpty
                   ? SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(vertical: 36),
                       child: Column(
@@ -649,15 +700,21 @@ class _DesktopShellState extends State<DesktopShell>
                         reverse: true,
                         shrinkWrap: true,
                         padding: const EdgeInsets.only(top: 24, bottom: 8),
-                        itemCount: c.turns.length,
+                        itemCount: c.timeline.length,
                         itemBuilder: (context, index) {
-                          final turn = c.turns[c.turns.length - 1 - index];
-                          return _chatTurn(turn);
+                          final item =
+                              c.timeline[c.timeline.length - 1 - index];
+                          return switch (item) {
+                            SavedTurn() => _chatTurn(item),
+                            MeetingActivity() => _recordingActivity(item),
+                            _ => throw StateError('Unknown timeline item'),
+                          };
                         },
                       ),
                     ),
             ),
             const Divider(height: 16),
+            if (c.recordingTimelineError case final error?) Text(error),
             if (c.error case final error?)
               Semantics(
                 liveRegion: true,
@@ -740,22 +797,24 @@ class _DesktopShellState extends State<DesktopShell>
                           : () => providerDialog(context, c),
                       icon: const Icon(Icons.key_outlined),
                       label: const Text('Connect provider'),
-                    )
-                  else
-                    Tooltip(
-                      message: 'Ctrl+Enter',
-                      child: ListenableBuilder(
-                        listenable: question,
-                        builder: (context, _) => FilledButton.icon(
-                          onPressed:
-                              c.providerBusy || question.text.trim().isEmpty
-                              ? null
-                              : _send,
+                    ),
+                  ListenableBuilder(
+                    listenable: question,
+                    builder: (context, _) {
+                      final canSend = c.canSend(question.text);
+                      if (c.configuration == null && !canSend) {
+                        return const SizedBox.shrink();
+                      }
+                      return Tooltip(
+                        message: 'Ctrl+Enter',
+                        child: FilledButton.icon(
+                          onPressed: canSend ? _send : null,
                           icon: const Icon(Icons.arrow_upward),
                           label: const Text('Send'),
                         ),
-                      ),
-                    ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -764,6 +823,142 @@ class _DesktopShellState extends State<DesktopShell>
       ),
     ),
   );
+
+  Widget _recordingActivity(MeetingActivity activity) {
+    final capture = c.notes.captures
+        .where((item) => item.id == activity.meetingId)
+        .firstOrNull;
+    final startedAt = capture?.startedAt ?? activity.occurredAt;
+    return ListTile(
+      dense: true,
+      leading: Icon(switch (activity.kind) {
+        MeetingActivityKind.recordingStarted => Icons.mic_none,
+        MeetingActivityKind.recordingEnded => Icons.stop_circle_outlined,
+        _ => Icons.notes_outlined,
+      }),
+      title: Text(activity.recordingText!),
+      subtitle: Text(formatRecordingTime(context, activity.occurredAt)),
+      trailing: TextButton(
+        onPressed: () => showMeetingNotes(
+          context,
+          c.notes,
+          memory: c.memory,
+          meetingId: activity.meetingId,
+          title: 'Recording · ${formatRecordingTime(context, startedAt)}',
+        ),
+        child: const Text('Notes'),
+      ),
+    );
+  }
+
+  Future<void> _saveCitedNote(SavedTurn turn, String answer, SourceRef ref) =>
+      saveCitedAssistantNote(
+        notes: c.notes,
+        memory: c.memory,
+        runId: turn.runId,
+        answer: answer,
+        ref: ref,
+      );
+
+  Widget _markAnswerNow(
+    DesktopCaptureHost capture,
+    SavedTurn turn,
+    String answer,
+  ) => ListenableBuilder(
+    listenable: capture.controls,
+    builder: (context, _) {
+      final meetingId = capture.activeMeetingId;
+      if (meetingId == null ||
+          capture.controls.state != DesktopCaptureState.recording) {
+        return const SizedBox.shrink();
+      }
+      return TextButton.icon(
+        onPressed: () {
+          try {
+            markAssistantNoteNow(
+              notes: c.notes,
+              capture: capture,
+              meetingId: meetingId,
+              runId: turn.runId,
+              answer: answer,
+            );
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Assistant answer saved at the recording mark.'),
+              ),
+            );
+          } catch (_) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not mark this answer. Check active audio and note length.',
+                ),
+              ),
+            );
+          }
+        },
+        icon: const Icon(Icons.bookmark_add_outlined),
+        label: const Text('Save answer at this recording moment'),
+      );
+    },
+  );
+
+  Future<void> _deleteChatTurn(SavedTurn turn) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this chat turn?'),
+        content: const Text(
+          'This removes the question, its answer, and any personal memory '
+          'evidence from this turn. Entries supported by other turns are kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete turn'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await act(() => c.deleteTurn(turn.runId));
+  }
+
+  Widget _correctionLinks(List<NoteLink> links, {required bool showText}) {
+    final items = links.map(c.notes.readNote).whereType<MeetingNote>().toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showText && items.isNotEmpty)
+          const Text('Your meeting corrections'),
+        for (final note in items) ...[
+          if (showText) SelectableText(note.text),
+          TextButton.icon(
+            onPressed: () => showMeetingNotes(
+              context,
+              c.notes,
+              memory: c.memory,
+              meetingId: note.meetingId,
+              noteId: note.id,
+              title:
+                  c.meetings
+                      .where((item) => item.id == note.meetingId)
+                      .firstOrNull
+                      ?.title ??
+                  'Recording notes',
+            ),
+            icon: const Icon(Icons.link),
+            label: Text(
+              note.correctedAt != null ? 'Open correction note' : 'Open note',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
   Widget _chatTurn(SavedTurn turn) {
     final theme = Theme.of(context);
@@ -805,41 +1000,56 @@ class _DesktopShellState extends State<DesktopShell>
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
             ),
             const SizedBox(height: 10),
-            if ((answer['evidence'] as List).isEmpty)
-              Text(
-                'No meeting sources cited.',
-                style: theme.textTheme.bodySmall,
-              )
-            else
-              SavedEvidence(
-                controller: c,
-                evidence: [
-                  for (final value in answer['evidence'] as List)
-                    SourceRef.fromJson(value as Map<String, dynamic>),
-                ],
-                act: act,
+            if (turn.noteLinks.isNotEmpty)
+              _correctionLinks(
+                turn.noteLinks,
+                showText:
+                    answer['localNoteAction'] != true ||
+                    answer['showNoteText'] == true,
               ),
-            ExpansionTile(
-              key: PageStorageKey('answer-details-${turn.runId}'),
-              tilePadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('Answer details'),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              childrenPadding: const EdgeInsets.only(bottom: 12),
-              children: [
+            if (answer['localNoteAction'] != true) ...[
+              if ((answer['evidence'] as List).isEmpty)
                 Text(
-                  '${answer['provider']} / ${answer['model']}'
-                  ' • ${answer['modelCalls']} model calls'
-                  ' • ${answer['toolCalls']}'
-                  '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                  'No meeting sources cited.',
                   style: theme.textTheme.bodySmall,
+                )
+              else
+                SavedEvidence(
+                  controller: c,
+                  evidence: [
+                    for (final value in answer['evidence'] as List)
+                      SourceRef.fromJson(value as Map<String, dynamic>),
+                  ],
+                  act: act,
+                  onSaveNote: (ref) =>
+                      _saveCitedNote(turn, answer['text'] as String, ref),
                 ),
-                const Text(
-                  'AGP checks citations when opened. The original evidence may have changed since this answer.',
-                ),
-              ],
-            ),
+              if (widget.capture case final capture?)
+                _markAnswerNow(capture, turn, answer['text'] as String),
+              ExpansionTile(
+                key: PageStorageKey('answer-details-${turn.runId}'),
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Answer details'),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                childrenPadding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  Text(
+                    '${answer['provider']} / ${answer['model']}'
+                    ' • ${answer['modelCalls']} model calls'
+                    ' • ${answer['toolCalls']}'
+                    '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const Text(
+                    'AGP checks citations when opened. The original evidence may have changed since this answer.',
+                  ),
+                ],
+              ),
+            ],
           ] else ...[
+            if (c.notes.correctionFromTurn(turn.runId) case final recovered?)
+              _correctionLinks([recovered], showText: false),
             Text(
               turn.status == RunStatus.failed
                   ? turn.failureDescription
@@ -861,155 +1071,17 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             ],
           ],
+          if (turn.status.isTerminal)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: c.providerBusy ? null : () => _deleteChatTurn(turn),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Delete turn'),
+              ),
+            ),
         ],
       ),
-    );
-  }
-}
-
-String _providerName(LiveProvider provider) => switch (provider) {
-  LiveProvider.openai => 'OpenAI',
-  LiveProvider.gemini => 'Gemini',
-};
-
-Future<void> providerDialog(
-  BuildContext context,
-  DesktopController controller,
-) async {
-  final reviewSynthesis = await showDialog<bool>(
-    context: context,
-    builder: (_) => _ProviderDialog(controller: controller),
-  );
-  if (reviewSynthesis == true && context.mounted) {
-    await showBackgroundSynthesisSettings(context, controller);
-  }
-}
-
-class _ProviderDialog extends StatefulWidget {
-  const _ProviderDialog({required this.controller});
-  final DesktopController controller;
-  @override
-  State<_ProviderDialog> createState() => _ProviderDialogState();
-}
-
-class _ProviderDialogState extends State<_ProviderDialog> {
-  late final model = TextEditingController(
-    text: widget.controller.configuration?.modelId ?? '',
-  );
-  final keyController = TextEditingController();
-  late var provider =
-      widget.controller.configuration?.provider ?? LiveProvider.openai;
-  DesktopController get controller => widget.controller;
-  bool reviewSynthesis = false;
-  String? error;
-
-  @override
-  void dispose() {
-    keyController.clear();
-    keyController.dispose();
-    model.dispose();
-    super.dispose();
-  }
-
-  void _connect() {
-    try {
-      controller.configure(
-        SessionProvider(provider, model.text.trim(), keyController.text),
-      );
-      Navigator.pop(context, reviewSynthesis);
-    } on ArgumentError {
-      setState(() => error = 'Enter a valid model ID.');
-    } on AgentFailure {
-      setState(() => error = 'Enter a valid API key.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final connected = controller.configuration != null;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(connected ? 'Chat provider' : 'Connect a provider'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Sending a question may share recent chat and relevant meeting evidence with this provider and incur charges. Your key stays in this session.',
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<LiveProvider>(
-              decoration: const InputDecoration(labelText: 'Provider'),
-              initialValue: provider,
-              items: [
-                for (final value in LiveProvider.values)
-                  DropdownMenuItem(
-                    value: value,
-                    child: Text(_providerName(value)),
-                  ),
-              ],
-              onChanged: (value) => provider = value!,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: model,
-              decoration: const InputDecoration(
-                labelText: 'Model ID',
-                helperText: 'Use a model that supports tool calling.',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: keyController,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'API key (session only)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: reviewSynthesis,
-              onChanged: (value) => setState(() => reviewSynthesis = value!),
-              title: const Text('Review background synthesis after connecting'),
-              subtitle: const Text(
-                'Synthesis stays off until you enable it for this session.',
-              ),
-            ),
-            if (error case final message?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  message,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        if (connected)
-          TextButton(
-            onPressed: () {
-              controller.configure(null);
-              Navigator.pop(context);
-            },
-            child: const Text('Disconnect'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _connect,
-          child: const Text('Connect for this session'),
-        ),
-      ],
     );
   }
 }

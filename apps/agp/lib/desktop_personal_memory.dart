@@ -1,0 +1,667 @@
+import 'dart:convert';
+
+import 'package:agp_agent/agp_agent.dart';
+import 'package:crypto/crypto.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+enum PersonalMemoryStatus { current, conflict, superseded }
+
+class PersonalMemoryEntry {
+  const PersonalMemoryEntry(this.row);
+
+  final Row row;
+  int get id => row['id'] as int;
+  PersonalMemoryScope get scope =>
+      PersonalMemoryScope.values.byName(row['scope'] as String);
+  String get label => row['label'] as String;
+  String get title => row['title'] as String;
+  String get statement => row['statement'] as String;
+  String get key => row['subject_key'] as String;
+  String get subjectId => row['slot'] as String;
+  PersonalMemoryStatus get status =>
+      PersonalMemoryStatus.values.byName(row['status'] as String);
+  int? get supersedes => row['supersedes'] as int?;
+  DateTime get recordedAt => DateTime.parse(row['recorded_at'] as String);
+  bool get edited => row['edited'] == 1;
+
+  Map<String, Object?> toContext() => {
+    'title': title,
+    'statement': statement,
+    'scope': scope.name,
+    if (label.isNotEmpty) 'label': label,
+  };
+}
+
+typedef PersonalMemorySource = ({
+  String submissionId,
+  DateTime recordedAt,
+  int start,
+  String quote,
+});
+
+class DesktopPersonalMemory {
+  DesktopPersonalMemory.open(String path) : _db = sqlite3.open(path) {
+    try {
+      _db.execute('PRAGMA secure_delete = ON');
+      final id = _db.select('PRAGMA application_id').single.values.single;
+      final version =
+          _db.select('PRAGMA user_version').single.values.single as int;
+      if (id == _applicationId && version >= 1 && version <= 3) {
+        _db.execute('PRAGMA foreign_keys = ON');
+        if (version < 3) {
+          _transaction(() {
+            if (version == 1) {
+              _db.execute(
+                'ALTER TABLE submissions ADD COLUMN text_fingerprint TEXT',
+              );
+            }
+            _db.execute(
+              'ALTER TABLE submissions ADD COLUMN protects_context INTEGER NOT NULL DEFAULT 1',
+            );
+            _db.execute('PRAGMA user_version = 3');
+          });
+        }
+        return;
+      }
+      if (id != 0 ||
+          version != 0 ||
+          _db.select('SELECT name FROM sqlite_schema').isNotEmpty) {
+        throw StateError('Unrecognized personal memory database.');
+      }
+      _db.execute('PRAGMA foreign_keys = ON');
+      _transaction(() {
+        _db.execute('''
+          PRAGMA application_id = $_applicationId;
+          PRAGMA user_version = 3;
+          CREATE TABLE revision (value INTEGER NOT NULL);
+          INSERT INTO revision VALUES (0);
+          CREATE TABLE entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slot TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            label TEXT NOT NULL,
+            subject_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            statement TEXT NOT NULL,
+            recorded_at TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('current', 'conflict', 'superseded')),
+            supersedes INTEGER,
+            edited INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE INDEX entries_by_slot ON entries(slot, id);
+          CREATE UNIQUE INDEX active_slot ON entries(slot) WHERE status = 'current';
+          CREATE TABLE sources (
+            entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+            submission_id TEXT NOT NULL,
+            recorded_at TEXT NOT NULL,
+            start_utf16 INTEGER NOT NULL,
+            quote TEXT NOT NULL,
+            PRIMARY KEY (entry_id, submission_id)
+          );
+          CREATE TABLE submissions (
+            id TEXT PRIMARY KEY,
+            text_fingerprint TEXT,
+            protects_context INTEGER NOT NULL DEFAULT 1
+          );
+          CREATE TABLE forgotten (fingerprint TEXT PRIMARY KEY);
+        ''');
+      });
+    } catch (_) {
+      _db.close();
+      rethrow;
+    }
+  }
+
+  static const _applicationId = 0x41475050;
+  final Database _db;
+
+  int get revision =>
+      _db.select('SELECT value FROM revision').single['value'] as int;
+
+  List<PersonalMemoryEntry> entries() => _db
+      .select('SELECT * FROM entries ORDER BY id DESC')
+      .map(PersonalMemoryEntry.new)
+      .toList();
+
+  List<PersonalMemorySource> sources(int entryId) => [
+    for (final row in _db.select(
+      'SELECT * FROM sources WHERE entry_id = ? ORDER BY recorded_at DESC',
+      [entryId],
+    ))
+      (
+        submissionId: row['submission_id'] as String,
+        recordedAt: DateTime.parse(row['recorded_at'] as String),
+        start: row['start_utf16'] as int,
+        quote: row['quote'] as String,
+      ),
+  ];
+
+  /// Reserve one attempt per canonical user submission, even across restarts.
+  /// A failed or interrupted request never triggers a paid replay.
+  bool reserveSubmission(String id, String text) => _transaction(() {
+    final fingerprint = _submissionFingerprint(text);
+    final forgotten = _isForgottenFingerprint(fingerprint);
+    _db.execute(
+      '''
+      INSERT OR IGNORE INTO submissions(id, text_fingerprint, protects_context)
+      VALUES (?, ?, ?)
+      ''',
+      [id, fingerprint, forgotten ? 1 : 0],
+    );
+    return _db.updatedRows == 1 && !forgotten;
+  });
+
+  bool isForgottenSubmission(String text) =>
+      _isForgottenFingerprint(_submissionFingerprint(text));
+
+  bool _isForgottenFingerprint(String fingerprint) => _db.select(
+    'SELECT 1 FROM forgotten WHERE fingerprint = ?',
+    [fingerprint],
+  ).isNotEmpty;
+
+  void _forgetSubmissionText(String id) {
+    _db.execute(
+      """
+      INSERT OR IGNORE INTO forgotten
+      SELECT text_fingerprint FROM submissions WHERE id = ? AND text_fingerprint IS NOT NULL
+    """,
+      [id],
+    );
+  }
+
+  Set<String> get knownSubmissions => {
+    for (final row in _db.select(
+      'SELECT id FROM submissions UNION SELECT submission_id FROM sources',
+    ))
+      row['id'] as String,
+  };
+
+  /// Keep the protection after a value or source is removed. Legacy
+  /// reservations lack enough information to clear their protection.
+  Set<String> get protectedSubmissions => {
+    for (final row in _db.select('''
+      SELECT id FROM submissions WHERE protects_context = 1
+      UNION SELECT submission_id FROM sources
+    '''))
+      row['id'] as String,
+  };
+
+  /// The chat journal owns source lifetime. Reconcile before exposing recall so
+  /// a crash between a chat deletion and its cleanup cannot revive an entry.
+  void reconcileSubmissions(Map<String, String> live) {
+    final missing = <String>[];
+    final legacy = <String, String>{};
+    for (final row in _db.select("""
+      SELECT DISTINCT s.submission_id, r.text_fingerprint
+      FROM sources s LEFT JOIN submissions r ON r.id = s.submission_id
+    """)) {
+      final id = row['submission_id'] as String;
+      final text = live[id];
+      if (text == null) {
+        missing.add(id);
+      } else if (row['text_fingerprint'] == null) {
+        legacy[id] = text;
+      }
+    }
+    if (missing.isEmpty && legacy.isEmpty) return;
+    _transaction(() {
+      for (final entry in legacy.entries) {
+        _db.execute(
+          """
+          INSERT INTO submissions(id, text_fingerprint) VALUES (?, ?)
+          ON CONFLICT(id) DO UPDATE SET text_fingerprint = excluded.text_fingerprint
+        """,
+          [entry.key, _submissionFingerprint(entry.value)],
+        );
+      }
+      final affected = <int>{};
+      for (final id in missing) {
+        _db.execute('INSERT OR IGNORE INTO submissions(id) VALUES (?)', [id]);
+        _forgetSubmissionText(id);
+        for (final row in _db.select(
+          'SELECT * FROM sources WHERE submission_id = ?',
+          [id],
+        )) {
+          affected.add(row['entry_id'] as int);
+          _rememberFingerprint(_quoteFingerprint(row['quote'] as String));
+        }
+        _db.execute('DELETE FROM sources WHERE submission_id = ?', [id]);
+      }
+      for (final id in affected) {
+        final row = _db
+            .select(
+              """
+          SELECT * FROM entries WHERE id = ? AND edited = 0
+          AND NOT EXISTS (SELECT 1 FROM sources WHERE entry_id = entries.id)
+        """,
+              [id],
+            )
+            .firstOrNull;
+        if (row == null) continue;
+        final entry = PersonalMemoryEntry(row);
+        _rememberFingerprint(
+          _valueFingerprint(entry.scope, entry.label, entry.statement),
+        );
+        // Only retire the key when all support for the entire subject is gone.
+        _db.execute('DELETE FROM entries WHERE id = ?', [id]);
+        if (_entriesForSlot(entry.subjectId).isEmpty) {
+          _rememberFingerprint(entry.subjectId);
+        }
+      }
+      if (missing.isNotEmpty) _bump();
+    });
+  }
+
+  List<PersonalMemoryEntry> synthesisCandidates(String userText) =>
+      _rank(userText, userText, limit: 8, forSynthesis: true);
+
+  List<Map<String, Object?>> search(String query, {required String userTurn}) {
+    final result = <Map<String, Object?>>[];
+    for (final entry in _rank(query, userTurn, limit: 5)) {
+      final item = entry.toContext();
+      if (jsonEncode([...result, item]).length > 2200) break;
+      result.add(item);
+    }
+    return result;
+  }
+
+  List<PersonalMemoryEntry> _rank(
+    String query,
+    String userTurn, {
+    required int limit,
+    bool forSynthesis = false,
+  }) {
+    final terms = _relevantTerms(query);
+    final asksForMemory =
+        !forSynthesis &&
+        RegExp(
+          r'\b(what (?:do|did) you (?:know|remember) about me|'
+          r'(?:my|saved|user|personal) (?:preferences|memory|memories))\b',
+          caseSensitive: false,
+        ).hasMatch(query);
+    final hits = <(int, PersonalMemoryEntry)>[];
+    for (final row in _db.select(
+      '''
+      SELECT * FROM entries AS e WHERE (status = 'current' OR (? AND status = 'conflict'))
+        AND (? OR NOT EXISTS (
+          SELECT 1 FROM entries WHERE slot = e.slot AND status = 'conflict'
+        ))
+      ORDER BY id DESC
+      ''',
+      [forSynthesis ? 1 : 0, forSynthesis ? 1 : 0],
+    )) {
+      final entry = PersonalMemoryEntry(row);
+      final scoped = entry.scope != PersonalMemoryScope.global;
+      if (scoped && !mentionsPersonalMemoryScope(userTurn, entry.label)) {
+        continue;
+      }
+      final entryTerms = _relevantTerms(
+        '${entry.title} ${entry.key} ${entry.statement}',
+      )..removeAll(_relevantTerms(entry.label));
+      final overlap = terms.intersection(entryTerms).length;
+      if (overlap > 0 || asksForMemory || (forSynthesis && scoped)) {
+        hits.add((overlap * 2 + (scoped ? 1 : 0), entry));
+      }
+    }
+    hits.sort((a, b) {
+      final byScore = b.$1.compareTo(a.$1);
+      return byScore == 0 ? b.$2.id.compareTo(a.$2.id) : byScore;
+    });
+    return hits.take(limit).map((hit) => hit.$2).toList();
+  }
+
+  void apply(
+    List<PersonalMemoryProposal> proposals, {
+    required String submissionId,
+    required DateTime recordedAt,
+    required int expectedRevision,
+  }) {
+    if (proposals.isEmpty) return;
+    _transaction(() {
+      if (revision != expectedRevision) {
+        throw StateError('Personal memory changed during synthesis.');
+      }
+      final seenSlots = <String>{};
+      for (final proposal in proposals) {
+        final slot = _slot(proposal.scope, proposal.label, proposal.key);
+        if (!seenSlots.add(slot)) throw const FormatException();
+        final related = _entriesForSlot(slot);
+        if (proposal.retracts case final id?) {
+          if (!related.any(
+            (entry) =>
+                entry.id.toString() == id &&
+                entry.status != PersonalMemoryStatus.superseded &&
+                _statementKey(entry.statement) ==
+                    _statementKey(proposal.statement),
+          )) {
+            throw const FormatException();
+          }
+          _forgetSlot(slot);
+          _forgetSubmissionText(submissionId);
+          _rememberFingerprint(_quoteFingerprint(proposal.quote));
+          continue;
+        }
+        final current = related
+            .where((entry) => entry.status == PersonalMemoryStatus.current)
+            .firstOrNull;
+        if (proposal.replaces != null &&
+            (current == null || current.id.toString() != proposal.replaces)) {
+          throw const FormatException();
+        }
+
+        final value = _statementKey(proposal.statement);
+        final fingerprint = _valueFingerprint(
+          proposal.scope,
+          proposal.label,
+          proposal.statement,
+        );
+        if (_db.select(
+          'SELECT 1 FROM forgotten WHERE fingerprint IN (?, ?, ?, ?)',
+          [
+            slot,
+            fingerprint,
+            _fingerprint(
+              'value',
+              proposal.scope,
+              proposal.label,
+              normalizePersonalMemory(proposal.statement),
+            ),
+            _quoteFingerprint(proposal.quote),
+          ],
+        ).isNotEmpty) {
+          continue;
+        }
+        final equalValues = related.where(
+          (entry) => _statementKey(entry.statement) == value,
+        );
+        var entryId = equalValues
+            .where((entry) => entry.status != PersonalMemoryStatus.superseded)
+            .firstOrNull
+            ?.id;
+        if (entryId == null &&
+            equalValues.isNotEmpty &&
+            proposal.replaces == null) {
+          continue;
+        }
+        if (entryId == null && current == null) {
+          // Model keys can vary on replay. Merge exact normalized statements
+          // in the same scope, while preserving the established subject key.
+          final equivalent = _db
+              .select(
+                '''
+            SELECT * FROM entries
+            WHERE scope = ? AND status != 'superseded' ORDER BY id DESC
+            ''',
+                [proposal.scope.name],
+              )
+              .map(PersonalMemoryEntry.new)
+              .where(
+                (entry) =>
+                    _labelKey(entry.label) == _labelKey(proposal.label) &&
+                    _statementKey(entry.statement) == value,
+              )
+              .firstOrNull;
+          entryId = equivalent?.id;
+        }
+
+        if (proposal.replaces != null) {
+          _supersede(slot);
+          if (entryId != null) {
+            _db.execute("UPDATE entries SET status = 'current' WHERE id = ?", [
+              entryId,
+            ]);
+          }
+        }
+        entryId ??= _insert(
+          slot: slot,
+          scope: proposal.scope,
+          label: proposal.label,
+          key: proposal.key,
+          title: proposal.title,
+          statement: proposal.statement,
+          recordedAt: recordedAt,
+          status: current == null || proposal.replaces != null
+              ? PersonalMemoryStatus.current
+              : PersonalMemoryStatus.conflict,
+          supersedes: proposal.replaces == null ? null : current?.id,
+        );
+        _db.execute('INSERT OR IGNORE INTO sources VALUES (?, ?, ?, ?, ?)', [
+          entryId,
+          submissionId,
+          recordedAt.toUtc().toIso8601String(),
+          proposal.start,
+          proposal.quote,
+        ]);
+      }
+      // Even a proposal blocked by a tombstone identifies claim material.
+      _db.execute(
+        '''
+        INSERT INTO submissions(id) VALUES (?)
+        ON CONFLICT(id) DO UPDATE SET protects_context = 1
+        ''',
+        [submissionId],
+      );
+      _bump();
+    });
+  }
+
+  void edit(int entryId, {required String title, required String statement}) {
+    if (!validMemoryText(title, PersonalMemoryProposal.maxTitle) ||
+        !validMemoryText(statement, PersonalMemoryProposal.maxStatement)) {
+      throw const FormatException();
+    }
+    _transaction(() {
+      final entry = _editable(entryId);
+      if (statement == entry.statement) {
+        _db.execute('UPDATE entries SET title = ? WHERE id = ?', [
+          title,
+          entryId,
+        ]);
+      } else {
+        _supersede(entry.subjectId);
+        _insert(
+          slot: entry.subjectId,
+          scope: entry.scope,
+          label: entry.label,
+          key: entry.key,
+          title: title,
+          statement: statement,
+          recordedAt: DateTime.now(),
+          status: PersonalMemoryStatus.current,
+          supersedes: entry.id,
+          edited: true,
+        );
+      }
+      _bump();
+    });
+  }
+
+  void resolve(int entryId) => _transaction(() {
+    final entry = _editable(entryId);
+    if (!_entriesForSlot(
+      entry.subjectId,
+    ).any((candidate) => candidate.status == PersonalMemoryStatus.conflict)) {
+      throw StateError('Personal memory conflict changed.');
+    }
+    _supersede(entry.subjectId);
+    _db.execute("UPDATE entries SET status = 'current' WHERE id = ?", [
+      entryId,
+    ]);
+    _bump();
+  });
+
+  /// Forget the entire subject. Store only digests of its keys and evidence to
+  /// prevent a later extraction from reconstructing a known forgotten value.
+  void forget(int entryId) => _transaction(() {
+    final row = _db.select('SELECT slot FROM entries WHERE id = ?', [
+      entryId,
+    ]).firstOrNull;
+    if (row == null) throw StateError('Personal memory entry changed.');
+    _forgetSlot(row['slot'] as String);
+    _bump();
+  });
+
+  void _forgetSlot(String slot) {
+    _rememberFingerprint(slot);
+    for (final entry in _entriesForSlot(slot)) {
+      _rememberFingerprint(
+        _valueFingerprint(entry.scope, entry.label, entry.statement),
+      );
+      for (final source in sources(entry.id)) {
+        _forgetSubmissionText(source.submissionId);
+        _rememberFingerprint(_quoteFingerprint(source.quote));
+      }
+    }
+    _db.execute('DELETE FROM entries WHERE slot = ?', [slot]);
+  }
+
+  void _rememberFingerprint(String fingerprint) =>
+      _db.execute('INSERT OR IGNORE INTO forgotten VALUES (?)', [fingerprint]);
+
+  List<PersonalMemoryEntry> _entriesForSlot(String slot) => _db
+      .select('SELECT * FROM entries WHERE slot = ? ORDER BY id DESC', [slot])
+      .map(PersonalMemoryEntry.new)
+      .toList();
+
+  PersonalMemoryEntry _editable(int id) {
+    final rows = _db.select(
+      "SELECT * FROM entries WHERE id = ? AND status != 'superseded'",
+      [id],
+    );
+    if (rows.isEmpty) throw StateError('Personal memory entry changed.');
+    return PersonalMemoryEntry(rows.single);
+  }
+
+  void _supersede(String slot) => _db.execute(
+    "UPDATE entries SET status = 'superseded' WHERE slot = ?",
+    [slot],
+  );
+
+  int _insert({
+    required String slot,
+    required PersonalMemoryScope scope,
+    required String label,
+    required String key,
+    required String title,
+    required String statement,
+    required DateTime recordedAt,
+    required PersonalMemoryStatus status,
+    int? supersedes,
+    bool edited = false,
+  }) {
+    _db.execute(
+      '''
+      INSERT INTO entries
+        (slot,scope,label,subject_key,title,statement,recorded_at,status,supersedes,edited)
+      VALUES (?,?,?,?,?,?,?,?,?,?)
+      ''',
+      [
+        slot,
+        scope.name,
+        label,
+        key,
+        title,
+        statement,
+        recordedAt.toUtc().toIso8601String(),
+        status.name,
+        supersedes,
+        edited ? 1 : 0,
+      ],
+    );
+    return _db.lastInsertRowId;
+  }
+
+  void _bump() => _db.execute('UPDATE revision SET value = value + 1');
+
+  T _transaction<T>(T Function() operation) {
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      final result = operation();
+      _db.execute('COMMIT');
+      return result;
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  void close() => _db.close();
+}
+
+String _slot(PersonalMemoryScope scope, String label, String key) =>
+    _fingerprint('slot', scope, label, key);
+
+String _valueFingerprint(
+  PersonalMemoryScope scope,
+  String label,
+  String statement,
+) => _fingerprint('value', scope, label, _statementKey(statement));
+
+String _labelKey(String text) => personalMemoryWords(text).join(' ');
+
+String _statementKey(String text) =>
+    normalizePersonalMemory(text).replaceFirst(RegExp(r'[.!?]+$'), '');
+
+String _submissionFingerprint(String text) => _fingerprint(
+  'submission',
+  PersonalMemoryScope.global,
+  '',
+  normalizePersonalMemory(text),
+);
+
+String _quoteFingerprint(String quote) =>
+    _fingerprint('quote', PersonalMemoryScope.global, '', _statementKey(quote));
+
+String _fingerprint(
+  String kind,
+  PersonalMemoryScope scope,
+  String label,
+  String value,
+) => sha256
+    .convert(
+      utf8.encode(jsonEncode([kind, scope.name, _labelKey(label), value])),
+    )
+    .toString();
+
+Set<String> _relevantTerms(String text) =>
+    personalMemoryWords(text)
+        .where((word) => word.length > 1 && !_stopWords.contains(word))
+        .toSet();
+
+const _stopWords = {
+  'about',
+  'am',
+  'and',
+  'are',
+  'can',
+  'do',
+  'for',
+  'from',
+  'how',
+  'in',
+  'is',
+  'it',
+  'me',
+  'my',
+  'of',
+  'on',
+  'or',
+  'please',
+  'prefer',
+  'prefers',
+  'project',
+  'should',
+  'the',
+  'to',
+  'use',
+  'user',
+  'uses',
+  'was',
+  'what',
+  'when',
+  'which',
+  'with',
+  'would',
+  'you',
+  'your',
+};

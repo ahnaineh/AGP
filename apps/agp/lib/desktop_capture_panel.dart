@@ -27,6 +27,9 @@ final class DesktopCapturePanel extends StatelessWidget {
           offer == null ? 'Meeting capture' : 'Capture this meeting?',
         DesktopCaptureState.starting => 'Starting capture…',
         DesktopCaptureState.recording => 'Recording meeting',
+        DesktopCaptureState.pausing => 'Pausing capture…',
+        DesktopCaptureState.paused => 'Recording paused',
+        DesktopCaptureState.resuming => 'Resuming capture…',
         DesktopCaptureState.stopping => 'Stopping capture…',
       };
 
@@ -72,6 +75,15 @@ final class DesktopCapturePanel extends StatelessWidget {
                   FilledButton(
                     onPressed: controller.stop,
                     child: const Text('Stop capture'),
+                  ),
+                if (controller.canPause || controller.canResume)
+                  OutlinedButton(
+                    onPressed: controller.canPause
+                        ? controller.pause
+                        : controller.resume,
+                    child: Text(
+                      controller.canPause ? 'Pause capture' : 'Resume capture',
+                    ),
                   ),
                 if (host case final host?) ...[
                   TextButton(

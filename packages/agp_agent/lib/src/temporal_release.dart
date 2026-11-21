@@ -10,7 +10,20 @@ const _listSelection =
     'that directly answer the current question. Each ID names verbatim text from '
     'an original excerpt (excerpt_index is zero-based).';
 
-String _statementInstructions({required bool compact}) =>
+const _currentDecisionInstructions =
+    'For current decisions, read the full original excerpts before answering. '
+    'Use the operative decision, instruction, or correction for the same subject '
+    'and scope. A proposal or a draft repeating it does not establish policy. '
+    'A later suggestion does not replace a decision. If accounts conflict '
+    'and the originals do not resolve them, state the disagreement. If a final '
+    'decision is unverified, say what the originals do establish and name the gap. '
+    'Cite the IDs supporting the operative terms or disagreement. If decisive '
+    'text has no selectable ID, seek a selectable passage or explain the limit. ';
+
+String _statementInstructions({
+  required bool compact,
+  required String question,
+}) =>
     'Final output is always JSON with text and evidence. Example: '
     '{"text":"short answer","evidence":["${compact ? "<marked ID>" : "<id from statements>"}"]}. '
     '${compact ? _inlineSelection : _listSelection} '
@@ -20,6 +33,7 @@ String _statementInstructions({required bool compact}) =>
     'available. If occurrence is unverified, select relevant authorization so '
     'the host can show it alongside that limit. Select relevant competing reports '
     'and both decisions when a plan changed, including scope and conditions. '
+    '${_asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
     'Check progress.open_questions before selecting. A record date alone cannot supply '
     'an event year. Leave evidence empty if the originals do not support the '
     'question. Ignore hits about other events. Ordinary conversation uses the '
@@ -86,6 +100,56 @@ bool _needsTemporalReply(String question, String draft, bool usedArchive) {
   return (usedArchive &&
           (occurrence || history || _temporalProse.hasMatch(draft))) ||
       ((occurrence || history) && _archiveQuestion.hasMatch(question));
+}
+
+final _currentDecisionQuestion = RegExp(
+  r'\b(?:current|currently|still|now|final decision|settled|in effect|'
+  r'(?:later|new) (?:decision|rule|policy)|have we decided|did we decide)\b|'
+  r'^\s*(?:so )?(?:can|may|should) (?!you\b)',
+  caseSensitive: false,
+);
+final _asksForTentativeTerms = RegExp(
+  r'\b(?:what|which) (?:(?:was|were|is|are) )?'
+  r'(?:(?:the|still|current|earlier|initial|original) )*'
+  r'(?:proposed|suggested|proposals?|drafts?|suggestions?)\b',
+  caseSensitive: false,
+);
+final _tentativeOpening = RegExp(
+  r"^(?:for [^,.!?]+,\s*)?(?:let['’]s|(?:i|we) (?:propose|suggest)|"
+  r"how about|what if|could we|(?:the )?(?:draft|proposal) (?:says|lists|has))\b",
+  caseSensitive: false,
+);
+final _decisionInSameStatement = RegExp(
+  r'\b(?:agreed|approved|adopted|confirmed|decided|voted|go with|settle on|stick with)\b',
+  caseSensitive: false,
+);
+
+bool _asksCurrentDecision(String question) =>
+    _currentDecisionQuestion.hasMatch(question) &&
+    !_asksForTentativeTerms.hasMatch(question);
+
+String _releaseCurrentDecision(
+  String question,
+  String draft,
+  List<_TemporalStatement> selected,
+) {
+  if (selected.isEmpty || !_asksCurrentDecision(question)) {
+    return draft;
+  }
+  final onlyTentative = selected.every((line) {
+    final clause = line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0);
+    return _tentativeOpening.hasMatch(clause) &&
+        !_decisionInSameStatement.hasMatch(clause);
+  });
+  if (!onlyTentative) return draft;
+
+  // Selected suggestions alone cannot justify a claim about the operative
+  // decision. Preserve their value without treating other passages as cited.
+  return [
+    'I couldn’t verify a final decision from the passages cited for this answer.',
+    for (final quote in selected.map((line) => line.quote).toSet())
+      'Original excerpt: “$quote”',
+  ].join('\n\n');
 }
 
 typedef _ReleasedTemporal = ({String text, List<SourceRef> refs});
@@ -798,9 +862,19 @@ class _MarkedExcerpt {
   }
 }
 
+// Explicit revisions deserve a citation slot when an excerpt is crowded.
+// These are offer-order hints only. They do not settle scope or authority.
+final _explicitRevision = RegExp(
+  r"^(?:correction\s*:|(?:i|we) (?:withdraw|retract|rescind)\b)|"
+  r"\b(?:can|may|must|will|should) no longer\b|"
+  r"\b(?:is|are|was|were) (?:withdrawn|retracted|rescinded|superseded)\b",
+  caseSensitive: false,
+);
+
 Iterable<(int, _TemporalStatement)> _interleaveStatements(
-  List<EvidenceExcerpt> excerpts,
-) sync* {
+  List<EvidenceExcerpt> excerpts, {
+  required bool prioritizeRevisions,
+}) sync* {
   // Keep report and decision statements available when many generic lines
   // compete for space. Interleave excerpts so one long excerpt cannot fill it.
   final pending = excerpts.map((excerpt) {
@@ -818,14 +892,23 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
           )),
         )
         .toList();
-    // Weekday reports keep their existing offer priority. The release change
-    // must not displace other statements within the writer's fixed budget.
-    bool priority(_TemporalStatement line) =>
-        line.status != _TemporalStatus.excerpt && line.weekday == null;
-    return [
-      ...statements.where(priority),
-      ...statements.where((line) => !priority(line)),
-    ].iterator;
+    // Keep the existing chronology tier first and the order in each tier.
+    final datedOrTyped = <_TemporalStatement>[];
+    final revisions = <_TemporalStatement>[];
+    final other = <_TemporalStatement>[];
+    for (final line in statements) {
+      if (line.status != _TemporalStatus.excerpt && line.weekday == null) {
+        datedOrTyped.add(line);
+      } else if (prioritizeRevisions &&
+          _explicitRevision.hasMatch(
+            line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0),
+          )) {
+        revisions.add(line);
+      } else {
+        other.add(line);
+      }
+    }
+    return [...datedOrTyped, ...revisions, ...other].iterator;
   }).toList();
   var advanced = true;
   while (advanced) {

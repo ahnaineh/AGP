@@ -120,12 +120,16 @@ class Screen:
     def screenshot(self, name):
         ImageGrab.grab().save(self.results / f"{name}.png")
 
-    def locate(self, label, occurrence=0):
-        temp = self.results / "last-screen.png"
-        image = ImageGrab.grab()
-        image.save(temp)
+    def locate(self, label, occurrence=0, *, bounds=None, scale=1):
+        image = ImageGrab.grab(bbox=bounds)
+        image.save(self.results / "last-screen.png")
         ocr = self.results / "ocr.png"
-        ImageOps.grayscale(image).point(lambda value: 0 if 25 < value < 205 else 255).save(ocr)
+        image = ImageOps.grayscale(image)
+        if scale == 1:
+            image = image.point(lambda value: 0 if 25 < value < 205 else 255)
+        else:
+            image = image.resize((image.width * scale, image.height * scale))
+        image.save(ocr)
         output = subprocess.check_output(
             ["tesseract", str(ocr), "stdout", "--psm", "11", "tsv"],
             text=True, stderr=subprocess.DEVNULL,
@@ -146,7 +150,11 @@ class Screen:
                     y = int(span[0]["top"]) + int(span[0]["height"]) // 2
                     matches.append(((left + right) // 2, y))
         matches.sort(key=lambda point: (point[1], point[0]))
-        return matches[occurrence] if len(matches) > occurrence else None
+        if len(matches) <= occurrence:
+            return None
+        x, y = matches[occurrence]
+        left, top = bounds[:2] if bounds else (0, 0)
+        return left + x // scale, top + y // scale
 
     def see(self, label, occurrence=0):
         return wait(lambda: self.locate(label, occurrence), repr(label))

@@ -32,6 +32,20 @@ enum DispatchStatus { reserved, unknown }
 
 enum ReceiptOutcome { succeeded, failed }
 
+enum MeetingActivityKind {
+  transcriptImported,
+  transcriptRevised,
+  transcriptSaved,
+  recordingStarted,
+  recordingEnded,
+  recordingRecap;
+
+  bool get isRecording => switch (this) {
+    recordingStarted || recordingEnded || recordingRecap => true,
+    _ => false,
+  };
+}
+
 /// Canonical event payloads. Each variant has a stable wire discriminator.
 sealed class ChatEventData {
   const ChatEventData();
@@ -98,6 +112,15 @@ sealed class ChatEventData {
           );
         }),
       ),
+      'meetingActivity' => MeetingActivity(
+        eventId: str('eventId'),
+        meetingId: str('meetingId'),
+        kind: MeetingActivityKind.values.byName(str('kind')),
+        occurredAt: DateTime.parse(str('occurredAt')),
+        sourceId: value['sourceId'] as String?,
+        revision: value['revision'] as int?,
+        recordingText: value['recordingText'] as String?,
+      ),
       'turnDeleted' => TurnDeleted(str('runId')),
       'toolIntended' => ToolIntended(
         str('runId'),
@@ -141,6 +164,50 @@ final class ConversationCreated extends ChatEventData {
   String get type => 'conversationCreated';
   @override
   Map<String, Object?> toJson() => {'title': checkedText(title)};
+}
+
+/// Branch-scoped notice about an already committed archive change.
+final class MeetingActivity extends ChatEventData {
+  const MeetingActivity({
+    required this.eventId,
+    required this.meetingId,
+    required this.kind,
+    required this.occurredAt,
+    this.sourceId,
+    this.revision,
+    this.recordingText,
+  });
+  final String eventId, meetingId;
+  final String? sourceId, recordingText;
+  final MeetingActivityKind kind;
+  final DateTime occurredAt;
+  final int? revision;
+
+  @override
+  String get type => 'meetingActivity';
+  @override
+  Map<String, Object?> toJson() {
+    final source = sourceId;
+    final sourceRevision = revision;
+    final text = recordingText;
+    if (kind.isRecording
+        ? (source != null || sourceRevision != null || text == null)
+        : (source == null ||
+              sourceRevision == null ||
+              sourceRevision < 1 ||
+              text != null)) {
+      throw ArgumentError('Meeting activity fields must match its kind');
+    }
+    return {
+      'eventId': checkedId(eventId),
+      'meetingId': checkedText(meetingId),
+      'kind': kind.name,
+      'occurredAt': occurredAt.toUtc().toIso8601String(),
+      if (source != null) 'sourceId': checkedText(source),
+      'revision': ?sourceRevision,
+      if (text != null) 'recordingText': checkedText(text),
+    };
+  }
 }
 
 final class UserSubmitted extends ChatEventData {

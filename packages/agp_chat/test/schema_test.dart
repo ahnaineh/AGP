@@ -5,7 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
-  for (final version in [0, 1, 2]) {
+  for (final version in [0, 1, 2, 3, 4]) {
     test('reject foreign schema v$version without changing its data', () async {
       final dir = await Directory.systemTemp.createTemp('chat-foreign-');
       final file = File('${dir.path}/foreign.sqlite');
@@ -50,7 +50,7 @@ void main() {
     await chat.acquireWriter('host');
     await chat.close();
     final raw = sqlite3.open(file.path);
-    raw.execute('PRAGMA user_version=3');
+    raw.execute('PRAGMA user_version=5');
     raw.close();
     final future = ChatStore.open(file);
     try {
@@ -89,8 +89,12 @@ void main() {
 
     // Restore the exact v1 schema while retaining populated v1 payloads.
     final raw = sqlite3.open(file.path);
+    raw.execute('DROP TABLE chat_continuations');
+    raw.execute('DROP INDEX meeting_event_id');
+    raw.execute('DROP INDEX meeting_event_sequence');
     raw.execute('DROP INDEX events_run_type_sequence');
     raw.execute('DROP INDEX events_branch_submissions');
+    raw.execute('ALTER TABLE runs DROP COLUMN withhold_context');
     raw.execute('ALTER TABLE runs DROP COLUMN deleted');
     raw.execute('PRAGMA user_version=1');
     raw.close();

@@ -30,6 +30,7 @@ class MemoryRun {
   bool _terminal = false;
   final _sources = <String, SourceRead>{};
   final _pages = <String, int>{};
+  final _prosePages = <String>{};
   final _pinned = <String, Set<int>>{};
   final _seenOriginals = <(String, int)>{};
   final _seenPassages = <(String, int), Set<(int, int)>>{};
@@ -195,6 +196,7 @@ class MemoryRun {
     int offset, {
     int? chunkEnd,
     String? query,
+    String? literal,
   }) => _call('open_ranked_passage', () async {
     if (!readOnly) _fail('policy_denied');
     final lead = _sources[id];
@@ -205,6 +207,7 @@ class MemoryRun {
         offset,
         chunkEnd: chunkEnd,
         query: query,
+        literal: literal,
       ),
     );
     if (passage != null) _observePassage(passage);
@@ -312,6 +315,7 @@ class MemoryRun {
     DateTime? recordedFrom,
     DateTime? recordedBefore,
     int limit = 20,
+    bool boundedPassages = false,
   }) => _call(
     'retrieve',
     () => _observe(() async {
@@ -323,6 +327,7 @@ class MemoryRun {
         recordedFrom: recordedFrom,
         recordedBefore: recordedBefore,
         limit: limit,
+        boundedPassages: boundedPassages,
       );
       for (final hit in result.hits) {
         final source = hit.source;
@@ -343,6 +348,7 @@ class MemoryRun {
       final pages = await _store.findPages(text, limit: limit);
       for (final page in pages) {
         _pages[page.pageId] = page.revision;
+        _prosePages.add(page.pageId);
         for (final read in await _store.pageReadSet(
           page.pageId,
           revision: page.revision,
@@ -365,6 +371,7 @@ class MemoryRun {
           ? current
           : await _store.readPage(id, revision: revision);
       if (result?.page != null) {
+        if (revision == null) _prosePages.add(id);
         if (revision != null) {
           (_pinned[id] ??= {}).add(result!.revision);
         }
@@ -378,6 +385,30 @@ class MemoryRun {
       return result;
     }),
   );
+
+  /// Fence the meeting account even when rebuilding from current originals.
+  /// Only prior prose supplied to the executor contributes its dependencies.
+  Future<PageDraft?> readSynthesisAccount({required bool usePriorPage}) =>
+      _call(
+        'read_synthesis_account',
+        () => _observe(() async {
+          final manifest = _manifest;
+          if (manifest == null) _fail('invalid_request');
+          final id = 'meeting-account:${manifest.meetingId}';
+          final (revision, prior) = await _store.readSynthesisAccount(id);
+          _pages[id] = revision;
+          if (usePriorPage && prior != null) {
+            _prosePages.add(id);
+            for (final read in await _store.pageReadSet(
+              id,
+              revision: revision,
+            )) {
+              _sources[read.sourceId] = read;
+            }
+          }
+          return prior;
+        }),
+      );
 
   /// Proposals cannot supply their own optimistic versions or provenance.
   /// Citations require the exact primary revision to have been read, even if
@@ -418,6 +449,9 @@ class MemoryRun {
         ],
       ),
       synthesisManifest: _manifest,
+      synthesisAccountHeadOnly:
+          _manifest != null &&
+          !_prosePages.contains('meeting-account:${_manifest!.meetingId}'),
       beforePublish: _manifest == null
           ? null
           : () {

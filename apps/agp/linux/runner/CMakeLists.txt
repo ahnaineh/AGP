@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "capture_tray.cc"
+  "provider_keyring.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
@@ -28,3 +29,6 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 pkg_check_modules(GMODULE REQUIRED IMPORTED_TARGET gmodule-2.0)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GMODULE)
+
+pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
+target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::LIBSECRET)

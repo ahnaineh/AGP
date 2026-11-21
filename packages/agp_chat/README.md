@@ -9,12 +9,12 @@ it does not turn the rest of that proposal into a contract.
 ## Implemented scope
 
 - Multiple conversations, each created with one initial branch. The branch is
-  the history scope. Forking, editing, regeneration, retention scheduling and
-  summarization are outside this package's current scope.
-- Nine sealed, typed event payloads covering conversation creation, atomic user
+  the history scope. Forking, editing, regeneration and retention scheduling are
+  outside this package's current scope.
+- Sealed, typed event payloads covering conversation creation, atomic user
   submission/queued run, run status, assistant text chunk, tool intent, dispatch
-  state, tool receipt, turn deletion and redacted tool receipt. `submissionId`
-  is the user-turn identity. `runId` identifies its response. Text chunks
+  state, tool receipt, turn deletion, redacted tool receipt and meeting activity.
+  `submissionId` is the user-turn identity. `runId` identifies its response. Text chunks
   remain partial unless the run succeeds.
 - Global SQLite AUTOINCREMENT replay cursor; branch-filtered, ascending pages of
   1–1000 events. Gaps are permitted. Conversation/branch heads contain the latest
@@ -81,10 +81,12 @@ an effect from assistant prose or the absence of a final answer.
 
 ## Storage and payload contract
 
-SQLite schema version 2 and event payload version 1 are separate. The private
+SQLite schema version 4 and event payload version 1 are separate. The private
 Drift `GeneratedDatabase` uses explicit SQL migrations, no generated schema or
 build-runner step. The v1 migration preserves journal contents and adds the
-deletion flag and indexes for bounded context reads. `PRAGMA application_id=0x41475043`
+deletion flag and indexes for bounded context reads. Schema v3 adds the
+continuation projection and indexes for meeting activity. Schema v4 adds
+context withholding for private turns. `PRAGMA application_id=0x41475043`
 identifies this database.
 Foreign nonempty/versioned databases and unsupported schema versions fail closed;
 unknown event types/versions fail replay. Future schema changes require explicit
@@ -172,9 +174,11 @@ durability demo on Linux.
   the runtime retrieve and register evidence. If a host has already selected
   evidence, pass ordered exact references and load bounded excerpts through
   `readExcerpt` after eligibility. The assembler returns these excerpts in
-  `freshEvidence` and keeps past tool data, provider state and receipts out of
-  both context sections.
-- The default limits are 16,384 UTF-8 JSON bytes, eight previous submissions,
+  `freshEvidence`. Context can include bounded operation and receipt statuses
+  with compaction enabled. Tool payload bodies and opaque provider state stay
+  outside the working context.
+- Without a host compactor, the default limits are 16,384 UTF-8 JSON bytes,
+  eight previous submissions,
   up to 65,536 bytes and 128 events to read a completed answer, 32 distinct
   eligibility checks and four fresh candidates. The assembler preserves the
   current request or fails with `requestTooLarge`. It takes explicit fresh
@@ -206,3 +210,65 @@ freshness before provider dispatch and holds the archive mutation fence during
 the chat publication transaction. The synthetic
 [context demo](example/context_assembly_demo.dart) exercises the chat handoff
 without the desktop host.
+
+## Rolling continuation and meeting activity
+
+Desktop Send passes a `ChatCompaction` to `ChatContextAssembler.assemble`. The
+selected model registration sets the portable-context and summary-input budgets
+from its app context capability and its request-body and input admission limits.
+Desktop considers up to 16 recent requests and reserves space for the active
+request, eligible event notices and continuation. When older requests would
+fall out of that window, the compactor takes bounded pages of terminal turns
+from the oldest uncovered submission forward. On overflow it can compact a
+few additional turns so adjacent Sends can reuse the result.
+
+The host supplies `summarize(input, ensureCurrent)` and calls the freshness
+check at dispatch. The batch contains original user requests and run statuses,
+bounded structured operation and receipt metadata, and recognized answers
+whose complete source references remain eligible. Large answers can be omitted
+with a reason. An oversized legacy request is represented by a marked excerpt
+when it would otherwise block the entire prefix. The journal keeps all
+original content under its existing deletion policy. The consumer sees the
+summary and raw recent turns as untrusted dialogue context. Archive claims
+still require fresh evidence. Desktop keeps a bare “No, I meant the other
+meeting” in the conversation even when personal learning is enabled. The
+continuation carries the corrected referent when the prior dialogue resolves
+it. That clarification alone starts no personal extraction or note action.
+
+The saved continuation is a versioned SQLite projection of one branch's
+prefix, identified by the inclusive last submission sequence. A snapshot
+revalidates its source references before reuse. Saving compares the active
+writer, run, head and prior checkpoint. Desktop holds the archive publication
+fence while the checkpoint commits. A covered late receipt or dispatch-state
+change invalidates the checkpoint, and deletion or retroactive withholding
+purges it. On reopen a valid checkpoint is reusable. An unusable model output
+keeps the last valid checkpoint and reports any uncovered history through
+`historyTruncated`. For large legacy backlogs, the bounded work can span
+multiple user Sends. No background compaction or retry runs on startup.
+
+Desktop uses the explicitly selected registration for at most two summary
+calls per Send, under the same absolute deadline and request journal as the
+normal answer. The existing eight-call answer allowance is preserved. A
+summary is portable text and can cross a provider switch. OpenAI and Gemini
+opaque reasoning items apply to a single registration's live exchange. The
+checkpoint uses neither an opaque continuation nor a provider-side stored
+conversation.
+
+A producer calls `ChatStore.recordMeetingActivity(writer, branchId: …,
+activity: …)` **after** committing the relevant source or recording action.
+Use the original stable event ID, timestamp and revision across retries.
+Identical duplicates are harmless. The branch cursor is updated on first
+append. Transcript imports and revisions use the committed archive event ID
+to derive this identity. The transcription controller calls
+`DesktopController.recordSavedTranscriptWindow(sourceId, revision)` using the
+first stable source ID from each committed nonempty window. Replaying the
+window can fill a missed notice. Manual import and chat append are separate
+transactions. A process exit between them can leave a saved source without a
+notice.
+
+Assembly reads a bounded recent page of transcript activity and revalidates
+the exact source revision before including meeting ID, event kind, time and
+revision. Source IDs, transcript bodies and locally stored recording notes
+stay out of the notice payload. Recording lifecycle events use the same
+journal API and replay cursor for local timeline consumers. Notices are
+navigation context and are kept out of saved continuation summaries.

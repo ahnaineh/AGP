@@ -7,7 +7,7 @@ final class ChatDatabase extends GeneratedDatabase {
   ChatDatabase(super.executor);
   static const applicationId = 0x41475043; // AGPC
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -30,6 +30,8 @@ final class ChatDatabase extends GeneratedDatabase {
         await customStatement(sql);
       }
       await _addContextSchema();
+      await _addCompactionSchema();
+      await _addContextPrivacy();
       final random = Random.secure();
       final storeId = List.generate(
         16,
@@ -40,11 +42,13 @@ final class ChatDatabase extends GeneratedDatabase {
     }),
     onUpgrade: (_, from, to) => transaction(() async {
       await _checkIdentity();
-      if (from != 1 || to != 2) {
+      if (from < 1 || from > 3 || to != 4) {
         throw StateError('Unsupported chat schema migration $from -> $to');
       }
-      await _addContextSchema();
-      await customStatement('PRAGMA user_version = 2');
+      if (from == 1) await _addContextSchema();
+      if (from < 3) await _addCompactionSchema();
+      await _addContextPrivacy();
+      await customStatement('PRAGMA user_version = 4');
     }),
     beforeOpen: (_) async {
       await _checkIdentity();
@@ -60,6 +64,28 @@ final class ChatDatabase extends GeneratedDatabase {
     if (id.read<int>('application_id') != applicationId) {
       throw StateError('This is not an AGP chat database');
     }
+  }
+
+  Future<void> _addContextPrivacy() => customStatement(
+    'ALTER TABLE runs ADD COLUMN withhold_context INTEGER NOT NULL DEFAULT 0 CHECK(withhold_context IN (0,1))',
+  );
+
+  Future<void> _addCompactionSchema() async {
+    await customStatement('''
+CREATE TABLE chat_continuations (
+  branch_id TEXT PRIMARY KEY REFERENCES branches(id),
+  through_sequence INTEGER NOT NULL,
+  summary TEXT NOT NULL,
+  references_json TEXT NOT NULL
+)
+''');
+    await customStatement("""
+CREATE UNIQUE INDEX meeting_event_id ON events(branch_id, json_extract(payload,'\$.eventId'))
+WHERE type='meetingActivity'
+""");
+    await customStatement(
+      "CREATE INDEX meeting_event_sequence ON events(branch_id, sequence) WHERE type='meetingActivity'",
+    );
   }
 
   Future<void> _addContextSchema() async {

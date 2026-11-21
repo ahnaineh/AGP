@@ -80,7 +80,8 @@ Future<void> showBackgroundSynthesisSettings(
             )
           else
             FilledButton(
-              onPressed: config == null || running
+              onPressed:
+                  config == null || running || controller.changingProvider
                   ? null
                   : () => controller.enableBackgroundSynthesis(),
               child: const Text('Enable for this session'),

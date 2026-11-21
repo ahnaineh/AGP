@@ -62,6 +62,10 @@ final class CaptureRecording {
   final _CaptureRun _run;
   final Future<CaptureResult> completed;
 
+  /// Frames accepted by the WAV writer in this epoch. The current segment
+  /// can still be lost if finalization fails.
+  int get capturedFrames => _run.capturedFrames;
+
   /// Request a stop and await cleanup and media finalization.
   Future<CaptureResult> stop() {
     _run.stopRequested = true;
@@ -131,15 +135,19 @@ final class LinuxCapture {
     required String trackId,
     required PcmFormat format,
     required int segmentFrames,
+    String epochId = 'initial',
+    int startFrame = 0,
   }) async {
     final initial = SegmentSpec(
       sessionId: sessionId,
       trackId: trackId,
-      epochId: 'initial',
+      epochId: epochId,
       segmentId: 'part-1',
-      relativePath: '$sessionId/$trackId/part-1.wav',
+      relativePath: epochId == 'initial'
+          ? '$sessionId/$trackId/part-1.wav'
+          : '$sessionId/$trackId/$epochId/part-1.wav',
       format: format,
-      startFrame: 0,
+      startFrame: startFrame,
       maxFrames: segmentFrames,
     );
     final queue = _mediaQueues[library] ??= _MediaQueue();
@@ -300,6 +308,7 @@ final class _CaptureRun {
   bool _acceptingAudio = false;
   int _discardedRemainder = 0;
   bool stopRequested = false;
+  int capturedFrames = 0;
   CaptureIssue? _routeIssue;
 
   Future<void> connect(List<Port> sources) async {
@@ -368,9 +377,8 @@ final class _CaptureRun {
   bool _samePorts(List<Port>? current, List<Port> expected) =>
       current != null &&
       current.length == expected.length &&
-      Iterable<int>.generate(
-        current.length,
-      ).every((i) => current[i] == expected[i]);
+      Iterable<int>.generate(current.length)
+          .every((i) => current[i] == expected[i]);
 
   Future<CaptureResult> record() async {
     Future<void>? routeCheck;
@@ -452,7 +460,8 @@ final class _CaptureRun {
                 trackId: segment.trackId,
                 epochId: segment.epochId,
                 segmentId: id,
-                relativePath: '${segment.sessionId}/${segment.trackId}/$id.wav',
+                relativePath:
+                    '${segment.relativePath.substring(0, segment.relativePath.lastIndexOf('/') + 1)}$id.wav',
                 format: segment.format,
                 startFrame: segment.startFrame + savedFrames,
                 maxFrames: segment.maxFrames,
@@ -471,6 +480,7 @@ final class _CaptureRun {
           );
           start += count;
           written += count;
+          capturedFrames += count ~/ frameSize;
 
           if (written == limit) {
             await publish();
