@@ -14,7 +14,6 @@ import sqlite3
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import wave
@@ -120,12 +119,14 @@ class Screen:
     def screenshot(self, name):
         ImageGrab.grab().save(self.results / f"{name}.png")
 
-    def locate(self, label, occurrence=0, *, bounds=None, scale=1):
+    def locate(self, label, occurrence=0, *, bounds=None, scale=1, contrast=False):
         image = ImageGrab.grab(bbox=bounds)
         image.save(self.results / "last-screen.png")
         ocr = self.results / "ocr.png"
         image = ImageOps.grayscale(image)
-        if scale == 1:
+        if contrast:
+            image = ImageOps.autocontrast(image)
+        if scale == 1 and not contrast:
             image = image.point(lambda value: 0 if 25 < value < 205 else 255)
         else:
             image = image.resize((image.width * scale, image.height * scale))
@@ -157,10 +158,29 @@ class Screen:
         return left + x // scale, top + y // scale
 
     def see(self, label, occurrence=0):
-        return wait(lambda: self.locate(label, occurrence), repr(label))
+        return wait(lambda: self.locate(label, occurrence) or self.locate(label, occurrence, scale=2), repr(label))
 
     def click(self, label, occurrence=0):
         self.click_at(*self.see(label, occurrence))
+
+    def see_in(self, label, bounds):
+        return wait(
+            lambda: self.locate(label, bounds=bounds, scale=3, contrast=True),
+            f"{label!r} in {bounds}",
+        )
+    def click_in(self, label, bounds):
+        self.click_at(*self.see_in(label, bounds))
+
+    def close_dialog(self):
+        self.x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
+        self.xtst.XTestFakeKeyEvent.argtypes = [
+            c.c_void_p, c.c_uint, c.c_int, c.c_ulong,
+        ]
+        key = self.x11.XKeysymToKeycode(self.display, 0xFF1B)
+        self.xtst.XTestFakeKeyEvent(self.display, key, True, 0)
+        self.xtst.XTestFakeKeyEvent(self.display, key, False, 0)
+        self.x11.XFlush(self.display)
+        time.sleep(0.35)
 
     def click_filled(self, bounds):
         # White lettering on the Flutter theme's blue buttons can defeat OCR.
@@ -168,10 +188,10 @@ class Screen:
             region = ImageGrab.grab().crop(bounds).convert("RGB")
             red, green, blue = region.split()
             mask = ImageChops.multiply(
-                red.point(lambda value: 255 if 66 <= value <= 86 else 0),
+                red.point(lambda value: 255 if 0 <= value <= 20 else 0),
                 ImageChops.multiply(
-                    green.point(lambda value: 255 if 93 <= value <= 110 else 0),
-                    blue.point(lambda value: 255 if 144 <= value <= 159 else 0),
+                    green.point(lambda value: 255 if 95 <= value <= 120 else 0),
+                    blue.point(lambda value: 255 if 85 <= value <= 110 else 0),
                 ),
             )
             box = mask.getbbox()
@@ -350,7 +370,13 @@ def verify_media(catalog, root):
     for spec, state, frames, digest in catalog:
         final = root / spec["relativePath"]
         assert state in ("pending", "ready"), state
-        result = {"file": spec["relativePath"], "state": state}
+        result = {
+            "file": spec["relativePath"],
+            "session": spec["sessionId"],
+            "track": spec["trackId"],
+            "epoch": spec["epochId"],
+            "state": state,
+        }
         if state == "pending":
             assert not final.exists()
             assert final.with_suffix(".wav.partial").is_file()
@@ -379,16 +405,35 @@ def verify_media(catalog, root):
         else:
             assert channels == 2 and levels[0][660] > 4000 and levels[1][990] > 4000
             assert max(levels[0][440], levels[0][990], levels[1][440], levels[1][660]) < 150
-        results.append(result | {"frames": frames, "sha256": digest, "toneLevels": levels})
+        results.append(result | {"frames": frames, "channels": channels, "sampleRate": 48000, "sha256": digest, "toneLevels": levels})
     return results
 
 
+def recording_note(fixture):
+    path = fixture.selection.parent / "meeting-notes.sqlite"
+    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as database:
+        row = database.execute(
+            """SELECT id, meeting_id, track, epoch, frame, offset_ms, anchor_lost
+               FROM notes WHERE body = ?""",
+            ("dual route note",),
+        ).fetchone()
+    keys = ("id", "meeting_id", "track", "epoch", "frame", "offset_ms", "anchor_lost")
+    return dict(zip(keys, row)) if row else None
+
+
 def run(app_binary, results, runtime):
+    from verify_desktop_notes import Keyboard
+
     fixture = Fixture(runtime, results)
     screen = Screen(results)
     tray = None
+    keyboard = Keyboard(screen)
+    controls = (365, 288, 915, 440)
     try:
         fixture.start_graph()
+        sources = [item["info"]["props"]["node.name"] for item in fixture.graph()
+                   if item.get("info", {}).get("props", {}).get("media.class") == "Audio/Source"]
+        assert sources == ["agp-test-mic"], sources
         playback = fixture.playback("playback-first")
         fixture.selection.parent.mkdir(parents=True)
         (fixture.selection.parent / "capture-preferences").write_text("auto_start_verified_meetings=1\n")
@@ -397,90 +442,163 @@ def run(app_binary, results, runtime):
         wait(lambda: screen.window(OVERLAY), "native presence overlay")
         wait(lambda: screen.window(NOTEBOOK), "notebook first frame")
         screen.screenshot("01-presence")
+        screen.click_filled((865, 0, 1103, 48))
         screen.see("Select audio routes to enable capture")
         screen.see("Open notebook")  # Native overlay routes the user to setup.
         screen.click("Start capture")  # Disabled in the notebook until routes are saved.
         assert not fixture.nodes("agp-capture-") and not fixture.catalog()
-        screen.click("Dismiss")
+        screen.click("Dismiss", 1)
         wait(lambda: not screen.window(OVERLAY), "dismissed native offer")
         time.sleep(4.3)  # More than two discovery periods.
         assert not screen.window(OVERLAY)
         print("Native Zoom presence only offered capture; dismissal survived repeated polls.", flush=True)
 
         screen.click("Audio routes")
-        screen.click("None", 0)
+        screen.click_at(871, 340)
         screen.click("Synthetic Mic")
-        screen.click("None", 0)
+        time.sleep(0.35)
+        screen.click_at(871, 427)
         screen.click("Synthetic Zoom")
+        time.sleep(0.35)
         screen.screenshot("02-routes")
         screen.click_filled((730, 400, 930, 620))
         wait(fixture.selection.is_file, "persisted route selection")
         selected = json.loads(fixture.selection.read_text())
-        assert {route["kind"] for route in selected["routes"]} == {"microphone", "playbackStream"}
-        screen.click_at(260, 132)  # Notebook Start meeting after saving routes.
+        assert {(route["kind"], route["channels"]) for route in selected["routes"]} == {
+            ("microphone", 1), ("playbackStream", 2),
+        }
+        (results / "original-routes.json").write_text(json.dumps(selected, indent=2) + "\n")
+        screen.screenshot("03-start-ready")
+        screen.click_in("Start meeting", (558, 317, 682, 341))
         screen.see("Recording meeting")
         wait(lambda: len(fixture.nodes("agp-capture-")) == 2, "both explicit recorders")
-        screen.screenshot("03-recording")
-        screen.click_at(270, 132)  # Notebook Stop capture.
-        screen.see("Saved 2 WAV files")
-        screen.click("Saved media")
-        screen.see("Ready")
-        screen.screenshot("04-saved-media")
-        screen.click_at(908, 556)  # Saved media dialog Close.
-        assert len(verify_media(fixture.catalog(), fixture.media)) == 2
-        print("Notebook start/stop without a tray saved separate mono and stereo WAV files.", flush=True)
+        print("Both recorder nodes appeared after the notebook Start meeting click.", flush=True)
+        screen.screenshot("04-recording")
+        (results / "recording-graph.json").write_text(json.dumps(fixture.graph(), indent=2) + "\n")
+        # Without a window manager, Xvfb does not keep an expanding GTK
+        # utility window inside the work area. Leave space below the overlay.
+        overlay = wait(lambda: screen.window(OVERLAY), "recording overlay")
+        screen.x11.XMoveWindow.argtypes = [c.c_void_p, c.c_ulong, c.c_int, c.c_int]
+        screen.x11.XMoveWindow(screen.display, overlay, 1190, 270)
+        screen.x11.XFlush(screen.display)
+        screen.click_in("Notes", (1195, 310, 1350, 356))
+        x, y = screen.see_in("Meeting note", (1198, 352, 1340, 380))
+        screen.click_at(x, y + 35)
+        keyboard.focus(overlay)
+        keyboard.type("dual route note")
+        screen.see_in("Attach audio time", (1198, 455, 1570, 515))
+        # GTK uses white-on-green for Save note. Use the adjacent dark label.
+        x, y = screen.see_in("Clear editor", (1342, 488, 1461, 563))
+        screen.click_at(x + 121, y)
+        anchor = wait(lambda: recording_note(fixture), "anchored dual-route note")
+        assert anchor["epoch"] == "initial" and anchor["offset_ms"] > 0, anchor
+        print(f"Saved note at frame {anchor['frame']} on {anchor['track']}.", flush=True)
+        screen.click_in("Prior notes", (1198, 515, 1350, 585))
+        screen.see_in("dual route note", (1198, 545, 1598, 740))
+        screen.screenshot("05-anchored-note")
+
+        screen.click_filled(controls)
+        wait(lambda: len(fixture.catalog()) == 2
+             and all(row[1] == "ready" for row in fixture.catalog()), "both ready WAV files")
+        wait(lambda: not screen.window(OVERLAY), "recording overlay closed")
+        screen.click_in("Saved media", (380, 343, 499, 371))
+        screen.see_in("Ready", (330, 248, 610, 492))
+        screen.screenshot("06-saved-media")
+        media = verify_media(fixture.catalog(), fixture.media)
+        anchored_audio, = [item for item in media if
+                           (item["session"], item["track"], item["epoch"]) ==
+                           (anchor["meeting_id"], anchor["track"], anchor["epoch"])]
+        assert 0 < anchor["frame"] < anchored_audio["frames"], (anchor, anchored_audio)
+        assert recording_note(fixture) == anchor and anchor["anchor_lost"] == 0
+        print("Notebook start/stop saved separate mono and stereo WAVs and a matching anchored note.", flush=True)
 
         screen.close_notebook()
         assert_clean_exit(app)
         app = fixture.spawn([str(app_binary)], "app-restored-routes")
         screen.see("Zoom may be in a meeting")
+        screen.see_in("Recording ended", (310, 128, 470, 160))
+        assert recording_note(fixture) == anchor
+        screen.click_in("Notes", (917, 79, 992, 120))
+        screen.see("dual route note")
+        screen.screenshot("07-notebook-reopened")
+        screen.click("Close")
+        (results / "note.json").write_text(json.dumps(
+            anchor | {"ready_asset_frames": anchored_audio["frames"], "verified_after_restart": True},
+            indent=2,
+        ) + "\n")
         time.sleep(4.3)
         assert json.loads(fixture.selection.read_text()) == selected
         assert not fixture.nodes("agp-capture-") and len(fixture.catalog()) == 2
         print("Same graph restored both routes. Presence with auto-start enabled recorded nothing.", flush=True)
-        screen.click_filled((170, 108, 395, 160))
+        screen.click_filled((865, 0, 1103, 48))
+        screen.click_filled(controls)
+        wait(lambda: len(fixture.nodes("agp-capture-")) == 2, "both restored route recorders")
         screen.see("Recording meeting")
+        time.sleep(1)
         stop(playback)
-        screen.see("changed or disappeared")
+        screen.see_in("changed or disappeared", (375, 387, 897, 428))
         wait(lambda: not fixture.nodes("agp-capture-"), "route-loss teardown")
-        screen.click("Saved media")
-        screen.see("Interrupted")
-        screen.screenshot("05-route-loss")
-        screen.click_at(908, 556)  # Saved media dialog Close.
+        screen.screenshot("08a-route-loss-notice")
+        screen.click_in("Saved media", (382, 322, 495, 353))
+        screen.see_in("Interrupted", (332, 325, 920, 490))
+        screen.screenshot("08-route-loss")
+        screen.click_in("Close", (884, 539, 936, 575))
         assert [state for _, state, _, _ in fixture.catalog()].count("pending") == 1
         print("Playback loss stopped both tracks and exposed the interrupted track in Saved media.", flush=True)
 
         time.sleep(4.3)
         fixture.playback("playback-recreated")
-        screen.see("Zoom may be in a meeting")
+        screen.see_in("Zoom may be in a meeting", (375, 340, 611, 366))
+        screen.screenshot("08b-recreated-offer")
         assert not fixture.nodes("agp-capture-")
         print("Returning presence created a fresh offer in the same app process.", flush=True)
         screen.close_notebook()
         assert_clean_exit(app)
         tray = TrayWatcher()
         app = fixture.spawn([str(app_binary)], "app-with-tray")
-        screen.see("saved audio route is unavailable")
+        screen.see("Zoom may be in a meeting")
+        tray.click("Open notebook")
+        wait(lambda: screen.window(NOTEBOOK), "notebook opened from tray")
+        screen.click_filled((865, 0, 1103, 48))
+        screen.see_in("saved audio route is unavailable", (375, 350, 768, 418))
         tray.menu()
         assert json.loads(fixture.selection.read_text()) == selected
         assert not fixture.nodes("agp-capture-")
-        screen.screenshot("06-stale-route")
+        screen.screenshot("09-stale-route")
 
-        screen.click("Audio routes", 0)
-        screen.click("None", 0)
+        screen.click_in("Audio routes", (382, 322, 500, 377))
+        # The stale playback field shows helper text, so locate it by its label.
+        x, y = screen.see_in("App playback", (391, 390, 491, 415))
+        screen.click_at(x, y + 35)
         screen.click("Synthetic Zoom")
+        time.sleep(0.35)
         screen.click_filled((730, 400, 930, 620))
         wait(lambda: json.loads(fixture.selection.read_text()) != selected, "explicit reselection")
+        reselected = json.loads(fixture.selection.read_text())
+        assert reselected["routes"][0] == selected["routes"][0]
+        assert reselected["routes"][1]["serial"] != selected["routes"][1]["serial"]
+        print("Route setup saved the replacement playback serial.", flush=True)
+        (results / "reselected-routes.json").write_text(json.dumps(reselected, indent=2) + "\n")
         # The same occurrence can be accepted in the native overlay after the route is saved.
         screen.click_overlay_primary()
         screen.see("Recording meeting")
         wait(lambda: len(fixture.nodes("agp-capture-")) == 2, "native start")
+        time.sleep(1)
+        screen.screenshot("10-overlay-reselected")
         screen.close_notebook()
         wait(lambda: not screen.window(NOTEBOOK), "Close hiding notebook with tray")
         tray.click("Quit AGP")
         assert_clean_exit(app)
         assert not fixture.nodes("agp-capture-")
         results_list = verify_media(fixture.catalog(), fixture.media)
+        assert len(results_list) == 6
         assert [entry["state"] for entry in results_list].count("ready") == 5
+        sessions = {entry["session"] for entry in results_list}
+        assert len(sessions) == 3
+        for session in sessions:
+            tracks = [entry for entry in results_list if entry["session"] == session]
+            assert {entry["track"] for entry in tracks} == {"microphone", "playbackStream"}, tracks
+            assert next(entry for entry in tracks if entry["track"] == "microphone")["state"] == "ready"
         (results / "media.json").write_text(json.dumps(results_list, indent=2) + "\n")
         for entry in results_list:
             if entry["state"] == "ready":
@@ -501,22 +619,6 @@ def run(app_binary, results, runtime):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
-        binary = Path(sys.argv[1]).resolve(strict=True)
-        output = Path(sys.argv[2]).resolve()
-        output.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="agp-desktop-pw-", dir="/tmp") as directory:
-            # Own the display, session bus and PipeWire directory on every run.
-            env = {key: value for key, value in os.environ.items()
-                   if key in ("PATH", "LANG", "USER", "LOGNAME", "HOME")}
-            env["XDG_RUNTIME_DIR"] = directory
-            env["AGP_PRIVATE_CAPTURE_CHECK"] = directory
-            subprocess.run([
-                "xvfb-run", "-a", "-s", "-screen 0 1600x900x24",
-                "dbus-run-session", "--", sys.executable, __file__,
-                str(binary), str(output), directory,
-            ], env=env, check=True)
-    elif len(sys.argv) == 4 and os.environ.get("AGP_PRIVATE_CAPTURE_CHECK") == sys.argv[3]:
-        run(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
-    else:
-        sys.exit("Usage: verify_desktop_capture.py APP_BINARY OUTPUT_DIRECTORY")
+    binary, output, runtime = map(Path, sys.argv[1:])
+    assert os.environ.get("AGP_PRIVATE_CAPTURE_CHECK") == str(runtime)
+    run(binary, output, runtime)
