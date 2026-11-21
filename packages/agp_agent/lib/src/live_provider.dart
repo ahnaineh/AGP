@@ -118,6 +118,8 @@ class LiveModelRegistration {
       toolCalling: true,
       maxContextCharacters: 32000,
       transportCancellation: client == null,
+      constrainedJson: provider == LiveProvider.openai,
+      requiredToolChoice: provider == LiveProvider.openai,
     );
   }
   final LiveProvider provider;
@@ -222,10 +224,19 @@ class LiveModelRegistration {
 
     if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     checkDeadline();
+    final output = request.output;
     if (request.config?.isNotEmpty == true ||
         request.docs?.isNotEmpty == true ||
-        request.output != null ||
-        request.toolChoice != null) {
+        (output != null &&
+            (!capabilities.constrainedJson ||
+                output.constrained != true ||
+                output.format != 'json' ||
+                output.schema == null ||
+                request.tools?.isNotEmpty == true)) ||
+        (request.toolChoice != null &&
+            (!capabilities.requiredToolChoice ||
+                request.toolChoice != ToolChoice.required ||
+                request.tools?.isNotEmpty != true))) {
       throw const AgentFailure('provider_unsupported_request');
     }
     late final List<int> bytes;
@@ -523,7 +534,17 @@ class LiveModelRegistration {
       'service_tier': 'default',
       'include': ['reasoning.encrypted_content'],
       'input': input,
+      if (r.output?.schema case final schema?)
+        'text': {
+          'format': {
+            'type': 'json_schema',
+            'name': 'agp_reply',
+            'strict': true,
+            'schema': schema,
+          },
+        },
       'max_output_tokens': limits.maxOutputTokens,
+      if (r.toolChoice case final choice?) 'tool_choice': choice.value,
       'tools': [
         for (final t in r.tools ?? <ToolDefinition>[])
           {

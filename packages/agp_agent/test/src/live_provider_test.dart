@@ -117,6 +117,39 @@ void main() {
     );
   }
 
+  test('Responses can require a choice among offered tools', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['tool_choice'], 'required');
+      expect(
+        (body['tools'] as List).map((Object? item) => (item! as Map)['name']),
+        ['search', 'lookup'],
+      );
+      return http.Response(
+        jsonEncode(
+          openai([
+            call('search', {'query': 'subject'}, 'call-1'),
+          ]),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final registration = register(client);
+    expect(registration.capabilities.requiredToolChoice, isTrue);
+    final response = await registration.generate(
+      ModelRequest(
+        messages: [],
+        toolChoice: ToolChoice.required,
+        tools: [
+          ToolDefinition(name: 'search', description: 'Search passages'),
+          ToolDefinition(name: 'lookup', description: 'Look up exact terms'),
+        ],
+      ),
+    );
+    expect(response.message!.toolRequests.single.name, 'search');
+  });
+
   test(
     'Responses tool roundtrip retains encrypted reasoning and call IDs; usage not double counted',
     () async {

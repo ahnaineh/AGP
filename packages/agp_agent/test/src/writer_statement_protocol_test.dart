@@ -66,6 +66,7 @@ Future<AssistantOutcome> _run({
   int contextBudget = 32000,
   void Function(_Json wire)? inspectWire,
   bool archivedSpans = false,
+  _Json Function(_Json body, _Json handoff)? repair,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   addTearDown(ai.shutdown);
@@ -206,7 +207,9 @@ Future<AssistantOutcome> _run({
       }
       await onDraft?.call(store);
       try {
-        output = respond(handoff);
+        output = dispatches == 3 && repair != null
+            ? repair(body, handoff)
+            : respond(handoff);
       } catch (error, stack) {
         mockError = (error, stack);
         rethrow;
@@ -241,6 +244,7 @@ Future<AssistantOutcome> _run({
       locality: provider.capabilities.locality,
       toolCalling: true,
       maxContextCharacters: contextBudget,
+      constrainedJson: repair != null && provider.capabilities.constrainedJson,
     ),
   );
   final result = await writer.run(
@@ -257,7 +261,7 @@ Future<AssistantOutcome> _run({
   if (mockError case (final error, final stack)) {
     Error.throwWithStackTrace(error, stack);
   }
-  expect(dispatches, 2, reason: result.failure);
+  expect(dispatches, repair == null ? 2 : 3, reason: result.failure);
   return result;
 }
 
@@ -744,6 +748,48 @@ void main() {
     );
     expect(second.failure, 'unread_evidence');
   });
+
+  for (final returnsOfferedId in [true, false]) {
+    test(
+      'writer gets one constrained repair (offered: $returnsOfferedId)',
+      () async {
+        const quote = 'The enamel catalog contains 16 entries.';
+        const invalid = 'original-0';
+        final result = await _run(
+          question: 'How many entries are in the enamel catalog?',
+          spans: _convenientSpans([quote]),
+          respond: (_) => _response({
+            'text': 'The catalog contains 93 entries.',
+            'evidence': [invalid],
+          }),
+          repair: (body, handoff) {
+            final valid = _pick(handoff, quote);
+            expect(body['tools'], isEmpty);
+            expect(jsonEncode(body['input']), isNot(contains('93 entries')));
+            final format = body['text']['format'] as _Json;
+            expect(format['type'], 'json_schema');
+            expect(format['strict'], true);
+            expect(
+              format['schema']['properties']['evidence']['items']['enum'],
+              [valid],
+            );
+            return _response({
+              'text': 'The catalog contains 16 entries.',
+              'evidence': [returnsOfferedId ? valid : invalid],
+            });
+          },
+        );
+        if (returnsOfferedId) {
+          expect(result.failure, isNull);
+          expect(result.answer!.text, contains('16 entries'));
+          expect(result.answer!.excerpts.single.text, quote);
+        } else {
+          expect(result.failure, 'unread_evidence');
+          expect(result.answer, isNull);
+        }
+      },
+    );
+  }
 
   test(
     'ordinary archive summary uses the same envelope and source validation',

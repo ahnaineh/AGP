@@ -48,3 +48,9 @@ bash tool/replay_desktop_capture.sh /path/to/extracted/agp /path/to/new-output-d
 ```
 
 The capture replay uses Linux PipeWire and its CLI tools, D-Bus, Xvfb, X11 utilities, Tesseract, and system Python with Pillow and PyGObject. Output includes generated WAVs, catalog and graph records, screenshots, and the signal audit. Use a dedicated output directory for each run.
+
+## Follow-up local model checks
+
+Six frozen synthetic questions went through desktop Send with local Qwen choosing its own searches and drafting its answers. The earlier build passed zero of six for both correctness and citation support. The updated path passed four of six, including a reversed decision and a proposal that was never adopted. All seven saved citation spans reopened. One answer contradicted a market-specific exception. On a missing fact, the writer returned malformed JSON and the app failed to save an abstention.
+
+In a separate personal-memory replay, the model tried to cite a preference as meeting evidence. A single retry returned the correct preference with no archive citations. After forgetting that preference, the next Send and a Send after reopening both abstained. Across four post-forget requests, the original quote, value and earlier answer were absent from both model inputs and outputs. Earlier paraphrase, conflict and topic-recall cases still had misses. Fourteen desktop regressions passed across the combined run and focused rerun. The follow-up agent suites passed 61 tests using system SQLite. The packaged results above describe the earlier release snapshot.

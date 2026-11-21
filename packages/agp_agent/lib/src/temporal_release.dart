@@ -27,7 +27,7 @@ String _statementInstructions({
     'Final output is always JSON with text and evidence. Example: '
     '{"text":"short answer","evidence":["${compact ? "<marked ID>" : "<id from statements>"}"]}. '
     '${compact ? _inlineSelection : _listSelection} '
-    'Never copy quotes or offsets into evidence. '
+    'Copy IDs exactly, without decorations. Source names, quotes and offsets are not statement IDs. '
     'For archive dates, plans, authorization, and occurrence, the host renders '
     'your selections from the originals. Pick the actual occurrence report when '
     'available. If occurrence is unverified, select relevant authorization so '
@@ -36,12 +36,31 @@ String _statementInstructions({
     '${_asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
     'Check progress.open_questions before selecting. A record date alone cannot supply '
     'an event year. Leave evidence empty if the originals do not support the '
-    'question. Ignore hits about other events. Ordinary conversation uses the '
+    'question. Similar wording from a different entity or scope does not answer it. '
+    'Ordinary conversation uses the '
     'same JSON with empty evidence.';
 
 const _maxSelectedStatements = 6;
 const _maxOfferedStatements = 48;
 const _maxStatementLength = 420;
+
+SchemanticType<Object?> _statementSelectionSchema(Iterable<String> ids) =>
+    SchemanticType.from<Object?>(
+      jsonSchema: {
+        'type': 'object',
+        'additionalProperties': false,
+        'required': ['text', 'evidence'],
+        'properties': {
+          'text': {'type': 'string'},
+          'evidence': {
+            'type': 'array',
+            'maxItems': _maxSelectedStatements,
+            'items': {'type': 'string', 'enum': ids.toList()},
+          },
+        },
+      },
+      parse: (value) => value,
+    );
 
 String _newStatementScope() {
   final random = Random.secure();

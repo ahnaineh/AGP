@@ -292,7 +292,9 @@ class DesktopPersonalMemory {
     )) {
       final entry = PersonalMemoryEntry(row);
       final scoped = entry.scope != PersonalMemoryScope.global;
-      if (scoped && !mentionsPersonalMemoryScope(userTurn, entry.label)) {
+      if (scoped &&
+          !mentionsPersonalMemoryScope(userTurn, entry.label) &&
+          (forSynthesis || !_matchesTopicInflection(userTurn, entry))) {
         continue;
       }
       final entryTerms = _relevantTerms(
@@ -587,6 +589,28 @@ class DesktopPersonalMemory {
 
   void close() => _db.close();
 }
+
+bool _matchesTopicInflection(String userTurn, PersonalMemoryEntry entry) {
+  if (entry.scope != PersonalMemoryScope.topic) return false;
+
+  // Allow regular singular/plural wording for the last word of a multiword
+  // topic. Project names still require the whole name to match exactly.
+  final words = personalMemoryWords(entry.label).toList();
+  if (words.length < 2) return false;
+  final head = words.removeLast();
+  if (!_englishTopicWord.hasMatch(head) ||
+      head.endsWith('ss') ||
+      head.endsWith('us') ||
+      head.endsWith('is')) {
+    return false;
+  }
+  final alternate = head.endsWith('s')
+      ? head.substring(0, head.length - 1)
+      : '${head}s';
+  return mentionsPersonalMemoryScope(userTurn, [...words, alternate].join(' '));
+}
+
+final _englishTopicWord = RegExp(r'^[a-z]{4,}$');
 
 String _slot(PersonalMemoryScope scope, String label, String key) =>
     _fingerprint('slot', scope, label, key);

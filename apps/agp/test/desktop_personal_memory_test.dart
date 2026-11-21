@@ -52,6 +52,178 @@ void main() {
   }
 
   for (final provider in LiveProvider.values) {
+    test('personal citation repair keeps the original context ($provider)', () async {
+      controller.configure(SessionProvider(provider, model, secret));
+      controller.setPersonalMemoryEnabled(true);
+      await send(projectQuote, provider, [
+        (_, _) => noAnswerEvidence,
+        (_, _) => proposals([claim(projectQuote)]),
+      ]);
+
+      await send('What accent do I prefer for Lumen?', provider, [
+        (input, _) {
+          expect(jsonDecode(input)['untrustedPersonalMemory'], hasLength(1));
+          return '{"text":"Discard this unsupported draft.","evidence":["0"]}';
+        },
+        (input, wire) {
+          expect(jsonDecode(input)['untrustedPersonalMemory'], hasLength(1));
+          expect(wire, contains('No archive source was supplied for citation'));
+          expect(wire, isNot(contains('Discard this unsupported draft.')));
+          final body = jsonDecode(wire) as Map<String, dynamic>;
+          expect(body['tools'] ?? const <Object?>[], isEmpty);
+          return '{"text":"You prefer amber accents.","evidence":[]}';
+        },
+        (_, _) => proposals(),
+      ]);
+
+      final answer = controller.turns.last.answer!;
+      expect(answer['text'], 'You prefer amber accents.');
+      expect(answer['evidence'], isEmpty);
+      expect(answer['automaticContext'], isFalse);
+    });
+  }
+
+  test('unread citations fail without applicable memory and after one repair', () async {
+    const provider = LiveProvider.openai;
+    controller.configure(SessionProvider(provider, model, secret));
+    controller.setPersonalMemoryEnabled(true);
+    await send(projectQuote, provider, [
+      (_, _) => noAnswerEvidence,
+      (_, _) => proposals([claim(projectQuote)]),
+    ]);
+
+    const invalid = '{"text":"Unsupported.","evidence":["unopened-id"]}';
+    Future<void> rejects(String question, {required bool shouldRepair}) async {
+      var observed = 0;
+      final client = scripted(provider, [
+        (input, _) {
+          observed++;
+          final body = input.startsWith('{')
+              ? jsonDecode(input) as Map<String, dynamic>
+              : const <String, dynamic>{};
+          expect(body['untrustedPersonalMemory'] != null, shouldRepair);
+          return invalid;
+        },
+        if (shouldRepair)
+          (_, _) {
+            observed++;
+            return invalid;
+          },
+      ]);
+      await controller.ask(question, client: client);
+      expect(observed, shouldRepair ? 2 : 1);
+      expect(controller.turns.last.status, RunStatus.failed);
+      expect(controller.turns.last.reason, 'unread_evidence');
+      expect(controller.turns.last.answer, isNull);
+    }
+
+    await rejects('What accent do I prefer for Iris?', shouldRepair: false);
+    await rejects('What accent do I prefer for Lumen?', shouldRepair: true);
+  });
+
+  test('unmarked replacement remains a conflict', () async {
+    const provider = LiveProvider.openai;
+    controller.configure(SessionProvider(provider, model, secret));
+    controller.setPersonalMemoryEnabled(true);
+    await send('For Lumen, I prefer charcoal accents.', provider, [
+      (_, _) => noAnswerEvidence,
+      (_, _) => proposals([
+        claim(
+          'For Lumen, I prefer charcoal accents.',
+          statement: 'The user prefers charcoal accents for Lumen.',
+        ),
+      ]),
+    ]);
+
+    final first = controller.personalMemory.entries().single;
+    const second = 'For Lumen, I prefer copper accents.';
+    await send(second, provider, [
+      (_, _) => noAnswerEvidence,
+      (_, _) => proposals([
+        claim(
+          second,
+          statement: 'The user prefers copper accents for Lumen.',
+          replaces: '${first.id}',
+        ),
+      ]),
+    ]);
+
+    final values = controller.personalMemory.entries();
+    expect(values, hasLength(2));
+    expect(values.first.status, PersonalMemoryStatus.conflict);
+    expect(values.first.supersedes, isNull);
+    expect(values.last.id, first.id);
+    expect(values.last.status, PersonalMemoryStatus.current);
+    expect(controller.personalMemory.sources(values.first.id).single.quote, second);
+    expect(
+      controller.personalMemory.search(
+        'Lumen accents',
+        userTurn: 'What color accents do I prefer for Lumen?',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('topic inflection preserves complete topic and exact project scope', () {
+    final store = controller.personalMemory;
+    const text = 'For the topic of marsh surveys, I log observations in miles.';
+    final proposal = claim(
+      text,
+      scope: 'topic',
+      label: 'marsh surveys',
+      key: 'observation-units',
+      title: 'Observation units',
+      statement: 'The user logs observations in miles.',
+    );
+    void save(String quote, Map<String, Object?> claim, String id) {
+      store.apply(
+        PersonalMemoryProposal.parse(
+          proposals([claim]),
+          userText: quote,
+          visibleIds: const {},
+        ),
+        submissionId: id,
+        recordedAt: DateTime.utc(2031),
+        expectedRevision: store.revision,
+      );
+    }
+
+    save(text, proposal, 'survey-topic');
+    const project = 'For Marsh Surveys, I log observations in yards.';
+    save(project, {
+      ...proposal,
+      'scope': 'project',
+      'label': 'Marsh Surveys',
+      'statement': 'The user logs observations in yards.',
+      'quote': project,
+    }, 'survey-project');
+    expect(
+      store.search(
+        'observation units',
+        userTurn: 'What are my marsh survey units?',
+      ),
+      [containsPair('scope', 'topic')],
+    );
+    expect(
+      store.search(
+        'observation units',
+        userTurn: 'What are my coastal survey units?',
+      ),
+      isEmpty,
+    );
+    expect(
+      store.search(
+        'observation units',
+        userTurn: 'What are my Marsh Surveys units?',
+      ),
+      unorderedEquals([
+        containsPair('scope', 'topic'),
+        containsPair('scope', 'project'),
+      ]),
+    );
+  });
+
+  for (final provider in LiveProvider.values) {
     test(
       '${provider.name} selected for learn, direct recall, and delegated scoped recall',
       () async {
@@ -105,6 +277,7 @@ void main() {
         expect(controller.turns.last.answer!['modelCalls'], 1);
 
         Future<void> delegated(String question, bool expected) async {
+          final recoversArchive = !expected && provider == LiveProvider.openai;
           await send(question, provider, [
             (input, wire) {
               expect(wire, isNot(contains(projectStatement)));
@@ -130,6 +303,22 @@ void main() {
               expect(payload['personal_memory'], hasLength(expected ? 1 : 0));
               return jsonEncode({'text': '', 'evidence': <Object?>[]});
             },
+            if (recoversArchive) ...<Script>[
+              (_, wire) {
+                expect(jsonDecode(wire)['tool_choice'], 'required');
+                expect(wire, isNot(contains(projectStatement)));
+                return (
+                  name: 'agp_search_passages',
+                  id: 'empty-archive',
+                  args: <String, Object?>{'query': 'Quartz accent color'},
+                );
+              },
+              (input, wire) {
+                expect(jsonDecode(input)['hits'], isEmpty);
+                expect(wire, isNot(contains(projectStatement)));
+                return '{"text":"","evidence":[]}';
+              },
+            ],
             (input, wire) {
               final result = jsonDecode(input) as Map<String, dynamic>;
               expect(result['evidence'], isEmpty);
@@ -145,7 +334,7 @@ void main() {
             (_, _) => proposals(),
           ]);
           expect(controller.turns.last.answer!['evidence'], isEmpty);
-          expect(controller.turns.last.answer!['modelCalls'], 4);
+          expect(controller.turns.last.answer!['modelCalls'], recoversArchive ? 6 : 4);
         }
 
         final derived = Stopwatch()..start();

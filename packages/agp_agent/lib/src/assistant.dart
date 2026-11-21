@@ -171,6 +171,8 @@ class AssistantAgent<C, M> {
     final runIds = <String>{}, operationIds = <String>{};
     var childIndex = 0, peak = 0, encodings = 0;
     var searchedArchive = false;
+    var offeredChildPersonalMemory = false;
+    var repairingPersonalCitations = false;
     final coverage = <IndexCoverage?>[];
     var models = 0, tools = 0, internalOperations = 0;
     int? pendingTurn;
@@ -558,7 +560,7 @@ class AssistantAgent<C, M> {
                     'be verified from the evidence, state that limit explicitly.',
               ),
             if (personalContext.isNotEmpty || memory.personalMemorySearch != null)
-              TextPart(text: personalMemoryInstructions),
+              TextPart(text: personalMemoryReplyInstructions),
             if (hasPriorContext)
               TextPart(
                 text:
@@ -662,6 +664,7 @@ class AssistantAgent<C, M> {
         earlierInvestigations.clear();
         addTask();
       }
+      var writingRepair = false;
       while (true) {
         check();
         context();
@@ -673,10 +676,19 @@ class AssistantAgent<C, M> {
           ai.generate<Object?, C>(
             model: model,
             messages: history,
-            toolNames: [
-              for (final n in _delegationNames)
-                if (updatesAllowed || n != 'memory_update') n,
-            ],
+            toolNames: writingRepair
+                ? const []
+                : [
+                    for (final n in _delegationNames)
+                      if (!repairingPersonalCitations &&
+                    (updatesAllowed || n != 'memory_update'))
+                  n,
+                  ],
+            outputSchema: writingRepair
+                ? _statementSelectionSchema(offeredStatements.keys)
+                : null,
+            outputConstrained: writingRepair ? true : null,
+            outputNoInstructions: writingRepair ? true : null,
             returnToolRequests: true,
             maxTurns: 1,
             cancel: controller.token,
@@ -699,11 +711,20 @@ class AssistantAgent<C, M> {
         await fence();
         history.add(message);
         context();
+        if (writingRepair && message.toolRequests.isNotEmpty) {
+          throw const AgentFailure('model_protocol');
+        }
+        if (repairingPersonalCitations && message.toolRequests.isNotEmpty) {
+          throw const AgentFailure('model_protocol');
+        }
         if (message.toolRequests.isEmpty) {
           final value = _object(jsonDecode(message.text));
           // Old scripted clients and captured replies can still be replayed.
           final legacyTimeline =
-              startupEnabled && value.containsKey('temporal');
+              startupEnabled &&
+              !writingRepair &&
+              !repairingPersonalCitations &&
+              value.containsKey('temporal');
           _keys(value, legacyTimeline ? ['temporal'] : ['text', 'evidence']);
           final temporal = legacyTimeline
               ? _temporalReply(value['temporal'], query, deliveredExcerpts)
@@ -712,20 +733,69 @@ class AssistantAgent<C, M> {
           final evidence = legacyTimeline
               ? const <Object?>[]
               : value['evidence'] as List;
+          if (evidence.isNotEmpty &&
+              delivered.isEmpty &&
+              deliveredExcerpts.isEmpty &&
+              offeredStatements.isEmpty &&
+              (offeredChildPersonalMemory ||
+                  userPayload.containsKey('untrustedPersonalMemory'))) {
+            if (repairingPersonalCitations ||
+                updatesAllowed ||
+                budget.modelCalls >= budget.maxModelCalls) {
+              throw const AgentFailure('unread_evidence');
+            }
+            repairingPersonalCitations = true;
+            // Re-answer from trusted host context without the invalid draft.
+            history.removeLast();
+            history.insert(
+              1,
+              Message(
+                role: Role.system,
+                content: [TextPart(text: personalMemoryCitationRepair)],
+              ),
+            );
+            continue;
+          }
           final usesStatementIds =
               startupEnabled && evidence.any((id) => id is String);
           final selected = <_TemporalStatement>[];
-          if (usesStatementIds) {
+          if (usesStatementIds || writingRepair) {
             if (evidence.length > _maxSelectedStatements ||
                 evidence.any((id) => id is! String)) {
               throw const FormatException('Invalid statement selection');
             }
-            for (final id in evidence.toSet()) {
-              final statement = offeredStatements[id];
-              if (statement == null) {
+            if (evidence.any((id) => !offeredStatements.containsKey(id))) {
+              if (writingRepair ||
+                  !capabilities.constrainedJson ||
+                  updatesAllowed ||
+                  offeredStatements.isEmpty ||
+                  budget.modelCalls >= budget.maxModelCalls) {
                 throw const AgentFailure('unread_evidence');
               }
-              selected.add(statement);
+              writingRepair = true;
+              // Re-answer from the original handoff. Keep the invalid draft
+              // out of the retry context.
+              history.removeLast();
+              history.insert(
+                1,
+                Message(
+                  role: Role.system,
+                  content: [
+                    TextPart(
+                      text:
+                          'Write the final answer from the originals already supplied. '
+                          'Select evidence using only the offered statement IDs in the '
+                          'schema. If no statement supports the answer, state the gap '
+                          'with an empty evidence list.',
+                    ),
+                  ],
+                ),
+              );
+              continue;
+            }
+            for (final id in evidence.toSet()) {
+              final statement = offeredStatements[id];
+              selected.add(statement!);
             }
           }
           final needsTimeline =
@@ -831,6 +901,13 @@ class AssistantAgent<C, M> {
             }
           } else if (usesStatementIds && searchedArchive) {
             text = _releaseCurrentDecision(query, text, selected);
+          } else if (!legacyTimeline &&
+              completedInvestigations.isNotEmpty &&
+              refs.isEmpty &&
+              personalContext.isEmpty &&
+              memory.personalMemorySearch == null) {
+            text =
+                'I couldn’t verify an answer from the original meeting passages I found.';
           }
           final limits = {
             for (final review in decisionReviews.values)
@@ -1162,6 +1239,7 @@ class AssistantAgent<C, M> {
             }
           }
           respond(result);
+          offeredChildPersonalMemory |= personalHandoff.isNotEmpty;
           if (completed case final state?) {
             decisionReviews[state.id] = (
               refs: answer.evidence.map(_refKey).toSet(),
@@ -1231,7 +1309,9 @@ String _delegationDescription(String name) => name == 'memory_search'
           'The recording date does not establish the date or status of the event. '
           'Omit investigation_id for a fresh '
           'search, or provide an offered ID for a related continuation. '
-          'Set coverage to all_meetings for a standalone, unscoped meeting overview.'
+          'Omit coverage for a focused search about a topic, person, fact, date '
+          'or decision. Set coverage to all_meetings only for a standalone, '
+          'unscoped meeting overview.'
     : 'Delegate a memory update using a nonempty query. Returns a bounded '
           'answer, exact provenance and durable receipts.';
 
