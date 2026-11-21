@@ -81,7 +81,7 @@ rsync -a --exclude=.git --exclude=.dart_tool --exclude=build \
   flutter test test/desktop_capture_test.dart
   flutter test --no-pub tool/desktop_capture_rollover_test.dart
   flutter build linux --release --no-pub
-  /usr/bin/python3 tool/verify_desktop_capture.py \
+  bash tool/replay_desktop_capture.sh \
     build/linux/x64/release/bundle/agp "$capture_check/results"
 )
 ```
