@@ -41,3 +41,5 @@ flutter test test/desktop_transcription_test.dart
 ```
 
 Verification used synthetic adapters and audio. Real inference, installation compatibility and speech quality were outside this check. The separate [speech evaluation](../../../eval/speech/README.md) describes how to measure quality with synthetic speech and an existing local installation. The Whisper.cpp adapter validates reported language and multilingual metadata before publishing text.
+
+A separate [Windows adapter development check](../../../eval/speech/results/README.md) has now run two real multilingual Whisper models against one permitted recording, without exercising the Flutter capture or memory pipeline. It motivated a Windows child-process environment fix and explicit silence controls in the evaluator. Some real-model batches still exceeded their audio bounds, and silence produced unsupported words. Strict timestamp validation remains in place. Human-reviewed accuracy, speaker quality, Arabic/code-switch coverage and Linux hardware capture remain unmeasured.

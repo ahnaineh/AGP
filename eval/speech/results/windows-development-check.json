@@ -1,0 +1,103 @@
+{
+  "evidence": "single permitted recording; Windows adapter development check",
+  "base_commit": "0cafad901a8f748666bbb40301f178d38fc30037",
+  "development_corpus": {
+    "recordings": 1,
+    "decoded_seconds": 182.2933125,
+    "maximum_window_seconds": 25,
+    "meeting_windows": 8,
+    "generated_zero_pcm_control_seconds": 25,
+    "language_requested": "auto",
+    "model_reported_language": "en",
+    "human_verified_reference": false,
+    "held_out_corpus": false
+  },
+  "runtime": {
+    "dart": "3.13.5",
+    "whisper_cpp": "v1.9.2",
+    "os": "Windows 11 x64",
+    "threads": "CLI default (4)",
+    "translation": false,
+    "model_repository_revision": "5359861c739e955e79d9a303bcbc70fb988958b1"
+  },
+  "runs": [
+    {
+      "model": "small-q5_1",
+      "variant": "unchanged baseline",
+      "accepted": 2,
+      "total": 8,
+      "start_failed": 3,
+      "invalid_result": 3,
+      "meeting_complete": false,
+      "silence_adapter_status": "finalized",
+      "silence_raw_generated_words": 1,
+      "silence_maximum_raw_end_ms": 2060
+    },
+    {
+      "model": "large-v3-turbo-q5_0",
+      "variant": "unchanged baseline",
+      "accepted": 5,
+      "total": 8,
+      "start_failed": 3,
+      "invalid_result": 0,
+      "meeting_complete": false,
+      "silence_adapter_status": "failed",
+      "silence_raw_generated_words": 2,
+      "silence_maximum_raw_end_ms": 29980
+    },
+    {
+      "model": "small-q5_1",
+      "variant": "local Windows OS-environment proposal",
+      "accepted": 5,
+      "total": 8,
+      "start_failed": 0,
+      "invalid_result": 3,
+      "meeting_complete": false,
+      "silence_adapter_status": "finalized",
+      "silence_raw_generated_words": 1,
+      "silence_maximum_raw_end_ms": 2060
+    },
+    {
+      "model": "large-v3-turbo-q5_0",
+      "variant": "local Windows OS-environment proposal",
+      "accepted": 6,
+      "total": 8,
+      "start_failed": 0,
+      "invalid_result": 2,
+      "meeting_complete": false,
+      "silence_adapter_status": "failed",
+      "silence_raw_generated_words": 2,
+      "silence_maximum_raw_end_ms": 29980
+    }
+  ],
+  "process_start_control": {
+    "empty_environment": {
+      "attempted": 8,
+      "failed": 2,
+      "windows_error_code": 87
+    },
+    "os_allowlist": {
+      "attempted": 8,
+      "failed": 0
+    },
+    "method": "alternating --version invocations; no model inference"
+  },
+  "verification": {
+    "transcription": {
+      "passed": 10,
+      "linux_only_skipped_on_windows": 3
+    },
+    "speech_evaluation": {
+      "passed": 7
+    },
+    "analysis": "passed --fatal-infos for both packages"
+  },
+  "limitations": [
+    "Output acceptance is not acoustic or semantic accuracy.",
+    "Fixed replay used Dart development mode after an AOT helper was blocked by Application Control.",
+    "AOT versus VM overhead differs; do not infer causal speed or memory improvements.",
+    "All 18 fixed model requests launched, but some batches still failed timestamp validation.",
+    "Silence hallucination suppression is not implemented by these fixes.",
+    "Linux hardware capture, full Flutter pipeline, speaker accuracy and Arabic/code-switch accuracy are unmeasured."
+  ]
+}

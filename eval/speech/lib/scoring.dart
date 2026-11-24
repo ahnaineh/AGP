@@ -56,6 +56,7 @@ final class SpeechScore {
     'wordErrors': wordErrors,
     'referenceWords': referenceWords,
     'wer': referenceWords == 0 ? null : wordErrors / referenceWords,
+    'insertedWordsOnEmptyReference': referenceWords == 0 ? wordErrors : null,
     'characterErrors': characterErrors,
     'referenceCharacters': referenceCharacters,
     'cer': referenceCharacters == 0

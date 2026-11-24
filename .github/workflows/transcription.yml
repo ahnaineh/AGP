@@ -1,0 +1,42 @@
+name: Speech transcription and evaluation
+on:
+  push:
+    paths: ['packages/agp_transcription/**', 'eval/speech/**', '.github/workflows/transcription.yml']
+  pull_request:
+    paths: ['packages/agp_transcription/**', 'eval/speech/**', '.github/workflows/transcription.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.13.5'
+      - name: Resolve transcription dependencies
+        working-directory: packages/agp_transcription
+        run: dart pub get --enforce-lockfile
+      - name: Analyze transcription
+        working-directory: packages/agp_transcription
+        run: dart analyze --fatal-infos
+      - name: Test transcription and native process boundaries
+        working-directory: packages/agp_transcription
+        run: dart test --reporter expanded
+      - name: Resolve evaluator dependencies
+        working-directory: eval/speech
+        run: dart pub get --enforce-lockfile
+      - name: Analyze evaluator
+        working-directory: eval/speech
+        run: dart analyze --fatal-infos
+      - name: Test speech and silence scoring
+        working-directory: eval/speech
+        run: dart test --reporter expanded
+      - name: Replay injected transport controls without model inference
+        working-directory: eval/speech
+        run: dart run bin/run.dart --transport
