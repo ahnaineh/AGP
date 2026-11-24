@@ -297,7 +297,13 @@ Future<List<SpeechWord>> localSpeech(
       ],
       includeParentEnvironment: false,
       environment: {
-        'PATH': '/usr/bin:/bin',
+        if (Platform.isWindows) ...{
+          for (final name in ['SystemRoot', 'WINDIR', 'PATH'])
+            name: ?Platform.environment[name],
+          'TEMP': dir.path,
+          'TMP': dir.path,
+        } else
+          'PATH': '/usr/bin:/bin',
         'HOME': dir.path,
         'TMPDIR': dir.path,
         'XDG_CACHE_HOME': dir.path,
@@ -327,6 +333,9 @@ Future<List<SpeechWord>> localSpeech(
         2 => 'Install a complete multilingual CTranslate2 Whisper model.',
         3 => 'Install the complete pyannote Community-1 model directory.',
         4 => 'Choose multilingual Whisper weights.',
+        5 => 'The saved audio is incomplete or has an unsupported format. Inspect the recording before retrying.',
+        6 => 'The local transcript had invalid timing and was not saved. Review the audio or try another model.',
+        7 => 'Local audio-decoder versions are incompatible. Reinstall the tested transcription dependencies.',
         _ => 'Python could not load or run the models. Check faster-whisper, pyannote.audio 4, and their CPU dependencies.',
       });
     }

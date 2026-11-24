@@ -1,76 +1,192 @@
-"""Offline, capture-track-wide diarization and word-timed transcription."""
+"""Offline, capture-track-wide diarization and validated word timing."""
 import json
+import io
+import math
+import os
+from pathlib import Path
 import sys
+import tempfile
 import wave
 
-import torch
-from pathlib import Path
 
-from faster_whisper import WhisperModel
-from pyannote.audio import Pipeline
+class InvalidAudio(ValueError):
+    pass
 
-mode, whisper_dir, diarizer_dir, language, *files = sys.argv[1:]
-whisper = Path(whisper_dir)
-diarizer = Path(diarizer_dir)
-if not whisper.is_absolute() or not diarizer.is_absolute():
-    sys.exit(2)
-if any(not (whisper / asset).is_file()
-       for asset in ("config.json", "model.bin", "tokenizer.json")):
-    sys.exit(2)
-if not (diarizer / "config.yaml").is_file():
-    sys.exit(3)
-# Community-1's bundled weights must be resolved from this local pipeline.
-pipeline = Pipeline.from_pretrained(str(diarizer))
-model = WhisperModel(str(whisper), device="cpu", compute_type="int8",
-                     local_files_only=True)
-if not model.model.is_multilingual:
-    sys.exit(4)
-if mode == "probe":
-    sys.exit(0)
 
-wav, destination = files
-# The host supplies mono PCM16 WAV. Use an in-memory tensor so Community-1
-# does not need TorchCodec to open this input.
-with wave.open(wav, "rb") as audio:
-    if audio.getnchannels() != 1 or audio.getsampwidth() != 2:
-        sys.exit(5)
-    pcm = bytearray(audio.readframes(audio.getnframes()))
-    rate = audio.getframerate()
-waveform = torch.frombuffer(pcm, dtype=torch.int16).to(torch.float32)
-del pcm
-waveform = waveform.unsqueeze(0).div_(32768)
-diarization = pipeline({"waveform": waveform, "sample_rate": rate}).speaker_diarization
-del waveform
-turns = sorted((float(start), float(end), str(speaker))
-               for (start, end), speaker in diarization)
-segments, _ = model.transcribe(wav, word_timestamps=True, vad_filter=True,
-                               language=None if language == "auto" else language)
-# Use the ordinary diarization track so simultaneous speech remains visible.
-# A sequential speaker change inside one word is ambiguous, but not overlap.
-active = []
-cursor = 0
-words = []
-for segment in segments:
-    for word in segment.words or []:
-        text = word.word.strip()
-        if not text:
-            continue
-        active = [turn for turn in active if turn[1] > word.start]
-        while cursor < len(turns) and turns[cursor][0] < word.end:
-            if turns[cursor][1] > word.start:
-                active.append(turns[cursor])
-            cursor += 1
-        candidates = [turn for turn in active if turn[0] < word.end]
-        speakers = {turn[2] for turn in candidates}
-        overlap = any(
-            a[2] != b[2] and max(a[0], b[0], word.start) < min(a[1], b[1], word.end)
-            for i, a in enumerate(candidates) for b in candidates[i + 1:]
-        )
-        words.append({
-            "start": word.start,
-            "end": word.end,
-            "text": text,
-            "speaker": next(iter(speakers)) if len(speakers) == 1 else None,
-            "overlap": overlap,
-        })
-Path(destination).write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+class MultilingualRequired(ValueError):
+    pass
+
+
+class InvalidSpeechResult(ValueError):
+    """A complete local result cannot safely be published."""
+
+
+class IncompatibleDecoder(RuntimeError):
+    pass
+
+
+def check_decoder(decoder=None):
+    """Exercise the file-decoding call used by Faster Whisper, without models."""
+    if decoder is None:
+        import av as decoder
+    sample = io.BytesIO()
+    with wave.open(sample, "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(2))
+    sample.seek(0)
+    try:
+        with decoder.open(sample, mode="r", metadata_errors="ignore"):
+            pass
+    except TypeError as error:
+        raise IncompatibleDecoder("Install a decoder compatible with Faster Whisper") from error
+
+
+def read_pcm(path):
+    """Read complete mono PCM16; derive duration from decoded frames."""
+    with wave.open(str(path), "rb") as audio:
+        if (audio.getnchannels() != 1 or audio.getsampwidth() != 2
+                or audio.getcomptype() != "NONE" or audio.getframerate() <= 0):
+            raise InvalidAudio("Expected mono PCM16 audio")
+        frames, rate = audio.getnframes(), audio.getframerate()
+        if frames <= 0:
+            raise InvalidAudio("Audio must contain frames")
+        pcm = bytearray(audio.readframes(frames))
+        if len(pcm) != frames * 2 or audio.readframes(1):
+            raise InvalidAudio("The WAV payload is truncated")
+    return pcm, rate, frames / rate
+
+
+def valid_interval(start, end, duration):
+    return (isinstance(start, (int, float)) and not isinstance(start, bool)
+            and isinstance(end, (int, float)) and not isinstance(end, bool)
+            and math.isfinite(start) and math.isfinite(end)
+            and 0 <= start < end <= duration)
+
+
+def collect_words(segments, turns, duration):
+    """Validate the whole batch; never clamp or extrapolate word timing."""
+    checked_turns = []
+    for start, end, speaker in turns:
+        if (not valid_interval(start, end, duration)
+                or not isinstance(speaker, str) or not speaker.strip()):
+            raise InvalidSpeechResult("Invalid diarization interval")
+        checked_turns.append((start, end, speaker))
+    checked_turns.sort()
+    active, cursor, words, previous_start = [], 0, [], -1.0
+    for segment in segments:
+        timed = list(segment.words or [])
+        if not timed and (segment.text or "").strip():
+            raise InvalidSpeechResult("Speech text has no timed words")
+        for word in timed:
+            if not isinstance(word.word, str) or not word.word.strip():
+                raise InvalidSpeechResult("A timed word has no text")
+            if (not valid_interval(word.start, word.end, duration)
+                    or word.start < previous_start):
+                raise InvalidSpeechResult(
+                    f"Word timing {word.start}-{word.end}; previous {previous_start}; duration {duration}")
+            text = word.word.strip()
+            previous_start = word.start
+            active = [turn for turn in active if turn[1] > word.start]
+            while cursor < len(checked_turns) and checked_turns[cursor][0] < word.end:
+                if checked_turns[cursor][1] > word.start:
+                    active.append(checked_turns[cursor])
+                cursor += 1
+            candidates = [turn for turn in active if turn[0] < word.end]
+            speakers = {turn[2] for turn in candidates}
+            overlap = any(
+                a[2] != b[2]
+                and max(a[0], b[0], word.start) < min(a[1], b[1], word.end)
+                for i, a in enumerate(candidates) for b in candidates[i + 1:]
+            )
+            words.append({
+                "start": word.start, "end": word.end, "text": text,
+                "speaker": next(iter(speakers)) if len(speakers) == 1 else None,
+                "overlap": overlap,
+            })
+    return words
+
+
+def write_result(destination, words):
+    """Replace output only after all words pass and complete JSON is written."""
+    destination = Path(destination)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destination.parent,
+                                         prefix=destination.name + ".", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(words, stream, ensure_ascii=False, allow_nan=False)
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def load_models(whisper, diarizer):
+    # Provisioning and model access-condition acceptance happen outside AGP.
+    check_decoder()
+    from faster_whisper import WhisperModel
+    from pyannote.audio import Pipeline
+
+    pipeline = Pipeline.from_pretrained(str(diarizer))
+    model = WhisperModel(str(whisper), device="cpu", compute_type="int8",
+                         local_files_only=True)
+    return model, pipeline
+
+
+def transcribe(wav, destination, whisper, diarizer, language, loader=None):
+    pcm, rate, duration = read_pcm(wav)
+    # This is exact digital zero, not an amplitude threshold. Even one nonzero
+    # sample still reaches the models. Empty output does not prove healthy capture.
+    if not any(pcm):
+        write_result(destination, [])
+        return
+    model, pipeline = (loader or load_models)(whisper, diarizer)
+    if not model.model.is_multilingual:
+        raise MultilingualRequired()
+    import torch
+
+    waveform = torch.frombuffer(pcm, dtype=torch.int16).to(torch.float32)
+    del pcm
+    waveform = waveform.unsqueeze(0).div_(32768)
+    diarization = pipeline({"waveform": waveform, "sample_rate": rate}).speaker_diarization
+    del waveform
+    turns = [(float(start), float(end), str(speaker))
+             for (start, end), speaker in diarization]
+    segments, _ = model.transcribe(wav, word_timestamps=True, vad_filter=True,
+                                  language=None if language == "auto" else language)
+    write_result(destination, collect_words(segments, turns, duration))
+
+
+def main(args=None):
+    args = sys.argv[1:] if args is None else args
+    if len(args) not in (4, 6):
+        return 2
+    mode, whisper_dir, diarizer_dir, language, *files = args
+    if ((mode == "probe" and files) or (mode == "transcribe" and len(files) != 2)
+            or mode not in ("probe", "transcribe") or language not in ("auto", "en", "ar")):
+        return 2
+    whisper, diarizer = Path(whisper_dir), Path(diarizer_dir)
+    if (not whisper.is_absolute() or not diarizer.is_absolute()
+            or any(not (whisper / asset).is_file()
+                   for asset in ("config.json", "model.bin", "tokenizer.json"))):
+        return 2
+    if not (diarizer / "config.yaml").is_file():
+        return 3
+    try:
+        if mode == "probe":
+            model, _ = load_models(whisper, diarizer)
+            return 0 if model.model.is_multilingual else 4
+        transcribe(files[0], files[1], whisper, diarizer, language)
+    except MultilingualRequired:
+        return 4
+    except IncompatibleDecoder:
+        return 7
+    except (InvalidAudio, wave.Error, EOFError):
+        return 5
+    except InvalidSpeechResult:
+        return 6
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

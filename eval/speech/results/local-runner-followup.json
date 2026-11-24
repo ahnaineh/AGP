@@ -1,0 +1,221 @@
+{
+  "measured_date": "2026-11-24",
+  "platform": "Windows",
+  "scope": "real ASR plus local admission contract; diarization and full Flutter pipeline unmeasured",
+  "base_commit": "70b88fd3a9b88a00cca54a3bca656835d2e9ae49",
+  "model": "Systran/faster-whisper-small",
+  "model_revision": "536b0662742c02347bc0e980a01041f333bce120",
+  "runtime": {
+    "python": "3.12.14",
+    "faster_whisper": "1.2.1",
+    "ctranslate2": "4.9.1",
+    "av": "16.0.1",
+    "onnxruntime": "1.32.0"
+  },
+  "decoder": {
+    "compute_type": "int8",
+    "cpu_threads": 4,
+    "vad_filter": true,
+    "word_timestamps": true,
+    "translation": false,
+    "reference_text_supplied_to_model": false
+  },
+  "unique_real_recordings": 1,
+  "synthetic_voices": 1,
+  "human_reviewed_real_recording_accuracy": null,
+  "speaker_accuracy": null,
+  "flutter_pipeline_tested": false,
+  "linux_model_validation_tested": false,
+  "attempts_before_valid_runtime": [
+    {
+      "attempt": 1,
+      "stage": "runtime import",
+      "result": "Windows SystemRoot missing from restricted subprocess environment"
+    },
+    {
+      "attempt": 2,
+      "stage": "audio decode",
+      "result": "Faster Whisper 1.2.1 passes metadata_errors, which PyAV 19.0.2 rejects"
+    }
+  ],
+  "cases": [
+    {
+      "id": "whole-recording",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 182.2933125,
+      "digital_zero": false,
+      "status": "rejected-invalid-timing-or-unlocated-speech",
+      "wall_seconds": 114.87027070000022
+    },
+    {
+      "id": "window-000",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 17,
+      "maximum_word_end": 23.98,
+      "wall_seconds": 12.725048700000116
+    },
+    {
+      "id": "window-001",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "rejected-invalid-timing-or-unlocated-speech",
+      "wall_seconds": 85.4286019000001
+    },
+    {
+      "id": "window-002",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 0,
+      "maximum_word_end": 0,
+      "wall_seconds": 119.24777580000045
+    },
+    {
+      "id": "window-003",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 43,
+      "maximum_word_end": 24.9,
+      "wall_seconds": 14.437298899999405
+    },
+    {
+      "id": "window-004",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 39,
+      "maximum_word_end": 24.82,
+      "wall_seconds": 13.381465100000241
+    },
+    {
+      "id": "window-005",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 42,
+      "maximum_word_end": 24.88,
+      "wall_seconds": 14.518644900000254
+    },
+    {
+      "id": "window-006",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 25.0,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 61,
+      "maximum_word_end": 24.98,
+      "wall_seconds": 24.30624429999989
+    },
+    {
+      "id": "window-007",
+      "cohort": "real-ungraded",
+      "model_called": true,
+      "duration_seconds": 7.2933125,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 2,
+      "maximum_word_end": 4.75,
+      "wall_seconds": 9.664502699999503
+    },
+    {
+      "id": "digital-zero",
+      "cohort": "silence",
+      "model_called": false,
+      "duration_seconds": 25.0,
+      "digital_zero": true,
+      "status": "accepted",
+      "timed_words": 0,
+      "maximum_word_end": 0,
+      "wall_seconds": 0.014422299999750976
+    },
+    {
+      "id": "voice-normal",
+      "cohort": "synthetic-control",
+      "model_called": true,
+      "duration_seconds": 6.23,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 15,
+      "maximum_word_end": 5.34,
+      "reference_kind": "synthetic-script",
+      "reference_words": 15,
+      "word_errors": 0,
+      "english_do_not_probe_found": true,
+      "wall_seconds": 6.880278999999973
+    },
+    {
+      "id": "voice-quiet20",
+      "cohort": "synthetic-control",
+      "model_called": true,
+      "duration_seconds": 6.23,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 15,
+      "maximum_word_end": 5.34,
+      "reference_kind": "synthetic-script",
+      "reference_words": 15,
+      "word_errors": 0,
+      "english_do_not_probe_found": true,
+      "wall_seconds": 5.274422399999821
+    },
+    {
+      "id": "voice-quiet40",
+      "cohort": "synthetic-control",
+      "model_called": true,
+      "duration_seconds": 6.23,
+      "digital_zero": false,
+      "status": "accepted",
+      "timed_words": 15,
+      "maximum_word_end": 5.34,
+      "reference_kind": "synthetic-script",
+      "reference_words": 15,
+      "word_errors": 0,
+      "english_do_not_probe_found": true,
+      "wall_seconds": 6.674652300000162
+    }
+  ],
+  "diagnostic_experiment": [
+    {
+      "case": "window-001",
+      "hallucination_silence_threshold": null,
+      "duration": 25.0,
+      "segments": 14,
+      "status": "rejected",
+      "diagnostic": "Word timing 2.56-2.56; previous 2.22; duration 25.0",
+      "wall_seconds": 91.52645080000002
+    },
+    {
+      "case": "window-001",
+      "hallucination_silence_threshold": 2.0,
+      "duration": 25.0,
+      "segments": 6,
+      "status": "accepted",
+      "words": 13,
+      "wall_seconds": 250.82159820000015
+    }
+  ],
+  "experimental_heuristic_promoted": false,
+  "guard_source_sha256": "6c5ed26ec85f9b58228d0d10b44d62a9432d069a56e8b44d418174b1dabfa172",
+  "guard_source_hash_scope": "final proposed guard source; run3 used the same validation rules before numeric error wording was added",
+  "human_review": {
+    "rows": 20,
+    "verified_rows": 0
+  }
+}

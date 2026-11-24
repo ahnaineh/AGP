@@ -1,5 +1,9 @@
 # Desktop transcription
 
+The local runner validates complete mono PCM16 input and bounds every word and speaker interval against the decoded audio. Invalid or unlocated speech prevents result publication; word times are not clamped to make a run pass. Exact zero-valued PCM produces an empty result without invoking either model. This is not a low-volume threshold, a general noise detector, or proof that physical capture worked. Existing saved transcripts are not automatically reprocessed by this guard.
+
+Use compatible Python dependencies during provisioning. Faster Whisper 1.2.1 calls PyAV with `metadata_errors`, which PyAV 19 rejects. The local probe now checks that decoder call before loading the models. The [tested ASR constraints](../../../eval/speech/requirements-local-asr.txt) use PyAV 16.0.1; they do not install pyannote.audio, torch or Community-1 weights. [Follow-up measurements](../../../eval/speech/results/local-runner-followup.md) distinguish real ASR, synthetic controls and unmeasured speaker accuracy.
+
 In **Settings → Transcription**, validate a provider and select a model and language. **Meetings → Transcribe** processes a selected saved recording. For a cloud provider, the manual action asks before uploading audio. Automatic saved-audio processing and live streaming are explicit choices for the current AGP session. Recording defaults to local WAVs and manual dispatch. Chat connections use their own Settings page and credential slots.
 
 | Provider | Saved audio | Live | Arabic and English in the same recording |
