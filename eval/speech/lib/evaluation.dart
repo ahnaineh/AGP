@@ -14,7 +14,7 @@ Future<int> runEvaluation(List<String> args) async {
     ..addFlag('transport', negatable: false, help: 'Replay injected outputs.')
     ..addOption(
       'manifest',
-      help: 'Synthetic speech manifest for local inference.',
+      help: 'Labeled speech or silence manifest for local inference.',
     )
     ..addOption('executable', help: 'Absolute path to existing whisper-cli.')
     ..addOption('weights', help: 'Absolute path to existing model weights.')
@@ -169,8 +169,15 @@ List<_Case> _cases(Object? manifest, {required bool replay}) {
         }
         when id.trim().isNotEmpty &&
             ids.add(id) &&
-            const ['english', 'arabic', 'code-switch'].contains(cohort) &&
-            references.isNotEmpty &&
+            const [
+              'english',
+              'arabic',
+              'code-switch',
+              'silence',
+            ].contains(cohort) &&
+            (cohort == 'silence'
+                ? references.isEmpty && terms.isEmpty
+                : references.isNotEmpty) &&
             terms.every((term) => term is String && words(term).isNotEmpty)) {
       final language = SpeechLanguage.values
           .where((language) => language.code == code)

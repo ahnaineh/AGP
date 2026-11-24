@@ -11,21 +11,25 @@ dart run bin/run.dart --transport
 
 ## Offline evidence
 
-The runner passes generated silent WAVs through the transcription adapter with injected Whisper JSON. Model inference runs recorded by this command are **zero**. The name substitution in Arabic is deliberate. The English and mixed fixture transcripts have deliberately shifted segment boundaries.
+The runner passes generated silent WAVs through the transcription adapter with injected Whisper JSON. Model inference runs recorded by this command are **zero**. The name substitution in Arabic is deliberate. The English and mixed fixture transcripts have deliberately shifted segment boundaries. Two additional controls compare empty gold against clean silence and injected hallucinated speech.
 
 | Fixture | Word errors | Character errors | Expected terms found | Timestamp matches | Boundary MAE |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | English | 0/6 | 0/28 | 2/2 | 1/1 | 15 ms |
 | Arabic | 1/6 | 4/29 | 1/2 | 0/1 | — |
 | Arabic–English | 0/5 | 0/27 | 2/2 | 1/1 | 15 ms |
+| Clean silence | 0/0 | 0/0 | 0/0 | 0/0 | — |
+| Hallucinated speech on silence | 2/0 | 8/0 | 0/0 | 0/0 | — |
+
+For silence, WER and CER are undefined (`null`). `insertedWordsOnEmptyReference` explicitly reports 0 for clean silence and 2 for the injected hallucination. These controls validate scoring and transport behavior; they do not measure a trained model's hallucination rate.
 
 The adapter suite also launches a substitute executable on Linux to check argument passing, missing-model handling, timeouts, and scratch cleanup. This verifies Dart dispatch and process behavior. Real Whisper inference, acoustic accuracy, and diarization quality remain unmeasured.
 
 ## Local model measurements
 
-Use a manifest of labeled synthetic spoken WAV files and an existing multilingual Whisper CLI and weights file. Keep English, Arabic and Arabic–English code-switching as distinct cohorts. Include more than one voice, named entities, and both dialectal and formal Arabic when evaluating Arabic coverage. Record how speech was generated and how reference boundaries were assigned. Synthetic voices characterize performance on that fixture distribution. Report results separately for any later real speech corpus.
+Use a manifest of labeled synthetic or permitted real spoken WAV files and an existing multilingual Whisper CLI and weights file. Keep English, Arabic and Arabic–English code-switching as distinct cohorts. Include more than one voice, named entities, and both dialectal and formal Arabic when evaluating Arabic coverage. Record speech origin and how reference boundaries were assigned. Synthetic voices characterize performance on that fixture distribution; report real speech separately and use human-reviewed reference text for accuracy claims. The [Windows development check](results/README.md) records actual adapter execution, its startup mitigation and unresolved timing/silence failures without claiming acoustic accuracy.
 
-Each manifest entry has an `id`, `cohort` (`english`, `arabic` or `code-switch`), requested `language` (`en`, `ar` or `auto`), `wav` path relative to the manifest or absolute, `reference` list, and `terms` list. Reference segments have `text`, `startMs` and `endMs` in WAV-relative milliseconds. See [transport_cases.json](transport_cases.json) for reference formatting. Local inference sends only WAV bytes and the requested language to the configured CLI. Reference text and terms are used after transcription.
+Each manifest entry has an `id`, `cohort` (`english`, `arabic`, `code-switch` or `silence`), requested `language` (`en`, `ar` or `auto`), `wav` path relative to the manifest or absolute, `reference` list, and `terms` list. Only the `silence` cohort accepts an empty reference, and its terms must also be empty. Other cohorts still require nonempty labeled speech. Reference segments have `text`, `startMs` and `endMs` in WAV-relative milliseconds. See [transport_cases.json](transport_cases.json) for reference formatting. Local inference sends only WAV bytes and the requested language to the configured CLI. Reference text and terms are used after transcription.
 
 ```sh
 dart run bin/run.dart \

@@ -49,5 +49,53 @@
         {"text": "خلينا نراجع sprint backlog بكرا.", "offsets": {"from": 120, "to": 1790}}
       ]
     }
+  },
+  {
+    "cohort": "silence",
+    "language": "en",
+    "reference": [],
+    "terms": [],
+    "id": "silence-clean",
+    "reply": {
+      "model": {
+        "multilingual": true
+      },
+      "params": {
+        "language": "en",
+        "translate": false
+      },
+      "result": {
+        "language": "en"
+      },
+      "transcription": []
+    }
+  },
+  {
+    "cohort": "silence",
+    "language": "en",
+    "reference": [],
+    "terms": [],
+    "id": "silence-hallucinated",
+    "reply": {
+      "model": {
+        "multilingual": true
+      },
+      "params": {
+        "language": "en",
+        "translate": false
+      },
+      "result": {
+        "language": "en"
+      },
+      "transcription": [
+        {
+          "text": "Thank you",
+          "offsets": {
+            "from": 100,
+            "to": 800
+          }
+        }
+      ]
+    }
   }
 ]

@@ -85,18 +85,30 @@ final class WhisperCliTransport implements WhisperTransport {
     String output,
     SpeechLanguage language,
   ) async {
-    final process = await Process.start(executablePath, [
-      '--model',
-      modelPath,
-      '--file',
-      input,
-      '--language',
-      language.code,
-      '--output-json',
-      '--output-file',
-      output,
-      '--no-prints',
-    ], includeParentEnvironment: false);
+    final process = await Process.start(
+      executablePath,
+      [
+        '--model',
+        modelPath,
+        '--file',
+        input,
+        '--language',
+        language.code,
+        '--output-json',
+        '--output-file',
+        output,
+        '--no-prints',
+      ],
+      // An empty Windows environment intermittently fails CreateProcess with
+      // ERROR_INVALID_PARAMETER. Pass loader/temp paths without provider keys.
+      environment: Platform.isWindows
+          ? {
+              for (final key in ['SystemRoot', 'WINDIR', 'PATH', 'TEMP', 'TMP'])
+                key: ?Platform.environment[key],
+            }
+          : null,
+      includeParentEnvironment: false,
+    );
     final out = process.stdout.listen((_) {});
     final err = process.stderr.listen((_) {});
     try {
