@@ -91,6 +91,10 @@ This is one sequential pair, not a general performance benchmark. The words
 removed by that heuristic have not been checked by a human listener.
 **The heuristic is not enabled in the proposed production runner.**
 
+The additional whole-recording heuristic run was stopped after more than five
+minutes without a completed result. It is an incomplete experiment, not an
+accuracy score or an accepted transcript. AGP's production timeout is unchanged.
+
 Faster Whisper documents this as a silence-skipping heuristic associated with
 potential hallucinations, not a correctness guarantee. See the
 [pinned implementation](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/transcribe.py).
@@ -109,3 +113,7 @@ potential hallucinations, not a correctness guarantee. See the
   Arabic, English, mixed speech, multiple voices, overlap and quiet backgrounds.
 - Check GitHub Actions execution separately from these local results. A runner
   or account-startup failure is not a passing Linux/Windows test.
+
+At commit `1f56594`, [CI run 45460619286](https://github.com/ahnaineh/AGP/actions/runs/45460619286)
+failed both jobs with runner ID 0 and no recorded steps. Neither operating
+system's CI checks executed; the API response did not expose the cause.

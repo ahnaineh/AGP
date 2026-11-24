@@ -209,6 +209,13 @@
       "status": "accepted",
       "words": 13,
       "wall_seconds": 250.82159820000015
+    },
+    {
+      "case": "whole-recording",
+      "hallucination_silence_threshold": 2.0,
+      "status": "stopped-after-five-minute-budget",
+      "wall_seconds_lower_bound": 300,
+      "words": null
     }
   ],
   "experimental_heuristic_promoted": false,
