@@ -110,7 +110,8 @@ class SynthesisWorker {
       return SynthesisOutcome('cancelled');
     }
     final lease = await store.claimJob(
-      supportedKinds: {'synthesize_source'},
+      supportedKinds: {'synthesize_source', 'repair_page'},
+      includeAccountRepairs: true,
       synthesisMeetingId: meetingId,
       leaseDuration: leaseDuration,
       longSynthesis: longSynthesis != null,
@@ -153,13 +154,9 @@ class SynthesisWorker {
             : SynthesisWindowPlan.maxSourceBytes,
       );
       final id = accountId(manifest.meetingId);
-      final current = await run.readPage(id);
-      if (current != null && current.page == null) {
-        throw MemoryException(
-          code: 'unavailable_account',
-          message: 'Account repair requires a separate supported workflow',
-        );
-      }
+      final current = await run.readSynthesisAccount(
+        usePriorPage: windows == null,
+      );
       final activeRun = run;
       Future<T> dispatch<T>(Future<T> Function() generate) async {
         await store.renewJob(lease, leaseDuration);
@@ -180,12 +177,14 @@ class SynthesisWorker {
         return result;
       }
 
-      final PageDraft proposed;
-      if (windows == null) {
+      final PageDraft? proposed;
+      if (manifest.sources.isEmpty) {
+        proposed = null; // Retire the account locally without a disclosure.
+      } else if (windows == null) {
         final input = SynthesisInput(
           manifest,
-          current?.page,
-          currentPageSupported: current?.health == EvidenceHealth.supported,
+          current,
+          currentPageSupported: current != null,
         );
         if (utf8.encode(jsonEncode(input.toJson())).length > maxInputBytes) {
           throw MemoryException(
@@ -268,18 +267,18 @@ class SynthesisWorker {
         }
         proposed = saved;
       }
-      _validateProposal(proposed, id);
+      if (proposed != null) _validateProposal(proposed, id);
       Map<String, dynamic> content(PageDraft page) =>
           page.toJson()..remove('reason');
       final unchanged =
-          current?.page != null &&
-          current!.health == EvidenceHealth.supported &&
-          jsonEncode(content(current.page!)) == jsonEncode(content(proposed));
+          current != null &&
+          proposed != null &&
+          jsonEncode(content(current)) == jsonEncode(content(proposed));
       await store.renewJob(lease, leaseDuration);
       checkCancellation();
       final receipt = await run.commit(
         operationId: 'synthesis:${lease.id}',
-        pages: unchanged ? [] : [proposed],
+        pages: proposed == null || unchanged ? [] : [proposed],
         checkPublication: checkCancellation,
       );
       await afterCommit?.call(receipt).timeout(executionTimeout);
@@ -312,7 +311,6 @@ class SynthesisWorker {
                 'long_scope_limit',
                 'unsupported_scope',
                 'unfinished_scope',
-                'unavailable_account',
                 'attempts_exhausted',
               }.contains(reason) ||
               (activeWindows == null &&

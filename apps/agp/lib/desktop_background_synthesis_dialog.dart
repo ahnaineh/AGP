@@ -1,6 +1,8 @@
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
+import 'desktop_settings_form.dart';
+
 import 'desktop_controller.dart';
 import 'desktop_synthesis.dart';
 
@@ -9,7 +11,14 @@ Future<void> showBackgroundSynthesisSettings(
   DesktopController controller,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => ListenableBuilder(
+  builder: (_) => SynthesisSettingsPanel(controller),
+);
+
+class SynthesisSettingsPanel extends StatelessWidget {
+  const SynthesisSettingsPanel(this.controller, {super.key});
+  final DesktopController controller;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
       final config = controller.configuration;
@@ -18,7 +27,7 @@ Future<void> showBackgroundSynthesisSettings(
       final status = enabled
           ? (running ? 'Running' : 'On · waiting for eligible transcripts')
           : (running ? 'Pausing' : 'Off');
-      return AlertDialog(
+      return SettingsForm(
         title: const Text('Background synthesis'),
         content: SizedBox(
           width: 480,
@@ -69,10 +78,11 @@ Future<void> showBackgroundSynthesisSettings(
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
+          if (!SettingsSurface.contains(context))
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
           if (enabled)
             FilledButton(
               onPressed: controller.pauseBackgroundSynthesis,
@@ -80,7 +90,8 @@ Future<void> showBackgroundSynthesisSettings(
             )
           else
             FilledButton(
-              onPressed: config == null || running
+              onPressed:
+                  config == null || running || controller.changingProvider
                   ? null
                   : () => controller.enableBackgroundSynthesis(),
               child: const Text('Enable for this session'),
@@ -88,5 +99,5 @@ Future<void> showBackgroundSynthesisSettings(
         ],
       );
     },
-  ),
-);
+  );
+}

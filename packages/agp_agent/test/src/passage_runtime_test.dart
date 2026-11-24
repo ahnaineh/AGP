@@ -52,6 +52,7 @@ void main() {
     FutureOr<ModelResponse> Function(ModelRequest) script, {
     HybridRetrievalCapability? hybrid,
     RequestBudget? budget,
+    int maxContextCharacters = 12000,
   }) {
     final model = ai.defineModel(
       name: 'passage-test',
@@ -60,11 +61,11 @@ void main() {
     return MemoryAgent(
       ai: ai,
       model: model,
-      capabilities: const ModelCapabilities(
+      capabilities: ModelCapabilities(
         modelName: 'passage-test',
         locality: ModelLocality.synthetic,
         toolCalling: true,
-        maxContextCharacters: 12000,
+        maxContextCharacters: maxContextCharacters,
       ),
       boundedPassages: true,
       hybridRetrieval: hybrid,
@@ -252,6 +253,7 @@ void main() {
               )
             : null,
         budget: budget,
+        maxContextCharacters: 16000,
       );
       expect(result.failure, isNull);
       expect(result.answer!.evidence.single.sourceId, 'source-1');
@@ -510,7 +512,7 @@ void main() {
         if (open) {
           expect(
             result.answer!.excerpts.single.text,
-            startsWith('Undispatched beginning.'),
+            contains('Tracker HP-412.'),
           );
         } else {
           expect(result.answer, isNull);

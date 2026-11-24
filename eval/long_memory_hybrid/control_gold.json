@@ -1,0 +1,7 @@
+{
+  "print-pause": [{"source": "press", "anchor": "Rafi: The midnight batch is paused because the cyan cartridge leaked into the feed tray."}],
+  "courier-cancellation": [{"source": "dispatch", "anchor": "Oona: Bike delivery was canceled because the rear axle cracked."}],
+  "code-present": [{"source": "dispatch", "anchor": "Eli: Package ZX-402 is on shelf nine."}],
+  "code-absent": [],
+  "phrase": [{"source": "dispatch", "anchor": "Eli: Package ZX-402 is on shelf nine. The carton label reads \"keep upright during transit\"."}]
+}

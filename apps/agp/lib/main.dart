@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
@@ -11,21 +10,34 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import 'desktop_background_synthesis_dialog.dart';
+import 'desktop_settings_page.dart';
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
-import 'desktop_embedding_dialog.dart';
 import 'desktop_evidence.dart';
 import 'desktop_meeting_records.dart';
+import 'desktop_meeting_picker.dart';
+import 'desktop_note_suggestion_dialog.dart';
+import 'desktop_notes.dart';
+import 'desktop_workspace.dart';
+import 'desktop_notes_actions.dart';
+import 'desktop_notes_dialog.dart';
+
+import 'desktop_provider_dialog.dart';
+import 'desktop_provider_profiles.dart' show providerName;
 import 'desktop_transcription_controller.dart';
-import 'desktop_transcription_dialog.dart';
+import 'desktop_speech_dialog.dart';
+import 'desktop_speech_profiles.dart';
+import 'desktop_speech_provider.dart' show SpeechCloud;
+import 'desktop_speech_run.dart';
 import 'desktop_transcription_engines.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
-Future<void> main() async {
+Future<void> main() => launchDesktop();
+
+Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final support = await getApplicationSupportDirectory();
@@ -35,20 +47,53 @@ Future<void> main() async {
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux
-          ? await DesktopCaptureHost.open(controller.directory)
+          ? await DesktopCaptureHost.open(
+              controller.directory,
+              notes: controller.notes,
+              onLifecycle: controller.captureTimelineChanged,
+            )
           : null;
     } catch (_) {
       await controller.close();
       rethrow;
     }
-    runApp(AgpApp(controller: controller, capture: capture));
+    final speech = DesktopSpeechProfiles(
+      controller.directory,
+      cloud: speechCloud,
+    );
+    await speech.load();
+    runApp(AgpApp(controller: controller, capture: capture, speech: speech));
   } catch (_) {
     runApp(
-      const MaterialApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: workspaceTheme(Brightness.light),
+        darkTheme: workspaceTheme(Brightness.dark),
         home: Scaffold(
           body: Center(
-            child: SelectableText(
-              'AGP could not open its local workspace.\nClose another AGP instance, or check support-directory permissions and disk space.\nExisting data was not reset.',
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Builder(
+                  builder: (context) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.folder_off_outlined, size: 32),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Workspace unavailable',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      const SelectableText(
+                        'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -58,32 +103,39 @@ Future<void> main() async {
 }
 
 class AgpApp extends StatelessWidget {
-  const AgpApp({super.key, required this.controller, this.capture});
+  const AgpApp({
+    super.key,
+    required this.controller,
+    this.capture,
+    this.speech,
+  });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
+  final DesktopSpeechProfiles? speech;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'AGP',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      fontFamily: 'DejaVu Sans',
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff00685e),
-        surface: const Color(0xfff8faf9),
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
+    theme: workspaceTheme(Brightness.light),
+    darkTheme: workspaceTheme(Brightness.dark),
+    home: DesktopShell(
+      controller: controller,
+      capture: capture,
+      speech: speech,
     ),
-    home: DesktopShell(controller: controller, capture: capture),
   );
 }
 
 class DesktopShell extends StatefulWidget {
-  const DesktopShell({super.key, required this.controller, this.capture});
+  const DesktopShell({
+    super.key,
+    required this.controller,
+    this.capture,
+    this.speech,
+  });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
+  final DesktopSpeechProfiles? speech;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -94,21 +146,54 @@ class _DesktopShellState extends State<DesktopShell>
   final search = TextEditingController();
   final _chatScroll = ScrollController();
   bool _showMeetings = false;
+  bool _settingsOpen = false;
+  bool _settingsVisited = false;
+  final _settingsKey = GlobalKey<DesktopSettingsPageState>();
+  void _navigate(bool meetings) => setState(() {
+    _settingsOpen = false;
+    _showMeetings = meetings;
+  });
   List<SourceSnapshot>? hits;
   Future<AppExitResponse>? _exitAttempt;
   DesktopTranscriptionController? _transcription;
+  DesktopSpeechRun? _speech;
   DesktopController get c => widget.controller;
+  final _seenNoteSuggestions = <String>{};
+  Set<NoteLink> _overlaySuggestions = {};
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    c.noteSuggestions.addListener(_onNoteSuggestions);
     if (widget.capture case final capture?) {
+      capture.onSubmitNote = c.noteSuggestions.submitted;
+      capture.noteSuggestionStatus = c.noteSuggestions.status;
+      capture.onReviewNote = (link) {
+        if (mounted) {
+          unawaited(showNoteSuggestion(context, c.noteSuggestions, link));
+        }
+      };
       _transcription = DesktopTranscriptionController(
         memory: c.memory,
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
         engines: DesktopTranscriptionRegistry([whisperCppEngine()]),
         runSourceBatch: c.withFinalizedSourceBatch,
+        onWindowSaved: c.recordSavedTranscriptWindow,
+      );
+      final profiles = widget.speech ?? DesktopSpeechProfiles(c.directory);
+      capture.speech = _speech = DesktopSpeechRun(
+        profiles: profiles,
+        memory: c.memory,
+        mediaRoot: capture.mediaRoot,
+        inspectMedia: capture.inspectMedia,
+        save: c.withFinalizedSourceBatch,
+        onSaved: (id, firstSource, focus) async {
+          if (firstSource != null) {
+            await c.recordSavedTranscriptWindow(firstSource, 1);
+          }
+          await _openSavedTranscript(id, focus: focus);
+        },
       );
       unawaited(capture.connect());
     }
@@ -133,6 +218,7 @@ class _DesktopShellState extends State<DesktopShell>
         return AppExitResponse.cancel;
       }
       await _transcription?.stopAndWait();
+      await _speech?.wait();
       await capture.close();
     }
     await c.close();
@@ -142,6 +228,12 @@ class _DesktopShellState extends State<DesktopShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    c.noteSuggestions.removeListener(_onNoteSuggestions);
+    widget.capture?.onReviewNote = null;
+    widget.capture?.onSubmitNote = null;
+    widget.capture?.noteSuggestionStatus = null;
+    widget.capture?.speech = null;
+    _speech?.dispose();
     _transcription?.dispose();
     question.dispose();
     search.dispose();
@@ -164,101 +256,117 @@ class _DesktopShellState extends State<DesktopShell>
     }
   }
 
+  Future<void> _openNotes({String? meetingId, String? noteId, String? title}) {
+    final source = c.selectedSource?.input;
+    final passage =
+        meetingId != null &&
+            source != null &&
+            source.meetingId == meetingId &&
+            source.kind == SourceKind.transcript &&
+            source.finalized &&
+            source.content.length <= 720
+        ? SourceRef(
+            sourceId: source.sourceId,
+            revision: source.revision,
+            startUtf16: 0,
+            endUtf16: source.content.length,
+          )
+        : null;
+    return showMeetingNotes(
+      context,
+      c.notes,
+      memory: c.memory,
+      meetingId: meetingId,
+      noteId: noteId,
+      title: title,
+      suggestions: c.noteSuggestions,
+      markNow: widget.capture?.markNow,
+      selectedPassage: passage,
+    );
+  }
+
+  void _onNoteSuggestions() {
+    if (!mounted) return;
+    final links = c.noteSuggestions.readyLinks.toSet();
+    if (links.length != _overlaySuggestions.length ||
+        !links.containsAll(_overlaySuggestions)) {
+      _overlaySuggestions = links;
+      if (widget.capture case final capture?) {
+        unawaited(capture.controls.refreshOverlayNotes());
+      }
+    }
+    for (final link in links) {
+      final proposal = c.noteSuggestions.ready(link);
+      if (proposal == null ||
+          !_seenNoteSuggestions.add(proposal.original.revision)) {
+        continue;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || c.noteSuggestions.ready(link) == null) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Note suggestion ready'),
+            action: SnackBarAction(
+              label: 'Review',
+              onPressed: () =>
+                  showNoteSuggestion(context, c.noteSuggestions, link),
+            ),
+          ),
+        );
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) => Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            _toolbar(),
-            Expanded(child: _showMeetings ? _meetings() : _chat()),
-          ],
+        child: CallbackShortcuts(
+          bindings: {
+            if (_settingsOpen) ...{
+              for (final shortcut in [
+                const SingleActivator(LogicalKeyboardKey.escape),
+                const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true),
+              ])
+                shortcut: () => _settingsKey.currentState?.back(),
+            },
+          },
+          child: WorkspaceFrame(
+            library: _showMeetings,
+            navigate: _navigate,
+            settingsSelected: _settingsOpen,
+            settings: () => setState(() {
+              _settingsOpen = true;
+              _settingsVisited = true;
+            }),
+            importText: c.busy ? null : _import,
+            record: widget.capture == null
+                ? null
+                : _recordButton(widget.capture!),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (!_settingsOpen) _showMeetings ? _meetings() : _chat(),
+                if (_settingsVisited)
+                  Visibility(
+                    visible: _settingsOpen,
+                    maintainState: true,
+                    child: DesktopSettingsPage(
+                      key: _settingsKey,
+                      controller: c,
+                      profiles: _speech?.profiles,
+                      capture: widget.capture,
+                      leave: () => setState(() => _settingsOpen = false),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     ),
   );
-
-  Widget _toolbar() => Material(
-    color: Theme.of(context).colorScheme.surface,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 740;
-        final navigation = Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text('AGP', style: Theme.of(context).textTheme.titleLarge),
-            ),
-            TextButton(
-              onPressed: () => setState(() => _showMeetings = false),
-              style: _navigationStyle(!_showMeetings),
-              child: Semantics(
-                selected: !_showMeetings,
-                child: const Text('Chat'),
-              ),
-            ),
-            TextButton(
-              onPressed: () => setState(() => _showMeetings = true),
-              style: _navigationStyle(_showMeetings),
-              child: Semantics(
-                selected: _showMeetings,
-                child: const Text('Meetings'),
-              ),
-            ),
-            TextButton(onPressed: _showSettings, child: const Text('Settings')),
-          ],
-        );
-        final actions = Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            if (widget.capture case final capture?) _recordButton(capture),
-            OutlinedButton.icon(
-              onPressed: c.busy ? null : _import,
-              icon: const Icon(Icons.upload_file_outlined),
-              label: const Text('Import text'),
-            ),
-          ],
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                wide ? 28 : 12,
-                8,
-                wide ? 28 : 12,
-                8,
-              ),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 16,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [navigation, if (wide) actions],
-              ),
-            ),
-            if (!wide)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: actions,
-              ),
-            const Divider(height: 1),
-          ],
-        );
-      },
-    ),
-  );
-
-  ButtonStyle? _navigationStyle(bool selected) => selected
-      ? TextButton.styleFrom(
-          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-          foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-        )
-      : null;
 
   Widget _recordButton(DesktopCaptureHost capture) => ListenableBuilder(
     listenable: capture.controls,
@@ -280,10 +388,18 @@ class _DesktopShellState extends State<DesktopShell>
           controls.canStop ? controls.stop : null,
         ),
         DesktopCaptureState.starting => ('Starting…', Icons.mic_none, null),
+        DesktopCaptureState.pausing => ('Pausing…', Icons.pause, null),
+        DesktopCaptureState.paused => (
+          'Recording paused',
+          Icons.pause_circle_outline,
+          () => _showCapture(capture),
+        ),
+        DesktopCaptureState.resuming => ('Resuming…', Icons.mic_none, null),
         DesktopCaptureState.stopping => ('Saving…', Icons.stop, null),
       };
       return FilledButton.icon(
         onPressed: action,
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
         icon: Icon(icon),
         label: Text(label),
       );
@@ -295,6 +411,7 @@ class _DesktopShellState extends State<DesktopShell>
     if (imported == true && mounted) {
       setState(() {
         hits = null;
+        _settingsOpen = false;
         _showMeetings = true;
       });
     }
@@ -322,77 +439,6 @@ class _DesktopShellState extends State<DesktopShell>
     ),
   );
 
-  Future<void> _showSettings() => showDialog<void>(
-    context: context,
-    builder: (context) => ListenableBuilder(
-      listenable: c,
-      builder: (context, _) {
-        final configuration = c.configuration;
-        final synthesisStatus = c.backgroundSynthesisError != null
-            ? 'Needs attention'
-            : c.backgroundSynthesisEnabled
-            ? (c.backgroundSynthesisRunning ? 'Running' : 'On for this session')
-            : (c.backgroundSynthesisRunning ? 'Pausing' : 'Off');
-        return AlertDialog(
-          scrollable: true,
-          title: const Text('Settings'),
-          content: SizedBox(
-            width: 480,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.key_outlined),
-                  title: const Text('Chat provider'),
-                  subtitle: Text(
-                    configuration == null
-                        ? 'Connect for this session'
-                        : '${_providerName(configuration.provider)} / ${configuration.modelId}',
-                  ),
-                  onTap: c.busy ? null : () => providerDialog(context, c),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.auto_awesome_outlined),
-                  title: const Text('Background synthesis'),
-                  subtitle: Text(synthesisStatus),
-                  onTap: () => showBackgroundSynthesisSettings(context, c),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.manage_search),
-                  title: const Text('Local embeddings'),
-                  subtitle: Text(c.embeddings.status),
-                  onTap: c.providerBusy
-                      ? null
-                      : () => desktopEmbeddingDialog(context, c),
-                ),
-                if (widget.capture case final capture?)
-                  ListTile(
-                    leading: const Icon(Icons.mic_none),
-                    title: const Text('Recording controls'),
-                    subtitle: const Text('Audio routes and saved media'),
-                    onTap: () => _showCapture(capture),
-                  ),
-                ExpansionTile(
-                  title: const Text('Workspace details'),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  children: [SelectableText(c.directory.path)],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
   Future<void> _findTranscripts() => act(() async {
     final text = search.text.trim();
     final found = text.isEmpty
@@ -400,6 +446,16 @@ class _DesktopShellState extends State<DesktopShell>
         : await c.memory.findSources(text, limit: 100);
     if (mounted) setState(() => hits = found);
   });
+
+  Future<void> _openSavedTranscript(String id, {bool focus = true}) async {
+    if (!mounted || _exitAttempt != null) return;
+    await c.refresh();
+    final meeting = c.meetings.where((meeting) => meeting.id == id).firstOrNull;
+    if (meeting != null && (focus || c.selectedMeeting?.id == id)) {
+      await c.selectMeeting(meeting);
+    }
+    if (mounted) setState(() => hits = null);
+  }
 
   Widget _meetings() => Center(
     child: ConstrainedBox(
@@ -416,6 +472,11 @@ class _DesktopShellState extends State<DesktopShell>
             Wrap(
               spacing: 8,
               children: [
+                TextButton.icon(
+                  onPressed: _openNotes,
+                  icon: const Icon(Icons.notes_outlined),
+                  label: const Text('Recording notes'),
+                ),
                 DesktopMeetingRecordsButton(
                   workspace: c.directory,
                   inspectMedia: capture.inspectMedia,
@@ -426,20 +487,11 @@ class _DesktopShellState extends State<DesktopShell>
                     builder: (context, _) => TextButton.icon(
                       onPressed: c.busy || !capture.canConfigure
                           ? null
-                          : () => showDesktopTranscription(
+                          : () => showSpeechBatch(
                               context,
+                              _speech!,
                               transcription,
-                              onSaved: (id) async {
-                                if (!mounted || _exitAttempt != null) return;
-                                await c.refresh();
-                                final meeting = c.meetings
-                                    .where((meeting) => meeting.id == id)
-                                    .firstOrNull;
-                                if (meeting != null) {
-                                  await c.selectMeeting(meeting);
-                                }
-                                if (mounted) setState(() => hits = null);
-                              },
+                              onLegacySaved: _openSavedTranscript,
                             ),
                       icon: const Icon(Icons.subtitles_outlined),
                       label: const Text('Transcribe'),
@@ -481,26 +533,17 @@ class _DesktopShellState extends State<DesktopShell>
             ),
             Align(
               alignment: Alignment.centerLeft,
-              child: OutlinedButton(
+              child: TextButton(
                 onPressed: c.busy ? null : () => act(c.seedSynthetic),
                 child: const Text('Add synthetic example'),
               ),
             ),
           ] else
-            DropdownButtonFormField<String>(
-              key: ValueKey(c.selectedMeeting?.id),
-              initialValue: c.selectedMeeting?.id,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Meeting'),
-              items: [
-                for (final meeting in c.meetings)
-                  DropdownMenuItem(
-                    value: meeting.id,
-                    child: Text(meeting.title, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (id) => act(() async {
-                await c.selectMeeting(c.meetings.firstWhere((m) => m.id == id));
+            MeetingPicker(
+              meetings: c.meetings,
+              selected: c.selectedMeeting,
+              onSelected: (meeting) => act(() async {
+                await c.selectMeeting(meeting);
                 if (mounted) {
                   search.clear();
                   setState(() => hits = null);
@@ -508,14 +551,22 @@ class _DesktopShellState extends State<DesktopShell>
               }),
             ),
           if (c.selectedMeeting case final meeting?)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: c.busy
-                    ? null
-                    : () => showMeetingAccount(context, c, meeting),
-                child: const Text('Meeting account'),
-              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () =>
+                      _openNotes(meetingId: meeting.id, title: meeting.title),
+                  icon: const Icon(Icons.notes_outlined),
+                  label: const Text('Meeting notes'),
+                ),
+                TextButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => showMeetingAccount(context, c, meeting),
+                  child: const Text('Meeting account'),
+                ),
+              ],
             ),
           if (hits != null)
             Text('${hits!.length} transcript matches (up to 100)'),
@@ -534,9 +585,12 @@ class _DesktopShellState extends State<DesktopShell>
                     selected:
                         c.selectedSource?.input.sourceId == source.sourceId &&
                         c.selectedSource?.input.revision == source.revision,
-                    title: Text(
-                      '${source.sourceId} / revision ${source.revision}',
-                    ),
+                    title: Text(switch (speechSource(source)) {
+                      final info? =>
+                        '${info.speaker} · ${info.route} · ${info.time}',
+                      null =>
+                        '${source.sourceId} / revision ${source.revision}',
+                    }),
                     subtitle: Text(
                       source.content.replaceAll('\n', ' '),
                       maxLines: 1,
@@ -565,6 +619,8 @@ class _DesktopShellState extends State<DesktopShell>
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 10),
+                  if (speechSource(selected.input) case final info?)
+                    Text('${info.speaker} · ${info.route} · ${info.time}'),
                   Text(
                     selected.input.content,
                     style: const TextStyle(height: 1.6),
@@ -581,7 +637,7 @@ class _DesktopShellState extends State<DesktopShell>
                   '${selected.input.sourceId} / revision ${selected.input.revision}\n'
                   'Meeting: ${selected.input.meetingId}\n'
                   'Recorded: ${selected.input.recordedAt.toIso8601String()}\n'
-                  'Speaker identity: unassigned',
+                  'Speaker identity: ${selected.input.speakerPersonId ?? 'unassigned'}',
                 ),
                 if (c.selectedMeeting?.id == selected.input.meetingId)
                   Text('Timezone: ${c.selectedMeeting!.timezone}'),
@@ -605,12 +661,14 @@ class _DesktopShellState extends State<DesktopShell>
 
   void _send() {
     final text = question.text;
-    if (c.providerBusy || c.configuration == null || text.trim().isEmpty) {
-      return;
-    }
+    if (!c.canSend(text)) return;
     question.clear();
     if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
-    unawaited(act(() => c.ask(text)));
+    unawaited(
+      act(
+        () => c.ask(text, activeRecordingId: widget.capture?.activeMeetingId),
+      ),
+    );
   }
 
   Widget _chat() => Center(
@@ -622,23 +680,46 @@ class _DesktopShellState extends State<DesktopShell>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: c.turns.isEmpty
-                  ? SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(vertical: 36),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Ask your meetings',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            c.meetings.isEmpty
-                                ? 'Import a transcript to ask about decisions and follow-ups.'
-                                : 'Ask what was decided, who owns a follow-up, or what your meetings covered.',
-                          ),
-                        ],
+              child: c.timeline.isEmpty
+                  ? Align(
+                      alignment: const Alignment(0, -.25),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.forum_outlined,
+                              size: 34,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Ask your meetings',
+                              style: Theme.of(context).textTheme.headlineMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              c.meetings.isEmpty
+                                  ? 'Import a transcript to ask about decisions and follow-ups.'
+                                  : 'Ask what was decided, who owns a follow-up, or what your meetings covered.',
+                            ),
+                            const SizedBox(height: 24),
+                            if (c.meetings.isNotEmpty)
+                              MeetingShortcut(
+                                title: (c.selectedMeeting ?? c.meetings.first)
+                                    .title,
+                                open: () =>
+                                    setState(() => _showMeetings = true),
+                              )
+                            else
+                              MeetingShortcut(
+                                title: 'Add your first transcript',
+                                subtitle: 'Paste meeting text or open a file',
+                                open: c.busy ? null : _import,
+                              ),
+                          ],
+                        ),
                       ),
                     )
                   : Align(
@@ -649,15 +730,21 @@ class _DesktopShellState extends State<DesktopShell>
                         reverse: true,
                         shrinkWrap: true,
                         padding: const EdgeInsets.only(top: 24, bottom: 8),
-                        itemCount: c.turns.length,
+                        itemCount: c.timeline.length,
                         itemBuilder: (context, index) {
-                          final turn = c.turns[c.turns.length - 1 - index];
-                          return _chatTurn(turn);
+                          final item =
+                              c.timeline[c.timeline.length - 1 - index];
+                          return switch (item) {
+                            SavedTurn() => _chatTurn(item),
+                            MeetingActivity() => _recordingActivity(item),
+                            _ => throw StateError('Unknown timeline item'),
+                          };
                         },
                       ),
                     ),
             ),
-            const Divider(height: 16),
+
+            if (c.recordingTimelineError case final error?) Text(error),
             if (c.error case final error?)
               Semantics(
                 liveRegion: true,
@@ -688,75 +775,108 @@ class _DesktopShellState extends State<DesktopShell>
                 'Saved overview: visited ${progress.visited} of ${progress.total} eligible meetings',
               ),
             const SizedBox(height: 8),
-            CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                    _send,
-              },
-              child: TextField(
-                controller: question,
-                minLines: 2,
-                maxLines: 4,
-                maxLength: 4000,
-                buildCounter:
-                    (
-                      context, {
-                      required currentLength,
-                      required isFocused,
-                      maxLength,
-                    }) => currentLength >= 3600
-                    ? Text('$currentLength/$maxLength')
-                    : null,
-                decoration: const InputDecoration(
-                  labelText: 'Ask a question or follow up',
-                  hintText: 'What did we decide about…?',
-                ),
-              ),
-            ),
             Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 12),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (c.busy)
-                    TextButton.icon(
-                      onPressed: c.cancel,
-                      icon: const Icon(Icons.stop),
-                      label: const Text('Cancel'),
-                    ),
-                  if (!c.busy && c.pendingOverview != null)
-                    TextButton(
-                      onPressed: c.providerBusy || c.configuration == null
-                          ? null
-                          : () => act(() => c.ask('Continue the overview')),
-                      child: const Text('Continue overview'),
-                    ),
-                  if (c.configuration == null)
-                    FilledButton.icon(
-                      onPressed: c.busy
-                          ? null
-                          : () => providerDialog(context, c),
-                      icon: const Icon(Icons.key_outlined),
-                      label: const Text('Connect provider'),
-                    )
-                  else
-                    Tooltip(
-                      message: 'Ctrl+Enter',
-                      child: ListenableBuilder(
-                        listenable: question,
-                        builder: (context, _) => FilledButton.icon(
-                          onPressed:
-                              c.providerBusy || question.text.trim().isEmpty
-                              ? null
-                              : _send,
-                          icon: const Icon(Icons.arrow_upward),
-                          label: const Text('Send'),
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Material(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 12, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(
+                            LogicalKeyboardKey.enter,
+                            control: true,
+                          ): _send,
+                        },
+                        child: TextField(
+                          controller: question,
+                          minLines: 2,
+                          maxLines: 4,
+                          maxLength: 4000,
+                          buildCounter:
+                              (
+                                context, {
+                                required currentLength,
+                                required isFocused,
+                                maxLength,
+                              }) => currentLength >= 3600
+                              ? Text('$currentLength/$maxLength')
+                              : null,
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            labelText: 'Ask a question or follow up',
+                            hintText: 'What did we decide about…?',
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 12),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (c.busy)
+                              TextButton.icon(
+                                onPressed: c.cancel,
+                                icon: const Icon(Icons.stop),
+                                label: const Text('Cancel'),
+                              ),
+                            if (!c.busy && c.pendingOverview != null)
+                              TextButton(
+                                onPressed:
+                                    c.providerBusy || c.configuration == null
+                                    ? null
+                                    : () => act(
+                                        () => c.ask('Continue the overview'),
+                                      ),
+                                child: const Text('Continue overview'),
+                              ),
+                            if (c.configuration case final config?)
+                              TextButton.icon(
+                                onPressed: c.busy
+                                    ? null
+                                    : () => providerDialog(context, c),
+                                icon: const Icon(Icons.hub_outlined, size: 16),
+                                label: Text(providerName(config.provider)),
+                              ),
+                            if (c.configuration == null)
+                              OutlinedButton.icon(
+                                onPressed: c.busy
+                                    ? null
+                                    : () => providerDialog(context, c),
+                                icon: const Icon(Icons.key_outlined),
+                                label: const Text('Connect provider'),
+                              ),
+                            ListenableBuilder(
+                              listenable: question,
+                              builder: (context, _) {
+                                final canSend = c.canSend(question.text);
+                                return Tooltip(
+                                  message: 'Ctrl+Enter',
+                                  child: FilledButton.icon(
+                                    onPressed: canSend ? _send : null,
+                                    icon: const Icon(Icons.arrow_upward),
+                                    label: const Text('Send'),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -764,6 +884,136 @@ class _DesktopShellState extends State<DesktopShell>
       ),
     ),
   );
+
+  Widget _recordingActivity(MeetingActivity activity) {
+    final capture = c.notes.captures
+        .where((item) => item.id == activity.meetingId)
+        .firstOrNull;
+    final startedAt = capture?.startedAt ?? activity.occurredAt;
+    return ListTile(
+      dense: true,
+      leading: Icon(switch (activity.kind) {
+        MeetingActivityKind.recordingStarted => Icons.mic_none,
+        MeetingActivityKind.recordingEnded => Icons.stop_circle_outlined,
+        _ => Icons.notes_outlined,
+      }),
+      title: Text(activity.recordingText!),
+      subtitle: Text(formatRecordingTime(context, activity.occurredAt)),
+      trailing: TextButton(
+        onPressed: () => _openNotes(
+          meetingId: activity.meetingId,
+          title: 'Recording · ${formatRecordingTime(context, startedAt)}',
+        ),
+        child: const Text('Notes'),
+      ),
+    );
+  }
+
+  Future<void> _saveCitedNote(SavedTurn turn, String answer, SourceRef ref) =>
+      saveCitedAssistantNote(
+        notes: c.notes,
+        memory: c.memory,
+        runId: turn.runId,
+        answer: answer,
+        ref: ref,
+      );
+
+  Widget _markAnswerNow(
+    DesktopCaptureHost capture,
+    SavedTurn turn,
+    String answer,
+  ) => ListenableBuilder(
+    listenable: capture.controls,
+    builder: (context, _) {
+      final meetingId = capture.activeMeetingId;
+      if (meetingId == null ||
+          capture.controls.state != DesktopCaptureState.recording) {
+        return const SizedBox.shrink();
+      }
+      return TextButton.icon(
+        onPressed: () {
+          try {
+            markAssistantNoteNow(
+              notes: c.notes,
+              capture: capture,
+              meetingId: meetingId,
+              runId: turn.runId,
+              answer: answer,
+            );
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Assistant answer saved at the recording mark.'),
+              ),
+            );
+          } catch (_) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not mark this answer. Check active audio and note length.',
+                ),
+              ),
+            );
+          }
+        },
+        icon: const Icon(Icons.bookmark_add_outlined),
+        label: const Text('Save answer at this recording moment'),
+      );
+    },
+  );
+
+  Future<void> _deleteChatTurn(SavedTurn turn) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this chat turn?'),
+        content: const Text(
+          'This removes the question, its answer, and any personal memory '
+          'evidence from this turn. Entries supported by other turns are kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete turn'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await act(() => c.deleteTurn(turn.runId));
+  }
+
+  Widget _correctionLinks(List<NoteLink> links, {required bool showText}) {
+    final items = links.map(c.notes.readNote).whereType<MeetingNote>().toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showText && items.isNotEmpty)
+          const Text('Your meeting corrections'),
+        for (final note in items) ...[
+          if (showText) SelectableText(note.text),
+          TextButton.icon(
+            onPressed: () => _openNotes(
+              meetingId: note.meetingId,
+              noteId: note.id,
+              title:
+                  c.meetings
+                      .where((item) => item.id == note.meetingId)
+                      .firstOrNull
+                      ?.title ??
+                  'Recording notes',
+            ),
+            icon: const Icon(Icons.link),
+            label: Text(
+              note.correctedAt != null ? 'Open correction note' : 'Open note',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
   Widget _chatTurn(SavedTurn turn) {
     final theme = Theme.of(context);
@@ -805,41 +1055,61 @@ class _DesktopShellState extends State<DesktopShell>
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
             ),
             const SizedBox(height: 10),
-            if ((answer['evidence'] as List).isEmpty)
-              Text(
-                'No meeting sources cited.',
-                style: theme.textTheme.bodySmall,
-              )
-            else
-              SavedEvidence(
-                controller: c,
-                evidence: [
-                  for (final value in answer['evidence'] as List)
-                    SourceRef.fromJson(value as Map<String, dynamic>),
-                ],
-                act: act,
+            if (turn.noteLinks.isNotEmpty)
+              _correctionLinks(
+                turn.noteLinks,
+                showText:
+                    answer['localNoteAction'] != true ||
+                    answer['showNoteText'] == true,
               ),
-            ExpansionTile(
-              key: PageStorageKey('answer-details-${turn.runId}'),
-              tilePadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('Answer details'),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              childrenPadding: const EdgeInsets.only(bottom: 12),
-              children: [
+            if (answer['localNoteAction'] != true) ...[
+              if ((answer['evidence'] as List).isEmpty)
                 Text(
-                  '${answer['provider']} / ${answer['model']}'
-                  ' • ${answer['modelCalls']} model calls'
-                  ' • ${answer['toolCalls']}'
-                  '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                  turn.noteCitations.isEmpty
+                      ? 'No meeting sources cited.'
+                      : 'No transcript passages cited.',
                   style: theme.textTheme.bodySmall,
+                )
+              else
+                SavedEvidence(
+                  controller: c,
+                  evidence: [
+                    for (final value in answer['evidence'] as List)
+                      SourceRef.fromJson(value as Map<String, dynamic>),
+                  ],
+                  act: act,
+                  onSaveNote: (ref) =>
+                      _saveCitedNote(turn, answer['text'] as String, ref),
                 ),
-                const Text(
-                  'AGP checks citations when opened. The original evidence may have changed since this answer.',
-                ),
-              ],
-            ),
+              if (turn.noteCitations case final citations
+                  when citations.isNotEmpty)
+                SavedNoteEvidence(notes: c.notes, citations: citations),
+              if (widget.capture case final capture?)
+                _markAnswerNow(capture, turn, answer['text'] as String),
+              ExpansionTile(
+                key: PageStorageKey('answer-details-${turn.runId}'),
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Answer details'),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                childrenPadding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  Text(
+                    '${answer['provider']} / ${answer['model']}'
+                    ' • ${answer['modelCalls']} model calls'
+                    ' • ${answer['toolCalls']}'
+                    '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const Text(
+                    'AGP checks citations when opened. The original evidence may have changed since this answer.',
+                  ),
+                ],
+              ),
+            ],
           ] else ...[
+            if (c.notes.correctionFromTurn(turn.runId) case final recovered?)
+              _correctionLinks([recovered], showText: false),
             Text(
               turn.status == RunStatus.failed
                   ? turn.failureDescription
@@ -861,155 +1131,35 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             ],
           ],
+          if (c.canContinueInvestigation(turn.runId))
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: c.providerBusy || c.configuration == null
+                      ? null
+                      : () => act(() => c.continueInvestigation(turn.runId)),
+                  child: const Text('Continue investigation'),
+                ),
+                TextButton(
+                  onPressed: c.providerBusy
+                      ? null
+                      : () => act(() => c.discardInvestigation(turn.runId)),
+                  child: const Text('Discard progress'),
+                ),
+              ],
+            ),
+          if (turn.status.isTerminal)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: c.providerBusy ? null : () => _deleteChatTurn(turn),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Delete turn'),
+              ),
+            ),
         ],
       ),
-    );
-  }
-}
-
-String _providerName(LiveProvider provider) => switch (provider) {
-  LiveProvider.openai => 'OpenAI',
-  LiveProvider.gemini => 'Gemini',
-};
-
-Future<void> providerDialog(
-  BuildContext context,
-  DesktopController controller,
-) async {
-  final reviewSynthesis = await showDialog<bool>(
-    context: context,
-    builder: (_) => _ProviderDialog(controller: controller),
-  );
-  if (reviewSynthesis == true && context.mounted) {
-    await showBackgroundSynthesisSettings(context, controller);
-  }
-}
-
-class _ProviderDialog extends StatefulWidget {
-  const _ProviderDialog({required this.controller});
-  final DesktopController controller;
-  @override
-  State<_ProviderDialog> createState() => _ProviderDialogState();
-}
-
-class _ProviderDialogState extends State<_ProviderDialog> {
-  late final model = TextEditingController(
-    text: widget.controller.configuration?.modelId ?? '',
-  );
-  final keyController = TextEditingController();
-  late var provider =
-      widget.controller.configuration?.provider ?? LiveProvider.openai;
-  DesktopController get controller => widget.controller;
-  bool reviewSynthesis = false;
-  String? error;
-
-  @override
-  void dispose() {
-    keyController.clear();
-    keyController.dispose();
-    model.dispose();
-    super.dispose();
-  }
-
-  void _connect() {
-    try {
-      controller.configure(
-        SessionProvider(provider, model.text.trim(), keyController.text),
-      );
-      Navigator.pop(context, reviewSynthesis);
-    } on ArgumentError {
-      setState(() => error = 'Enter a valid model ID.');
-    } on AgentFailure {
-      setState(() => error = 'Enter a valid API key.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final connected = controller.configuration != null;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(connected ? 'Chat provider' : 'Connect a provider'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Sending a question may share recent chat and relevant meeting evidence with this provider and incur charges. Your key stays in this session.',
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<LiveProvider>(
-              decoration: const InputDecoration(labelText: 'Provider'),
-              initialValue: provider,
-              items: [
-                for (final value in LiveProvider.values)
-                  DropdownMenuItem(
-                    value: value,
-                    child: Text(_providerName(value)),
-                  ),
-              ],
-              onChanged: (value) => provider = value!,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: model,
-              decoration: const InputDecoration(
-                labelText: 'Model ID',
-                helperText: 'Use a model that supports tool calling.',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: keyController,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'API key (session only)',
-              ),
-            ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: reviewSynthesis,
-              onChanged: (value) => setState(() => reviewSynthesis = value!),
-              title: const Text('Review background synthesis after connecting'),
-              subtitle: const Text(
-                'Synthesis stays off until you enable it for this session.',
-              ),
-            ),
-            if (error case final message?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  message,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        if (connected)
-          TextButton(
-            onPressed: () {
-              controller.configure(null);
-              Navigator.pop(context);
-            },
-            child: const Text('Disconnect'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _connect,
-          child: const Text('Connect for this session'),
-        ),
-      ],
     );
   }
 }

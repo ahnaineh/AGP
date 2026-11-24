@@ -1,11 +1,51 @@
 part of 'runtime.dart';
 
-// A contextual "these meetings" can refer to a subset named in a prior turn.
-bool _isStandaloneMeetingOverview(String query, {required bool hasHistory}) =>
-    _isMeetingOverview(query) &&
-    (!hasHistory || !_theseMeetings.hasMatch(query));
-
 final _theseMeetings = RegExp(r'\bthese\b', caseSensitive: false);
+
+String _scopeQuestionKey(String query) =>
+    _overviewNormalize(query).toLowerCase();
+
+final _scopeRepair = RegExp(r'^(?:what|huh)[?!]+$');
+
+List<String> _priorOverviewTitles(String query, List<PortableTurn> turns) {
+  final current = _scopeQuestionKey(query);
+  for (final turn in turns.reversed) {
+    if (turn.status != RunStatus.succeeded && turn.status != RunStatus.failed) {
+      break;
+    }
+    final question = _scopeQuestionKey(turn.request.text);
+    if (question == current || _scopeRepair.hasMatch(question)) continue;
+    // Only a concrete selection in a user request can carry scope forward.
+    // A timing question, answer prose, or a partial title match is insufficient.
+    final selection = _namedMeetingSelection.firstMatch(
+      turn.request.text.trim(),
+    );
+    if (selection == null) break;
+    final titles = selection[1]!.split(_meetingTitleSeparator);
+    if (titles.length < 2 || titles.length > 10) break;
+    return titles.map((title) => title.trim()).toList();
+  }
+  return const [];
+}
+
+final _namedMeetingSelection = RegExp(
+  r'^(?:compare|summari[sz]e|recap) (.+?)[.!?]*$',
+  caseSensitive: false,
+);
+
+final _meetingTitleSeparator = RegExp(
+  r',\s*(?:and\s+)?|\s+and\s+',
+  caseSensitive: false,
+);
+
+bool _repeatsFailedSearch(String query, List<PortableTurn> turns) {
+  final current = _scopeQuestionKey(query);
+  return turns.any(
+    (turn) =>
+        turn.status == RunStatus.failed &&
+        _scopeQuestionKey(turn.request.text) == current,
+  );
+}
 
 // This check authorizes the model's archive tool request. Match the whole
 // current question, so a date, named meeting, topic or other qualifier cannot

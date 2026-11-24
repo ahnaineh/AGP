@@ -3,6 +3,7 @@ part of 'memory_store.dart';
 typedef MeetingOverviewMeeting = ({
   String id,
   String title,
+  DateTime startedAt,
   List<SourcePassage> passages,
   bool partial,
   int accountPassages,
@@ -23,15 +24,35 @@ const _overviewSourceLimit = 2;
 const _overviewPassageWidth = 260;
 
 extension MeetingOverviewSearch on MemoryStore {
+  /// Resolves a selection of exact titles. Every title must name one distinct
+  /// meeting. Titles alone never authorize sampling the rest of the archive.
+  Future<Set<String>?> resolveOverviewMeetingIds(
+    List<String> titles,
+  ) => _db.transaction(() async {
+    final ids = <String>{};
+    for (final title in titles) {
+      final rows = await _rows(
+        "SELECT id FROM meeting_records "
+        "WHERE json_extract(payload, '\$.title') = ? COLLATE NOCASE LIMIT 2",
+        [title],
+      );
+      if (rows.length != 1 || !ids.add(rows.single.read<String>('id'))) {
+        return null;
+      }
+    }
+    return ids;
+  });
+
   /// The caller fences all pages to one archive sequence and policy version.
   /// Account prose stays local. Only reopened, same-meeting originals leave
   /// this method as evidence.
-  Future<MeetingOverviewSample> archiveOverviewBatch(int offset) =>
-      _meetingOverviewPage(offset);
-
-  Future<MeetingOverviewSample> _meetingOverviewPage(
-    int offset,
-  ) => _db.transaction(() async {
+  Future<MeetingOverviewSample> archiveOverviewBatch(
+    int offset, {
+    Set<String>? meetingIds,
+  }) => _db.transaction(() async {
+    final filter = meetingIds == null
+        ? ''
+        : 'WHERE m.id IN (${List.filled(meetingIds.length, '?').join(',')})';
     final meetings = await _rows(
       """
 WITH eligible AS (
@@ -39,12 +60,14 @@ WITH eligible AS (
   WHERE state = 'active' AND meeting_id IS NOT NULL
 )
 SELECT m.id, substr(json_extract(m.payload, '\$.title'), 1, 120) AS title,
+       json_extract(m.payload, '\$.started_at') AS started_at,
        count(*) OVER () AS total
 FROM eligible e JOIN meeting_records m ON m.id = e.meeting_id
+$filter
 ORDER BY julianday(json_extract(m.payload, '\$.started_at')) DESC, m.id
 LIMIT ? OFFSET ?
 """,
-      [3, offset],
+      [...?meetingIds, 3, offset],
     );
     final count = meetings.firstOrNull?.read<int>('total') ?? offset;
     final sampled = <MeetingOverviewMeeting>[];
@@ -115,6 +138,7 @@ LIMIT ? OFFSET ?
       sampled.add((
         id: id,
         title: meeting.read<String>('title'),
+        startedAt: DateTime.parse(meeting.read<String>('started_at')),
         passages: List.unmodifiable(merged.values),
         accountPassages: leads.length,
         partial: partial,

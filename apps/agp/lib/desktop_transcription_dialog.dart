@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'desktop_transcription_controller.dart';
 import 'desktop_transcription_engines.dart';
 
-Future<void> showDesktopTranscription(
+Future<void> showLegacyTranscription(
   BuildContext context,
   DesktopTranscriptionController controller, {
   required Future<void> Function(String captureId) onSaved,
@@ -73,7 +73,7 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
       _pending = true;
     });
     try {
-      await controller.transcribe(captureId, selection);
+      await controller.transcribe(captureId, selection, resumeOnly: true);
       final progress = controller.progress;
       _status = progress == null || progress.completed < progress.total
           ? 'Stopped. Completed windows are saved.'
@@ -115,7 +115,7 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
     builder: (context, _) => PopScope(
       canPop: !_pending,
       child: AlertDialog(
-        title: const Text('Transcribe a saved recording'),
+        title: const Text('Resume legacy Whisper transcription'),
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
@@ -337,7 +337,7 @@ final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
                         onPressed: _pending || selection == null
                             ? null
                             : () => _run(capture.id, selection),
-                        child: const Text('Transcribe locally'),
+                        child: const Text('Resume checkpoint'),
                       ),
                   ],
                 );

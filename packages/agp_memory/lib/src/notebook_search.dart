@@ -23,6 +23,13 @@ v.payload IS NOT NULL AND NOT EXISTS (
     AND s.state != 'active'
 )
 ''';
+const _currentNotebookDependencies = '''
+NOT EXISTS (
+  SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id
+  WHERE d.page_id=v.page_id AND d.page_revision=v.revision
+    AND d.source_revision<>s.revision
+)
+''';
 
 typedef NotebookOpening = ({String pageId, String blockId, SourceRef ref});
 
@@ -109,9 +116,16 @@ extension NotebookSearch on MemoryStore {
     );
   }
 
-  Future<String> investigationArchiveId() async => (await _rows(
-    'SELECT identity FROM archive_identity WHERE id=1',
-  )).single.read<String>('identity');
+  Future<String> investigationArchiveId() async =>
+      (await _rows('SELECT identity FROM archive_identity WHERE id=1')).single
+          .read<String>('identity');
+
+  /// Monotonic across corrections and removals. New sources and notebook
+  /// pages start at generation/revision one, so additions leave this unchanged.
+  Future<int> investigationRevisionEpoch() async => (await _rows(
+    'SELECT (SELECT coalesce(sum(generation - 1), 0) FROM source_heads) + '
+    '(SELECT coalesce(sum(revision - 1), 0) FROM page_heads) AS epoch',
+  )).single.read<int>('epoch');
 
   /// Startup discovery uses only bounded, supported current notebook revisions.
   /// This never reads transcript text or adds to a run's evidence ledger.
@@ -124,10 +138,7 @@ extension NotebookSearch on MemoryStore {
     final rows = await _rows(
       '$_notebookPageColumns WHERE v.revision=h.revision '
       "AND v.health='supported' AND $_availableNotebookPage "
-      'AND NOT EXISTS (SELECT 1 FROM source_dependencies d '
-      'JOIN source_heads s ON s.id=d.source_id '
-      'WHERE d.page_id=v.page_id AND d.page_revision=v.revision '
-      'AND d.source_revision<>s.revision) '
+      'AND $_currentNotebookDependencies '
       'ORDER BY v.commit_sequence DESC, v.page_id LIMIT ?',
       [_notebookPageBytes, _notebookPageLimit + 1],
     );

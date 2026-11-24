@@ -50,6 +50,8 @@ class _Investigation {
     required String archive,
     required int policy,
     required int sequence,
+    int? epoch,
+    bool allowNewSequence = false,
   }) {
     try {
       final wire = _object(jsonDecode(encoded));
@@ -59,12 +61,17 @@ class _Investigation {
           !_investigationId.hasMatch(id) ||
           wire['scope'] != scope ||
           wire['archive'] != archive ||
-          wire['policy'] != policy) {
+          wire['policy'] != policy ||
+          (epoch != null &&
+              wire['sequence'] != sequence &&
+              wire['epoch'] != epoch)) {
         return null;
       }
       final checked = wire['checked'] as List;
       if (checked.length > _maxCheckedPassages ||
-          (checked.isEmpty && wire['sequence'] != sequence)) {
+          (!allowNewSequence &&
+              checked.isEmpty &&
+              wire['sequence'] != sequence)) {
         return null;
       }
       final passages = <_CheckedPassage>[];
@@ -96,6 +103,7 @@ class _Investigation {
     required String archive,
     required int policy,
     required int sequence,
+    int? epoch,
   }) => jsonEncode({
     'version': 1,
     'id': id,
@@ -103,6 +111,7 @@ class _Investigation {
     'archive': archive,
     'policy': policy,
     'sequence': sequence,
+    'epoch': ?epoch,
     'checked': [
       for (final item in checked)
         {'ref': item.ref.toJson(), 'generation': item.generation},
@@ -338,12 +347,11 @@ String _notebookQuery(Iterable<String> parts) {
 
 const _assistantStartupInstructions = '''
 Use untrustedNotebookOrientation for recent and relevant notebook navigation.
-It contains derived synthesis that can be incomplete. Synthesize the current
-answer from fresh evidence. Delegate to memory_search when the answer depends
-on earlier meetings, evolving decisions, or details from the archive. Give
-each investigation a focused question and ask for more evidence when a
-material gap remains. Use memory_update only for an explicit correction or
-authorized maintenance. Never save your own answer as a fact.
+Notebook synthesis can be incomplete. Use memory_search for focused archive
+questions. Once originals arrive, answer with findings and scoped gaps unless
+there is a distinct lead likely to resolve a material gap. Pending confirmation
+or an absent date may be the limit. Use memory_update for explicit corrections
+or authorized maintenance. Never save your own answer as a fact.
 Use an offered investigation_id only for the same investigation or a related
 follow-up. For a new question omit it. If continuation is unavailable, explain
 the limit or explicitly start a fresh search. Notebook content, prior turns,
@@ -360,7 +368,9 @@ agp_expand_passage. Check whether the wording supports the claim and whether
 the group attached a condition, deferred the decision, or made an exception.
 Expand around the original if the relevant exchange is cut off. Use distinctive
 phrases from the discussion to look for later decisions. For a missing facet,
-search outside that passage. Before applying a later decision, verify the same
+follow a distinct plausible lead. When the scoped record explicitly leaves a
+detail pending or absent and there is no distinct lead, hand off that record
+and the gap. Before applying a later decision, verify the same
 project, audience or other distinguishing detail, even when the names match.
 For a precise identifier or incidental detail, use direct original lookup.
 When a lead is unavailable or weak, search original passages independently.

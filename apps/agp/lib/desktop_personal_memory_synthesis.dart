@@ -1,0 +1,79 @@
+import 'dart:convert';
+
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
+import 'package:genkit/genkit.dart';
+
+import 'desktop_personal_memory.dart';
+
+/// The caller supplies the canonical user event and the explicitly connected
+/// generation adapter. A replay has no model or write side effects.
+Future<void> synthesizePersonalMemory({
+  required DesktopPersonalMemory store,
+  required ContextRequest source,
+  required DateTime recordedAt,
+  required SynthesisGenerate generate,
+  required CancellationToken cancel,
+  required Future<bool> Function() sourceIsLive,
+}) async {
+  if (!isPersonalMemorySource(source.text) ||
+      cancel.isCancelled ||
+      !await sourceIsLive() ||
+      cancel.isCancelled ||
+      !store.reserveSubmission(source.submissionId, source.text)) {
+    return;
+  }
+  final revision = store.revision;
+  final candidates = store.synthesisCandidates(source.text);
+  final response = await generate(
+    ModelRequest(
+      messages: [
+        Message(
+          role: Role.system,
+          content: [TextPart(text: PersonalMemoryProposal.instructions)],
+        ),
+        Message(
+          role: Role.user,
+          content: [
+            TextPart(
+              text: jsonEncode({
+                'userText': source.text,
+                'existing': [
+                  for (final entry in candidates)
+                    {
+                      ...entry.toContext(),
+                      'key': entry.key,
+                      'id': entry.id.toString(),
+                      'status': entry.status.name,
+                    },
+                ],
+              }),
+            ),
+          ],
+        ),
+      ],
+    ),
+    cancel: cancel,
+  );
+  if (cancel.isCancelled) return;
+  final message = response.message;
+  if (response.finishReason != FinishReason.stop ||
+      message == null ||
+      message.role != Role.model ||
+      message.content.isEmpty ||
+      message.content.any((part) => !part.isText)) {
+    throw const FormatException();
+  }
+  final proposals = PersonalMemoryProposal.parse(
+    message.text,
+    userText: source.text,
+    visibleIds: candidates.map((entry) => entry.id.toString()).toSet(),
+  );
+  if (!await sourceIsLive() || cancel.isCancelled) return;
+  store.apply(
+    proposals,
+    submissionId: source.submissionId,
+    recordedAt: recordedAt,
+    expectedRevision: revision,
+  );
+}

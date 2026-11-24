@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
+import 'desktop_notes.dart';
+import 'desktop_speech_run.dart';
 
 typedef _Route = (CaptureTargetKind, int, int, int);
 
@@ -17,25 +19,37 @@ _Route _identity(CaptureTarget target) =>
 
 /// Owns selected routes, detection, recordings, and the workspace media catalog.
 final class DesktopCaptureHost extends ChangeNotifier {
-  DesktopCaptureHost._(Directory workspace, this._capture, this._segmentFrames)
-    : _selectionFile = File(p.join(workspace.path, 'capture-routes-v1.json')),
+  DesktopCaptureHost._(
+    Directory workspace,
+    this._capture,
+    this._segmentFrames,
+    this.notes,
+    this.onLifecycle,
+  ) : _selectionFile = File(p.join(workspace.path, 'capture-routes-v1.json')),
       mediaRoot = Directory(p.join(workspace.path, 'media'));
 
   static Future<DesktopCaptureHost> open(
     Directory workspace, {
     LinuxCapture? capture,
     int segmentFrames = 48000 * 30,
+    DesktopNotes? notes,
+    VoidCallback? onLifecycle,
   }) async {
     final host = DesktopCaptureHost._(
       workspace,
       capture ?? LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE']),
       segmentFrames,
+      notes,
+      onLifecycle,
     );
     await host._restoreRoutes();
     host.controls = await DesktopCaptureController.open(
       preferences: File(p.join(workspace.path, 'capture-preferences')),
       start: (_) => host._start(),
       stop: host._stop,
+      pause: host._pause,
+      resume: host._resume,
+      notesCommand: notes == null ? null : host._notesCommand,
       routesReady: false,
     );
     return host;
@@ -47,6 +61,97 @@ final class DesktopCaptureHost extends ChangeNotifier {
   final Directory mediaRoot;
   static const _rate = 48000;
   final int _segmentFrames;
+  final DesktopNotes? notes;
+  final VoidCallback? onLifecycle;
+  DesktopSpeechRun? speech;
+  void Function(NoteLink)? onReviewNote;
+  void Function(NoteLink)? onSubmitNote;
+  String? Function(NoteLink)? noteSuggestionStatus;
+  ({String meeting, String id, RecordingNoteAnchor? anchor})? _draft;
+
+  String? get activeMeetingId => _recording?.id;
+
+  RecordingNoteAnchor? markNow(String meetingId) {
+    final recording = _recording;
+    final leg = recording?.leg;
+    if (recording == null ||
+        recording.id != meetingId ||
+        leg == null ||
+        leg.stopping ||
+        controls.state != DesktopCaptureState.recording) {
+      return null;
+    }
+    final primary = leg.tracks.entries.first;
+    final count = primary.value.capturedFrames;
+    if (count == 0) return null;
+    return RecordingNoteAnchor(
+      leg.epoch,
+      primary.key,
+      (recording.frames[primary.key] ?? 0) + count,
+      _rate,
+    );
+  }
+
+  Object? _notesCommand(String command, Object? arguments) {
+    if (command == 'notesCapture') return activeMeetingId;
+    final args = arguments as Map<Object?, Object?>;
+    final meeting = args['meeting'] as String;
+    if (command == 'notesBegin' && meeting == activeMeetingId) {
+      final previous = _draft;
+      final draft = previous?.meeting == meeting
+          ? previous!
+          : (
+              meeting: meeting,
+              id: DesktopNotes.newUserId(),
+              anchor: markNow(meeting),
+            );
+      _draft = draft;
+      return draft.anchor?.milliseconds;
+    }
+    if (command == 'notesCancel') {
+      if (_draft?.meeting == meeting) _draft = null;
+      return null;
+    }
+    if (command == 'notesSave') {
+      final noteId = args['id'] as String?;
+      final text = args['text'] as String;
+      if (noteId != null) {
+        notes!.edit(meeting, noteId, text);
+        onSubmitNote?.call((meetingId: meeting, noteId: noteId));
+      } else {
+        final draft = _draft;
+        if (draft == null || draft.meeting != meeting) {
+          throw StateError('The recording draft changed.');
+        }
+        notes!.addUser(
+          meeting,
+          draft.id,
+          text,
+          anchor: args['anchored'] == true ? draft.anchor : null,
+        );
+        onSubmitNote?.call((meetingId: meeting, noteId: draft.id));
+      }
+      return null;
+    }
+    if (command == 'notesList') {
+      return [
+        for (final note in notes!.list(meeting))
+          {
+            ...note.toOverlay(),
+            'suggestion': ?noteSuggestionStatus?.call(note.link),
+          },
+      ];
+    }
+    if (command == 'notesReview') {
+      final link = (meetingId: meeting, noteId: args['id'] as String);
+      if (notes!.readNote(link)?.author != 'user' || onReviewNote == null) {
+        throw StateError('The user note is unavailable.');
+      }
+      onReviewNote!(link);
+      return null;
+    }
+    throw StateError('The recording changed.');
+  }
 
   List<_Route> _selected = [];
   CaptureDiscovery? _discovery;
@@ -270,6 +375,31 @@ final class DesktopCaptureHost extends ChangeNotifier {
 
   Future<void> _start() async {
     _lastSaved = null;
+    final startedAt = DateTime.now().toUtc();
+    final recording = _Recording(
+      'capture-${startedAt.microsecondsSinceEpoch}-'
+      '${Random.secure().nextInt(1 << 32).toRadixString(16)}',
+    );
+    speech?.startCapture(recording.id);
+    try {
+      await _startLeg(recording);
+      notes?.startCapture(recording.id, startedAt);
+    } on DesktopCaptureFailure {
+      speech?.abortCapture();
+      rethrow;
+    } catch (_) {
+      speech?.abortCapture();
+      await _settleLeg(recording);
+      throw const DesktopCaptureFailure(
+        'Could not open local notes for this recording.',
+      );
+    }
+    _recording = recording;
+    _watch(recording);
+    onLifecycle?.call();
+  }
+
+  Future<void> _startLeg(_Recording recording) async {
     await refresh();
     final chosen = selectedTargets;
     if (!audioAvailable || chosen.isEmpty || needsReselection) {
@@ -277,72 +407,131 @@ final class DesktopCaptureHost extends ChangeNotifier {
         'Select current audio routes before starting.',
       );
     }
-    final session =
-        'capture-${DateTime.now().toUtc().microsecondsSinceEpoch}-'
-        '${Random.secure().nextInt(1 << 32).toRadixString(16)}';
-    final recordings = <CaptureRecording>[];
+    final index = recording.nextEpoch++;
+    final epoch = index == 0
+        ? 'initial'
+        : 'resume-${index.toString().padLeft(12, '0')}';
+    final tracks = <String, CaptureRecording>{};
+    final leg = _CaptureLeg(epoch, tracks);
+    recording.leg = leg;
     try {
       final library = await _openLibrary();
       if (!_catalogInspected) {
         await library.reconcile();
         _catalogInspected = true;
       }
+      // Use the same primary track throughout the capture.
+      chosen.sort((a, b) => a.kind.index.compareTo(b.kind.index));
       for (final target in chosen) {
         final track = target.kind.name;
-        recordings.add(
-          await _capture.startRolling(
-            library: library,
-            target: target,
-            sessionId: session,
-            trackId: track,
-            format: PcmFormat(sampleRate: _rate, channels: target.channels),
-            segmentFrames: _segmentFrames,
-          ),
+        final format = PcmFormat(sampleRate: _rate, channels: target.channels);
+        tracks[track] = await _capture.startRolling(
+          library: library,
+          target: target,
+          sessionId: recording.id,
+          trackId: track,
+          format: format,
+          onPcm: (frame, pcm) =>
+              speech?.addPcm(track, epoch, format, frame, pcm),
+          segmentFrames: _segmentFrames,
+          epochId: epoch,
+          startFrame: recording.frames[track] ?? 0,
         );
       }
     } catch (error) {
-      // An earlier track may already contain valid audio even if a later track
-      // fails setup. Finish it and report any resulting WAV through the catalog.
-      _reportResults(
-        await Future.wait(recordings.map((track) => track.stop())),
-      );
+      await _settleLeg(recording);
       throw DesktopCaptureFailure(
         'Could not start all selected routes. ${_issueMessage(error is CaptureException ? error.issue : CaptureIssue.storageFailure)}',
       );
     }
-
-    final recording = _recording = _Recording(recordings);
-    unawaited(_observeEnd(recording));
   }
 
-  Future<void> _observeEnd(_Recording recording) async {
-    await Future.any(recording.tracks.map((track) => track.completed));
-    if (!identical(_recording, recording) || recording.finishing != null) {
-      return;
-    }
-    await _finish(recording);
+  void _watch(_Recording recording) {
+    final leg = recording.leg!;
+    unawaited(
+      Future.any(leg.tracks.values.map((track) => track.completed)).then((
+        _,
+      ) async {
+        if (!identical(_recording, recording) ||
+            !identical(recording.leg, leg) ||
+            leg.stopping) {
+          return;
+        }
+        // An unsolicited recorder end closes the meeting. A pause explicitly
+        // stops the same recorders without closing the meeting.
+        try {
+          await _finish(recording, interrupted: true);
+        } catch (_) {
+          // Keep the recording identity reachable for a stop retry.
+          controls.reportIssue(
+            'Could not finish local recording metadata. Retry stopping.',
+          );
+        }
+      }),
+    );
+  }
+
+  Future<void> _pause() async {
+    final recording = _recording!;
+    final finishing = recording.finishing;
+    if (finishing != null) return finishing;
+    final issue = await _settleLeg(recording);
+    if (issue != null) controls.reportIssue(issue);
+    notifyListeners();
+  }
+
+  Future<void> _resume() async {
+    final recording = _recording!;
+    // A previous pause may have stopped the audio before writing its metadata.
+    await _settleLeg(recording);
+    await _startLeg(recording);
+    _watch(recording);
   }
 
   Future<void> _stop() => _finish(_recording!);
 
-  Future<void> _finish(_Recording recording) =>
-      recording.finishing ??= _finishTracks(recording);
+  Future<void> _finish(_Recording recording, {bool interrupted = false}) =>
+      recording.finishing ??= _finishTracks(
+        recording,
+        interrupted,
+      ).whenComplete(() => recording.finishing = null);
 
-  Future<void> _finishTracks(_Recording recording) async {
-    final results = await Future.wait(
-      recording.tracks.map((track) => track.stop()),
+  Future<void> _finishTracks(_Recording recording, bool interrupted) async {
+    final message = await _settleLeg(recording);
+    notes?.endCapture(
+      recording.id,
+      recording.savedSegments,
+      recording.frames.values.fold(0, max) * 1000 ~/ _rate,
+      interrupted: interrupted || recording.hadIssue,
     );
-    final message = _reportResults(results);
-    await refresh();
     if (!identical(_recording, recording)) return;
     _recording = null;
     controls.captureEnded(message: message);
-    // The controller may still be transitioning from stopping to idle.
+    speech?.endCapture(recording.id, interrupted || recording.hadIssue);
+    onLifecycle?.call();
     notifyListeners();
   }
 
-  String? _reportResults(List<CaptureResult> results) {
-    final saved = results.fold(0, (sum, result) => sum + result.savedSegments);
+  Future<String?> _settleLeg(_Recording recording) async {
+    final leg = recording.leg;
+    if (leg == null) return null;
+    leg.stopping = true;
+    final results = await (leg.results ??= Future.wait(
+      leg.tracks.values.map((track) => track.stop()),
+    ));
+    speech?.pauseEpoch(leg.epoch);
+    final frames = {
+      for (final (i, track) in leg.tracks.keys.indexed)
+        track: (recording.frames[track] ?? 0) + results[i].savedFrames,
+    };
+    notes?.finishEpoch(recording.id, leg.epoch, frames);
+    recording.frames.addAll(frames);
+    recording.leg = null;
+    recording.savedSegments += results.fold(
+      0,
+      (sum, result) => sum + result.savedSegments,
+    );
+    final saved = recording.savedSegments;
     if (saved > 0) {
       _lastSaved = saved == 1 ? 'Saved 1 WAV file.' : 'Saved $saved WAV files.';
     }
@@ -350,8 +539,9 @@ final class DesktopCaptureHost extends ChangeNotifier {
         .map((result) => result.issue)
         .whereType<CaptureIssue>()
         .toSet();
-    if (issues.isNotEmpty) return issues.map(_issueMessage).join(' ');
-    return null;
+    if (issues.isEmpty) return null;
+    recording.hadIssue = true;
+    return issues.map(_issueMessage).join(' ');
   }
 
   Future<void> close() => _closeFuture ??= _close();
@@ -374,10 +564,24 @@ final class DesktopCaptureHost extends ChangeNotifier {
 }
 
 final class _Recording {
-  _Recording(this.tracks);
+  _Recording(this.id);
 
-  final List<CaptureRecording> tracks;
+  final String id;
+  final frames = <String, int>{};
+  _CaptureLeg? leg;
   Future<void>? finishing;
+  int nextEpoch = 0;
+  int savedSegments = 0;
+  bool hadIssue = false;
+}
+
+final class _CaptureLeg {
+  _CaptureLeg(this.epoch, this.tracks);
+
+  final String epoch;
+  final Map<String, CaptureRecording> tracks;
+  bool stopping = false;
+  Future<List<CaptureResult>>? results;
 }
 
 String _issueMessage(CaptureIssue issue) => switch (issue) {

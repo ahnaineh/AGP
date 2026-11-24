@@ -1,0 +1,281 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp/desktop_speech_provider.dart';
+
+/// Wire-level fixtures use real HTTP uploads and WebSocket audio frames.
+class SpeechFixture {
+  SpeechFixture._(this.server);
+  final HttpServer server;
+  final sockets = <WebSocket>{};
+  final requests = <Map<String, Object?>>[];
+  final failures = <Object>[];
+  bool disconnectFirst = false;
+  bool omitDiarization = false;
+  int streams = 0;
+  int audioBytes = 0;
+  int batches = 0;
+
+  static Future<SpeechFixture> open() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fixture = SpeechFixture._(server);
+    server.listen((request) async {
+      try {
+        await fixture._handle(request);
+      } catch (error) {
+        fixture.failures.add(error);
+        try {
+          request.response.statusCode = 500;
+          await request.response.close();
+        } catch (_) {}
+      }
+    });
+    return fixture;
+  }
+
+  Uri _endpoint(String scheme, String path) =>
+      Uri(scheme: scheme, host: '127.0.0.1', port: server.port, path: path);
+  SpeechCloud get cloud => SpeechCloud(
+    speechmaticsBatch: _endpoint('http', '/v2/jobs'),
+    speechmaticsLive: _endpoint('ws', '/v2'),
+    deepgramBatch: _endpoint('http', '/v1/listen'),
+    deepgramLive: _endpoint('ws', '/v1/listen'),
+  );
+
+  void _check(bool condition, String message) {
+    if (!condition) throw StateError(message);
+  }
+
+  Future<void> _handle(HttpRequest request) async {
+    final path = request.uri.path;
+    final sm = path.startsWith('/v2');
+    final header = request.headers.value(HttpHeaders.authorizationHeader);
+    requests.add({
+      'method': request.method,
+      'path': path,
+      'query': request.uri.queryParametersAll,
+      'authenticated':
+          header == (sm ? 'Bearer fixture-sm' : 'Token fixture-dg'),
+    });
+    if (header != (sm ? 'Bearer fixture-sm' : 'Token fixture-dg')) {
+      request.response.statusCode = 401;
+      await request.response.close();
+      return;
+    }
+
+    if (WebSocketTransformer.isUpgradeRequest(request)) {
+      await _stream(request, sm);
+      return;
+    }
+
+    Object response = {'ok': true};
+    if (request.method == 'POST') {
+      batches++;
+      final bytes = await request.expand((chunk) => chunk).toList();
+      final body = latin1.decode(bytes);
+      _check(body.contains('RIFF') && body.contains('WAVE'), 'expected WAV');
+      if (sm) {
+        _check(
+          body.contains('name="data_file"') &&
+              body.contains('"language":"ar_en"') &&
+              body.contains('"model":"enhanced"') &&
+              body.contains('"diarization":"speaker"'),
+          'invalid Speechmatics multipart payload',
+        );
+        response = {'id': 'fixture-job'};
+      } else {
+        _checkDg(request.uri, 'v2');
+        response = {
+          'results': {
+            'channels': [
+              {'alternatives': _dgWords(omitDiarization, secondAt: 26.0)},
+            ],
+          },
+        };
+      }
+    } else if (path == '/v2/jobs/fixture-job') {
+      response = {
+        'job': {'status': 'done'},
+      };
+    } else if (path.endsWith('/transcript')) {
+      _check(
+        request.uri.queryParameters['format'] == 'json-v2',
+        'wrong transcript format',
+      );
+      response = {'results': _smWords(omitDiarization, secondAt: 26.0)};
+    }
+    request.response.headers.contentType = ContentType.json;
+    request.response.write(jsonEncode(response));
+    await request.response.close();
+  }
+
+  void _checkDg(Uri uri, String version) {
+    final query = uri.queryParameters;
+    _check(
+      query['language'] == 'multi' &&
+          query['model'] == 'nova-3' &&
+          query['mip_opt_out'] == 'true' &&
+          query['diarize_model'] == version &&
+          !query.containsKey('diarize') &&
+          uri.queryParametersAll['language_hint']!.join(',') == 'ar,en',
+      'invalid Deepgram model, privacy or diarization query',
+    );
+  }
+
+  Future<void> _stream(HttpRequest request, bool sm) async {
+    if (!sm) {
+      _checkDg(request.uri, 'v1');
+      final q = request.uri.queryParameters;
+      _check(
+        q['encoding'] == 'linear16' &&
+            q['channels'] == '1' &&
+            q['sample_rate'] == '48000' &&
+            q['interim_results'] == 'true',
+        'invalid streaming audio query',
+      );
+    }
+    final socket = await WebSocketTransformer.upgrade(request);
+    sockets.add(socket);
+    final stream = ++streams;
+    var samples = 0, messages = 0;
+    var started = !sm, partial = false, finalized = false;
+    void send(Map<String, Object?> packet) => socket.add(jsonEncode(packet));
+    void words(bool isFinal) => send(
+      sm
+          ? {
+              'message': isFinal ? 'AddTranscript' : 'AddPartialTranscript',
+              'results': isFinal
+                  ? _smWords(omitDiarization)
+                  : [
+                      for (final row in _smWords(false).take(1))
+                        {
+                          ...row,
+                          'alternatives': [
+                            {'content': 'interim-preview', 'speaker': 'S1'},
+                          ],
+                        },
+                    ],
+            }
+          : {
+              'type': 'Results',
+              'is_final': isFinal,
+              'channel': {
+                'alternatives': isFinal
+                    ? _dgWords(omitDiarization)
+                    : [
+                        {
+                          'transcript': 'interim-preview',
+                          'words': [
+                            {
+                              'word': 'interim-preview',
+                              'start': 0.0,
+                              'end': 0.1,
+                            },
+                          ],
+                        },
+                      ],
+              },
+            },
+    );
+    try {
+      await for (final data in socket) {
+        if (data is List<int>) {
+          _check(
+            started && data.length.isEven,
+            'audio sent before ready or unaligned',
+          );
+          audioBytes += data.length;
+          samples += data.length ~/ 2;
+          messages++;
+          if (sm) send({'message': 'AudioAdded', 'seq_no': messages});
+          if (disconnectFirst && stream == 1) {
+            await socket.close(WebSocketStatus.goingAway);
+            return;
+          }
+          if (!partial && samples >= 4800) {
+            words(false);
+            partial = true;
+          }
+          if (!finalized && samples >= 48000) {
+            words(true);
+            finalized = true;
+          }
+          continue;
+        }
+        final json = jsonDecode(data as String) as Map;
+        if (sm && json['message'] == 'StartRecognition') {
+          final config = json['transcription_config'];
+          _check(
+            config['language'] == 'ar_en' &&
+                config['model'] == 'enhanced' &&
+                config['diarization'] == 'speaker' &&
+                config['enable_partials'] == true &&
+                json['audio_format']['encoding'] == 'pcm_s16le',
+            'invalid StartRecognition',
+          );
+          started = true;
+          send({'message': 'RecognitionStarted'});
+        } else if (sm && json['message'] == 'EndOfStream') {
+          _check(json['last_seq_no'] == messages, 'wrong final sequence');
+          if (!finalized && samples >= 48000) words(true);
+          send({'message': 'EndOfTranscript'});
+          await socket.close(WebSocketStatus.normalClosure);
+          return;
+        } else if (!sm && json['type'] == 'CloseStream') {
+          if (!finalized && samples >= 48000) words(true);
+          send({'type': 'Metadata', 'duration': samples / 48000});
+          await socket.close(WebSocketStatus.normalClosure);
+          return;
+        } else {
+          throw StateError('unexpected live control');
+        }
+      }
+    } finally {
+      sockets.remove(socket);
+    }
+  }
+
+  Future<void> close() async {
+    for (final socket in sockets.toList()) {
+      socket.close().ignore();
+    }
+    await server.close(force: true);
+  }
+}
+
+List<Map<String, Object>> _smWords(bool omit, {double secondAt = 0.5}) => [
+  for (final (i, start, text, speaker) in [
+    (0, 0.1, 'Orchard plan', 'S1'),
+    (1, secondAt, 'Cedar budget', 'S2'),
+    if (secondAt > 1) (2, secondAt + 0.35, 'Orchard returns', 'S1'),
+  ])
+    {
+      'type': 'word',
+      'start_time': start,
+      'end_time': start + 0.15,
+      'alternatives': [
+        {'content': text, if (!omit) 'speaker': speaker, 'confidence': 0.99},
+      ],
+      'index': i,
+    },
+];
+
+List<Map<String, Object>> _dgWords(bool omit, {double secondAt = 0.5}) => [
+  {
+    'transcript': 'Orchard plan Cedar budget',
+    'words': [
+      for (final (start, text, speaker) in [
+        (0.1, 'Orchard plan', 0),
+        (secondAt, 'Cedar budget', 1),
+        if (secondAt > 1) (secondAt + 0.35, 'Orchard returns', 0),
+      ])
+        {
+          'word': text,
+          'start': start,
+          'end': start + 0.15,
+          if (!omit) 'speaker': speaker,
+        },
+    ],
+  },
+];

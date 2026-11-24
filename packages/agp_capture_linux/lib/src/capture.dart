@@ -56,11 +56,17 @@ final class CaptureResult {
   final CaptureIssue? issue;
 }
 
+typedef CapturePcmTap = void Function(int startFrame, Uint8List pcm);
+
 final class CaptureRecording {
   CaptureRecording._(this._run) : completed = _run.record();
 
   final _CaptureRun _run;
   final Future<CaptureResult> completed;
+
+  /// Frames accepted by the WAV writer in this epoch. The current segment
+  /// can still be lost if finalization fails.
+  int get capturedFrames => _run.capturedFrames;
 
   /// Request a stop and await cleanup and media finalization.
   Future<CaptureResult> stop() {
@@ -131,15 +137,20 @@ final class LinuxCapture {
     required String trackId,
     required PcmFormat format,
     required int segmentFrames,
+    String epochId = 'initial',
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
   }) async {
     final initial = SegmentSpec(
       sessionId: sessionId,
       trackId: trackId,
-      epochId: 'initial',
+      epochId: epochId,
       segmentId: 'part-1',
-      relativePath: '$sessionId/$trackId/part-1.wav',
+      relativePath: epochId == 'initial'
+          ? '$sessionId/$trackId/part-1.wav'
+          : '$sessionId/$trackId/$epochId/part-1.wav',
       format: format,
-      startFrame: 0,
+      startFrame: startFrame,
       maxFrames: segmentFrames,
     );
     final queue = _mediaQueues[library] ??= _MediaQueue();
@@ -149,7 +160,13 @@ final class LinuxCapture {
       throw const CaptureException(CaptureIssue.storageFailure);
     }
     try {
-      return await _start(library, target, initial, rolling: true);
+      return await _start(
+        library,
+        target,
+        initial,
+        rolling: true,
+        onPcm: onPcm,
+      );
     } catch (error) {
       try {
         await queue.run(
@@ -170,6 +187,7 @@ final class LinuxCapture {
     CaptureTarget target,
     SegmentSpec segment, {
     required bool rolling,
+    CapturePcmTap? onPcm,
   }) async {
     if (!Platform.isLinux || Endian.host != Endian.little) {
       throw const CaptureException(CaptureIssue.unsupportedPlatform);
@@ -213,6 +231,7 @@ final class LinuxCapture {
       queue,
       library,
       rolling,
+      onPcm,
     );
     try {
       await run.connect(sources);
@@ -268,6 +287,7 @@ final class _CaptureRun {
     this.queue,
     this.library,
     this.rolling,
+    this.onPcm,
   ) {
     process.stderr.drain<void>().ignore();
     unawaited(process.exitCode.then((_) => _exited = true));
@@ -290,6 +310,7 @@ final class _CaptureRun {
   final _MediaQueue queue;
   final MediaLibrary library;
   final bool rolling;
+  final CapturePcmTap? onPcm;
   late final StreamIterator<List<int>> reader;
   late final Future<bool> _firstRead;
   late final List<Port> _sources;
@@ -300,6 +321,7 @@ final class _CaptureRun {
   bool _acceptingAudio = false;
   int _discardedRemainder = 0;
   bool stopRequested = false;
+  int capturedFrames = 0;
   CaptureIssue? _routeIssue;
 
   Future<void> connect(List<Port> sources) async {
@@ -452,7 +474,8 @@ final class _CaptureRun {
                 trackId: segment.trackId,
                 epochId: segment.epochId,
                 segmentId: id,
-                relativePath: '${segment.sessionId}/${segment.trackId}/$id.wav',
+                relativePath:
+                    '${segment.relativePath.substring(0, segment.relativePath.lastIndexOf('/') + 1)}$id.wav',
                 format: segment.format,
                 startFrame: segment.startFrame + savedFrames,
                 maxFrames: segment.maxFrames,
@@ -464,13 +487,17 @@ final class _CaptureRun {
             min(available - start, limit - written),
             1024 * 1024,
           );
-          await queue.run(
-            () => _sink!.write(
-              Uint8List.sublistView(bytes, start, start + count),
-            ),
-          );
+          final pcm = Uint8List.sublistView(bytes, start, start + count);
+          await queue.run(() => _sink!.write(pcm));
+          try {
+            onPcm?.call(segment.startFrame + capturedFrames, pcm);
+          } catch (_) {
+            // Monitoring is best effort. The recorder owns this buffer and
+            // its disk write regardless of the observer's state.
+          }
           start += count;
           written += count;
+          capturedFrames += count ~/ frameSize;
 
           if (written == limit) {
             await publish();

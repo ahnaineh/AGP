@@ -24,7 +24,15 @@ final class DesktopCaptureFailure implements Exception {
   final String message;
 }
 
-enum DesktopCaptureState { idle, starting, recording, stopping }
+enum DesktopCaptureState {
+  idle,
+  starting,
+  recording,
+  pausing,
+  paused,
+  resuming,
+  stopping,
+}
 
 /// A null offer means an explicit manual start outside the detector flow.
 typedef StartDesktopCapture = Future<void> Function(DesktopMeetingOffer? offer);
@@ -37,6 +45,9 @@ final class DesktopCaptureController extends ChangeNotifier {
     required this._preferences,
     required this._start,
     required this._stop,
+    required this._pause,
+    required this._resume,
+    required this.notesCommand,
     required this._autoStart,
     required this._preferenceError,
     required this._routesReady,
@@ -52,6 +63,9 @@ final class DesktopCaptureController extends ChangeNotifier {
     required File preferences,
     required StartDesktopCapture start,
     required StopDesktopCapture stop,
+    StopDesktopCapture? pause,
+    StopDesktopCapture? resume,
+    Object? Function(String, Object?)? notesCommand,
     bool routesReady = true,
   }) async {
     var autoStart = false;
@@ -71,6 +85,9 @@ final class DesktopCaptureController extends ChangeNotifier {
       preferences: preferences,
       start: start,
       stop: stop,
+      pause: pause,
+      resume: resume,
+      notesCommand: notesCommand,
       autoStart: autoStart,
       preferenceError: preferenceError,
       routesReady: routesReady,
@@ -80,6 +97,8 @@ final class DesktopCaptureController extends ChangeNotifier {
   final File _preferences;
   final StartDesktopCapture _start;
   final StopDesktopCapture _stop;
+  final StopDesktopCapture? _pause, _resume;
+  final Object? Function(String, Object?)? notesCommand;
   DesktopMeetingOffer? _offer;
   String? _currentOccurrence;
   bool _consumed = false;
@@ -110,7 +129,20 @@ final class DesktopCaptureController extends ChangeNotifier {
       _routesReady &&
       state == DesktopCaptureState.idle;
   bool get canStop =>
-      !_disposed && !_exiting && state == DesktopCaptureState.recording;
+      !_disposed &&
+      !_exiting &&
+      (state == DesktopCaptureState.recording ||
+          state == DesktopCaptureState.paused);
+  bool get canPause =>
+      !_disposed &&
+      !_exiting &&
+      state == DesktopCaptureState.recording &&
+      _pause != null;
+  bool get canResume =>
+      !_disposed &&
+      !_exiting &&
+      state == DesktopCaptureState.paused &&
+      _resume != null;
 
   void setRoutesReady(bool ready) {
     if (_disposed || _routesReady == ready) return;
@@ -232,7 +264,9 @@ final class DesktopCaptureController extends ChangeNotifier {
   /// The host must discard completions from older sessions.
   void captureEnded({String? message}) {
     if (_disposed) return;
-    if (state == DesktopCaptureState.starting) {
+    if (state == DesktopCaptureState.starting ||
+        state == DesktopCaptureState.resuming ||
+        state == DesktopCaptureState.pausing) {
       _endedDuringStart = true;
       _captureError = message;
     } else if (state == DesktopCaptureState.recording) {
@@ -244,15 +278,45 @@ final class DesktopCaptureController extends ChangeNotifier {
     }
   }
 
+  void reportIssue(String message) {
+    if (_disposed) return;
+    _captureError = message;
+    notifyListeners();
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
     await _finishRecording();
   }
 
+  Future<void> pause() async {
+    if (!canPause) return;
+    _endedDuringStart = false;
+    await _transition(
+      pending: DesktopCaptureState.pausing,
+      success: DesktopCaptureState.paused,
+      failure: DesktopCaptureState.paused,
+      action: _pause!,
+      failureMessage: 'Could not pause capture.',
+    );
+  }
+
+  Future<void> resume() async {
+    if (!canResume) return;
+    _endedDuringStart = false;
+    await _transition(
+      pending: DesktopCaptureState.resuming,
+      success: DesktopCaptureState.recording,
+      failure: DesktopCaptureState.paused,
+      action: _resume!,
+      failureMessage: 'Could not resume capture. Check the audio routes.',
+    );
+  }
+
   Future<void> _finishRecording() => _transition(
     pending: DesktopCaptureState.stopping,
     success: DesktopCaptureState.idle,
-    failure: DesktopCaptureState.recording,
+    failure: state,
     action: _stop,
     failureMessage: 'Could not stop capture. Retry before quitting.',
   );
@@ -271,7 +335,11 @@ final class DesktopCaptureController extends ChangeNotifier {
     notifyListeners();
     try {
       await action();
-      _state = pending == DesktopCaptureState.starting && _endedDuringStart
+      _state =
+          (pending == DesktopCaptureState.starting ||
+                  pending == DesktopCaptureState.resuming ||
+                  pending == DesktopCaptureState.pausing) &&
+              _endedDuringStart
           ? DesktopCaptureState.idle
           : success;
     } catch (error) {
@@ -295,7 +363,10 @@ final class DesktopCaptureController extends ChangeNotifier {
     _consumeOffer();
     notifyListeners();
     await _operation;
-    if (state == DesktopCaptureState.recording) await _finishRecording();
+    if (state == DesktopCaptureState.recording ||
+        state == DesktopCaptureState.paused) {
+      await _finishRecording();
+    }
     if (state == DesktopCaptureState.idle) return true;
     _exiting = false;
     _exitAttempt = null;
@@ -314,7 +385,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     _clearOffer();
   }
 
-  Future<void> _onLinuxAction(MethodCall call) async {
+  Future<Object?> _onLinuxAction(MethodCall call) async {
     switch (call.method) {
       case 'startManual':
         await startManual();
@@ -324,12 +395,39 @@ final class DesktopCaptureController extends ChangeNotifier {
         dismissOffer(call.arguments as String);
       case 'stop':
         await stop();
+      case 'pause':
+        await pause();
+      case 'resume':
+        await resume();
       default:
+        if (call.method.startsWith('notes') && notesCommand != null) {
+          try {
+            return notesCommand!(call.method, call.arguments);
+          } catch (_) {
+            throw PlatformException(
+              code: 'notes-failed',
+              message:
+                  'Could not save or open the note. Review the note and retry.',
+            );
+          }
+        }
         throw MissingPluginException();
     }
+    return null;
   }
 
   void _updateLinux() => unawaited(_sendLinuxState());
+
+  Future<void> refreshOverlayNotes() async {
+    if (!_linuxConnected) return;
+    try {
+      await _linuxChannel.invokeMethod<void>('refreshNotes');
+    } on PlatformException {
+      // Meeting Notes remains available if the native view has closed.
+    } on MissingPluginException {
+      // Hosts without the Flutter Linux runner use the notebook view.
+    }
+  }
 
   Future<void> _sendLinuxState() async {
     try {
@@ -341,6 +439,9 @@ final class DesktopCaptureController extends ChangeNotifier {
         'error': _captureError,
         'canStart': canStart,
         'canStop': canStop,
+        'canPause': canPause,
+        'canResume': canResume,
+        'notesCapture': notesCommand?.call('notesCapture', null),
       });
     } on PlatformException {
       // In-app actions remain usable if the native bridge fails.

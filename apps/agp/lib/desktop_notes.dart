@@ -1,0 +1,670 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
+
+const maxMeetingNoteLength = 8000;
+
+final class RecordingNoteAnchor {
+  const RecordingNoteAnchor(this.epoch, this.track, this.frame, this.rate);
+
+  final String epoch, track;
+  final int frame, rate;
+  int get milliseconds => frame * 1000 ~/ rate;
+
+  Map<String, Object?> toJson() => {
+    'epoch': epoch,
+    'track': track,
+    'frame': frame,
+    'rate': rate,
+  };
+}
+
+final class MeetingNote {
+  MeetingNote._(Row row)
+    : id = row['id'] as String,
+      meetingId = row['meeting_id'] as String,
+      text = row['body'] as String,
+      revision = row['revision'] as String,
+      correctionRunId = row['correction_run_id'] as String?,
+      correctedAt = row['corrected_at'] == null
+          ? null
+          : DateTime.parse(row['corrected_at'] as String),
+      author = row['author'] as String,
+      milliseconds = row['offset_ms'] as int?,
+      citation = row['citation'] == null
+          ? null
+          : SourceRef.fromJson(
+              jsonDecode(row['citation'] as String) as Map<String, dynamic>,
+            ),
+      track = row['track'] as String?,
+      epoch = row['epoch'] as String?,
+      anchorUnavailable = row['anchor_lost'] == 1;
+
+  final String id, meetingId, revision, text, author;
+  final String? correctionRunId;
+  final DateTime? correctedAt;
+  NoteLink get link => (meetingId: meetingId, noteId: id);
+  final int? milliseconds;
+  final SourceRef? citation;
+  final String? track, epoch;
+  final bool anchorUnavailable;
+
+  String get label {
+    final offset = milliseconds;
+    final origin = author == 'assistant' ? 'Assistant' : 'You';
+    if (anchorUnavailable) return '$origin · Audio anchor unavailable';
+    if (offset == null) {
+      return citation != null ? '$origin · Cited passage' : origin;
+    }
+    final unit = citation != null ? 'Transcript segment' : 'Recorded audio';
+    final time =
+        '${offset ~/ 60000}:${(offset ~/ 1000 % 60).toString().padLeft(2, '0')}';
+    return '$origin · $unit $time';
+  }
+
+  Map<String, Object?> toOverlay() => {
+    'id': id,
+    'text': text,
+    'label': label,
+    'author': author,
+  };
+}
+
+typedef NoteLink = ({String meetingId, String noteId});
+
+typedef NotesCapture = ({String id, DateTime startedAt, bool open});
+typedef PendingMeetingEvent = ({
+  int sequence,
+  String meetingId,
+  String phase,
+  String occurredAt,
+  String text,
+});
+
+/// Local notes and a durable outbox containing recording metadata only.
+final class DesktopNotes {
+  DesktopNotes.open(Directory workspace)
+    : _db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite')) {
+    try {
+      _db.execute('''
+        CREATE TABLE IF NOT EXISTS captures (
+          id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS notes (
+          id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, body TEXT NOT NULL,
+          author TEXT NOT NULL, offset_ms INTEGER, citation TEXT,
+          track TEXT, epoch TEXT, frame INTEGER, anchor_lost INTEGER NOT NULL DEFAULT 0,
+          original TEXT NOT NULL, created_at TEXT NOT NULL, revision TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS notes_by_meeting ON notes(meeting_id, created_at);
+        CREATE TABLE IF NOT EXISTS note_corrections (
+          run_id TEXT PRIMARY KEY, note_id TEXT NOT NULL, meeting_id TEXT NOT NULL,
+          corrected_at TEXT NOT NULL, kind TEXT NOT NULL, fingerprint TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS corrections_by_note ON note_corrections(note_id);
+        CREATE INDEX IF NOT EXISTS corrections_by_meeting ON note_corrections(meeting_id);
+        CREATE TABLE IF NOT EXISTS note_suggestion_revisions (
+          meeting_id TEXT NOT NULL, note_id TEXT NOT NULL, revision TEXT NOT NULL,
+          previous_revision TEXT NOT NULL, previous_body TEXT NOT NULL,
+          context TEXT NOT NULL, accepted_at TEXT NOT NULL,
+          PRIMARY KEY(meeting_id, note_id, revision)
+        );
+        CREATE TABLE IF NOT EXISTS epoch_limits (
+          meeting_id TEXT NOT NULL, epoch TEXT NOT NULL, track TEXT NOT NULL,
+          end_frame INTEGER NOT NULL, PRIMARY KEY(meeting_id, epoch, track)
+        );
+        CREATE TABLE IF NOT EXISTS lifecycle (
+          seq INTEGER PRIMARY KEY, meeting_id TEXT NOT NULL, phase TEXT NOT NULL,
+          occurred_at TEXT NOT NULL, body TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(meeting_id, phase)
+        );
+      ''');
+      _transaction(() {
+        if (_db
+            .select('PRAGMA table_info(notes)')
+            .any((column) => column['name'] == 'revision')) {
+          return;
+        }
+        _db.execute(
+          "ALTER TABLE notes ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
+        );
+        _db.execute('UPDATE notes SET revision=lower(hex(randomblob(16)))');
+      });
+    } catch (_) {
+      _db.close();
+      rethrow;
+    }
+  }
+
+  final Database _db;
+  void close() => _db.close();
+
+  List<NotesCapture> get captures => [
+    for (final row in _db.select(
+      'SELECT * FROM captures ORDER BY started_at DESC',
+    ))
+      (
+        id: row['id'] as String,
+        startedAt: DateTime.parse(row['started_at'] as String),
+        open: row['ended_at'] == null,
+      ),
+  ];
+
+  static const _noteProjection = '''
+    SELECT n.*, c.run_id AS correction_run_id, c.corrected_at
+    FROM notes n LEFT JOIN note_corrections c ON c.rowid = (
+      SELECT max(rowid) FROM note_corrections WHERE note_id = n.id
+    )
+  ''';
+
+  List<MeetingNote> list(String meetingId) => [
+    for (final row in _db.select(
+      '$_noteProjection WHERE n.meeting_id=? ORDER BY n.created_at DESC, n.id DESC',
+      [meetingId],
+    ))
+      MeetingNote._(row),
+  ];
+
+  /// Candidates for an already opened section. Live recording marks become
+  /// eligible after the recorder confirms that the corresponding frames exist.
+  List<MeetingNote> anchoredNotes(String meetingId) => [
+    for (final row in _db.select(
+      '''
+      $_noteProjection
+      WHERE n.meeting_id=? AND n.anchor_lost=0 AND (
+        n.citation IS NOT NULL OR (
+          n.offset_ms >= 0 AND n.frame >= 0 AND EXISTS (
+            SELECT 1 FROM epoch_limits AS limits
+            WHERE limits.meeting_id=n.meeting_id AND limits.epoch=n.epoch
+              AND limits.track=n.track AND n.frame <= limits.end_frame
+          )
+        )
+      )
+      ORDER BY n.citation IS NULL, n.created_at DESC, n.id DESC
+      ''',
+      [meetingId],
+    ))
+      MeetingNote._(row),
+  ];
+
+  MeetingNote? readNote(NoteLink link) {
+    final rows = _db.select(
+      '$_noteProjection WHERE n.meeting_id=? AND n.id=?',
+      [link.meetingId, link.noteId],
+    );
+    return rows.isEmpty ? null : MeetingNote._(rows.single);
+  }
+
+  bool hasRetainedAnchor(MeetingNote note) => _db
+      .select(
+        '''
+    SELECT 1 FROM notes n JOIN epoch_limits l
+      ON l.meeting_id=n.meeting_id AND l.epoch=n.epoch AND l.track=n.track
+    WHERE n.meeting_id=? AND n.id=? AND n.revision=? AND n.anchor_lost=0
+      AND n.frame>=0 AND n.frame<=l.end_frame AND n.offset_ms>=0
+    ''',
+        [note.meetingId, note.id, note.revision],
+      )
+      .isNotEmpty;
+
+  List<SourceRef> suggestionContext(MeetingNote note) {
+    final rows = _db.select(
+      'SELECT context FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=? AND revision=?',
+      [note.meetingId, note.id, note.revision],
+    );
+    return rows.isEmpty
+        ? []
+        : [
+            for (final ref
+                in jsonDecode(rows.single['context'] as String) as List)
+              SourceRef.fromJson(ref as Map<String, dynamic>),
+          ];
+  }
+
+  String acceptSuggestion(
+    MeetingNote expected,
+    String wording,
+    List<SourceRef> context,
+  ) => _transaction(() {
+    final current = readNote(expected.link);
+    if (current?.revision != expected.revision || current?.author != 'user') {
+      throw StateError('Note changed. Open the current revision.');
+    }
+    final body = _text(wording, verbatim: true);
+    final revision =
+        _db.select('SELECT lower(hex(randomblob(16))) AS token').single['token']
+            as String;
+    _db.execute(
+      'UPDATE notes SET body=?, revision=? WHERE id=? AND meeting_id=?',
+      [body, revision, expected.id, expected.meetingId],
+    );
+    _db.execute(
+      'INSERT INTO note_suggestion_revisions VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        expected.meetingId,
+        expected.id,
+        revision,
+        expected.revision,
+        expected.text,
+        jsonEncode(context.map((ref) => ref.toJson()).toList()),
+        _iso(DateTime.now()),
+      ],
+    );
+    return revision;
+  });
+
+  List<NoteLink> matchNote(String selector) {
+    final byId = _db.select('SELECT id, meeting_id FROM notes WHERE id=?', [
+      selector,
+    ]);
+    final rows = byId.isNotEmpty
+        ? byId
+        : _db.select('SELECT id, meeting_id FROM notes WHERE body=? LIMIT 2', [
+            selector,
+          ]);
+    return [
+      for (final row in rows)
+        (meetingId: row['meeting_id'] as String, noteId: row['id'] as String),
+    ];
+  }
+
+  bool get hasCorrections => _db.select('''
+        SELECT 1 FROM note_corrections c
+        JOIN notes n ON n.id=c.note_id AND n.meeting_id=c.meeting_id LIMIT 1
+      ''').isNotEmpty;
+
+  List<NoteLink> correctionsFor(Iterable<String> meetingIds) => [
+    for (final id in meetingIds.toSet())
+      for (final row in _db.select(
+        '''
+        SELECT c.note_id FROM note_corrections c
+        JOIN notes n ON n.id=c.note_id AND n.meeting_id=c.meeting_id
+        WHERE c.meeting_id=?
+        GROUP BY c.note_id ORDER BY max(c.rowid) DESC LIMIT 5
+      ''',
+        [id],
+      ))
+        (meetingId: id, noteId: row['note_id'] as String),
+  ].take(5).toList();
+
+  NoteLink? correctionFromTurn(String runId) {
+    final rows = _db.select(
+      'SELECT meeting_id, note_id FROM note_corrections WHERE run_id=?',
+      [runId],
+    );
+    return rows.isEmpty
+        ? null
+        : (
+            meetingId: rows.single['meeting_id'] as String,
+            noteId: rows.single['note_id'] as String,
+          );
+  }
+
+  /// The correction and its originating turn receipt share one transaction.
+  /// The stable fact note ID also deduplicates an explicit repeat in a new turn.
+  NoteLink applyCorrection({
+    required String runId,
+    required String meetingId,
+    required String text,
+    String? noteId,
+    SourceRef? passage,
+    int? passageMs,
+  }) => _transaction(() {
+    final body = _text(text);
+    final kind = noteId == null ? 'fact' : 'revision';
+    final identity = _digest([
+      kind,
+      meetingId,
+      noteId,
+      body,
+      passage?.toJson(),
+    ]);
+    final prior = _db.select(
+      'SELECT fingerprint FROM note_corrections WHERE run_id=?',
+      [runId],
+    );
+    if (prior.isNotEmpty) {
+      if (prior.single['fingerprint'] != identity) {
+        throw StateError('This turn already recorded a different correction.');
+      }
+      return correctionFromTurn(runId)!;
+    }
+    final id = noteId ?? 'correction-$identity';
+    final link = (meetingId: meetingId, noteId: id);
+    final existing = readNote(link);
+    if (noteId == null) {
+      if (existing != null) return link;
+      _insert(
+        id,
+        meetingId,
+        body,
+        'user',
+        citation: passage,
+        passageMs: passageMs,
+      );
+    } else {
+      if (existing == null) throw StateError('Note is unavailable.');
+      if (existing.text == body && existing.correctionRunId != null) {
+        return link;
+      }
+      edit(meetingId, id, body);
+    }
+    _db.execute('INSERT INTO note_corrections VALUES (?, ?, ?, ?, ?, ?)', [
+      runId,
+      id,
+      meetingId,
+      _iso(DateTime.now()),
+      kind,
+      identity,
+    ]);
+    return link;
+  });
+
+  void startCapture(String id, DateTime startedAt) => _transaction(() {
+    _db.execute('INSERT INTO captures VALUES (?, ?, NULL)', [
+      id,
+      _iso(startedAt),
+    ]);
+    _event(id, 'started', startedAt, 'Recording started.');
+  });
+
+  void finishEpoch(String id, String epoch, Map<String, int> endFrames) =>
+      _transaction(() {
+        for (final entry in endFrames.entries) {
+          _db.execute(
+            'INSERT OR REPLACE INTO epoch_limits VALUES (?, ?, ?, ?)',
+            [id, epoch, entry.key, entry.value],
+          );
+        }
+        _clearUnverifiedAnchors(id, epoch: epoch);
+      });
+
+  void endCapture(
+    String id,
+    int segments,
+    int audioMilliseconds, {
+    required bool interrupted,
+  }) => _transaction(() {
+    final now = DateTime.now();
+    _db.execute(
+      'UPDATE captures SET ended_at=? WHERE id=? AND ended_at IS NULL',
+      [_iso(now), id],
+    );
+    if (_db.updatedRows == 0) return;
+    _clearUnverifiedAnchors(id);
+    final notes = _db.select(
+      'SELECT count(*) AS total FROM notes WHERE meeting_id=?',
+      [id],
+    ).single['total'];
+    final seconds = audioMilliseconds ~/ 1000;
+    final duration = seconds == 0 && audioMilliseconds > 0
+        ? 'under one second'
+        : '${seconds ~/ 60}m ${seconds % 60}s';
+    _event(
+      id,
+      'ended',
+      now,
+      interrupted ? 'Recording interrupted.' : 'Recording ended.',
+    );
+    _event(
+      id,
+      'recap',
+      now,
+      'Saved $segments audio ${segments == 1 ? 'segment' : 'segments'}'
+          '${segments > 0 ? ' ($duration on the longest track)' : ''}'
+          ' and $notes ${notes == 1 ? 'note' : 'notes'}.',
+    );
+  });
+
+  void recoverInterruptedCaptures() => _transaction(() {
+    final now = DateTime.now();
+    for (final capture in captures.where((capture) => capture.open)) {
+      _db.execute('UPDATE captures SET ended_at=? WHERE id=?', [
+        _iso(now),
+        capture.id,
+      ]);
+      _clearUnverifiedAnchors(capture.id);
+      _event(
+        capture.id,
+        'ended',
+        now,
+        'Recording was interrupted. The end time is unavailable.',
+      );
+      _event(
+        capture.id,
+        'recap',
+        now,
+        'Reopened after an interruption. Check saved media and meeting notes for what was retained.',
+      );
+    }
+  });
+
+  void _clearUnverifiedAnchors(String id, {String? epoch}) {
+    _db.execute(
+      '''
+      UPDATE notes SET offset_ms=NULL, anchor_lost=1,
+        revision=lower(hex(randomblob(16)))
+      WHERE meeting_id=? AND frame IS NOT NULL AND anchor_lost=0
+        AND (? IS NULL OR epoch=?) AND NOT EXISTS (
+          SELECT 1 FROM epoch_limits AS limits
+          WHERE limits.meeting_id=notes.meeting_id AND limits.epoch=notes.epoch
+            AND limits.track=notes.track AND notes.frame <= limits.end_frame
+        )
+    ''',
+      [id, epoch, epoch],
+    );
+  }
+
+  void _event(String id, String phase, DateTime time, String text) =>
+      _db.execute(
+        'INSERT INTO lifecycle(meeting_id, phase, occurred_at, body) VALUES (?, ?, ?, ?)',
+        [id, phase, _iso(time), text],
+      );
+
+  List<PendingMeetingEvent> pendingEvents() => [
+    for (final row in _db.select(
+      'SELECT * FROM lifecycle WHERE published=0 ORDER BY seq',
+    ))
+      (
+        sequence: row['seq'] as int,
+        meetingId: row['meeting_id'] as String,
+        phase: row['phase'] as String,
+        occurredAt: row['occurred_at'] as String,
+        text: row['body'] as String,
+      ),
+  ];
+
+  void acknowledge(int sequence) =>
+      _db.execute('UPDATE lifecycle SET published=1 WHERE seq=?', [sequence]);
+
+  void addUser(
+    String meetingId,
+    String id,
+    String text, {
+    RecordingNoteAnchor? anchor,
+    SourceRef? passage,
+  }) => _transaction(
+    () => _insert(
+      id,
+      meetingId,
+      text,
+      'user',
+      anchor: anchor,
+      citation: passage,
+      verbatim: true,
+    ),
+  );
+
+  /// One explicit request has one stable identity. Mark-now retries reuse the
+  /// first committed mark even if the recorder has advanced in the meantime.
+  MeetingNote? findAssistant(
+    String meetingId,
+    String request, {
+    SourceRef? passage,
+  }) {
+    final key = _assistantId(meetingId, request, passage);
+    final rows = _db.select('$_noteProjection WHERE n.id=?', [key]);
+    return rows.isEmpty ? null : MeetingNote._(rows.single);
+  }
+
+  void addAssistant(
+    String meetingId,
+    String request,
+    String text, {
+    RecordingNoteAnchor? anchor,
+    SourceRef? passage,
+    int? passageMs,
+  }) {
+    if ((anchor == null) == (passage == null) ||
+        (passage != null &&
+            (passage.historical || passage.startUtf16 == null))) {
+      throw ArgumentError('Choose a passage or an explicit recording mark.');
+    }
+    _transaction(
+      () => _insert(
+        _assistantId(meetingId, request, passage),
+        meetingId,
+        text,
+        'assistant',
+        anchor: anchor,
+        citation: passage,
+        passageMs: passageMs,
+      ),
+    );
+  }
+
+  static String _assistantId(
+    String meetingId,
+    String request,
+    SourceRef? passage,
+  ) =>
+      'assistant-${sha256.convert(utf8.encode(jsonEncode([meetingId, request, passage?.toJson()])))}';
+
+  void _insert(
+    String id,
+    String meetingId,
+    String raw,
+    String author, {
+    RecordingNoteAnchor? anchor,
+    SourceRef? citation,
+    int? passageMs,
+    bool verbatim = false,
+  }) {
+    final text = _text(raw, verbatim: verbatim);
+    final original = _digest([
+      text,
+      if (author == 'user') anchor?.toJson(),
+      if (author == 'user' && citation != null) citation.toJson(),
+    ]);
+    final prior = _db.select(
+      'SELECT meeting_id, original FROM notes WHERE id=?',
+      [id],
+    );
+    if (prior.isNotEmpty) {
+      if (prior.single['meeting_id'] != meetingId ||
+          prior.single['original'] != original) {
+        throw StateError('This note identity was already used.');
+      }
+      return;
+    }
+    var offset = anchor?.milliseconds ?? passageMs;
+    var unavailable = false;
+    if (anchor != null) {
+      final limits = _db.select(
+        'SELECT end_frame FROM epoch_limits WHERE meeting_id=? AND epoch=? AND track=?',
+        [meetingId, anchor.epoch, anchor.track],
+      );
+      final open = _db.select(
+        'SELECT id FROM captures WHERE id=? AND ended_at IS NULL',
+        [meetingId],
+      ).isNotEmpty;
+      unavailable = limits.isEmpty
+          ? !open
+          : anchor.frame > (limits.single['end_frame'] as int);
+      if (unavailable) offset = null;
+    }
+    _db.execute(
+      '''
+      INSERT INTO notes(id, meeting_id, body, author, offset_ms, citation,
+                        track, epoch, frame, anchor_lost, original, created_at,
+                        revision)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
+    ''',
+      [
+        id,
+        meetingId,
+        text,
+        author,
+        offset,
+        citation == null ? null : jsonEncode(citation.toJson()),
+        anchor?.track,
+        anchor?.epoch,
+        anchor?.frame,
+        unavailable ? 1 : 0,
+        original,
+        _iso(DateTime.now()),
+      ],
+    );
+  }
+
+  void edit(String meetingId, String id, String text) {
+    final body = _text(text);
+    _db.execute(
+      '''
+      UPDATE notes SET body=?,
+        revision=CASE WHEN body=? THEN revision ELSE lower(hex(randomblob(16))) END
+      WHERE id=? AND meeting_id=?
+      ''',
+      [body, body, id, meetingId],
+    );
+    if (_db.updatedRows != 1) throw StateError('Note is unavailable.');
+  }
+
+  void delete(String meetingId, String id) => _transaction(() {
+    _db.execute(
+      'DELETE FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=?',
+      [meetingId, id],
+    );
+    _db.execute('DELETE FROM notes WHERE meeting_id=? AND id=?', [
+      meetingId,
+      id,
+    ]);
+  });
+
+  static String newUserId() =>
+      'note-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
+
+  static String _text(String raw, {bool verbatim = false}) {
+    final text = verbatim ? raw : raw.trim();
+    if (text.trim().isEmpty ||
+        text.length > maxMeetingNoteLength ||
+        text.contains('\u0000')) {
+      throw ArgumentError(
+        'Enter a note of 1–$maxMeetingNoteLength characters.',
+      );
+    }
+    return text;
+  }
+
+  static String _iso(DateTime time) => time.toUtc().toIso8601String();
+
+  static String _digest(Object value) =>
+      sha256.convert(utf8.encode(jsonEncode(value))).toString();
+
+  T _transaction<T>(T Function() action) {
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      final result = action();
+      _db.execute('COMMIT');
+      return result;
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+}

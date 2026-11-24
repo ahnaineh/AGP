@@ -1,0 +1,19 @@
+# Desktop transcription
+
+In **Settings → Transcription**, validate a provider and select a model and language. **Meetings → Transcribe** processes a selected saved recording. For a cloud provider, the manual action asks before uploading audio. Automatic saved-audio processing and live streaming are explicit choices for the current AGP session. Recording defaults to local WAVs and manual dispatch. Chat connections use their own Settings page and credential slots.
+
+| Provider | Saved audio | Live | Arabic and English in the same recording |
+| --- | --- | --- | --- |
+| Speechmatics | Standard or Enhanced, speaker diarization | Standard or Enhanced, speaker diarization | Enhanced with the Arabic + English pack |
+| Deepgram | Nova-3, diarizer v2 | Nova-3, diarizer v1 | Nova-3 multilingual with Arabic and English hints |
+| On this computer | Multilingual Faster Whisper with pyannote Community-1 | | Detects the language or uses the selected language. It has no Arabic–English mode in AGP. |
+
+Use the masked field for a transcription API key. A session-only key stays in process memory. A remembered key resides in the Linux Secret Service and needs validation after restart. If the keyring is locked, unlock it or use an explicitly entered session-only key. Use **Forget key** to remove a remembered credential.
+
+For local processing, provide the absolute path to a Python interpreter with Faster Whisper and pyannote.audio 4 installed, a complete multilingual CTranslate2 Whisper model directory (including the tokenizer), and the downloaded Community-1 directory (including its configuration and weights). Provision these before opening AGP. Community-1 requires accepting the model's access conditions during provisioning. AGP probes both models and runs CPU inference entirely on those paths in offline mode. [Faster Whisper local model instructions](https://github.com/SYSTRAN/faster-whisper#model-conversion), [Community-1 offline instructions](https://huggingface.co/pyannote/speaker-diarization-community-1#offline-use)
+
+Capture produces separate audio routes. Each route supplies one mono stream to the selected provider, with a stereo source recorded as a stereo WAV and downmixed for inference. Rollover WAVs within a route and capture epoch are submitted together in batch. Anonymous labels are scoped to that track and epoch, with a separate scope after a live reconnect. They do not establish a person's identity. Community-1's simultaneous-speaker intervals can mark overlapping words; whether a cloud engine can attribute overlapping speech depends on its results. Unattributed words appear as unknown.
+
+Live interim results appear in recording controls. A clean stop drains final results into searchable transcript passages with capture route, timing and speaker evidence. A stream interruption leaves the local recording running. AGP tries to reconnect, and an interrupted live transcript stays out of the archive so an explicitly authorized saved-audio run can cover the recording without duplicate passages.
+
+[Speechmatics batch](https://docs.speechmatics.com/api-ref/batch/create-a-new-job) · [Speechmatics realtime](https://docs.speechmatics.com/api-ref/realtime-transcription-websocket) · [Language packs](https://docs.speechmatics.com/speech-to-text/languages) · [Deepgram diarization](https://developers.deepgram.com/docs/diarization) · [Nova-3 language prompting](https://developers.deepgram.com/docs/nova-3-language-prompting)

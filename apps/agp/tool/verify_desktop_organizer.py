@@ -61,6 +61,7 @@ def run(binary, output, runtime):
 
     try:
         process = launch("first-launch")
+        screen.click_in("Meetings", (48, 150, 195, 218))
         screen.click("Meeting records")
         screen.see("Saved speaker correction")
         screen.see("Alex")
@@ -96,6 +97,7 @@ def run(binary, output, runtime):
         assert_clean_exit(process)
 
         process = launch("reopened")
+        screen.click_in("Meetings", (48, 150, 195, 218))
         screen.click("Meeting records")
         screen.see(MEETING)
         screen.see("gap from frame 1440000")

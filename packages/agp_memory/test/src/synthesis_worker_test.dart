@@ -49,7 +49,12 @@ PageDraft scripted(SynthesisInput data) => PageDraft(
         heading: 'Evidence',
         body: s.input.content,
         evidence: [
-          SourceRef(sourceId: s.input.sourceId, revision: s.input.revision),
+          SourceRef(
+            sourceId: s.input.sourceId,
+            revision: s.input.revision,
+            startUtf16: 0,
+            endUtf16: s.input.content.length,
+          ),
         ],
       ),
   ],
@@ -422,22 +427,244 @@ void main() {
     },
   );
 
-  test('purged account is blocked instead of privileged repair', () async {
-    final worker = SynthesisWorker(store, (data) async => scripted(data));
-    await worker.runOne();
-    await store.deleteSource('a', operationId: 'delete');
-    await store.ingest(input('b'));
-    final result = await worker.runOne();
-    expect(result.status, 'blocked');
-    expect(result.reason, 'unavailable_account');
-    expect((await store.readPage('meeting-account:m'))!.page, isNull);
-    expect(
-      (await store.inspectJobs())
-          .where((j) => j['kind'] == 'repair_page')
-          .single['attempts'],
-      0,
+  const account = 'meeting-account:m';
+
+  test(
+    'short synthesis retains dependencies of prior prose it consumes',
+    () async {
+      final worker = SynthesisWorker(store, (data) async => scripted(data));
+      await worker.runOne(meetingId: 'm');
+      final prior = (await store.readPage(account))!;
+      await store.ingest(input('outside', meeting: null));
+      await store.commit(
+        ChangeSet(
+          operationId: 'add-context',
+          runId: 'foreground',
+          expectedPageRevisions: {account: prior.revision},
+          sourceReads: [
+            ...await store.pageReadSet(account),
+            SourceRead(sourceId: 'outside', revision: 1, generation: 1),
+          ],
+          pages: [prior.page!],
+        ),
+      );
+      await store.ingest(input('b'));
+      final updated = await SynthesisWorker(store, (data) async {
+        expect(data.currentPage, isNotNull);
+        expect(data.manifest.sources.map((s) => s.input.sourceId), ['a', 'b']);
+        return scripted(data);
+      }).runOne(meetingId: 'm');
+      expect(updated.status, 'committed', reason: updated.reason);
+      expect(
+        (await store.pageReadSet(account)).map((r) => r.sourceId),
+        unorderedEquals(['a', 'b', 'outside']),
+      );
+      await store.excludeSource('outside', operationId: 'exclude-context');
+      expect((await store.readPage(account))!.page, isNull);
+    },
+  );
+
+  test(
+    'corrected account is rediscovered and opens the current original',
+    () async {
+      final worker = SynthesisWorker(store, (data) async {
+        expect(data.currentPage, isNull);
+        return scripted(data);
+      });
+      expect((await worker.runOne(meetingId: 'm')).status, 'committed');
+      await store.ingest(input('a', revision: 2, text: 'Proposal: Monday'));
+      final rebuilt = await worker.runOne(meetingId: 'm');
+      expect(rebuilt.status, 'committed', reason: rebuilt.reason);
+      final run = await MemoryRun.start(
+        store,
+        runId: 'discover',
+        readOnly: true,
+      );
+      final startup = await run.notebookStartup(
+        'Proposal Monday',
+        openingQuery: 'Proposal Monday',
+      );
+      expect(
+        startup.pages.single.snapshot.revision,
+        rebuilt.receipt!.changedRevisions[account],
+      );
+      expect(startup.opening!.ref.revision, 2);
+      expect(
+        (await run.openCitedPassage(startup.opening!.ref))!.text,
+        'Proposal: Monday',
+      );
+      expect((await run.notebookStartup('Friday')).pages, isEmpty);
+      await run.finish();
+      expect((await worker.runOne(meetingId: 'm')).status, 'idle');
+    },
+  );
+
+  for (final purge in [false, true]) {
+    test(
+      'worker rebuilds survivors after ${purge ? 'deletion' : 'exclusion'} and retires the empty account',
+      () async {
+        await store.ingest(input('b', text: 'Surviving evidence', second: 1));
+        var dispatches = 0;
+        final worker = SynthesisWorker(store, (data) async {
+          expect(data.currentPage, isNull);
+          dispatches++;
+          return scripted(data);
+        });
+        expect((await worker.runOne(background: true)).status, 'committed');
+        final withdraw = purge ? store.deleteSource : store.excludeSource;
+        final withdrawal = await withdraw('a', operationId: 'withdraw-a');
+        expect((await store.readPage(account))!.page, isNull);
+        final repaired = await worker.runOne(background: true);
+        expect(repaired.jobId, withdrawal.jobIds.single);
+        expect(repaired.status, 'committed', reason: repaired.reason);
+        expect(
+          (await store.readPage(account))!.page!.blocks.single.body,
+          'Surviving evidence',
+        );
+        expect((await store.pageReadSet(account)).single.sourceId, 'b');
+        expect((await store.readPage(account, revision: 1))!.page, isNull);
+        expect(
+          (await store.recentMeetingSynthesis(
+            'm',
+          )).first.coverage.single.sourceId,
+          'b',
+        );
+
+        final second = await withdraw('b', operationId: 'withdraw-b');
+        final retired = await worker.runOne(background: true);
+        expect(retired.jobId, second.jobIds.single);
+        expect(retired.status, 'committed', reason: retired.reason);
+        final tombstone = (await store.readPage(account))!;
+        expect(tombstone.page, isNull);
+        expect(tombstone.health, EvidenceHealth.sourceRemoved);
+        expect(retired.receipt!.changedRevisions, {
+          account: tombstone.revision,
+        });
+        expect(retired.receipt!.jobIds, isEmpty);
+        expect(dispatches, 2);
+        expect(
+          (await worker.recover(retired.jobId!))!.receipt!.sequence,
+          retired.receipt!.sequence,
+        );
+        expect((await worker.runOne(background: true)).status, 'idle');
+
+        await store.ingest(input('c', text: 'New evidence'));
+        expect((await worker.runOne(background: true)).status, 'committed');
+        expect(
+          (await store.readPage(account))!.page!.blocks.single.body,
+          'New evidence',
+        );
+      },
     );
-  });
+  }
+
+  test(
+    'background repair resumes an expired, unstarted lease after reopening',
+    () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'synthesis-repair-restart-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/store.sqlite');
+      var disk = MemoryStore.open(file, clock: () => now);
+      String jobId;
+      try {
+        await seed(disk);
+        await disk.ingest(input('b'));
+        expect(
+          (await SynthesisWorker(
+            disk,
+            (data) async => scripted(data),
+          ).runOne(background: true)).status,
+          'committed',
+        );
+        jobId = (await disk.deleteSource(
+          'a',
+          operationId: 'delete-a',
+        )).jobIds.single;
+        final lease = await disk.claimJob(
+          supportedKinds: {'repair_page', 'synthesize_source'},
+          includeAccountRepairs: true,
+          backgroundSynthesis: true,
+          leaseDuration: const Duration(seconds: 1),
+        );
+        expect(lease!.id, jobId);
+      } finally {
+        await disk.close();
+      }
+      disk = MemoryStore.open(file, clock: () => now);
+      try {
+        final worker = SynthesisWorker(disk, (data) async {
+          expect(data.currentPage, isNull);
+          expect(data.manifest.sources.single.input.sourceId, 'b');
+          return scripted(data);
+        });
+        expect((await worker.runOne(background: true)).status, 'idle');
+        expect(
+          await disk.timeUntilSynthesisLeaseExpiry(),
+          const Duration(seconds: 1),
+        );
+        now = now.add(const Duration(seconds: 2));
+        final result = await worker.runOne(background: true);
+        expect(result.status, 'committed', reason: result.reason);
+        expect(result.jobId, jobId);
+        expect(
+          (await worker.recover(jobId))!.receipt!.sequence,
+          result.receipt!.sequence,
+        );
+      } finally {
+        await disk.close();
+      }
+    },
+  );
+
+  test(
+    'withdrawal fences synthesis and then supersedes an in-flight repair',
+    () async {
+      final initial = SynthesisWorker(store, (data) async => scripted(data));
+      await store.ingest(input('b'));
+      expect((await initial.runOne(background: true)).status, 'committed');
+      await store.ingest(input('c'));
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final inFlight = SynthesisWorker(store, (data) async {
+        expect(data.currentPage, isNotNull);
+        entered.complete();
+        await release.future;
+        return scripted(data);
+      }).runOne(background: true);
+      await entered.future;
+      final exclusion = await store.excludeSource(
+        'a',
+        operationId: 'exclude-a',
+      );
+      release.complete();
+      final rejected = await inFlight;
+      expect(rejected.receipt, isNull);
+      expect(rejected.reason, 'context_conflict');
+      expect((await store.readPage(account))!.page, isNull);
+
+      late String replacementJob;
+      final repairing = await SynthesisWorker(store, (data) async {
+        expect(data.currentPage, isNull);
+        expect(data.manifest.sources.map((s) => s.input.sourceId), ['b', 'c']);
+        replacementJob = (await store.deleteSource(
+          'b',
+          operationId: 'delete-b',
+        )).jobIds.single;
+        return scripted(data);
+      }).runOne(background: true);
+      expect(repairing.jobId, exclusion.jobIds.single);
+      expect(repairing.status, 'fenced');
+      expect(repairing.receipt, isNull);
+
+      final repaired = await initial.runOne(background: true);
+      expect(repaired.status, 'committed', reason: repaired.reason);
+      expect(repaired.jobId, replacementJob);
+      expect((await store.readPage(account))!.page!.blocks.single.body, 'c');
+      expect((await initial.runOne(background: true)).status, 'idle');
+    },
+  );
 
   test('abandoned expired attempts are also bounded', () async {
     for (var i = 0; i < 2; i++) {

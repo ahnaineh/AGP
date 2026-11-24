@@ -42,194 +42,191 @@ void main() {
 
   tearDown(() => root.delete(recursive: true));
 
-  test(
-    'resumes finalized windows with the legacy checkpoint and independent epoch times',
-    () async {
-      const samples = [(1000, -500), (200, 800), (800, 1000), (-500, -500)];
-      final library = await MediaLibrary.open(libraryRoot: media);
-      try {
-        await _write(
-          library,
-          'microphone',
-          'part-1',
-          seconds: 26,
-          values: samples[0],
+  test('resumes finalized windows with the legacy checkpoint and independent epoch times', () async {
+    const samples = [(1000, -500), (200, 800), (800, 1000), (-500, -500)];
+    final library = await MediaLibrary.open(libraryRoot: media);
+    try {
+      await _write(
+        library,
+        'microphone',
+        'part-1',
+        seconds: 26,
+        values: samples[0],
+      );
+      await _write(
+        library,
+        'microphone',
+        'part-3',
+        start: 30 * _rate,
+        seconds: 1,
+        values: samples[1],
+        gap: 30 * _rate + _rate ~/ 2,
+      );
+      await _write(
+        library,
+        'playback',
+        'part-1',
+        start: 2 * _rate,
+        seconds: 1,
+        values: samples[2],
+      );
+      await _write(
+        library,
+        'microphone',
+        'part-2',
+        start: 26 * _rate,
+        seconds: 4,
+        values: samples[3],
+      );
+      await File('${media.path}/microphone/part-2.wav').delete();
+    } finally {
+      await library.close();
+    }
+
+    final calls = <(int, int)>[];
+    var fail = true;
+    final fake = _Transport((wav, language) {
+      final data = ByteData.sublistView(wav);
+      expect(data.getUint16(22, Endian.little), 1);
+      expect(data.getUint32(24, Endian.little), 16000);
+      expect(wav.length, lessThanOrEqualTo(44 + 25 * 16000 * 2));
+      expect(language, selection.language);
+      final duration = (wav.length - 44) ~/ 32;
+      final sample = data.getInt16(44, Endian.little);
+      calls.add((duration, sample));
+      if (calls.length == 3 && fail) {
+        throw const TranscriptionException(
+          TranscriptionFailure.inferenceFailed,
+          'Synthetic failure',
         );
-        await _write(
-          library,
-          'microphone',
-          'part-3',
-          start: 30 * _rate,
-          seconds: 1,
-          values: samples[1],
-          gap: 30 * _rate + _rate ~/ 2,
-        );
-        await _write(
-          library,
-          'playback',
-          'part-1',
-          start: 2 * _rate,
-          seconds: 1,
-          values: samples[2],
-        );
-        await _write(
-          library,
-          'microphone',
-          'part-2',
-          start: 26 * _rate,
-          seconds: 4,
-          values: samples[3],
-        );
-        await File('${media.path}/microphone/part-2.wav').delete();
-      } finally {
-        await library.close();
       }
+      return _report(
+        language,
+        text: sample == 250 && duration == 1000 ? null : 'مرحباً checkpoint',
+      );
+    });
 
-      final calls = <(int, int)>[];
-      var fail = true;
-      final fake = _Transport((wav, language) {
-        final data = ByteData.sublistView(wav);
-        expect(data.getUint16(22, Endian.little), 1);
-        expect(data.getUint32(24, Endian.little), 16000);
-        expect(wav.length, lessThanOrEqualTo(44 + 25 * 16000 * 2));
-        expect(language, selection.language);
-        final duration = (wav.length - 44) ~/ 32;
-        final sample = data.getInt16(44, Endian.little);
-        calls.add((duration, sample));
-        if (calls.length == 3 && fail) {
-          throw const TranscriptionException(
-            TranscriptionFailure.inferenceFailed,
-            'Synthetic failure',
-          );
-        }
-        return _report(
-          language,
-          text: sample == 250 && duration == 1000 ? null : 'مرحباً checkpoint',
+    DesktopTranscriptionController controllerFor(MemoryStore memory) =>
+        DesktopTranscriptionController(
+          memory: memory,
+          mediaRoot: media,
+          inspectMedia: () => _catalog(media),
+          engines: DesktopTranscriptionRegistry([
+            whisperCppEngine(
+              transport: (executable, model) {
+                expect(executable, exe.path);
+                expect(model, weights.path);
+                return fake;
+              },
+            ),
+          ]),
         );
-      });
 
-      DesktopTranscriptionController controllerFor(MemoryStore memory) =>
-          DesktopTranscriptionController(
-            memory: memory,
-            mediaRoot: media,
-            inspectMedia: () => _catalog(media),
-            engines: DesktopTranscriptionRegistry([
-              whisperCppEngine(
-                transport: (executable, model) {
-                  expect(executable, exe.path);
-                  expect(model, weights.path);
-                  return fake;
-                },
-              ),
-            ]),
-          );
+    var desktop = await DesktopController.open(workspace);
+    var controller = controllerFor(desktop.memory);
+    try {
+      final saved = (await controller.recordings()).single;
+      expect((saved.available, saved.unavailable, saved.gaps), (3, 1, 1));
+      await expectLater(
+        controller.transcribe(_session, selection),
+        throwsA(isA<TranscriptionException>()),
+      );
+      expect(controller.progress?.completed, 2);
+      // A checkpoint produced by the pre-registry desktop build still resumes.
+      final legacyKey = sha256.convert(
+        utf8.encode(
+          jsonEncode([
+            'agp-pcm16-window-v1',
+            25,
+            sha256.convert(await exe.readAsBytes()).toString(),
+            sha256.convert(await weights.readAsBytes()).toString(),
+            'auto',
+          ]),
+        ),
+      );
+      await desktop.memory.checkCaptureTranscription(
+        _session,
+        legacyKey.toString(),
+      );
+      expect((await desktop.memory.findSources('checkpoint')).length, 1);
+    } finally {
+      controller.dispose();
+      await desktop.close();
+    }
 
-      var desktop = await DesktopController.open(workspace);
-      var controller = controllerFor(desktop.memory);
-      try {
-        final saved = (await controller.recordings()).single;
-        expect((saved.available, saved.unavailable, saved.gaps), (3, 1, 1));
-        await expectLater(
-          controller.transcribe(_session, selection),
-          throwsA(isA<TranscriptionException>()),
-        );
-        expect(controller.progress?.completed, 2);
-        // A checkpoint produced by the pre-registry desktop build still resumes.
-        final legacyKey = sha256.convert(
-          utf8.encode(
-            jsonEncode([
-              'agp-pcm16-window-v1',
-              25,
-              sha256.convert(await exe.readAsBytes()).toString(),
-              sha256.convert(await weights.readAsBytes()).toString(),
-              'auto',
-            ]),
-          ),
-        );
-        await desktop.memory.checkCaptureTranscription(
-          _session,
-          legacyKey.toString(),
-        );
-        expect((await desktop.memory.findSources('checkpoint')).length, 1);
-      } finally {
-        controller.dispose();
-        await desktop.close();
+    fail = false;
+    desktop = await DesktopController.open(workspace);
+    controller = controllerFor(desktop.memory);
+    try {
+      await controller.transcribe(_session, selection);
+      expect(controller.progress, (
+        completed: 5,
+        total: 5,
+        resumed: 2,
+        segments: 4,
+      ));
+      expect(calls, [
+        (25000, 250),
+        (1000, 250),
+        (500, 500),
+        (500, 500),
+        (500, 500),
+        (1000, 900),
+      ]);
+      final sources = (await desktop.memory.findSources('مرحباً'))
+          .map((row) => row.input)
+          .toList();
+      expect(sources.map((s) => (s.sourceId, s.startMs, s.endMs)), [
+        ('asr/$_session/microphone/initial/part-1/0/0', 20, 100),
+        ('asr/$_session/microphone/initial/part-3/1440000/0', 30020, 30100),
+        ('asr/$_session/microphone/initial/part-3/1464000/0', 30520, 30600),
+        ('asr/$_session/playback/initial/part-1/96000/0', 2020, 2100),
+      ]);
+      for (final source in sources) {
+        expect(source.revision, 1);
+        expect(source.finalized, isTrue);
+        expect(source.attribution, 'unknown');
+        expect(source.speakerLabel, isNull);
+        expect(source.speakerPersonId, isNull);
       }
-
-      fail = false;
-      desktop = await DesktopController.open(workspace);
-      controller = controllerFor(desktop.memory);
-      try {
-        await controller.transcribe(_session, selection);
-        expect(controller.progress, (
-          completed: 5,
-          total: 5,
-          resumed: 2,
-          segments: 4,
-        ));
-        expect(calls, [
-          (25000, 250),
-          (1000, 250),
-          (500, 500),
-          (500, 500),
-          (500, 500),
-          (1000, 900),
-        ]);
-        final sources = (await desktop.memory.findSources('مرحباً'))
-            .map((row) => row.input)
-            .toList();
-        expect(sources.map((s) => (s.sourceId, s.startMs, s.endMs)), [
-          ('asr/$_session/microphone/initial/part-1/0/0', 20, 100),
-          ('asr/$_session/microphone/initial/part-3/1440000/0', 30020, 30100),
-          ('asr/$_session/microphone/initial/part-3/1464000/0', 30520, 30600),
-          ('asr/$_session/playback/initial/part-1/96000/0', 2020, 2100),
-        ]);
-        for (final source in sources) {
-          expect(source.revision, 1);
-          expect(source.finalized, isTrue);
-          expect(source.attribution, 'unknown');
-          expect(source.speakerLabel, isNull);
-          expect(source.speakerPersonId, isNull);
-        }
-        final first = sources.first;
-        await desktop.importTranscript(
-          meeting: (await desktop.memory.listMeetings()).single,
-          sourceId: first.sourceId,
-          revision: 2,
-          text: 'Corrected utterance',
-          reason: 'Manual correction',
-        );
-        final before = await desktop.memory.sequence;
-        await controller.transcribe(_session, selection);
-        expect(controller.progress?.resumed, 5);
-        expect(calls.length, 6);
-        expect(await desktop.memory.sequence, before);
-        final corrected = (await desktop.memory.findSources('Corrected'))
-            .single
-            .input;
-        expect(
-          (corrected.revision, corrected.startMs, corrected.endMs),
-          (2, 20, 100),
-        );
-        expect(
-          (await desktop.memory.readSource(
-            first.sourceId,
-            revision: 1,
-          ))?.input.content,
-          first.content,
-        );
-        await weights.writeAsString('other weights');
-        await expectLater(
-          controller.transcribe(_session, selection),
-          throwsA(isA<MemoryException>()),
-        );
-        expect(calls.length, 6);
-      } finally {
-        controller.dispose();
-        await desktop.close();
-      }
-    },
-  );
+      final first = sources.first;
+      await desktop.importTranscript(
+        meeting: (await desktop.memory.listMeetings()).single,
+        sourceId: first.sourceId,
+        revision: 2,
+        text: 'Corrected utterance',
+        reason: 'Manual correction',
+      );
+      final before = await desktop.memory.sequence;
+      await controller.transcribe(_session, selection);
+      expect(controller.progress?.resumed, 5);
+      expect(calls.length, 6);
+      expect(await desktop.memory.sequence, before);
+      final corrected = (await desktop.memory.findSources('Corrected'))
+          .single
+          .input;
+      expect(
+        (corrected.revision, corrected.startMs, corrected.endMs),
+        (2, 20, 100),
+      );
+      expect(
+        (await desktop.memory.readSource(
+          first.sourceId,
+          revision: 1,
+        ))?.input.content,
+        first.content,
+      );
+      await weights.writeAsString('other weights');
+      await expectLater(
+        controller.transcribe(_session, selection),
+        throwsA(isA<MemoryException>()),
+      );
+      expect(calls.length, 6);
+    } finally {
+      controller.dispose();
+      await desktop.close();
+    }
+  });
 
   test(
     'an injected engine uses the same durable job and exact binding',
@@ -358,7 +355,7 @@ void main() {
           ),
         );
         expect(controller.progress?.completed, 1);
-      expect(remotePreparations, 0);
+        expect(remotePreparations, 0);
         expect((await desktop.memory.findSources('fixturewindow')).length, 1);
       } finally {
         controller.dispose();

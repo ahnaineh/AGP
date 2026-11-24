@@ -4,11 +4,12 @@ part of 'memory_store.dart';
 /// the indexed sources so a crash cannot separate the two writes.
 extension CaptureTranscription on MemoryStore {
   /// Validate the original decoding configuration before a resumed run starts.
-  Future<void> checkCaptureTranscription(
+  Future<bool> checkCaptureTranscription(
     String captureId,
     String decoder,
   ) async {
-    await _replay('asr-binding/$captureId', _decoderRequest(decoder));
+    return await _replay('asr-binding/$captureId', _decoderRequest(decoder)) !=
+        null;
   }
 
   /// Return a completed window (including an empty result), or null if pending.

@@ -133,7 +133,15 @@ class IndexCoverage {
 enum RetrievalMode { lexical, vector, hybrid }
 
 class RetrievalHit {
-  const RetrievalHit(this.source, this.score, {this.matchingChunks = const []});
+  const RetrievalHit(
+    this.source,
+    this.score, {
+    this.matchingChunks = const [],
+    this.passageStart,
+  });
+
+  /// Preferred original window for bounded evidence discovery, when requested.
+  final int? passageStart;
 
   /// At most three best chunks. Source/provenance remain full-source.
   final List<MatchingChunk> matchingChunks;
@@ -374,6 +382,7 @@ extension EmbeddingIndexStore on MemoryStore {
     double lexicalWeight = 1,
     double vectorWeight = 1,
     int rankConstant = 60,
+    bool boundedPassages = false,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         limit < 1 ||
@@ -439,6 +448,8 @@ extension EmbeddingIndexStore on MemoryStore {
       }
     }
     final semantic = <String, double>{};
+    final selectOpenings = boundedPassages && mode == RetrievalMode.hybrid;
+    final chunkLimit = selectOpenings ? 12 : 3;
     final matches = <String, List<MatchingChunk>>{};
     if (generation != null) {
       final chunkAware =
@@ -481,7 +492,7 @@ extension EmbeddingIndexStore on MemoryStore {
             final score = b.score.compareTo(a.score);
             return score == 0 ? a.ordinal.compareTo(b.ordinal) : score;
           });
-          if (list.length > 3) list.removeLast();
+          if (list.length > chunkLimit) list.removeLast();
         }
       }
     }
@@ -505,15 +516,45 @@ extension EmbeddingIndexStore on MemoryStore {
     } else {
       scores.addAll(mode == RetrievalMode.lexical ? lexical : semantic);
     }
+    final ranked = rank(scores).take(limit);
+    final openings = <RetrievalHit, _PassageFeatures>{};
+    final hits = [
+      for (final id in ranked)
+        RetrievalHit(
+          sources[id]!,
+          scores[id]!,
+          matchingChunks: List.unmodifiable((matches[id] ?? const []).take(3)),
+        ),
+    ];
+    if (selectOpenings && generation != null) {
+      final terms = _passageTerms(query).toSet();
+      final subjectTerms = _passageVocabulary(query);
+      for (var i = 0; i < hits.length; i++) {
+        final hit = hits[i];
+        final chunks = matches[hit.source.input.sourceId];
+        if (chunks == null) continue;
+        final (text, limited) = _boundedPassagePrefix(hit.source.input.content);
+        final start = _selectRankedPassage(text, chunks, terms, limited);
+        if (start == null) continue;
+        final selected = RetrievalHit(
+          hit.source,
+          hit.score,
+          matchingChunks: hit.matchingChunks,
+          passageStart: start,
+        );
+        hits[i] = selected;
+        if (i < 5) {
+          openings[selected] = _passageFeatures(
+            text,
+            start,
+            terms,
+            subjectTerms,
+          );
+        }
+      }
+    }
     return RetrievalResult(
-      hits: [
-        for (final id in rank(scores).take(limit))
-          RetrievalHit(
-            sources[id]!,
-            scores[id]!,
-            matchingChunks: List.unmodifiable(matches[id] ?? const []),
-          ),
-      ],
+      hits: _diversifyRankedPassages(hits, openings),
       coverage: coverage,
       mode: mode,
     );

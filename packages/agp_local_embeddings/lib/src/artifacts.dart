@@ -95,16 +95,21 @@ final class E5BundleManifest {
       final pin = artifacts[role]!;
       final path = p.joinAll([root, ...pin.path.split('/')]);
       final file = File(path);
-      if (await FileSystemEntity.type(path, followLinks: false) !=
-              FileSystemEntityType.file ||
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        throw FileSystemException('Missing pinned E5 artifact', path);
+      }
+      if (type != FileSystemEntityType.file ||
           await file.resolveSymbolicLinks() != path ||
-          !p.isWithin(root, path) ||
-          await file.length() != pin.bytes ||
+          !p.isWithin(root, path)) {
+        throw FormatException(
+          'Expected a regular E5 artifact file: ${pin.path}',
+        );
+      }
+      if (await file.length() != pin.bytes ||
           (await sha256.bind(file.openRead()).first).toString() !=
               pin.sha256Hex) {
-        throw FormatException(
-          'Installed E5 artifact failed verification: ${role.name}',
-        );
+        throw FormatException('E5 artifact failed verification: ${pin.path}');
       }
       paths[role] = path;
     }

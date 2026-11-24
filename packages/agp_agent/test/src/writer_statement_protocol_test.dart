@@ -66,6 +66,8 @@ Future<AssistantOutcome> _run({
   int contextBudget = 32000,
   void Function(_Json wire)? inspectWire,
   bool archivedSpans = false,
+  _Json Function(_Json body, _Json handoff)? repair,
+  List<Map<String, Object?>> personalContext = const [],
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   addTearDown(ai.shutdown);
@@ -174,7 +176,7 @@ Future<AssistantOutcome> _run({
     final system = input.where((item) => item['role'] == 'system');
     expect(
       system.map((item) => item['content']).join(' '),
-      contains('Final output is always JSON with text and evidence'),
+      contains('For an archive answer, return JSON'),
     );
     expect(
       system.map((item) => item['content']).join(' '),
@@ -206,7 +208,9 @@ Future<AssistantOutcome> _run({
       }
       await onDraft?.call(store);
       try {
-        output = respond(handoff);
+        output = dispatches == 3 && repair != null
+            ? repair(body, handoff)
+            : respond(handoff);
       } catch (error, stack) {
         mockError = (error, stack);
         rethrow;
@@ -241,6 +245,7 @@ Future<AssistantOutcome> _run({
       locality: provider.capabilities.locality,
       toolCalling: true,
       maxContextCharacters: contextBudget,
+      constrainedJson: repair != null && provider.capabilities.constrainedJson,
     ),
   );
   final result = await writer.run(
@@ -253,16 +258,394 @@ Future<AssistantOutcome> _run({
     allowedLocalities: const {ModelLocality.remote, ModelLocality.synthetic},
     compactTemporalEvidence: compact,
     maxChildResultCharacters: childResultBudget,
+    personalContext: personalContext,
   );
   if (mockError case (final error, final stack)) {
     Error.throwWithStackTrace(error, stack);
   }
-  expect(dispatches, 2, reason: result.failure);
+  expect(dispatches, repair == null ? 2 : 3, reason: result.failure);
   return result;
 }
 
 const _limit = 'I couldn’t verify that the event happened';
 const _fullDateLimit = 'I couldn’t verify a full date';
+
+void _claimReplyTests() {
+  const question = 'When was the Ridge crossing completed?';
+  const date = 'The Ridge crossing was completed on 14 May 2031.';
+  const unrelated = 'The Valley crossing was completed on 16 May 2031.';
+  _Json claim(String kind, List<String> ids, {List<String> gaps = const []}) =>
+      _response({
+        'claims': [
+          {'kind': kind, 'evidence': ids},
+        ],
+        'gaps': gaps,
+      });
+
+  test(
+    'typed date binds to the offered original with the named event',
+    () async {
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([date, unrelated]),
+        respond: (handoff) => claim('event_date', [_pick(handoff, date)]),
+      );
+      expect(result.failure, isNull);
+      expect(
+        result.answer!.text,
+        'Reported occurrence (event date: 2031-05-14): “$date”',
+      );
+      expect(result.answer!.excerpts.single.text, date);
+    },
+  );
+
+  for (final conflicting in [
+    'The Ridge crossing was completed on May 16, 2031.',
+    'The Ridge crossing was not completed on May 14, 2031.',
+    'The Ridge crossing was completed on Friday.',
+  ]) {
+    test(
+      'rejects a typed date with an omitted conflicting report: $conflicting',
+      () async {
+        final result = await _run(
+          question: question,
+          spans: _convenientSpans([date, conflicting]),
+          respond: (handoff) => claim('event_date', [_pick(handoff, date)]),
+        );
+        expect(result.failure, 'claim_conflict');
+        expect(result.answer, isNull);
+      },
+    );
+  }
+
+  test(
+    'attributed conflicting accounts can be released with a date gap',
+    () async {
+      const second = 'The Ridge crossing was completed on May 16, 2031.';
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([date, second]),
+        respond: (handoff) => claim(
+          'report',
+          [_pick(handoff, date), _pick(handoff, second)],
+          gaps: ['event_date'],
+        ),
+      );
+      expect(result.failure, isNull);
+      expect(result.answer!.text, contains('Original excerpt: “$date”'));
+      expect(result.answer!.text, contains('Original excerpt: “$second”'));
+      expect(
+        result.answer!.text,
+        contains('couldn’t verify the requested event date'),
+      );
+      expect(result.answer!.excerpts.map((excerpt) => excerpt.text), [
+        date,
+        second,
+      ]);
+    },
+  );
+
+  test('an approval cannot be upgraded to a completion date', () async {
+    const approval = 'The Ridge crossing was approved for May 14, 2031.';
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([approval]),
+      respond: (handoff) => claim('event_date', [_pick(handoff, approval)]),
+    );
+    expect(result.failure, 'unsupported_claim');
+    expect(result.answer, isNull);
+  });
+
+  test('an immediately corrected report cannot support a typed date', () async {
+    const qualification = 'That was not confirmed.';
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans(['$date $qualification']),
+      respond: (handoff) => claim('event_date', [_pick(handoff, date)]),
+    );
+    expect(result.failure, 'unsupported_claim');
+    expect(result.answer, isNull);
+  });
+
+  test(
+    'verified occurrence without a full date can retain the date gap',
+    () async {
+      const happened = 'The Ridge crossing was completed.';
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([happened]),
+        respond: (handoff) => claim(
+          'occurrence',
+          [_pick(handoff, happened)],
+          gaps: ['event_date'],
+        ),
+      );
+      expect(result.failure, isNull);
+      expect(result.answer!.text, contains('Reported occurrence: “$happened”'));
+      expect(
+        result.answer!.text,
+        contains('couldn’t verify the requested event date'),
+      );
+    },
+  );
+
+  test('a scoped denial can retain the completion date gap', () async {
+    const denial = 'The Ridge crossing was not completed on May 14, 2031.';
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([denial]),
+      respond: (handoff) => claim(
+        'non_occurrence',
+        [_pick(handoff, denial)],
+        gaps: ['event_date'],
+      ),
+    );
+    expect(result.failure, isNull);
+    expect(result.answer!.text, contains('Original excerpt: “$denial”'));
+    expect(
+      result.answer!.text,
+      contains('couldn’t verify the requested event date'),
+    );
+  });
+
+  test('ordinary archive claims also bind to listed statement IDs', () async {
+    const fact = 'The enamel catalog contains 16 entries.';
+    const other = 'The glass catalog contains 19 entries.';
+    final result = await _run(
+      question: 'How many entries are in the enamel catalog?',
+      spans: _convenientSpans([fact, other]),
+      inspectWire: (wire) => expect(wire['statements'], hasLength(2)),
+      respond: (handoff) => claim('report', [_pick(handoff, fact)]),
+    );
+    expect(result.failure, isNull);
+    expect(result.answer!.text, 'Original excerpt: “$fact”');
+    expect(result.answer!.excerpts.single.text, fact);
+  });
+
+  for (final proposal in [
+    'Rina reported that a permit was requested for Slate Workshop.',
+    'Rina confirmed the permit for Slate Workshop was already issued.',
+  ]) {
+    test(
+      'an ordinary paraphrase preserves request status: $proposal',
+      () async {
+        const request = 'Rina: We requested a permit for Slate Workshop.';
+        final result = await _run(
+          question: 'What do we know about the Slate Workshop permit?',
+          spans: _convenientSpans([request]),
+          respond: (handoff) => _response({
+            'claims': [
+              {
+                'kind': 'paraphrase',
+                'text': proposal,
+                'evidence': [_pick(handoff, request)],
+              },
+            ],
+            'gaps': <String>[],
+          }),
+        );
+        expect(result.failure, isNull);
+        expect(
+          result.answer!.text,
+          'Rina reported that a permit was requested for Slate Workshop.',
+        );
+        expect(result.answer!.excerpts.single.text, request);
+      },
+    );
+  }
+
+  test('completion gap names the subject of the current question', () async {
+    const pending = 'The review is still awaiting confirmation.';
+    final result = await _run(
+      question: 'What exact date was the Slate Workshop review completed?',
+      spans: _convenientSpans([
+        'We requested the Slate Workshop review. $pending',
+      ]),
+      respond: (handoff) => claim(
+        'paraphrase',
+        [_pick(handoff, pending)],
+        gaps: ['completion_date'],
+      ),
+    );
+    expect(result.failure, isNull);
+    expect(
+      result.answer!.text,
+      'According to the record, the review is still waiting for confirmation.\n\n'
+      'I couldn’t verify a completion date for the Slate Workshop review '
+      'from the original passages available for this answer.',
+    );
+  });
+
+  const assignment =
+      'Mara: The Waterfront orientation was scheduled for Reed Hall.';
+  const pointer =
+      'The confirmed replacement is recorded in the venue log under reference Beacon 17.';
+  const linkedQuestion = 'Where is the Waterfront orientation now?';
+  const confirmed = 'Beacon 17 is confirmed for Tuesday at Mica Studio.';
+  for (final (confirmation, other, failure) in [
+    (confirmed, null, null),
+    (
+      'Beacon 71 is confirmed for Tuesday at Mica Studio.',
+      null,
+      'unsupported_claim',
+    ),
+    (
+      confirmed,
+      'Beacon 17 is confirmed for Tuesday at Ash Studio.',
+      'claim_conflict',
+    ),
+    (confirmed, 'Beacon 17 was cancelled.', 'claim_conflict'),
+    (
+      'Beacon 17 is confirmed for Tuesday at Mica Studio or Ash Studio.',
+      null,
+      'unsupported_claim',
+    ),
+  ]) {
+    test(
+      'linked location checks both originals: ${failure ?? 'verified'}',
+      () async {
+        final result = await _run(
+          question: linkedQuestion,
+          spans: _convenientSpans([
+            '$assignment That booking was cancelled. $pointer',
+            confirmation,
+            ?other,
+          ]),
+          respond: (handoff) => claim('linked_location', [
+            _pick(handoff, assignment),
+            _pick(handoff, pointer),
+            _pick(handoff, confirmation),
+          ]),
+        );
+        expect(result.failure, failure);
+        if (failure != null) {
+          expect(result.answer, isNull);
+        } else {
+          expect(
+            result.answer!.text,
+            'Mica Studio is the confirmed replacement location for the '
+            'Waterfront orientation (reference Beacon 17).',
+          );
+          expect(result.answer!.excerpts, hasLength(2));
+        }
+      },
+    );
+  }
+
+  test(
+    'a separate withdrawal paraphrase identifies the old reservation',
+    () async {
+      const withdrawal = 'That booking was cancelled.';
+      final result = await _run(
+        question: linkedQuestion,
+        spans: _convenientSpans([
+          '$assignment $withdrawal $pointer',
+          confirmed,
+        ]),
+        respond: (handoff) => _response({
+          'claims': [
+            {
+              'kind': 'linked_location',
+              'evidence': [
+                _pick(handoff, assignment),
+                _pick(handoff, pointer),
+                _pick(handoff, confirmed),
+              ],
+            },
+            {
+              'kind': 'paraphrase',
+              'evidence': [_pick(handoff, withdrawal)],
+            },
+          ],
+          'gaps': <String>[],
+        }),
+      );
+      expect(result.failure, isNull);
+      expect(
+        result.answer!.text,
+        'Mica Studio is the confirmed replacement location for the '
+        'Waterfront orientation (reference Beacon 17).\n\n'
+        'The original reservation for the Waterfront orientation was cancelled.',
+      );
+    },
+  );
+
+  test('typed claims cannot contradict explicit gaps', () async {
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([date]),
+      respond: (handoff) =>
+          claim('event_date', [_pick(handoff, date)], gaps: ['event_date']),
+    );
+    expect(result.failure, 'claim_conflict');
+    expect(result.answer, isNull);
+  });
+
+  test('unoffered claim evidence fails without a repair call', () async {
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([date]),
+      respond: (_) => claim('event_date', ['invented-statement']),
+    );
+    expect(result.failure, 'unread_evidence');
+    expect(result.answer, isNull);
+  });
+
+  test('claim prose cannot bypass host rendering', () async {
+    final result = await _run(
+      question: question,
+      spans: _convenientSpans([date]),
+      respond: (handoff) => _response({
+        'text': 'The Ridge crossing was completed in 2066.',
+        'claims': [
+          {
+            'kind': 'report',
+            'evidence': [_pick(handoff, date)],
+          },
+        ],
+        'gaps': <String>[],
+      }),
+    );
+    expect(result.failure, 'malformed_input_or_output');
+    expect(result.answer, isNull);
+  });
+
+  test(
+    'a gap-only archive claim reply does not cite unrelated evidence',
+    () async {
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([unrelated]),
+        respond: (_) => _response({
+          'claims': <Object?>[],
+          'gaps': ['event_date'],
+        }),
+      );
+      expect(result.failure, isNull);
+      expect(
+        result.answer!.text,
+        contains('couldn’t verify the requested event date'),
+      );
+      expect(result.answer!.evidence, isEmpty);
+    },
+  );
+
+  test(
+    'excluding a cited source during the claim reply fences publication',
+    () async {
+      final result = await _run(
+        question: question,
+        spans: _convenientSpans([date]),
+        onDraft: (store) async {
+          await store.excludeSource('original-0', operationId: 'exclude');
+        },
+        respond: (handoff) => claim('event_date', [_pick(handoff, date)]),
+      );
+      expect(result.failure, 'stale_context_retry');
+      expect(result.answer, isNull);
+    },
+  );
+}
 
 void _reportedSpeechTests() {
   const question = 'When did the Fern depot drill happen?';
@@ -498,6 +881,191 @@ void _frozen5309f6d() {
 }
 
 void main() {
+  const scopedQuestion =
+      'What cart was assigned to the Willow Archive dispatch?';
+  const inScope =
+      'Lin: The Willow Archive dispatch is waiting for a cart assignment.';
+  const otherScope = 'The Cedar Archive dispatch will use cart 32.';
+
+  test(
+    'normalizes the observed structured gap without releasing its reason',
+    () async {
+      final result = await _run(
+        question: scopedQuestion,
+        spans: _convenientSpans([otherScope]),
+        respond: (_) => _response({
+          'claims': <Object?>[],
+          'gaps': <Object?>[
+            {
+              'kind': 'answer',
+              'reason':
+                  'The cabinet code could not be verified from an original source.',
+            },
+          ],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      expect(result.answer!.text, contains('Willow Archive'));
+      expect(result.answer!.text, isNot(contains('cabinet')));
+      expect(result.answer!.evidence, isEmpty);
+    },
+  );
+
+  for (final unknownGap in [
+    {'kind': 'interrupted'},
+    {'kind': 'answer', 'reason': 42},
+    {
+      'kind': 'answer',
+      'evidence': ['unoffered'],
+    },
+  ]) {
+    test('rejects an invalid structured gap $unknownGap', () async {
+      final result = await _run(
+        question: scopedQuestion,
+        spans: _convenientSpans([otherScope]),
+        respond: (_) => _response({
+          'claims': <Object?>[],
+          'gaps': <Object?>[unknownGap],
+        }),
+      );
+      expect(result.failure, 'malformed_input_or_output');
+    });
+  }
+
+  test(
+    'keeps the relevant partial and withholds an off-scope same-span claim',
+    () async {
+      final result = await _run(
+        question: scopedQuestion,
+        spans: _convenientSpans(['$inScope $otherScope']),
+        respond: (handoff) => _response({
+          'claims': [
+            {
+              'kind': 'report',
+              'evidence': [_pick(handoff, inScope), _pick(handoff, otherScope)],
+            },
+          ],
+          'gaps': ['answer'],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      expect(result.answer!.text, contains('waiting for a cart assignment'));
+      expect(result.answer!.text, isNot(contains('cart 32')));
+      expect(result.answer!.evidence, hasLength(1));
+    },
+  );
+
+  test(
+    'qualification expansion cannot reintroduce a preceding outside claim',
+    () async {
+      const partial =
+          'The Willow Archive dispatch is waiting for a cart assignment.';
+      final result = await _run(
+        question: scopedQuestion,
+        spans: _convenientSpans([
+          'Lin: $otherScope $partial That has not been confirmed.',
+        ]),
+        respond: (handoff) => _response({
+          'claims': [
+            {
+              'kind': 'paraphrase',
+              'evidence': [_pick(handoff, partial)],
+            },
+          ],
+          'gaps': <String>[],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      expect(result.answer!.text, contains('couldn’t verify'));
+      expect(result.answer!.text, isNot(contains('cart 32')));
+      expect(result.answer!.evidence, isEmpty);
+    },
+  );
+
+  test('legacy citations cannot release a different entity', () async {
+    final result = await _run(
+      question: scopedQuestion,
+      spans: _convenientSpans([otherScope]),
+      respond: (handoff) => _response({
+        'text': otherScope,
+        'evidence': [_pick(handoff, otherScope)],
+      }),
+    );
+    expect(result.succeeded, isTrue, reason: result.failure);
+    expect(result.answer!.text, contains('Willow Archive'));
+    expect(result.answer!.text, isNot(contains('cart 32')));
+    expect(result.answer!.evidence, isEmpty);
+  });
+
+  test(
+    'a lowercase explicit place still binds a claim to the requested scope',
+    () async {
+      const alternate = 'Ivo: The Brook Terminal scanner uses channel 46.';
+      final result = await _run(
+        question: 'What channel is used at willow terminal?',
+        spans: _convenientSpans([alternate]),
+        respond: (handoff) => _response({
+          'claims': [
+            {
+              'kind': 'paraphrase',
+              'evidence': [_pick(handoff, alternate)],
+            },
+          ],
+          'gaps': <String>[],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      expect(result.answer!.text, contains('willow terminal'));
+      expect(result.answer!.text, isNot(contains('channel 46')));
+      expect(result.answer!.evidence, isEmpty);
+    },
+  );
+
+  test('the requested speaker alone cannot bind a different subject', () async {
+    const alternate = 'Nia: The Cedar Archive dispatch will use cart 32.';
+    final result = await _run(
+      question: 'What did Nia say about the Willow Archive dispatch?',
+      spans: _convenientSpans([alternate]),
+      respond: (handoff) => _response({
+        'claims': [
+          {
+            'kind': 'report',
+            'evidence': [_pick(handoff, alternate)],
+          },
+        ],
+        'gaps': <Object?>[],
+      }),
+    );
+    expect(result.succeeded, isTrue, reason: result.failure);
+    expect(result.answer!.text, contains('Willow Archive'));
+    expect(result.answer!.text, isNot(contains('cart 32')));
+    expect(result.answer!.evidence, isEmpty);
+  });
+
+  test('withholding a claim cannot hide a later invalid ID', () async {
+    final result = await _run(
+      question: scopedQuestion,
+      spans: _convenientSpans([otherScope]),
+      respond: (handoff) => _response({
+        'claims': [
+          {
+            'kind': 'paraphrase',
+            'evidence': [_pick(handoff, otherScope)],
+          },
+          {
+            'kind': 'report',
+            'evidence': ['unoffered'],
+          },
+        ],
+        'gaps': [
+          {'kind': 'answer'},
+        ],
+      }),
+    );
+    expect(result.failure, 'unread_evidence');
+  });
+
+  _claimReplyTests();
   _reportedSpeechTests();
   _frozen5309f6d();
 
@@ -745,6 +1313,48 @@ void main() {
     expect(second.failure, 'unread_evidence');
   });
 
+  for (final returnsOfferedId in [true, false]) {
+    test(
+      'writer gets one constrained repair (offered: $returnsOfferedId)',
+      () async {
+        const quote = 'The enamel catalog contains 16 entries.';
+        const invalid = 'original-0';
+        final result = await _run(
+          question: 'How many entries are in the enamel catalog?',
+          spans: _convenientSpans([quote]),
+          respond: (_) => _response({
+            'text': 'The catalog contains 93 entries.',
+            'evidence': [invalid],
+          }),
+          repair: (body, handoff) {
+            final valid = _pick(handoff, quote);
+            expect(body['tools'], isEmpty);
+            expect(jsonEncode(body['input']), isNot(contains('93 entries')));
+            final format = body['text']['format'] as _Json;
+            expect(format['type'], 'json_schema');
+            expect(format['strict'], true);
+            expect(
+              format['schema']['properties']['evidence']['items']['enum'],
+              [valid],
+            );
+            return _response({
+              'text': 'The catalog contains 16 entries.',
+              'evidence': [returnsOfferedId ? valid : invalid],
+            });
+          },
+        );
+        if (returnsOfferedId) {
+          expect(result.failure, isNull);
+          expect(result.answer!.text, contains('16 entries'));
+          expect(result.answer!.excerpts.single.text, quote);
+        } else {
+          expect(result.failure, 'unread_evidence');
+          expect(result.answer, isNull);
+        }
+      },
+    );
+  }
+
   test(
     'ordinary archive summary uses the same envelope and source validation',
     () async {
@@ -763,6 +1373,46 @@ void main() {
       expect(result.answer!.excerpts.single.text, quote);
     },
   );
+
+  for (final useIds in [true, false]) {
+    test(
+      'legacy archive citations cannot release forged prose (IDs: $useIds)',
+      () async {
+        const quote = 'The enamel catalog contains 16 entries.';
+        final spans = _convenientSpans([quote]);
+        final result = await _run(
+          question: 'How many entries are in the enamel catalog?',
+          spans: spans,
+          respond: (handoff) => _response({
+            'text': 'The catalog contains 93 entries.',
+            'evidence': [
+              useIds ? _pick(handoff, quote) : spans.single['source'],
+            ],
+          }),
+        );
+        expect(result.succeeded, isTrue, reason: result.failure);
+        expect(result.answer!.text, 'Original excerpt: “$quote”');
+        expect(result.answer!.excerpts.single.text, quote);
+      },
+    );
+  }
+
+  test('personal context does not authorize uncited archive prose', () async {
+    final result = await _run(
+      question: 'How many entries are in the enamel catalog?',
+      spans: _convenientSpans(['The enamel catalog contains 16 entries.']),
+      personalContext: const [
+        {'text': 'I prefer amber accents.'},
+      ],
+      respond: (_) => _response({
+        'text': 'The catalog contains 93 entries.',
+        'evidence': <Object?>[],
+      }),
+    );
+    expect(result.succeeded, isTrue, reason: result.failure);
+    expect(result.answer!.text, contains('couldn’t verify an answer'));
+    expect(result.answer!.evidence, isEmpty);
+  });
 
   test(
     'a source excluded during the writer call blocks selected evidence',
@@ -814,6 +1464,84 @@ void main() {
       expect(second.answer!.evidence, isEmpty);
     },
   );
+
+  test('a proposal alone cannot establish a current decision', () async {
+    const proposal =
+        "Jo: For the equipment counter, let's accept late returns.";
+    const decision = 'Mo: We adopted late returns at the equipment counter.';
+    const currentQuestion = 'Can visitors still bring equipment back late?';
+    for (final (question, decisionSelected, checked) in [
+      (currentQuestion, false, true),
+      ('Which current proposals are on the table?', false, false),
+      (currentQuestion, true, false),
+    ]) {
+      final spans = _convenientSpans([proposal, decision]);
+      final draft = question == currentQuestion
+          ? 'Late returns are allowed.'
+          : 'Jo proposed allowing late returns.';
+      final result = await _run(
+        question: question,
+        spans: spans,
+        respond: (handoff) => _response({
+          'text': draft,
+          'evidence': [
+            _pick(handoff, proposal),
+            if (decisionSelected) _pick(handoff, decision),
+          ],
+        }),
+      );
+      expect(result.succeeded, isTrue, reason: result.failure);
+      if (checked) {
+        expect(
+          result.answer!.text,
+          contains('couldn’t verify a final decision'),
+        );
+        expect(result.answer!.text, contains(proposal));
+        expect(
+          result.answer!.text,
+          isNot(contains('Late returns are allowed.')),
+        );
+        expect(result.answer!.evidence.single.toJson(), spans.first['source']);
+      } else {
+        expect(result.answer!.text, contains(proposal));
+        if (decisionSelected) expect(result.answer!.text, contains(decision));
+        expect(result.answer!.text, isNot(contains(draft)));
+      }
+    }
+  });
+
+  for (final compact in [false, true]) {
+    test(
+      'crowded handoff offers an explicit correction (compact=$compact)',
+      () async {
+        const ruling = 'Correction: visitors must no longer use the saw bench.';
+        final original = [
+          for (var index = 0; index < 48; index++)
+            'Shelf $index has spare labels.',
+          ruling,
+        ].join('\n');
+        final spans = _convenientSpans([original]);
+        final result = await _run(
+          question: 'What rule is currently approved for the saw bench?',
+          spans: spans,
+          compact: compact,
+          inspectWire: (wire) =>
+              expect(wire.containsKey('statements'), !compact),
+          respond: (handoff) {
+            expect(handoff['statements'], hasLength(48));
+            return _response({
+              'text': '',
+              'evidence': [_pick(handoff, ruling)],
+            });
+          },
+        );
+        expect(result.succeeded, isTrue, reason: result.failure);
+        expect(result.answer!.text, contains(ruling));
+        expect(result.answer!.excerpts.single.text, original);
+        expect(result.answer!.evidence.single.toJson(), spans.single['source']);
+      },
+    );
+  }
 
   test(
     'tight writer context sheds markers before losing original text',

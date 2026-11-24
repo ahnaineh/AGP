@@ -31,6 +31,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     required this.inspectMedia,
     required this.engines,
     this.runSourceBatch,
+    this.onWindowSaved,
   });
 
   final MemoryStore memory;
@@ -38,6 +39,8 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   final Future<MediaCatalog?> Function() inspectMedia;
   final DesktopTranscriptionRegistry engines;
   final Future<void> Function(Future<void> Function())? runSourceBatch;
+
+  final Future<void> Function(String sourceId, int revision)? onWindowSaved;
 
   Future<void>? _running;
   bool get isRunning => _running != null;
@@ -77,8 +80,9 @@ final class DesktopTranscriptionController extends ChangeNotifier {
 
   Future<void> transcribe(
     String captureId,
-    DesktopTranscriptionSelection selection,
-  ) {
+    DesktopTranscriptionSelection selection, {
+    bool resumeOnly = false,
+  }) {
     if (isRunning) throw StateError('Local transcription is already running.');
     _stop = false;
     progress = null;
@@ -88,7 +92,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       language: selection.language,
       options: Map<String, String>.unmodifiable(selection.options),
     );
-    Future<void> save() => _transcribe(captureId, selected);
+    Future<void> save() => _transcribe(captureId, selected, resumeOnly);
     final run = (runSourceBatch?.call(save) ?? save()).whenComplete(() {
       _running = null;
       _stop = false;
@@ -117,6 +121,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   Future<void> _transcribe(
     String captureId,
     DesktopTranscriptionSelection selection,
+    bool resumeOnly,
   ) async {
     final startedAt = _startedAt(captureId);
     final catalog = await inspectMedia();
@@ -148,7 +153,16 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       startedAt: startedAt,
       timezone: 'UTC',
     );
-    await memory.checkCaptureTranscription(captureId, decoder);
+    final hasCheckpoint = await memory.checkCaptureTranscription(
+      captureId,
+      decoder,
+    );
+    if (resumeOnly && !hasCheckpoint) {
+      throw const TranscriptionException(
+        TranscriptionFailure.configuration,
+        'This recording has no legacy Whisper checkpoint. Use a provider with diarization.',
+      );
+    }
     if (_stop) return;
 
     final adapter = binding.adapter;
@@ -270,6 +284,12 @@ final class DesktopTranscriptionController extends ChangeNotifier {
             segments: segments,
           );
           notifyListeners();
+          if (onWindowSaved case final onSaved?) {
+            final sourceIds = receipt.changedRevisions.keys.toList()..sort();
+            if (sourceIds.firstOrNull case final sourceId?) {
+              await onSaved(sourceId, receipt.changedRevisions[sourceId]!);
+            }
+          }
         }
       } finally {
         await pcm?.close();

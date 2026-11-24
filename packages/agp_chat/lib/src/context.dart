@@ -135,12 +135,34 @@ final class PortableTurn {
     this.answerOmission,
     this.investigationCheckpoints = const [],
     this.meetingOverviewCheckpoint,
+    this.toolOutcomes = const [],
+    this.moreToolOutcomes = false,
+    this.requestExcerpt = false,
   });
 
   final ContextRequest request;
   final RunStatus status;
   final String? assistantText;
   final AnswerOmission? answerOmission;
+  final List<ContextToolOutcome> toolOutcomes;
+  final bool moreToolOutcomes, requestExcerpt;
+
+  PortableTurn _withAnswer(
+    String? text,
+    AnswerOmission? omission, {
+    List<String> checkpoints = const [],
+    String? overview,
+  }) => PortableTurn._(
+    request,
+    status,
+    assistantText: text,
+    answerOmission: omission,
+    investigationCheckpoints: checkpoints,
+    meetingOverviewCheckpoint: overview,
+    toolOutcomes: toolOutcomes,
+    moreToolOutcomes: moreToolOutcomes,
+    requestExcerpt: requestExcerpt,
+  );
 
   /// Opaque host state from a successful turn. Excluded from portable JSON
   /// and only interpreted by the investigation runtime.
@@ -154,6 +176,10 @@ final class PortableTurn {
     'status': status.name,
     if (assistantText != null) 'assistantText': assistantText,
     if (answerOmission != null) 'answerOmission': answerOmission!.name,
+    if (toolOutcomes.isNotEmpty)
+      'toolOutcomes': toolOutcomes.map((item) => item.toJson()).toList(),
+    if (moreToolOutcomes) 'moreToolOutcomes': true,
+    if (requestExcerpt) 'requestExcerpt': true,
   };
 }
 
@@ -177,16 +203,23 @@ final class ChatContext {
     required List<PortableTurn> history,
     required List<ContextEvidence> freshEvidence,
     required this.historyTruncated,
+    required this.continuation,
+    required List<ContextMeetingActivity> meetingActivity,
+    required this.meetingActivityTruncated,
     required this.serializedBytes,
     required this._stamp,
     required this._evidenceVersion,
     required this._assembler,
   }) : history = List.unmodifiable(history),
-       freshEvidence = List.unmodifiable(freshEvidence);
+       freshEvidence = List.unmodifiable(freshEvidence),
+       meetingActivity = List.unmodifiable(meetingActivity);
 
   final ContextRequest current;
   final List<PortableTurn> history;
   final List<ContextEvidence> freshEvidence;
+  final ChatContinuation? continuation;
+  final List<ContextMeetingActivity> meetingActivity;
+  final bool meetingActivityTruncated;
 
   /// True when whole earlier turns were dropped. Individual answers have their
   /// own omission markers, including for evidence that could not be verified.
@@ -209,17 +242,27 @@ final class ChatContext {
     current,
     history.map((turn) => turn.toJson()),
     freshEvidence.map((item) => item.toJson()),
+    continuation: continuation,
+    meetings: meetingActivity,
+    meetingsTruncated: meetingActivityTruncated,
   );
 }
 
 Map<String, Object?> _contextJson(
   ContextRequest current,
   Iterable<Map<String, Object?>> history,
-  Iterable<Map<String, Object?>> evidence,
-) => {
+  Iterable<Map<String, Object?>> evidence, {
+  ChatContinuation? continuation,
+  Iterable<ContextMeetingActivity> meetings = const [],
+  bool meetingsTruncated = false,
+}) => {
   'current': current.toJson(),
   'history': history.toList(),
   'freshEvidence': evidence.toList(),
+  if (continuation != null) 'continuation': continuation.toJson(),
+  if (meetings.isNotEmpty)
+    'meetingActivity': meetings.map((item) => item.toJson()).toList(),
+  if (meetingsTruncated) 'meetingActivityTruncated': true,
 };
 
 int _jsonBytes(Object value) => utf8.encode(jsonEncode(value)).length;
@@ -230,6 +273,8 @@ typedef _StoredTurn = ({
   RunStatus status,
   String? answer,
   bool answerTooLarge,
+  List<ContextToolOutcome> tools,
+  bool moreTools,
 });
 
 /// Builds an ephemeral working context from durable chat and optional fresh
@@ -250,6 +295,7 @@ final class ChatContextAssembler {
     required String branchId,
     required String runId,
     ContextLimits? limits,
+    ChatCompaction? compaction,
     Iterable<ContextSourceRef> freshEvidenceRefs = const [],
     bool Function()? isCancelled,
   }) async {
@@ -261,6 +307,7 @@ final class ChatContextAssembler {
       branchId: checkedId(branchId),
       runId: checkedId(runId),
       limits: bounds,
+      includeContinuation: compaction != null,
       checkCancellation: checkCancellation,
     );
     checkCancellation();
@@ -308,9 +355,94 @@ final class ChatContextAssembler {
       used += bytes;
     }
 
+    Future<void> checkEvidence() async {
+      checkCancellation();
+      if (evidenceVersion case final version?) {
+        if (await reader!.version() != version) {
+          throw const ChatContextException(ContextFailure.staleEvidence);
+        }
+      }
+      checkCancellation();
+    }
+
+    final meetings = <ContextMeetingActivity>[];
+    const meetingsMarkerBytes = ',"meetingActivityTruncated":true'
+        .length; // ,"meetingActivityTruncated":true
+    final meetingLimit = min(bounds.maxBytes ~/ 6, 1500);
+    var meetingBytes = 0;
+    // Recording boundaries have no source of their own. Include them only
+    // for meetings with a current archive anchor in this bounded window.
+    final currentActivities = <int>{};
+    final archivedMeetings = <String>{};
+    for (final item in snapshot.meetings) {
+      final activity = item._activity;
+      if ((activity.sourceId, activity.revision) case (
+        final sourceId?,
+        final revision?,
+      )) {
+        if (!await eligible((
+          sourceId: sourceId,
+          revision: revision,
+          historical: false,
+        ))) {
+          continue;
+        }
+        currentActivities.add(item.sequence);
+        archivedMeetings.add(activity.meetingId);
+      }
+    }
+    final candidates = snapshot.meetings.where(
+      (item) =>
+          currentActivities.contains(item.sequence) ||
+          (item._activity.sourceId == null &&
+              archivedMeetings.contains(item._activity.meetingId)),
+    );
+    var meetingsTruncated = candidates.length > 8;
+    for (final item in candidates.take(8)) {
+      final bytes =
+          _jsonBytes(item.toJson()) +
+          (meetings.isEmpty ? ',"meetingActivity":[]'.length : 1);
+      if (meetingBytes + bytes + meetingsMarkerBytes > meetingLimit ||
+          used + meetingBytes + bytes + meetingsMarkerBytes > bounds.maxBytes) {
+        meetingsTruncated = true;
+        continue;
+      }
+      meetings.add(item);
+      meetingBytes += bytes;
+    }
+    if (meetingBytes + used + meetingsMarkerBytes > bounds.maxBytes) {
+      meetingsTruncated = false;
+    }
+    used += meetingBytes + (meetingsTruncated ? meetingsMarkerBytes : 0);
+
+    var saved = snapshot.continuation;
+    var continuation = saved;
+    var preserveSaved = false;
+    if (continuation != null) {
+      if (!await _allEligible(continuation._references, eligible)) {
+        continuation = null;
+      } else if (_continuationBytes(continuation) > bounds.maxBytes - used ||
+          _jsonBytes(continuation.text) > compaction!.maxSummaryBytes) {
+        preserveSaved = true;
+        continuation = null;
+      }
+    }
+    // Reserve summary space preventively, but let the current request and
+    // meeting metadata use it when little context space remains.
+    final summaryAllowance = compaction == null
+        ? 0
+        : min(compaction.maxSummaryBytes + 70, (bounds.maxBytes - used) ~/ 2);
+    final tailLimit =
+        bounds.maxBytes -
+        max(
+          summaryAllowance,
+          continuation == null ? 0 : _continuationBytes(continuation),
+        );
+
     final newestFirst = <PortableTurn>[];
     for (final row in snapshot.previous) {
       checkCancellation();
+      if (row.request.sequence <= (continuation?.throughSequence ?? 0)) break;
       var turn = PortableTurn._(
         row.request,
         row.status,
@@ -319,10 +451,12 @@ final class ChatContextAssembler {
                   ? AnswerOmission.budget
                   : AnswerOmission.unavailable
             : null,
+        toolOutcomes: row.tools,
+        moreToolOutcomes: row.moreTools,
       );
       final separator = newestFirst.isEmpty ? 0 : 1;
       var bytes = _jsonBytes(turn.toJson()) + separator;
-      if (used + bytes + usedCheckpointBytes > bounds.maxBytes) break;
+      if (used + bytes + usedCheckpointBytes > tailLimit) break;
 
       final overviewCheckpoint = foundOverviewCheckpoint
           ? null
@@ -333,64 +467,35 @@ final class ChatContextAssembler {
       final overviewBytes = overviewCheckpoint == null
           ? 0
           : _jsonBytes(overviewCheckpoint) + 4;
-      HistoricalAnswer? answer;
-      try {
-        if (row.answer != null) answer = decodeAnswer?.call(row.answer!);
-      } on FormatException {
-        // Unknown or malformed completed answers remain in the durable journal.
-      }
+      final answer = _decode(row);
       if (answer != null && answer.text.trim().isNotEmpty) {
-        final withAnswer = PortableTurn._(
-          row.request,
-          row.status,
-          assistantText: answer.text,
-        );
+        final withAnswer = turn._withAnswer(answer.text, null);
         final answerBytes = answer.text.length > bounds.maxBytes
             ? bounds.maxBytes + 1
             : _jsonBytes(withAnswer.toJson()) + separator;
         if (used + answerBytes + usedCheckpointBytes + overviewBytes >
-            bounds.maxBytes) {
-          turn = PortableTurn._(
-            row.request,
-            row.status,
-            answerOmission: AnswerOmission.budget,
-          );
+            tailLimit) {
+          turn = turn._withAnswer(null, AnswerOmission.budget);
         } else {
-          var allEligible = answer.references.length <= 64;
-          if (allEligible) {
-            for (final ref in answer.references) {
-              if (!await eligible(ref)) {
-                allEligible = false;
-                break;
-              }
-            }
-          }
-          turn = allEligible
+          turn = await _allEligible(answer.references, eligible)
               ? withAnswer
-              : PortableTurn._(
-                  row.request,
-                  row.status,
-                  answerOmission: AnswerOmission.unverifiedEvidence,
-                );
+              : turn._withAnswer(null, AnswerOmission.unverifiedEvidence);
         }
         bytes = _jsonBytes(turn.toJson()) + separator;
-        if (used + bytes + usedCheckpointBytes > bounds.maxBytes) break;
+        if (used + bytes + usedCheckpointBytes > tailLimit) break;
       }
       final checkpoints = _investigationCheckpoints(row.answer);
       if (checkpoints.isNotEmpty || overviewCheckpoint != null) {
         // The sidecar has its own byte cap and shares the context's aggregate
         // assembly limit even though it is intentionally absent from toJson.
         final checkpointBytes = _jsonBytes([checkpoints, overviewCheckpoint]);
-        if (used + bytes + usedCheckpointBytes + checkpointBytes <=
-            bounds.maxBytes) {
+        if (used + bytes + usedCheckpointBytes + checkpointBytes <= tailLimit) {
           usedCheckpointBytes += checkpointBytes;
-          turn = PortableTurn._(
-            turn.request,
-            turn.status,
-            assistantText: turn.assistantText,
-            answerOmission: turn.answerOmission,
-            investigationCheckpoints: checkpoints,
-            meetingOverviewCheckpoint: overviewCheckpoint,
+          turn = turn._withAnswer(
+            turn.assistantText,
+            turn.answerOmission,
+            checkpoints: checkpoints,
+            overview: overviewCheckpoint,
           );
         }
       }
@@ -398,20 +503,218 @@ final class ChatContextAssembler {
       used += bytes;
     }
 
+    var truncated =
+        snapshot.hasOlderTurns || newestFirst.length < snapshot.previous.length;
+    if (compaction != null) {
+      int before() =>
+          newestFirst.lastOrNull?.request.sequence ?? snapshot.current.sequence;
+      Future<bool> hasGap() => store._hasUncoveredTurns(
+        branchId,
+        continuation?.throughSequence ?? 0,
+        before(),
+      );
+      truncated = await hasGap();
+      if (truncated && summaryAllowance > 70) {
+        // On overflow, compact a few turns beyond the gap so the next
+        // ordinary Send doesn't immediately require another summary call.
+        final cutoff = newestFirst.length > 6
+            ? newestFirst[newestFirst.length - 5].request.sequence
+            : before();
+        final maxSummaryBytes = min(
+          compaction.maxSummaryBytes,
+          summaryAllowance - 70,
+        );
+        for (var i = 0; i < compaction.maxBatches; i++) {
+          checkCancellation();
+          final page = await store._compactionPage(
+            branchId,
+            continuation?.throughSequence ?? 0,
+            cutoff,
+            bounds,
+            checkCancellation,
+          );
+          final batch = await _continuationBatch(
+            page,
+            continuation,
+            compaction.maxInputBytes,
+            maxSummaryBytes,
+            eligible,
+          );
+          if (batch == null) break;
+
+          Future<void> checkSnapshot() async {
+            await checkEvidence();
+            if (await store._contextHead(writer, branchId, runId) !=
+                snapshot.stamp.head) {
+              throw const ChatContextException(ContextFailure.staleChat);
+            }
+            checkCancellation();
+          }
+
+          await checkSnapshot();
+          final summary = (await compaction.summarize(
+            batch.input,
+            checkSnapshot,
+          ))?.trim();
+          await checkSnapshot();
+          if (summary == null ||
+              summary.isEmpty ||
+              summary.contains('\u0000') ||
+              _jsonBytes(summary) > maxSummaryBytes) {
+            break;
+          }
+          final next = ChatContinuation._(
+            batch.input._turns.last.request.sequence,
+            summary,
+            batch.refs,
+          );
+          // A smaller context can rebuild only part of a usable saved prefix
+          // within this run's batch limit. Keep that partial rebuild in memory.
+          if (!preserveSaved || next.throughSequence > saved!.throughSequence) {
+            Future<void> commit() => store._saveContinuation(
+              snapshot.stamp,
+              runId,
+              saved,
+              next,
+              checkCancellation,
+            );
+            if (compaction.withPublicationFence case final fence?) {
+              await fence(commit);
+            } else {
+              await commit();
+            }
+            saved = next;
+            preserveSaved = false;
+          }
+          continuation = next;
+          newestFirst.removeWhere(
+            (turn) => turn.request.sequence <= next.throughSequence,
+          );
+        }
+        truncated = await hasGap();
+      }
+    }
+
+    final history = newestFirst.reversed.toList();
+    final activity = meetings.reversed.toList();
     final context = ChatContext._(
       current: snapshot.current,
-      history: newestFirst.reversed.toList(),
+      history: history,
       freshEvidence: fresh,
-      historyTruncated:
-          snapshot.hasOlderTurns ||
-          newestFirst.length < snapshot.previous.length,
-      serializedBytes: used,
+      continuation: continuation,
+      meetingActivity: activity,
+      meetingActivityTruncated: meetingsTruncated,
+      historyTruncated: truncated,
+      serializedBytes: _jsonBytes(
+        _contextJson(
+          snapshot.current,
+          history.map((turn) => turn.toJson()),
+          fresh.map((item) => item.toJson()),
+          continuation: continuation,
+          meetings: activity,
+          meetingsTruncated: meetingsTruncated,
+        ),
+      ),
       stamp: snapshot.stamp,
       evidenceVersion: evidenceVersion,
       assembler: this,
     );
     await ensureCurrent(context, isCancelled: isCancelled);
     return context;
+  }
+
+  HistoricalAnswer? _decode(_StoredTurn row) {
+    try {
+      if (row.answer != null) return decodeAnswer?.call(row.answer!);
+    } on FormatException {
+      // Unknown or malformed completed answers remain in the durable journal.
+    }
+    return null;
+  }
+
+  Future<({ContinuationInput input, List<ContextSourceRef> refs})?>
+  _continuationBatch(
+    List<_StoredTurn> page,
+    ChatContinuation? previous,
+    int maxBytes,
+    int maxSummaryBytes,
+    Future<bool> Function(ContextSourceRef) eligible,
+  ) async {
+    final turns = <PortableTurn>[];
+    final refs = <ContextSourceRef>{...?previous?._references};
+    final input = ContinuationInput._(previous, turns, maxSummaryBytes);
+    for (final row in page) {
+      if (!row.status.isTerminal) break;
+      var requestOnly = PortableTurn._(
+        row.request,
+        row.status,
+        answerOmission: row.status == RunStatus.succeeded
+            ? row.answerTooLarge
+                  ? AnswerOmission.budget
+                  : AnswerOmission.unavailable
+            : null,
+        toolOutcomes: row.tools,
+        moreToolOutcomes: row.moreTools,
+      );
+      turns.add(requestOnly);
+      if (_jsonBytes(input.toJson()) > maxBytes) {
+        if (turns.length > 1) {
+          turns.removeLast();
+          break;
+        }
+        // A legacy oversized turn must not block every subsequent batch.
+        // Retain its canonical identities and mark the excerpt explicitly.
+        final runes = row.request.text.runes.toList();
+        var retained = min(1200, runes.length);
+        while (true) {
+          final request = row.request;
+          final excerpt = retained == runes.length
+              ? request.text
+              : '${String.fromCharCodes(runes.take((retained + 1) ~/ 2))}'
+                    ' … ${String.fromCharCodes(runes.skip(runes.length - retained ~/ 2))}';
+          requestOnly = turns.last = PortableTurn._(
+            ContextRequest._(
+              request.runId,
+              request.submissionId,
+              request.sequence,
+              excerpt,
+            ),
+            row.status,
+            answerOmission: requestOnly.answerOmission,
+            moreToolOutcomes: row.moreTools || row.tools.isNotEmpty,
+            requestExcerpt: retained < runes.length,
+          );
+          if (_jsonBytes(input.toJson()) <= maxBytes) break;
+          if (retained == 0) return null;
+          retained ~/= 2;
+        }
+      }
+      final answer = _decode(row);
+      if (answer == null || answer.text.trim().isEmpty) continue;
+      if ({...refs, ...answer.references}.length > _maxContinuationReferences ||
+          !await _allEligible(answer.references, eligible)) {
+        turns.last = requestOnly._withAnswer(
+          null,
+          AnswerOmission.unverifiedEvidence,
+        );
+        continue;
+      }
+      turns.last = requestOnly._withAnswer(answer.text, null);
+      if (_jsonBytes(input.toJson()) > maxBytes) {
+        turns.last = requestOnly._withAnswer(null, AnswerOmission.budget);
+        continue;
+      }
+      refs.addAll(answer.references);
+    }
+    if (turns.isEmpty) return null;
+    return (
+      input: ContinuationInput._(
+        previous,
+        List.unmodifiable(turns),
+        maxSummaryBytes,
+      ),
+      refs: refs.toList(),
+    );
   }
 
   /// Recheck before dispatch/publication if the host has awaited other work.
@@ -488,6 +791,20 @@ String? _meetingOverviewCheckpoint(String? answer) {
   }
 }
 
+Future<bool> _allEligible(
+  List<ContextSourceRef> references,
+  Future<bool> Function(ContextSourceRef) eligible,
+) async {
+  if (references.length > 64) return false;
+  for (final ref in references) {
+    if (!await eligible(ref)) return false;
+  }
+  return true;
+}
+
+int _continuationBytes(ChatContinuation continuation) =>
+    _jsonBytes(continuation.toJson()) + ',"continuation":'.length;
+
 void _checkContextCancellation(bool Function()? isCancelled) {
   if (isCancelled?.call() ?? false) {
     throw const ChatContextException(ContextFailure.cancelled);
@@ -537,6 +854,8 @@ AND r.owner_epoch=w.epoch AND w.epoch=? AND w.owner=? AND w.store_id=?
       List<_StoredTurn> previous,
       bool hasOlderTurns,
       int emptyContextBytes,
+      ChatContinuation? continuation,
+      List<ContextMeetingActivity> meetings,
     })
   >
   _contextSnapshot({
@@ -544,6 +863,7 @@ AND r.owner_epoch=w.epoch AND w.epoch=? AND w.owner=? AND w.store_id=?
     required String branchId,
     required String runId,
     required ContextLimits limits,
+    required bool includeContinuation,
     required void Function() checkCancellation,
   }) => _db.transaction(() async {
     checkCancellation();
@@ -568,12 +888,39 @@ WHERE e.branch_id=? AND json_extract(e.payload,'\$.runId')=? AND e.type='userSub
 SELECT e.sequence,r.id,r.submission_id,r.request_text,r.status
 FROM events e JOIN runs r ON r.id=json_extract(e.payload,'\$.runId')
 WHERE e.branch_id=? AND e.type='userSubmitted' AND e.sequence<?
+AND r.deleted=0 AND r.withhold_context=0
 ORDER BY e.sequence DESC LIMIT ?
 ''',
       [branchId, current.sequence, limits.maxHistoryTurns + 1],
     );
+    return (
+      stamp: (branchId: branchId, head: head, writer: writer),
+      current: current,
+      previous: await _readContextTurns(
+        rows.take(limits.maxHistoryTurns),
+        branchId,
+        limits,
+        checkCancellation,
+        includeTools: includeContinuation,
+      ),
+      hasOlderTurns: rows.length > limits.maxHistoryTurns,
+      emptyContextBytes: emptyContextBytes,
+      continuation: includeContinuation
+          ? await _readContinuation(branchId)
+          : null,
+      meetings: await _meetingActivity(branchId),
+    );
+  });
+
+  Future<List<_StoredTurn>> _readContextTurns(
+    Iterable<QueryRow> rows,
+    String branchId,
+    ContextLimits limits,
+    void Function() checkCancellation, {
+    required bool includeTools,
+  }) async {
     final previous = <_StoredTurn>[];
-    for (final row in rows.take(limits.maxHistoryTurns)) {
+    for (final row in rows) {
       checkCancellation();
       final request = _contextRequest(row);
       final status = RunStatus.values.byName(row.read<String>('status'));
@@ -582,21 +929,18 @@ ORDER BY e.sequence DESC LIMIT ?
               request.text.length <= limits.maxBytes
           ? await _contextAnswer(branchId, request.runId, limits.maxAnswerBytes)
           : (null, false);
+      final tools = includeTools ? await _contextTools(request.runId) : null;
       previous.add((
         request: request,
         status: status,
         answer: answer,
         answerTooLarge: tooLarge,
+        tools: List.unmodifiable(tools?.items ?? const []),
+        moreTools: tools?.more ?? false,
       ));
     }
-    return (
-      stamp: (branchId: branchId, head: head, writer: writer),
-      current: current,
-      previous: previous,
-      hasOlderTurns: rows.length > limits.maxHistoryTurns,
-      emptyContextBytes: emptyContextBytes,
-    );
-  });
+    return previous;
+  }
 
   ContextRequest _contextRequest(QueryRow row) => ContextRequest._(
     row.read<String>('id'),
@@ -625,13 +969,11 @@ ORDER BY sequence LIMIT ?
     final buffer = StringBuffer();
     var bytes = 0;
     for (final chunk in chunks) {
-      final data =
-          ChatEventData.decode(
-                'textAppended',
-                chunk.read<String>('payload'),
-                chunk.read<int>('payload_version'),
-              )
-              as TextAppended;
+      final data = ChatEventData.decode(
+        'textAppended',
+        chunk.read<String>('payload'),
+        chunk.read<int>('payload_version'),
+      ) as TextAppended;
       bytes += utf8.encode(data.text).length;
       if (bytes > maxBytes) return (null, true);
       buffer.write(data.text);

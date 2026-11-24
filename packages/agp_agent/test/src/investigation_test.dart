@@ -99,7 +99,10 @@ void main() {
                 'intent': 'history',
                 'subject': 'launch',
                 'statements': [
-                  {'quote': 'Planning: The launch is Friday.', 'source': source},
+                  {
+                    'quote': 'Planning: The launch is Friday.',
+                    'source': source,
+                  },
                 ],
               }
             else ...{
@@ -112,6 +115,90 @@ void main() {
       ],
     ),
   );
+
+  for (final hasOriginal in [true, false]) {
+    test(
+      'recovers an uncited child explanation (original: $hasOriginal)',
+      () async {
+        final archive = MemoryStore.inMemory();
+        addTearDown(archive.close);
+        if (hasOriginal) {
+          final date = DateTime.utc(2031, 5, 1);
+          await archive.ingest(
+            SourceInput(
+              eventId: 'launch-record',
+              sourceId: 'launch-record',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: 'Planning: The launch is Friday.',
+              recordedAt: date,
+              ingestedAt: date,
+              finalized: true,
+            ),
+          );
+        }
+        var calls = 0;
+        final memory = demo.investigator(ai, (request) {
+          calls++;
+          if (calls == 2) {
+            expect(
+              request.messages.last.text,
+              contains('no original citations'),
+            );
+            return fixture.toolCall('agp_search_passages', {
+              'query': 'launch',
+            }, 0);
+          }
+          final outputs = demo.results(request);
+          if (outputs.isNotEmpty && hasOriginal) {
+            final hits = outputs.single['hits'] as List;
+            return cite(hits.single['source'] as Map);
+          }
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                TextPart(
+                  text:
+                      '{"text":"Uncited explanation.","evidence":[],"open_questions":[{"scope":"uncited"}]}',
+                ),
+              ],
+            ),
+          );
+        });
+        final result = await run(memory, (request) async {
+          final outputs = demo.results(request);
+          if (outputs.isEmpty) {
+            return fixture.toolCall('memory_search', {'query': 'launch'}, 0);
+          }
+          if (hasOriginal) {
+            return cite(outputs.single['evidence'][0] as Map, temporal: true);
+          }
+          expect(outputs.single['text'], isEmpty);
+          expect(outputs.single['evidence'], isEmpty);
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                TextPart(text: '{"text":"Launch was Tuesday.","evidence":[]}'),
+              ],
+            ),
+          );
+        }, archive: archive);
+        expect(calls, 3);
+        expect(result.failure, isNull);
+        if (hasOriginal) {
+          expect(result.answer!.excerpts.single.text, contains('Friday'));
+        } else {
+          expect(result.answer!.evidence, isEmpty);
+          expect(result.answer!.text, contains('couldn’t verify'));
+          expect(result.answer!.text, isNot(contains('Tuesday')));
+        }
+      },
+    );
+  }
 
   test(
     'startup uses distinct budgets and explicit continuation carries only hints',

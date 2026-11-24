@@ -112,7 +112,13 @@ void main() {
       await model.delete();
       await expectLater(
         manifest().verifyInstalled(root),
-        throwsFormatException,
+        throwsA(
+          isA<FileSystemException>().having(
+            (error) => error.path,
+            'missing artifact path',
+            model.path,
+          ),
+        ),
       );
       final outside = await File('${root.path}-outside').writeAsBytes(original);
       try {

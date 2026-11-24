@@ -92,6 +92,51 @@ WHERE s.state = 'active'
 ''';
 
 extension PassageSearch on MemoryStore {
+  /// Bounded, same-track context for a retained recording mark.
+  Future<List<SourcePassage>> nearbyRecordingPassages({
+    required String meetingId,
+    required String track,
+    required String epoch,
+    required int offsetMs,
+  }) async {
+    final prefix = 'asr/$meetingId/$track/$epoch/';
+    const start = r"json_extract(v.payload, '$.start_ms')";
+    const end = r"json_extract(v.payload, '$.end_ms')";
+    const finalized = r"json_extract(v.payload, '$.finalized')";
+    final rows = await _rows(
+      '''
+      $_sourcePassageRows AND s.meeting_id=? AND s.kind='transcript'
+        AND substr(s.id, 1, length(?))=?
+        AND $finalized=1
+        AND $start >= 0 AND $end > $start AND $start < ? AND $end > ?
+      ORDER BY max($start - ?, ? - $end, 0), abs($start - ?), s.id LIMIT 3
+      ''',
+      [
+        2160,
+        meetingId,
+        prefix,
+        prefix,
+        offsetMs + 15000,
+        offsetMs - 15000,
+        offsetMs,
+        offsetMs,
+        offsetMs,
+      ],
+    );
+    return [
+      for (final row in rows)
+        if (_passageContent(row) case (final text, final limited))
+          if (text.isNotEmpty)
+            _makePassage(
+              row,
+              text,
+              0,
+              _passageBoundary(text, math.min(720, text.length)),
+              sourceLimited: limited,
+            ),
+    ];
+  }
+
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
   /// search can reserve its last slot for one nonoverlapping cited original
@@ -337,9 +382,9 @@ extension PassageSearch on MemoryStore {
           final overlap = _notebookTermMatches(passage.text, terms).length;
           // Within the same relevant block, prefer originals that contribute
           // additional vocabulary when query coverage ties.
-          final novelty = _passageVocabulary(
-            passage.text,
-          ).difference(lexicalVocabulary).length;
+          final novelty = _passageVocabulary(passage.text)
+              .difference(lexicalVocabulary)
+              .length;
           if (overlap > bestOverlap ||
               (overlap == bestOverlap && novelty > bestNovelty)) {
             best = passage;
@@ -360,6 +405,7 @@ extension PassageSearch on MemoryStore {
     int offset, {
     int? chunkEnd,
     String? query,
+    String? literal,
   }) async {
     final rows = await _rows(
       '$_sourcePassageRows AND s.id = ? AND s.revision = ? AND s.generation = ?',
@@ -369,6 +415,29 @@ extension PassageSearch on MemoryStore {
     final (text, limited) = _passageContent(rows.single);
     if (offset >= text.length) return null;
     var start = _passageBoundary(text, offset);
+    if (literal != null) {
+      // SQLite lower() folds only ASCII. Keep offsets in the original string.
+      final match = _sqliteFold(text).indexOf(_sqliteFold(literal));
+      if (match < 0 || literal.length > _passageWidth) return null;
+      final matchEnd = match + literal.length;
+      final openingEnd = _passageBoundary(
+        text,
+        math.min(text.length, start + _passageWidth),
+      );
+      if (matchEnd > openingEnd) {
+        start = _passageBoundary(
+          text,
+          math.max(
+            0,
+            math.min(
+              match - (_passageWidth - literal.length) ~/ 2,
+              text.length - _passageWidth,
+            ),
+          ),
+          forward: true,
+        );
+      }
+    }
     if (chunkEnd != null &&
         query != null &&
         chunkEnd > start + _passageWidth &&
@@ -403,19 +472,21 @@ extension PassageSearch on MemoryStore {
     }
     // Include one code unit of lookahead for exact citations so a delimiter
     // at the edge can be checked against the source. Keep the UTF-8 byte cap.
-    final rows =
-        await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
+    final rows = await _rows(
+      '$_sourcePassageRows AND s.id = ? AND s.revision = ?',
+      [
+        math.min(
+          _maxPassageSourceBytes,
           math.min(
-            _maxPassageSourceBytes,
-            math.min(
-                  end + (withContext ? _passageWidth : 1),
-                  _maxPassageSourceBytes,
-                ) *
-                3,
-          ),
-          ref.sourceId,
-          ref.revision,
-        ]);
+                end + (withContext ? _passageWidth : 1),
+                _maxPassageSourceBytes,
+              ) *
+              3,
+        ),
+        ref.sourceId,
+        ref.revision,
+      ],
+    );
     if (rows.isEmpty) return null;
     final row = rows.single;
     final (text, limited) = _passageContent(row);
@@ -504,56 +575,138 @@ extension PassageSearch on MemoryStore {
   });
 }
 
+String _sqliteFold(String text) =>
+    text.replaceAllMapped(RegExp(r'[A-Z]'), (match) => match[0]!.toLowerCase());
+
+(String, bool) _boundedPassagePrefix(String text) {
+  if (text.length <= _maxPassageSourceBytes ~/ 3) return (text, false);
+  final bytes = const Utf8Encoder().convert(text);
+  return _decodePassagePrefix(
+    bytes,
+    math.min(bytes.length, _maxPassageSourceBytes),
+    bytes.length > _maxPassageSourceBytes,
+  );
+}
+
+int? _selectRankedPassage(
+  String text,
+  Iterable<MatchingChunk> chunks,
+  Set<String> terms,
+  bool limited,
+) {
+  int? best;
+  var bestScore = 0;
+  for (final chunk in chunks) {
+    if (chunk.start >= text.length) continue;
+    final start = _passageBoundary(text, chunk.start);
+    // A lower-ranked chunk needs query terms together on a complete line.
+    // Across a long transcript, scattered overlaps can be incidental.
+    final requireCoOccurrence = best != null;
+    final opening =
+        chunk.end > start + _passageWidth && chunk.end <= text.length
+        ? _bestChunkStart(
+            text,
+            start,
+            chunk.end,
+            terms,
+            limited,
+            requireCoOccurrence: requireCoOccurrence,
+          )
+        : start;
+    final score = _completeLineScore(
+      text,
+      opening,
+      terms,
+      limited,
+      requireCoOccurrence: requireCoOccurrence,
+    );
+    // Cosine order breaks ties. A semantic-only query retains the first opening.
+    if (best == null || score > bestScore) {
+      best = opening;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 int _corroboratedChunkStart(
   String text,
   int chunkStart,
   int chunkEnd,
   String query,
-  bool sourceLimited,
-) {
-  final terms = _passageTerms(query).toSet();
-  if (terms.length < 2) return chunkStart;
+  bool limited,
+) => _bestChunkStart(
+  text,
+  chunkStart,
+  chunkEnd,
+  _passageTerms(query).toSet(),
+  limited,
+);
 
-  int score(int start) {
-    final end = _passageBoundary(text, start + _passageWidth);
-    final window = text.substring(start, end);
-    final counts = <String, int>{};
-    var matchedLines = 0;
-    void considerLine(int from, int to) {
-      final matches = <String>{};
-      for (final match in _passageWord.allMatches(window.substring(from, to))) {
-        final term = match[0]!.toLowerCase();
-        if (!terms.contains(term)) continue;
-        matches.add(term);
-        counts.update(
-          term,
-          (count) => math.min(count + 1, 3),
-          ifAbsent: () => 1,
-        );
-      }
-      if (matches.length >= 2) matchedLines++;
+int _completeLineScore(
+  String text,
+  int start,
+  Set<String> terms,
+  bool sourceLimited, {
+  bool requireCoOccurrence = false,
+}) {
+  if (terms.length < 2) return 0;
+  final end = _passageBoundary(
+    text,
+    math.min(start + _passageWidth, text.length),
+  );
+  final window = text.substring(start, end);
+  final counts = <String, int>{};
+  var matchedLines = 0;
+  void considerLine(int from, int to) {
+    final matches = <String>{};
+    for (final match in _passageWord.allMatches(window.substring(from, to))) {
+      final term = match[0]!.toLowerCase();
+      if (!terms.contains(term)) continue;
+      matches.add(term);
+      counts.update(term, (count) => math.min(count + 1, 3), ifAbsent: () => 1);
     }
-
-    var from = 0;
-    var completeStart = start == 0 || _precedingLineBreak(text, start) < start;
-    for (final newline in _passageLineEnd.allMatches(window)) {
-      if (completeStart) considerLine(from, newline.start);
-      from = newline.end;
-      completeStart = true;
-    }
-    final completeEnd = end == text.length
-        ? !sourceLimited
-        : _passageLineEnd.matchAsPrefix(text, end) != null;
-    if (completeStart && completeEnd) considerLine(from, window.length);
-    if (counts.length < 2) return 0;
-    // Distinct terms lead. Prefer more complete matching lines on a tie.
-    // At most 12 terms contribute, with each term capped at three occurrences.
-    return (counts.length * (_passageWidth + 1) + matchedLines) * 37 +
-        counts.values.fold(0, (total, count) => total + count);
+    if (matches.length >= 2) matchedLines++;
   }
 
+  var from = 0;
+  var completeStart = start == 0 || _precedingLineBreak(text, start) < start;
+  for (final newline in _passageLineEnd.allMatches(window)) {
+    if (completeStart) considerLine(from, newline.start);
+    from = newline.end;
+    completeStart = true;
+  }
+  final completeEnd = end == text.length
+      ? !sourceLimited
+      : _passageLineEnd.matchAsPrefix(text, end) != null;
+  if (completeStart && completeEnd) considerLine(from, window.length);
+  if (counts.length < 2 || (requireCoOccurrence && matchedLines == 0)) {
+    return 0;
+  }
+  // Distinct terms lead. Prefer more complete matching lines on a tie.
+  // At most 12 terms contribute, with each term capped at three occurrences.
+  return (counts.length * (_passageWidth + 1) + matchedLines) * 37 +
+      counts.values.fold(0, (total, count) => total + count);
+}
+
+int _bestChunkStart(
+  String text,
+  int chunkStart,
+  int chunkEnd,
+  Set<String> terms,
+  bool limited, {
+  bool requireCoOccurrence = false,
+}) {
+  if (terms.length < 2) return chunkStart;
+
   var best = chunkStart;
-  var bestScore = score(best);
+  var bestScore = _completeLineScore(
+    text,
+    best,
+    terms,
+    limited,
+    requireCoOccurrence: requireCoOccurrence,
+  );
   final last = chunkEnd - _passageWidth;
   const stride = _passageWidth ~/ 4;
   for (
@@ -562,13 +715,129 @@ int _corroboratedChunkStart(
     offset = math.min(offset + stride, last)
   ) {
     final start = _contextBoundary(text, offset);
-    final candidate = score(start);
+    final candidate = _completeLineScore(
+      text,
+      start,
+      terms,
+      limited,
+      requireCoOccurrence: requireCoOccurrence,
+    );
     if (candidate > bestScore) {
       best = start;
       bestScore = candidate;
     }
     if (offset == last) return best;
   }
+}
+
+// Surface an independently worded account when it shares the subject of the
+// first opening and introduces a different stance. These cues order leads
+// only. The investigator still checks identity, scope, and attribution.
+final _contraryCue = RegExp(
+  r"\b(?:no|not|never|can['’]t|cannot|won['’]t|denied|rejected|declined|cancel(?:ed|led)|object(?:ed|ion))\b",
+  caseSensitive: false,
+);
+
+typedef _PassageFeatures = ({
+  Set<String> terms,
+  Set<String> contraryTerms,
+  Set<String> otherTerms,
+  Set<String> contrarySubjects,
+  Set<String> otherSubjects,
+});
+
+_PassageFeatures _passageFeatures(
+  String text,
+  int start,
+  Set<String> terms,
+  Set<String> subjectTerms,
+) {
+  final end = _passageBoundary(
+    text,
+    math.min(start + _passageWidth, text.length),
+  );
+  final contraryTerms = <String>{};
+  final otherTerms = <String>{};
+  final contrarySubjects = <String>{};
+  final otherSubjects = <String>{};
+  for (final line in text.substring(start, end).split(_passageLineEnd)) {
+    final words = _passageWord
+        .allMatches(line.toLowerCase())
+        .map((match) => match[0]!)
+        .toList();
+    if (!words.any(subjectTerms.contains)) continue;
+    final contrary = _contraryCue.hasMatch(line);
+    final overlap = words.toSet().intersection(terms);
+    if (overlap.length >= 2) {
+      (contrary ? contraryTerms : otherTerms).addAll(overlap);
+    }
+    final subjects = contrary ? contrarySubjects : otherSubjects;
+    for (var i = 0; i + 3 < words.length; i++) {
+      final phrase = words.sublist(i, i + 4);
+      if (phrase.any(subjectTerms.contains) &&
+          !phrase.any(_commonWords.contains)) {
+        subjects.add(phrase.join(' '));
+      }
+    }
+  }
+  return (
+    terms: contraryTerms.union(otherTerms),
+    contraryTerms: contraryTerms,
+    otherTerms: otherTerms,
+    contrarySubjects: contrarySubjects,
+    otherSubjects: otherSubjects,
+  );
+}
+
+List<RetrievalHit> _diversifyRankedPassages(
+  List<RetrievalHit> hits,
+  Map<RetrievalHit, _PassageFeatures> features,
+) {
+  // Keep the top two leads and the membership of the first five. The third
+  // slot can surface an alternative account before same-facet repetitions.
+  if (hits.length < 4 || features[hits.first] == null) return hits;
+  final first = features[hits.first]!;
+  final second = features[hits[1]];
+  final contrary = first.contraryTerms.union(second?.contraryTerms ?? {});
+  final ordinary = first.otherTerms.union(second?.otherTerms ?? {});
+  final seen = first.terms.union(second?.terms ?? {});
+  // A correction can use different wording from the query. Require a phrase
+  // repeated in both openings as well as a contrary cue on the matching line.
+  final repeatedSubjects = first.otherSubjects
+      .intersection(second?.otherSubjects ?? {})
+      .difference(first.contrarySubjects)
+      .difference(second?.contrarySubjects ?? {});
+  int priority(RetrievalHit hit) {
+    final feature = features[hit];
+    if (feature == null) return 0;
+    final shared = feature.terms.intersection(seen);
+    final sameSubjectCorrection = feature.contrarySubjects.any(
+      repeatedSubjects.contains,
+    );
+    if (shared.length < 2 && !sameSubjectCorrection) return 0;
+    final alternative =
+        sameSubjectCorrection ||
+        feature.contraryTerms
+                .difference(contrary)
+                .intersection(ordinary)
+                .length >=
+            2 ||
+        feature.otherTerms.difference(ordinary).intersection(contrary).length >=
+            2;
+    return (alternative ? 13 : 0) + feature.terms.difference(seen).length;
+  }
+
+  var best = 2;
+  var bestPriority = priority(hits[best]);
+  for (var i = 3; i < math.min(5, hits.length); i++) {
+    final candidate = priority(hits[i]);
+    if (candidate > bestPriority) {
+      best = i;
+      bestPriority = candidate;
+    }
+  }
+  if (best != 2) hits.insert(2, hits.removeAt(best));
+  return hits;
 }
 
 bool _overlapsPassage(SourcePassage passage, Iterable<SourcePassage> hits) =>
@@ -616,7 +885,10 @@ bool _eligibleNotebookRef(SourceRef ref) =>
 (String, bool) _passageContent(QueryRow row) {
   final bytes = row.read<Uint8List>('content');
   final limited = bytes.length < row.read<int>('content_bytes');
-  var end = bytes.length;
+  return _decodePassagePrefix(bytes, bytes.length, limited);
+}
+
+(String, bool) _decodePassagePrefix(Uint8List bytes, int end, bool limited) {
   if (limited) {
     var lead = end - 1;
     while (bytes[lead] & 0xc0 == 0x80) {

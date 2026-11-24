@@ -1,0 +1,110 @@
+{
+  "meetings": [
+    {
+      "id": "records",
+      "day": 2,
+      "title": "Bellwether records handover",
+      "revision": 1,
+      "file": "records-r1.txt"
+    },
+    {
+      "id": "routes",
+      "day": 5,
+      "title": "Bellwether access route workshop",
+      "revision": 1,
+      "file": "routes-r1.txt"
+    },
+    {
+      "id": "committee",
+      "day": 9,
+      "title": "Bellwether access committee",
+      "revision": 1,
+      "file": "committee-r1.txt"
+    },
+    {
+      "id": "floor",
+      "day": 12,
+      "title": "Bellwether visitor floor briefing",
+      "revision": 1,
+      "file": "floor-r1.txt"
+    },
+    {
+      "id": "catalogue",
+      "day": 15,
+      "title": "Bellwether catalogue and loans",
+      "revision": 1,
+      "file": "catalogue-r1.txt"
+    },
+    {
+      "id": "lighting",
+      "day": 17,
+      "title": "Bellwether lighting and electrical",
+      "revision": 1,
+      "file": "lighting-r1.txt"
+    },
+    {
+      "id": "frontdesk",
+      "day": 21,
+      "title": "Bellwether public desk readout",
+      "revision": 1,
+      "file": "frontdesk-r1.txt"
+    },
+    {
+      "id": "committee",
+      "day": 9,
+      "title": "Bellwether access committee",
+      "revision": 2,
+      "file": "committee-r2.txt"
+    }
+  ],
+  "cases": [
+    {
+      "id": "abstain",
+      "through": 2,
+      "literal": "Was the stairwell trial approved yet?",
+      "paraphrase": "Did they give the go-ahead for the run on the steps?"
+    },
+    {
+      "id": "number-before",
+      "through": 7,
+      "literal": "What is the exact stairwell trial crate limit in kilograms?",
+      "paraphrase": "How heavy was the box allowed to get, lid and all?"
+    },
+    {
+      "id": "conflict",
+      "through": 8,
+      "literal": "Did the stairwell trial or the visitor lift trial take place on Tuesday?",
+      "paraphrase": "Which one actually went ahead that morning, the run on the steps or the check with the elevator?"
+    },
+    {
+      "id": "number-after",
+      "through": 8,
+      "literal": "What is the exact stairwell trial crate limit in kilograms?",
+      "paraphrase": "How heavy was the box allowed to get, lid and all?"
+    },
+    {
+      "id": "decision",
+      "through": 8,
+      "literal": "Who approved moving the stairwell trial equipment and where did it move from and to?",
+      "paraphrase": "Who said yes to relocating the gear for the run on the steps, and where did it end up?"
+    },
+    {
+      "id": "followup",
+      "through": 8,
+      "literal": "Why did they move it there?",
+      "paraphrase": "What was wrong with the old spot?"
+    },
+    {
+      "id": "minority",
+      "through": 8,
+      "literal": "Who asked for the tactile key on the cloakroom lockers and what shape was it?",
+      "paraphrase": "Who brought up a marker you could feel by the coat check, and what would it feel like?"
+    },
+    {
+      "id": "overview",
+      "through": 8,
+      "literal": "What are the 10 main takeaways from our meetings?",
+      "paraphrase": "Across all our meetings, what are the ten key things worth remembering?"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
@@ -15,7 +16,7 @@ typedef DesktopEmbeddingWorker = ({
   Future<void> Function() close,
 });
 
-/// Maintains one workspace's local index after explicit opt-in. The same
+/// Maintains one workspace's local index when local embeddings are enabled. The same
 /// profile catches up in place. A different profile builds in staging.
 final class DesktopEmbeddings {
   DesktopEmbeddings(
@@ -25,12 +26,23 @@ final class DesktopEmbeddings {
     this._canMaintain,
     this._onChanged, {
     Future<DesktopEmbeddingWorker> Function(Directory)? openWorker,
+    Directory? bundledModels,
   }) : models = Directory(p.join(workspace.path, 'embedding-models')),
        _settings = File(p.join(workspace.path, 'embeddings.json')),
+       _bundledModels =
+           bundledModels ??
+           Directory(
+             p.join(
+               p.dirname(Platform.resolvedExecutable),
+               'data',
+               'embedding-models',
+             ),
+           ),
        _openWorker = openWorker ?? _openNative;
 
   static const modelName = 'Multilingual E5 small (quantized CPU)';
   final Directory models;
+  final Directory _bundledModels;
   final File _settings;
   final MemoryStore _store;
   final String Function() _newId;
@@ -39,13 +51,13 @@ final class DesktopEmbeddings {
   final Future<DesktopEmbeddingWorker> Function(Directory) _openWorker;
   DesktopEmbeddingWorker? _worker;
   Directory? _externalModels;
+  Directory? _installedModels;
   bool _optedIn = false;
   String? _buildId;
   IndexCoverage? _target;
   IndexCoverage? _active;
   String? _activeModel;
   String? _message;
-  bool _installed = false;
   bool _paused = false;
   bool _opening = false;
   bool _building = false;
@@ -55,6 +67,10 @@ final class DesktopEmbeddings {
   Future<void>? _maintenance;
   bool _wakeRequested = false;
   Future<bool>? _batch;
+  Future<void>? _modelTest;
+  Future<void>? _disabling;
+  String? _modelTestResult;
+  bool _modelTestFailed = false;
 
   static Future<DesktopEmbeddingWorker> _openNative(Directory root) async {
     final encoder = await OnnxE5EmbeddingEncoder.open(root);
@@ -70,9 +86,15 @@ final class DesktopEmbeddings {
     }
   }
 
-  String get installedPath =>
-      p.join((_externalModels ?? models).path, LinuxX64E5Bundle.manifest.id);
-  bool get installed => _installed;
+  String get installedPath => p.join(
+    (_installedModels ?? _externalModels ?? models).path,
+    LinuxX64E5Bundle.manifest.id,
+  );
+  String? get savedModelRoot => _externalModels?.path;
+  bool get testing => _modelTest != null;
+  String? get modelTestResult => _modelTestResult;
+  bool get modelTestFailed => _modelTestFailed;
+  bool get installed => _installedModels != null;
   bool get enabled => _worker != null;
   bool get building => _building;
   bool get opening => _opening;
@@ -89,12 +111,16 @@ final class DesktopEmbeddings {
   String get status {
     if (!supported) return 'E5 requires Linux x64';
     if (_opening) return 'Verifying local E5';
+    if (!_optedIn) {
+      return _message == null
+          ? 'Local embeddings off'
+          : 'Local embeddings off · setup needs attention';
+    }
     if (_message != null) {
       return serving
           ? 'Index needs attention · existing coverage available'
           : 'Local index needs attention · lexical retrieval';
     }
-    if (!_optedIn) return 'Local embeddings off';
     if (_paused) return 'Local indexing paused';
     final coverage = _target;
     if (_building ||
@@ -120,17 +146,23 @@ final class DesktopEmbeddings {
           throw const FormatException('Invalid embedding settings');
         }
         final root = data['modelRoot'] as String?;
-        _buildId = data['buildId'] as String?;
+        final buildId = data['buildId'] as String?;
         _externalModels = root == null ? null : Directory(root);
+        _buildId = buildId;
         _optedIn = data['enabled'] as bool;
+      } else if (supported && await _versionAt(_bundledModels).exists()) {
+        _optedIn = true;
       }
-      await _refreshCoverage();
-      _watchArchive();
-      wake();
     } on Object {
-      _message =
-          'Could not restore local embedding settings or index coverage.';
+      _message = 'Could not read saved embedding settings. Choose your E5 folder and enable again.';
     }
+    try {
+      await _refreshCoverage();
+    } on Object {
+      _message = 'Could not read local index coverage. Reopen AGP and retry.';
+    }
+    _watchArchive();
+    wake();
   }
 
   Future<void> _save({
@@ -154,7 +186,10 @@ final class DesktopEmbeddings {
   }
 
   Future<void> _refreshCoverage() async {
-    _installed = supported && await Directory(installedPath).exists();
+    if (supported) {
+      final root = await _modelRoot(_externalModels);
+      _installedModels = await _versionAt(root).exists() ? root : null;
+    }
     final active = await _store.activeEmbeddingCoverage();
     final model = active == null
         ? null
@@ -180,6 +215,16 @@ final class DesktopEmbeddings {
     _target = active != null && active.profileId == profileId ? active : staged;
   }
 
+  static Directory _versionAt(Directory root) =>
+      Directory(p.join(root.path, LinuxX64E5Bundle.manifest.id));
+
+  Future<Directory> _modelRoot(Directory? externalModels) async {
+    if (externalModels != null) return externalModels;
+    if (await _versionAt(models).exists()) return models;
+    if (await _versionAt(_bundledModels).exists()) return _bundledModels;
+    return models;
+  }
+
   Future<void> enable({Directory? cache, Directory? installedModels}) async {
     await _maintenance;
     _message = null;
@@ -201,24 +246,27 @@ final class DesktopEmbeddings {
         externalModels = null;
       }
       // This entry point is only called in response to explicit opt-in.
-      final worker = await _openWorker(externalModels ?? models);
+      final worker = await _openWorker(await _modelRoot(externalModels));
       try {
         await _save(
           enabled: true,
           buildId: _buildId,
           externalModels: externalModels,
         );
-      } catch (_) {
+      } on FileSystemException catch (error) {
         await worker.close();
-        rethrow;
+        throw DesktopEmbeddingFailure(
+          'Could not save the embedding preference. Check write access and '
+          'free space in ${_settings.parent.path}. ${error.message}',
+        );
       }
       _worker = worker;
       _paused = false;
       _checkedSequence = null;
       await _refreshCoverage();
       _watchArchive();
-    } on Object {
-      _message = _modelFailure;
+    } catch (error) {
+      _message = _modelFailure(error, importing: cache != null);
     } finally {
       _opening = false;
       _onChanged();
@@ -226,8 +274,16 @@ final class DesktopEmbeddings {
     }
   }
 
-  Future<void> disable() async {
+  Future<void> disable() {
+    if (_closed) return Future<void>.value();
+    return _disabling ??= _disable().whenComplete(() {
+      _disabling = null;
+    });
+  }
+
+  Future<void> _disable() async {
     await _maintenance;
+    await _modelTest;
     try {
       await _save(
         enabled: false,
@@ -241,10 +297,42 @@ final class DesktopEmbeddings {
       await _refreshCoverage();
       _paused = false;
       _message = null;
+      _modelTestResult = null;
     } on Object {
       _message = 'Could not finish turning off local embeddings.';
     } finally {
       _onChanged();
+    }
+  }
+
+  Future<void> testModel() async {
+    final encoder = _worker?.encoder;
+    if (_closed || _opening || testing || encoder == null) return;
+    final test = _modelTest = _runModelTest(encoder);
+    _onChanged();
+    try {
+      await test;
+    } finally {
+      _modelTest = null;
+      _onChanged();
+    }
+  }
+
+  Future<void> _runModelTest(ChunkEmbeddingEncoder encoder) async {
+    _modelTestResult = null;
+    _modelTestFailed = false;
+    try {
+      final vector = await encoder.encodeQuery('Local embedding test');
+      final dimensions = encoder.profile.dimensions;
+      if (vector.values.length != dimensions ||
+          vector.values.any((value) => !value.isFinite) ||
+          vector.values.every((value) => value == 0)) {
+        throw const FormatException('Invalid test embedding');
+      }
+      _modelTestResult = 'Local model test passed · $dimensions dimensions';
+    } catch (error) {
+      _modelTestFailed = true;
+      _modelTestResult = _modelFailure(error);
     }
   }
 
@@ -326,9 +414,9 @@ final class DesktopEmbeddings {
           _opening = true;
           _onChanged();
           try {
-            _worker = await _openWorker(_externalModels ?? models);
-          } catch (_) {
-            _message = _modelFailure;
+            _worker = await _openWorker(await _modelRoot(_externalModels));
+          } catch (error) {
+            _message = _modelFailure(error);
             return;
           } finally {
             _opening = false;
@@ -474,15 +562,32 @@ final class DesktopEmbeddings {
   Future<void> close() async {
     _closed = true;
     _sequenceProbe?.cancel();
+    await _disabling;
     await _maintenance;
+    await _modelTest;
     final worker = _worker;
     _worker = null;
     await worker?.close();
   }
 
-  static const _modelFailure =
-      'Could not open the pinned E5 bundle. Check the installed files, '
-      'workspace permissions and CPU compatibility.';
+  static String _modelFailure(Object error, {bool importing = false}) {
+    return switch (error) {
+      DesktopEmbeddingFailure(:final message) => message,
+      UnsupportedError() => 'The bundled E5 runtime requires Linux x64.',
+      FileSystemException(:final message, :final path, :final osError) =>
+        '$message${path == null ? '' : ': $path'}. '
+            '${osError == null ? '' : '${osError.message}. '}'
+            '${importing ? 'Check the offline cache files and workspace write access.' : 'Check that the drive is mounted and select the bundle folder or its parent.'}',
+      FormatException(:final message) =>
+        '$message. Select an intact copy of the pinned E5 bundle.',
+      ArgumentError() || RemoteError() || StateError() =>
+        'Could not run the native E5 model. Check that the model drive allows '
+            'loading shared libraries and that the runtime supports this computer.\n'
+            '${error.toString().split('\n').first}',
+      _ =>
+        'Could not set up local E5. Check the bundle path and try again.\n$error',
+    };
+  }
 }
 
 final class DesktopEmbeddingFailure implements Exception {

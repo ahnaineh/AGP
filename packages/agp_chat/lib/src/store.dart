@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
@@ -9,6 +10,7 @@ import 'database.dart';
 import 'events.dart';
 
 part 'context.dart';
+part 'compaction.dart';
 
 final class WriterToken {
   const WriterToken._(this.owner, this.epoch, this.storeId);
@@ -201,13 +203,14 @@ final class ChatStore {
     required String submissionId,
     required String runId,
     required String text,
+    bool withholdFromContext = false,
   }) {
     checkedId(branchId);
     final data = UserSubmitted(submissionId, runId, text);
     canonicalJson(data.toJson());
     return _mutate(writer, () async {
       final prior = await _rows(
-        'SELECT id,request_text,deleted FROM runs WHERE branch_id=? AND submission_id=?',
+        'SELECT id,request_text,deleted,withhold_context FROM runs WHERE branch_id=? AND submission_id=?',
         [branchId, submissionId],
       );
       if (prior.isNotEmpty) {
@@ -215,7 +218,9 @@ final class ChatStore {
           throw const ChatConflict('Submission was deleted');
         }
         if (prior.single.read<String>('request_text') != text ||
-            prior.single.read<String>('id') != runId) {
+            prior.single.read<String>('id') != runId ||
+            (prior.single.read<int>('withhold_context') == 1) !=
+                withholdFromContext) {
           throw const ChatConflict(
             'Submission ID reused with different content',
           );
@@ -233,14 +238,59 @@ final class ChatStore {
         throw const ChatConflict('Branch already has an active run');
       }
       await _write(
-        '''INSERT INTO runs(id,branch_id,submission_id,request_text,status)
-        VALUES (?,?,?,?,'queued')''',
-        [runId, branchId, submissionId, text],
+        '''INSERT INTO runs(id,branch_id,submission_id,request_text,status,withhold_context)
+        VALUES (?,?,?,?,'queued',?)''',
+        [runId, branchId, submissionId, text, withholdFromContext ? 1 : 0],
       );
       await _append(writer, branchId, data);
       return runId;
     });
   }
+
+  /// Protect turns created before contextual privacy was set at submission.
+  /// Run this during host recovery, before starting any new model work.
+  Future<void> withholdPriorSubmissions(
+    WriterToken writer, {
+    required String branchId,
+    required Iterable<String> submissionIds,
+  }) => _mutate(writer, () async {
+    checkedId(branchId);
+    final active = await _rows(
+      "SELECT 1 FROM runs WHERE branch_id=? AND status IN ('running','cancelRequested') LIMIT 1",
+      [branchId],
+    );
+    if (active.isNotEmpty) {
+      throw const ChatConflict(
+        'Cannot withhold old context while a run is active',
+      );
+    }
+    final changed = await _rows(
+      """
+UPDATE runs SET withhold_context=1
+WHERE branch_id=? AND deleted=0 AND withhold_context=0 AND submission_id IN (
+  SELECT value FROM json_each(?)
+) RETURNING id
+""",
+      [checkedId(branchId), jsonEncode(submissionIds.toList())],
+    );
+    if (changed.isNotEmpty) {
+      // A newly protected turn after the summary cursor was never an input.
+      await _write(
+        '''
+DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
+  SELECT 1 FROM events e
+  WHERE e.branch_id=chat_continuations.branch_id AND e.type='userSubmitted'
+  AND e.sequence<=chat_continuations.through_sequence
+  AND json_extract(e.payload,'\$.runId') IN (SELECT value FROM json_each(?))
+)
+''',
+        [
+          branchId,
+          jsonEncode(changed.map((row) => row.read<String>('id')).toList()),
+        ],
+      );
+    }
+  });
 
   Future<RunRecord> run(String id) async {
     final row = await _one('SELECT * FROM runs WHERE id=?', [checkedId(id)]);
@@ -298,6 +348,10 @@ final class ChatStore {
         "DELETE FROM events WHERE branch_id=? AND json_extract(payload,'\$.runId')=?",
         [branchId, runId],
       );
+      // A continuation can carry paraphrases of a deleted turn.
+      await _write('DELETE FROM chat_continuations WHERE branch_id=?', [
+        branchId,
+      ]);
       await _append(writer, branchId, TurnDeleted(runId));
     });
   }
@@ -443,10 +497,11 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
     );
     if (rows.isEmpty) return null;
     return ChatEventData.decode(
-      'partialInvestigationEvidence',
-      rows.single.read<String>('payload'),
-      rows.single.read<int>('payload_version'),
-    ) as PartialInvestigationEvidence;
+          'partialInvestigationEvidence',
+          rows.single.read<String>('payload'),
+          rows.single.read<int>('payload_version'),
+        )
+        as PartialInvestigationEvidence;
   }
 
   /// Cancellation blocks new work. It never revokes an existing dispatch permit.
@@ -583,6 +638,7 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
     await _write("UPDATE operations SET dispatch_status='unknown' WHERE id=?", [
       operationId,
     ]);
+    await _invalidateCoveredRun(current);
     await _append(
       writer,
       current.branchId,
@@ -623,6 +679,7 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
         'UPDATE operations SET receipt_id=?,outcome=?,result=? WHERE id=?',
         [receipt.receiptId, receipt.outcome.name, stored, operation.id],
       );
+      await _invalidateCoveredRun(current);
       await _append(
         writer,
         current.branchId,
@@ -688,6 +745,31 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
       pending.map((r) => r.read<String>('id')).toList(),
     );
   });
+
+  /// Append metadata for an already committed meeting source. A stable event
+  /// ID makes identical retries safe; a changed payload conflicts.
+  Future<void> recordMeetingActivity(
+    WriterToken writer, {
+    required String branchId,
+    required MeetingActivity activity,
+  }) {
+    checkedId(branchId);
+    final payload = canonicalJson(activity.toJson());
+    return _mutate(writer, () async {
+      final rows = await _rows(
+        "SELECT payload FROM events WHERE branch_id=? AND type='meetingActivity' "
+        "AND json_extract(payload,'\$.eventId')=?",
+        [branchId, activity.eventId],
+      );
+      if (rows.isEmpty) {
+        await _append(writer, branchId, activity);
+      } else if (rows.single.read<String>('payload') != payload) {
+        throw const ChatConflict(
+          'Meeting activity ID reused with different metadata',
+        );
+      }
+    });
+  }
 
   /// Global cursor with optional branch filter; bounded pages, ascending order.
   Future<List<ChatEvent>> replay({

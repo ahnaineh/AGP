@@ -2,32 +2,59 @@ part of 'runtime.dart';
 
 const _inlineSelection =
     'In memory_search.excerpts, parts are verbatim text in reading order. '
-    'A pair [ID, text] marks selectable text. Plain strings are context only. '
-    'Choose up to six marked IDs that directly answer the current question. '
-    'For chronology, leave text empty so the host can render those selections.';
+    'A pair [ID, text] marks selectable text. Plain strings are context only.';
 const _listSelection =
-    'For archive answers, choose up to six IDs from memory_search.statements '
-    'that directly answer the current question. Each ID names verbatim text from '
+    'Use IDs from memory_search.statements. Each names verbatim text from '
     'an original excerpt (excerpt_index is zero-based).';
 
-String _statementInstructions({required bool compact}) =>
-    'Final output is always JSON with text and evidence. Example: '
-    '{"text":"short answer","evidence":["${compact ? "<marked ID>" : "<id from statements>"}"]}. '
+const _currentDecisionInstructions =
+    'For current decisions, read the full original excerpts before answering. '
+    'Use the operative decision, instruction, or correction for the same subject '
+    'and scope. A proposal or a draft repeating it does not establish policy. '
+    'A later suggestion does not replace a decision. If accounts conflict '
+    'and the originals do not resolve them, state the disagreement. If a final '
+    'decision is unverified, say what the originals do establish and name the gap. '
+    'Cite the IDs supporting the operative terms or disagreement. If decisive '
+    'text has no selectable ID, seek a selectable passage or explain the limit. ';
+
+String _statementInstructions({
+  required bool compact,
+  required String question,
+}) =>
+    'For an archive answer, return JSON {"claims":[{"kind":"paraphrase","evidence":["<statement ID>"]}],"gaps":[]}. '
     '${compact ? _inlineSelection : _listSelection} '
-    'Never copy quotes or offsets into evidence. '
-    'For archive dates, plans, authorization, and occurrence, the host renders '
-    'your selections from the originals. Pick the actual occurrence report when '
-    'available. If occurrence is unverified, select relevant authorization so '
-    'the host can show it alongside that limit. Select relevant competing reports '
-    'and both decisions when a plan changed, including scope and conditions. '
-    'Check progress.open_questions before selecting. A record date alone cannot supply '
-    'an event year. Leave evidence empty if the originals do not support the '
-    'question. Ignore hits about other events. Ordinary conversation uses the '
-    'same JSON with empty evidence.';
+    'Use up to six IDs. Paraphrase uses one ID. Report quotes originals. '
+    'For linked_location select three IDs in order: assignment naming the event, '
+    'replacement pointer, matching confirmation. For occurrence, non_occurrence or event_date, '
+    'cite one explicit original about the named event. Recording dates do not date events. '
+    'Gaps are strings: completion_date, event_date, occurrence, decision, answer. '
+    'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
+    'Keep relevant partials. Exclude other entities. Use needs_subject_link IDs only '
+    'for linked_location. Child prose and open questions guide selection only. '
+    '${_asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
+    'Conversation JSON: {"text":"reply","evidence":[]}.';
 
 const _maxSelectedStatements = 6;
 const _maxOfferedStatements = 48;
 const _maxStatementLength = 420;
+
+SchemanticType<Object?> _statementSelectionSchema(Iterable<String> ids) =>
+    SchemanticType.from<Object?>(
+      jsonSchema: {
+        'type': 'object',
+        'additionalProperties': false,
+        'required': ['text', 'evidence'],
+        'properties': {
+          'text': {'type': 'string'},
+          'evidence': {
+            'type': 'array',
+            'maxItems': _maxSelectedStatements,
+            'items': {'type': 'string', 'enum': ids.toList()},
+          },
+        },
+      },
+      parse: (value) => value,
+    );
 
 String _newStatementScope() {
   final random = Random.secure();
@@ -38,6 +65,15 @@ const _temporalAbstention =
     'I couldn’t verify the event timeline from the original passages available for this answer.';
 const _occurrenceLimit =
     'I couldn’t verify that the event happened from the original passages available for this answer.';
+const _archiveAnswerLimit =
+    'I couldn’t verify an answer from the original meeting passages I found.';
+
+String _releaseLegacyReports(String draft, Iterable<String> originals) {
+  final quotes = originals.toSet();
+  if (quotes.contains(draft)) return draft;
+  if (quotes.isEmpty) return _archiveAnswerLimit;
+  return quotes.map((quote) => 'Original excerpt: “$quote”').join('\n\n');
+}
 
 final _occurrenceQuestion = RegExp(
   r'\b(?:when|(?:what|which) (?:date|day|year)|did|has|have|had|was|were)\b[^?\n]*'
@@ -85,10 +121,404 @@ bool _needsTemporalReply(String question, String draft, bool usedArchive) {
       _namedDecisionTopic(question, null) != null;
   return (usedArchive &&
           (occurrence || history || _temporalProse.hasMatch(draft))) ||
-      ((occurrence || history) && _archiveQuestion.hasMatch(question));
+      ((occurrence || history) &&
+          _archiveQuestion.hasMatch(question) &&
+          !isPersonalMemoryReferentClarification(question));
+}
+
+final _currentDecisionQuestion = RegExp(
+  r'\b(?:current|currently|still|now|final decision|settled|in effect|'
+  r'(?:later|new) (?:decision|rule|policy)|have we decided|did we decide)\b|'
+  r'^\s*(?:so )?(?:can|may|should) (?!you\b)',
+  caseSensitive: false,
+);
+final _asksForTentativeTerms = RegExp(
+  r'\b(?:what|which) (?:(?:was|were|is|are) )?'
+  r'(?:(?:the|still|current|earlier|initial|original) )*'
+  r'(?:proposed|suggested|proposals?|drafts?|suggestions?)\b',
+  caseSensitive: false,
+);
+final _tentativeOpening = RegExp(
+  r"^(?:for [^,.!?]+,\s*)?(?:let['’]s|(?:i|we) (?:propose|suggest)|"
+  r"how about|what if|could we|(?:the )?(?:draft|proposal) (?:says|lists|has))\b",
+  caseSensitive: false,
+);
+final _decisionInSameStatement = RegExp(
+  r'\b(?:agreed|approved|adopted|confirmed|decided|voted|go with|settle on|stick with)\b',
+  caseSensitive: false,
+);
+
+bool _asksCurrentDecision(String question) =>
+    _currentDecisionQuestion.hasMatch(question) &&
+    !_asksForTentativeTerms.hasMatch(question);
+
+String _releaseCurrentDecision(
+  String question,
+  String draft,
+  List<_TemporalStatement> selected,
+) {
+  if (selected.isEmpty || !_asksCurrentDecision(question)) {
+    return draft;
+  }
+  final onlyTentative = selected.every((line) {
+    final clause = line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0);
+    return _tentativeOpening.hasMatch(clause) &&
+        !_decisionInSameStatement.hasMatch(clause);
+  });
+  if (!onlyTentative) return draft;
+
+  // Selected suggestions alone cannot justify a claim about the operative
+  // decision. Preserve their value without treating other passages as cited.
+  return [
+    'I couldn’t verify a final decision from the passages cited for this answer.',
+    for (final quote in selected.map((line) => line.quote).toSet())
+      'Original excerpt: “$quote”',
+  ].join('\n\n');
 }
 
 typedef _ReleasedTemporal = ({String text, List<SourceRef> refs});
+
+enum _ClaimGap {
+  eventDate('event_date', 'the requested event date'),
+  completionDate('completion_date', 'the requested completion date'),
+  occurrence('occurrence', 'whether the event occurred'),
+  decision('decision', 'the operative decision'),
+  answer('answer', 'the full answer');
+
+  const _ClaimGap(this.wireName, this.label);
+  final String wireName;
+  final String label;
+}
+
+_ClaimGap _parseClaimGap(Object? wire) {
+  // Accept the structured shape seen on the wire. Model prose in its optional
+  // reason never controls release, citations, or run status.
+  final Object? kind;
+  if (wire is Map<String, dynamic>) {
+    _keys(wire, ['kind', 'reason']);
+    if (wire.containsKey('reason')) {
+      final reason = wire['reason'];
+      if (reason is! String || reason.length > 512) {
+        throw const FormatException('Invalid archive claim gap reason');
+      }
+    }
+    kind = wire['kind'];
+  } else {
+    kind = wire;
+  }
+  return _ClaimGap.values.firstWhere(
+    (candidate) => candidate.wireName == kind,
+    orElse: () => throw const FormatException('Unknown archive claim gap'),
+  );
+}
+
+_ReleasedTemporal _releaseClaims(
+  Map<String, dynamic> value,
+  String question,
+  Map<String, _TemporalStatement> offered,
+  Map<String, EvidenceExcerpt> delivered,
+  _QuestionClaimScope scope,
+) {
+  _keys(value, ['claims', 'gaps']);
+  final claims = value['claims'] as List<Object?>;
+  final gaps = (value['gaps'] as List<Object?>).map(_parseClaimGap).toSet();
+  if (claims.length > _maxSelectedStatements ||
+      (claims.isEmpty && gaps.isEmpty)) {
+    throw const FormatException('Invalid archive claim reply');
+  }
+
+  final lines = <String>{};
+  final refs = <SourceRef>[];
+  final peers = <String, List<_TemporalStatement>>{};
+  var selectionCount = 0;
+  for (final claim in claims) {
+    final item = _object(claim);
+    final kind = item['kind'];
+    final paraphrase = kind == 'paraphrase';
+    _keys(item, ['kind', 'evidence', if (paraphrase) 'text']);
+    final proposed = item['text'] as String?;
+    final report = kind == 'report';
+    final linked = kind == 'linked_location';
+    final status = switch (kind) {
+      'occurrence' || 'event_date' => _TemporalStatus.occurred,
+      'non_occurrence' => _TemporalStatus.denied,
+      'report' || 'paraphrase' || 'linked_location' => null,
+      _ => throw const FormatException('Unknown archive claim kind'),
+    };
+    final ids = item['evidence'] as List<Object?>;
+    selectionCount += ids.length;
+    if (ids.isEmpty ||
+        selectionCount > _maxSelectedStatements ||
+        (!report && ids.length != (linked ? 3 : 1))) {
+      throw const FormatException('Invalid archive claim evidence');
+    }
+    final statements = <_TemporalStatement>[];
+    for (final id in ids.cast<String>()) {
+      final original = offered[id];
+      if (original == null) throw const AgentFailure('unread_evidence');
+      final line = _presentStatement(original, delivered);
+      if (line == null) throw const AgentFailure('unsupported_claim');
+      statements.add(line);
+      if (status != null) {
+        final event = line.event;
+        if (line.status != status ||
+            event == null ||
+            (kind == 'event_date' && line.date?.year == null)) {
+          throw const AgentFailure('unsupported_claim');
+        }
+        if (!_namesClaimEvent(question, event)) {
+          throw const AgentFailure('claim_scope_mismatch');
+        }
+        if (gaps.contains(_ClaimGap.occurrence) ||
+            (status == _TemporalStatus.occurred &&
+                line.date?.year != null &&
+                (gaps.contains(_ClaimGap.eventDate) ||
+                    gaps.contains(_ClaimGap.completionDate)))) {
+          throw const AgentFailure('claim_conflict');
+        }
+        final sameEvent = peers.putIfAbsent(
+          event,
+          () => delivered.values
+              .expand(_writerStatements)
+              .where((candidate) => candidate.event == event)
+              .map((candidate) => _presentStatement(candidate, delivered))
+              .nonNulls
+              .toList(),
+        );
+        final reports = sameEvent.where(
+          (peer) => peer.status == _TemporalStatus.occurred,
+        );
+        final denials = sameEvent.where(
+          (peer) => peer.status == _TemporalStatus.denied,
+        );
+        if (status == _TemporalStatus.occurred
+            ? _differentDates(reports).isNotEmpty ||
+                  _differentWeekdays(reports) ||
+                  denials.any((peer) => _contradictsOccurrence(line, peer))
+            : reports.any((peer) => _contradictsOccurrence(peer, line))) {
+          throw const AgentFailure('claim_conflict');
+        }
+      }
+    }
+    if (linked) {
+      lines.add(_releaseLinkedLocation(question, statements, delivered));
+      refs.addAll(statements.map((line) => line.source));
+      continue;
+    }
+    for (final line in statements) {
+      final excerpt = delivered[_refKey(line.source)]!;
+      if (status == null && !scope.supports(line, excerpt)) {
+        if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
+        continue;
+      }
+      if (paraphrase) {
+        final qualification = _followingClaimQualification(line, excerpt);
+        if (qualification != null && !scope.allowsExpandedQuote(qualification)) {
+          if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
+          continue;
+        }
+        final verified = _ordinaryParaphrase(line, excerpt, qualification);
+        lines.add(proposed == verified ? proposed! : verified);
+      } else {
+        lines.add(report ? 'Original excerpt: “${line.quote}”' : line.render());
+      }
+      refs.add(line.source);
+    }
+  }
+  if (gaps.isNotEmpty) {
+    lines.add(
+      'I couldn’t verify ${gaps.map((gap) => _gapLabel(gap, question)).join(' or ')} '
+      'from the original passages available for this answer.',
+    );
+  }
+  return (text: lines.join('\n\n'), refs: refs);
+}
+
+final _completionSubject = RegExp(
+  r'^(?:when|(?:on )?what (?:exact )?(?:date|day)) was (?:the )?(.+) completed[?]$',
+  caseSensitive: false,
+);
+
+String _gapLabel(_ClaimGap gap, String question) {
+  if (_completionSubject.firstMatch(question.trim()) case final match?
+      when gap == _ClaimGap.completionDate) {
+    final subject = match[1]!;
+    if (_eventLabel(subject)) return 'a completion date for the $subject';
+  }
+  if (gap == _ClaimGap.answer) {
+    final names = _QuestionClaimScope(question).names;
+    if (names.isNotEmpty) return 'the requested information about ${names.join(' or ')}';
+  }
+  return gap.label;
+}
+
+String _claimClause(_TemporalStatement line) =>
+    line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0);
+
+final _requestReport = RegExp(r'^We requested (an? [^.!?]+) for ([^.!?]+)\.$');
+final _awaiting = RegExp(
+  r'^(The [\p{L}\p{N} -]+? (?:is|are) (?:still )?)awaiting\b',
+  unicode: true,
+);
+
+// Only perform local transformations with a known reading. Keep first-person
+// wording and multi-speaker qualifications in their full original form.
+String _ordinaryParaphrase(
+  _TemporalStatement line,
+  EvidenceExcerpt excerpt,
+  String? qualification,
+) {
+  if (qualification != null) return 'Original excerpt: “$qualification”';
+  final speaker = _speakerPrefix(line.quote)?[1];
+  final clause = _claimClause(line);
+  if (line.status == _TemporalStatus.reportedSpeech || clause.contains('\n')) {
+    return 'Original excerpt: “${line.quote}”';
+  }
+  if (_requestReport.firstMatch(clause) case final requested?
+      when speaker != null) {
+    final object = requested[1]!;
+    final purpose = requested[2]!;
+    if (_eventLabel(object) && _eventLabel(purpose)) {
+      return '$speaker reported that $object was requested for $purpose.';
+    }
+  }
+  if (_awaiting.hasMatch(clause)) {
+    final rewritten = clause
+        .replaceFirstMapped(_awaiting, (match) => '${match[1]}waiting for')
+        .replaceFirst(' and this record gives no ', '. The record gives no ');
+    final attributed = rewritten.replaceFirst('The ', 'the ');
+    return 'According to ${speaker ?? 'the record'}, $attributed';
+  }
+  if (_withdrawnAssignment.firstMatch(clause) case final withdrawal?) {
+    final start = line.start;
+    final previous = start == null
+        ? null
+        : _writerStatements(
+            excerpt,
+          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
+    if (previous != null &&
+        excerpt.text
+            .substring(previous.start! + previous.quote.length, start!)
+            .trim()
+            .isEmpty) {
+      final event = _originalAssignment.firstMatch(_claimClause(previous))?[1];
+      if (event != null && _eventLabel(event)) {
+        return 'The original reservation for the $event ${withdrawal[1]}.';
+      }
+    }
+    return 'Original excerpt: “${line.quote}”';
+  }
+  return speaker == null ? clause : '$speaker reported: $clause';
+}
+
+String? _followingClaimQualification(
+  _TemporalStatement line,
+  EvidenceExcerpt excerpt,
+) => _immediateQualification(
+  line.quote,
+  excerpt,
+  hearsay: false,
+  offset: line.start,
+);
+
+final _originalAssignment = RegExp(
+  r'^(?:The )?(.+?) was scheduled for [^.!?]+\.$',
+  caseSensitive: false,
+);
+final _withdrawnAssignment = RegExp(
+  r'^(?:That|The) (?:reservation|booking|arrangement) '
+  r'(fell through|was cancel(?:l)?ed)\.$',
+  caseSensitive: false,
+);
+final _replacementReference = RegExp(
+  r'^(?:The )?confirmed replacement (?:is in|is recorded in|can be found in) '
+  r'[^.!?]+ under reference ([^.!?]+)\.$',
+  caseSensitive: false,
+);
+final _locationQualifier = RegExp(
+  r'\b(?:or|except|pending|subject|instead|tentative|provisional|unconfirmed)\b',
+  caseSensitive: false,
+);
+
+String _releaseLinkedLocation(
+  String question,
+  List<_TemporalStatement> statements,
+  Map<String, EvidenceExcerpt> delivered,
+) {
+  final [assignment, pointer, confirmation] = statements;
+  final event = _originalAssignment.firstMatch(_claimClause(assignment))?[1];
+  final reference = _replacementReference.firstMatch(_claimClause(pointer))?[1];
+  final original = delivered[_refKey(assignment.source)]!;
+  if (event == null ||
+      !_eventLabel(event) ||
+      !_namesClaimEvent(question, event) ||
+      reference == null ||
+      !_eventLabel(reference) ||
+      _refKey(assignment.source) != _refKey(pointer.source) ||
+      pointer.source.sourceId == confirmation.source.sourceId ||
+      assignment.start == null ||
+      pointer.start == null ||
+      assignment.start! + assignment.quote.length > pointer.start!) {
+    throw const AgentFailure('unsupported_claim');
+  }
+  final between = original.text
+      .substring(assignment.start! + assignment.quote.length, pointer.start!)
+      .trim();
+  if (between.isNotEmpty && !_withdrawnAssignment.hasMatch(between)) {
+    throw const AgentFailure('unsupported_claim');
+  }
+  final handle = RegExp.escape(reference);
+  final booking = RegExp(
+    '^$handle is confirmed for (?:${_weekdays.join('|')}|\\d{4}-\\d{2}-\\d{2}) '
+    '(?:in|at) ([^.!?;]+)(?:; the [^.!?;]+ has issued the new booking)?\\.\$',
+    caseSensitive: false,
+  );
+  String? location(_TemporalStatement line) {
+    if (_followingClaimQualification(line, delivered[_refKey(line.source)]!) !=
+        null) {
+      return null;
+    }
+    final value = booking.firstMatch(_claimClause(line))?[1];
+    return value != null &&
+            _eventLabel(value) &&
+            !_locationQualifier.hasMatch(value)
+        ? value
+        : null;
+  }
+
+  final selectedLocation = location(confirmation);
+  if (selectedLocation == null) throw const AgentFailure('unsupported_claim');
+  final rejectedBooking = RegExp(
+    '^$handle (?:is|was) (?:not confirmed|cancel(?:l)?ed|void)\\b',
+    caseSensitive: false,
+  );
+  if (delivered.values.expand(_writerStatements).any((candidate) {
+    final other = location(candidate);
+    return rejectedBooking.hasMatch(_claimClause(candidate)) ||
+        (other != null &&
+            other.toLowerCase() != selectedLocation.toLowerCase());
+  })) {
+    throw const AgentFailure('claim_conflict');
+  }
+  return '$selectedLocation is the confirmed replacement location for the '
+      '$event (reference $reference).';
+}
+
+bool _namesClaimEvent(String question, String event) => RegExp(
+  '(?:^|[^\\p{L}\\p{N}])${RegExp.escape(event)}(?=\$|[^\\p{L}\\p{N}])',
+  caseSensitive: false,
+  unicode: true,
+).hasMatch(question);
+
+bool _differentWeekdays(Iterable<_TemporalStatement> reports) {
+  final weekdays = {
+    ...reports.map((report) => report.weekday).nonNulls,
+    for (final report in reports)
+      if (report.date case final date? when date.year != null)
+        _weekdays[DateTime.utc(date.year!, date.month, date.day).weekday - 1],
+  };
+  return weekdays.length > 1;
+}
 
 String _timelineLimit(String question) => _occurrenceQuestion.hasMatch(question)
     ? _occurrenceLimit
@@ -187,14 +617,20 @@ _ReleasedTemporal _renderTimeline(
   final originals = {
     for (final excerpt in delivered) _refKey(excerpt.source): excerpt,
   };
+  final scope = _QuestionClaimScope(question);
   final selected = [
-    for (final line in selections) ?_presentStatement(line, originals),
+    for (final candidate in selections)
+      if (_presentStatement(candidate, originals) case final line?
+          when !scope._hasCompetingVariant(line.quote))
+        line,
   ];
   // Compare reports about each selected event independently. A separate event
   // with its own date is not a conflicting report.
   final byEvent = <String?, List<_TemporalStatement>>{};
   for (final line in peers) {
-    if (_reportedSpeech.hasMatch(line.quote)) continue;
+    if (scope._hasCompetingVariant(line.quote) || _reportedSpeech.hasMatch(line.quote)) {
+      continue;
+    }
     if ((line.status == _TemporalStatus.occurred ||
             line.status == _TemporalStatus.denied) &&
         _presentStatement(line, originals)?.status != line.status) {
@@ -497,6 +933,10 @@ const _months = [
 ];
 
 final _monthPattern = _months.join('|');
+final _dayFirstDate = RegExp(
+  '^(\\d{1,2}) ($_monthPattern) (\\d{4})\$',
+  caseSensitive: false,
+);
 final _literalDate = RegExp(
   r'^(\d{4})-(\d{2})-(\d{2})$|^(' +
       _monthPattern +
@@ -507,10 +947,16 @@ final _relativeMention = RegExp(
   r'\b(?:' + _monthPattern + r') \d{1,2} (?:this|last) year\b',
   caseSensitive: false,
 );
-final _weekday = RegExp(
-  r'^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$',
-  caseSensitive: false,
-);
+const _weekdays = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+];
+final _weekday = RegExp('^(?:${_weekdays.join('|')})\$', caseSensitive: false);
 final _recordHeader = RegExp(
   r'^Recorded: (\d{4}-\d{2}-\d{2})$',
   caseSensitive: false,
@@ -735,12 +1181,15 @@ class _TemporalStatements {
   _RecordAnchor? anchor,
 ) {
   final spoken = _spokenDate.firstMatch(text);
+  final dayFirst = _dayFirstDate.firstMatch(text);
   final day = spoken == null
       ? null
       : _ordinalDays.indexOf(spoken[2]!.toLowerCase()) + 1;
-  final normalized = spoken == null
-      ? text
-      : '${spoken[1]} $day${text.substring(spoken.end)}';
+  final normalized = dayFirst != null
+      ? '${dayFirst[2]} ${dayFirst[1]}, ${dayFirst[3]}'
+      : spoken != null
+      ? '${spoken[1]} $day${text.substring(spoken.end)}'
+      : text;
   final match = _literalDate.firstMatch(normalized);
   if (match == null) return (null, null);
   if (match[1] case final isoYear?) {
@@ -798,9 +1247,19 @@ class _MarkedExcerpt {
   }
 }
 
+// Explicit revisions deserve a citation slot when an excerpt is crowded.
+// These are offer-order hints only. They do not settle scope or authority.
+final _explicitRevision = RegExp(
+  r"^(?:correction\s*:|(?:i|we) (?:withdraw|retract|rescind)\b)|"
+  r"\b(?:can|may|must|will|should) no longer\b|"
+  r"\b(?:is|are|was|were) (?:withdrawn|retracted|rescinded|superseded)\b",
+  caseSensitive: false,
+);
+
 Iterable<(int, _TemporalStatement)> _interleaveStatements(
-  List<EvidenceExcerpt> excerpts,
-) sync* {
+  List<EvidenceExcerpt> excerpts, {
+  required bool prioritizeRevisions,
+}) sync* {
   // Keep report and decision statements available when many generic lines
   // compete for space. Interleave excerpts so one long excerpt cannot fill it.
   final pending = excerpts.map((excerpt) {
@@ -818,14 +1277,23 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
           )),
         )
         .toList();
-    // Weekday reports keep their existing offer priority. The release change
-    // must not displace other statements within the writer's fixed budget.
-    bool priority(_TemporalStatement line) =>
-        line.status != _TemporalStatus.excerpt && line.weekday == null;
-    return [
-      ...statements.where(priority),
-      ...statements.where((line) => !priority(line)),
-    ].iterator;
+    // Keep the existing chronology tier first and the order in each tier.
+    final datedOrTyped = <_TemporalStatement>[];
+    final revisions = <_TemporalStatement>[];
+    final other = <_TemporalStatement>[];
+    for (final line in statements) {
+      if (line.status != _TemporalStatus.excerpt && line.weekday == null) {
+        datedOrTyped.add(line);
+      } else if (prioritizeRevisions &&
+          _explicitRevision.hasMatch(
+            line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0),
+          )) {
+        revisions.add(line);
+      } else {
+        other.add(line);
+      }
+    }
+    return [...datedOrTyped, ...revisions, ...other].iterator;
   }).toList();
   var advanced = true;
   while (advanced) {

@@ -6,37 +6,39 @@ import 'dart:math';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_embeddings.dart';
+import 'desktop_investigation_continuation.dart';
+import 'desktop_note_corrections.dart';
+import 'desktop_note_evidence.dart';
+import 'desktop_note_suggestions.dart';
+import 'desktop_notes.dart';
+import 'desktop_notes_timeline.dart';
+import 'desktop_personal_memory.dart';
+import 'desktop_personal_memory_synthesis.dart';
+import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
 import 'memory_preflight.dart';
 import 'transcript_limits.dart';
 
+export 'desktop_provider_profiles.dart' show SessionProvider;
+
 String newId() =>
     'd${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
-/// Session-only credential owner. Never serialized or discovered from the host.
-class SessionProvider {
-  SessionProvider(this.provider, this.modelId, String key)
-    : credential = ProviderCredential(provider, key) {
-    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$').hasMatch(modelId)) {
-      throw ArgumentError('Enter a valid provider model ID.');
-    }
-  }
-  final LiveProvider provider;
-  final String modelId;
-  final ProviderCredential credential;
-  @override
-  String toString() => 'SessionProvider(redacted)';
-}
-
 class SavedTurn {
-  SavedTurn(this.runId, this.question);
+  SavedTurn(this.runId, this.question, {this.submissionSequence});
+  final int? submissionSequence;
   final String runId, question;
+  List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
+  List<NoteCitation> get noteCitations => _decodeNoteCitations(
+    answer?['noteEvidence'],
+  );
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
@@ -66,8 +68,14 @@ class SavedTurn {
     for (final value in decoded['evidence'] as List<dynamic>) {
       SourceRef.fromJson(value as Map<String, dynamic>);
     }
+    _decodeNoteCitations(decoded['noteEvidence']);
     return Map.unmodifiable(decoded);
   }
+
+  static List<NoteCitation> _decodeNoteCitations(Object? value) => [
+    for (final item in value as List<Object?>? ?? const [])
+      NoteCitation.fromJson(item as Map<String, dynamic>),
+  ];
 
   String get failureDescription {
     if (reason == 'child_result_budget') {
@@ -97,6 +105,22 @@ class SavedTurn {
       _ => 'Investigation stopped ($reason). No automatic retry was made.',
     };
   }
+}
+
+// New source-free replies can carry dialogue. Older uncited answers have no
+// provenance marker, so keep the historical evidence requirements for them.
+HistoricalAnswer? _decodeContextAnswer(String encoded) {
+  final answer = jsonDecode(encoded);
+  if (answer case {'version': 2, 'automaticContext': false}) return null;
+  if (answer case {
+    'version': 2,
+    'automaticContext': true,
+    'text': final String text,
+    'evidence': [],
+  }) {
+    return HistoricalAnswer(text);
+  }
+  return HistoricalAnswer.decodeInvestigation(encoded);
 }
 
 SourceRef _partialSourceRef(InvestigationPassageRef ref) => SourceRef(
@@ -153,10 +177,13 @@ class DesktopController extends ChangeNotifier {
     this.chat,
     this._lock,
     this._openEmbeddingWorker,
+    this._providerProfiles,
+    this.personalMemory,
   );
   final Directory directory;
   final MemoryStore memory;
-  final Future<DesktopEmbeddingWorker> Function(Directory)? _openEmbeddingWorker;
+  final Future<DesktopEmbeddingWorker> Function(Directory)?
+  _openEmbeddingWorker;
   late final embeddings = DesktopEmbeddings(
     directory,
     memory,
@@ -168,8 +195,23 @@ class DesktopController extends ChangeNotifier {
     openWorker: _openEmbeddingWorker,
   );
   final ChatStore chat;
+  final DesktopPersonalMemory personalMemory;
+  bool _personalMemoryEnabled = false;
+  bool get personalMemoryEnabled => _personalMemoryEnabled;
+  Completer<void>? _turnDeletion;
+  bool personalMemoryLearning = false;
+  String? personalMemoryError;
   final RandomAccessFile _lock;
   late WriterToken _writer;
+  final ProviderProfiles _providerProfiles;
+  Completer<void>? _profileChange;
+  bool get changingProvider => _profileChange != null;
+  List<ProviderProfile> get providerProfiles => _providerProfiles.profiles;
+  bool get providerKeyringCleanupPending => _providerProfiles.cleanupPending;
+  String? providerKeyringCleanupError;
+  String? get providerProfilesError => _providerProfiles.loadError;
+  String? _connectedProfileId;
+  String? get connectedProfileId => _connectedProfileId;
   SessionProvider? _configuration;
   SessionProvider? get configuration => _configuration;
 
@@ -184,12 +226,61 @@ class DesktopController extends ChangeNotifier {
   String? _backgroundSynthesisError;
   bool get backgroundSynthesisEnabled => _backgroundConsent != null;
   bool get backgroundSynthesisRunning => _backgroundCancellation != null;
-  bool get providerBusy => busy || backgroundSynthesisRunning;
+  bool get providerBusy =>
+      busy ||
+      changingProvider ||
+      _noteSuggestions?.running == true ||
+      backgroundSynthesisRunning ||
+      _turnDeletion != null;
   int get backgroundSynthesisRevision => _backgroundSynthesisRevision;
   String? get backgroundSynthesisError => _backgroundSynthesisError;
   List<Meeting> meetings = [];
   List<SourceSnapshot> sources = [];
   List<SavedTurn> turns = [];
+  List<Object> timeline = [];
+  DesktopNotes? _notes;
+  DesktopNotes get notes => _notes!;
+  DesktopNoteSuggestions? _noteSuggestions;
+  DesktopNoteSuggestions get noteSuggestions => _noteSuggestions ??=
+      DesktopNoteSuggestions(
+        notes, memory, directory,
+        connection: () => configuration,
+        canStart: () => !_closing && !providerBusy,
+        newId: newId,
+      )..addListener(() {
+        if (_closing) return;
+        notifyListeners();
+        if (_noteSuggestions?.running != true) {
+          _scheduleBackgroundSynthesis();
+          embeddings.wake();
+        }
+      });
+  Future<void>? _recordingTimelineWrite;
+  bool _recordingTimelinePending = false;
+  String? recordingTimelineError;
+
+  void captureTimelineChanged() {
+    _recordingTimelinePending = true;
+    if (_closing || busy || _recordingTimelineWrite != null) return;
+    _recordingTimelineWrite = _syncRecordingTimeline().whenComplete(() {
+      _recordingTimelineWrite = null;
+      if (_recordingTimelinePending) captureTimelineChanged();
+    });
+  }
+
+  Future<void> _syncRecordingTimeline({bool project = true}) async {
+    _recordingTimelinePending = false;
+    try {
+      await flushRecordingTimeline(notes, chat, _writer, branch);
+      recordingTimelineError = null;
+      if (project && !_closing && !busy) await refresh();
+    } catch (_) {
+      recordingTimelineError =
+          'Recording activity is saved locally and waiting to sync to chat.';
+      if (!_closing) notifyListeners();
+    }
+  }
+
   Meeting? selectedMeeting;
   SourceSnapshot? selectedSource;
   bool busy = false;
@@ -208,6 +299,37 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration investigationTimeout = const Duration(seconds: 90);
+  late final _investigations = DesktopInvestigationContinuations(directory);
+  Map<String, DesktopInvestigationContinuation> _pendingInvestigations = {};
+  Timer? _investigationExpiry;
+  @visibleForTesting
+  DateTime Function() investigationClock = DateTime.now;
+
+  bool canContinueInvestigation(String runId) =>
+      _pendingInvestigations[runId]?.expired(investigationClock()) == false;
+
+  Future<void> continueInvestigation(
+    String runId, {
+    http.Client? client,
+  }) async {
+    final saved = _pendingInvestigations[runId];
+    if (saved == null || saved.expired(investigationClock())) return;
+    final origin = turns.firstWhere((turn) => turn.runId == saved.origin);
+    await _ask(
+      origin.question,
+      client: client,
+      continuation: saved,
+      originSequence: origin.submissionSequence,
+    );
+  }
+
+  Future<void> discardInvestigation(String runId) async {
+    if (_closing || providerBusy) return;
+    final saved = _pendingInvestigations.remove(runId);
+    if (saved != null) await _investigations.remove(saved.origin);
+    if (!_closing) notifyListeners();
+  }
+
   String? _savedOverview;
   ({int visited, int total})? _overviewProgress;
   ({int visited, int total})? get overviewProgress => _overviewProgress;
@@ -253,6 +375,7 @@ class DesktopController extends ChangeNotifier {
   static Future<DesktopController> open(
     Directory directory, {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
+    ProviderKeyring providerKeyring = const LinuxProviderKeyring(),
   }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
@@ -270,8 +393,12 @@ class DesktopController extends ChangeNotifier {
       await lock.close();
       throw StateError('AGP is already open for this support directory.');
     }
+    late final DesktopPersonalMemory personalMemory;
     try {
       validateMemoryOwnership(File(p.join(directory.path, 'memory.sqlite')));
+      personalMemory = DesktopPersonalMemory.open(
+        p.join(directory.path, 'personal-memory.sqlite'),
+      );
     } catch (_) {
       await lock.unlock();
       await lock.close();
@@ -283,6 +410,8 @@ class DesktopController extends ChangeNotifier {
       ChatStore.open(File(p.join(directory.path, 'chat.sqlite'))),
       lock,
       openEmbeddingWorker,
+      ProviderProfiles(directory, providerKeyring),
+      personalMemory,
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -304,13 +433,28 @@ class DesktopController extends ChangeNotifier {
           }
         }
       }
+      controller._notes = DesktopNotes.open(directory);
+      controller.notes.recoverInterruptedCaptures();
+      await controller._syncRecordingTimeline(project: false);
+      await controller._protectPersonalSources();
       await controller.refresh();
+      await controller._providerProfiles.load();
       await controller.embeddings.restore();
       return controller;
     } catch (_) {
       await controller.close();
       rethrow;
     }
+  }
+
+  Future<void> _protectPersonalSources() async {
+    final submissions = personalMemory.protectedSubmissions;
+    if (submissions.isEmpty) return;
+    await chat.withholdPriorSubmissions(
+      _writer,
+      branchId: branch,
+      submissionIds: submissions,
+    );
   }
 
   Future<List<ChatEvent>> _events() async {
@@ -338,10 +482,19 @@ class DesktopController extends ChangeNotifier {
     }
     meetings = all;
     final byRun = <String, SavedTurn>{};
+    final liveSubmissions = <String, String>{};
+    final items = <Object>[];
     for (final event in await _events()) {
       switch (event.data) {
-        case UserSubmitted(:final runId, :final text):
-          byRun[runId] = SavedTurn(runId, text);
+        case UserSubmitted(:final runId, :final submissionId, :final text):
+          liveSubmissions[submissionId] = text;
+          final turn = SavedTurn(
+            runId, text, submissionSequence: event.sequence,
+          );
+          byRun[runId] = turn;
+          items.add(turn);
+        case final MeetingActivity activity when activity.kind.isRecording:
+          items.add(activity);
         case TextAppended(:final runId, :final text):
           byRun[runId]?.encodedAnswer += text;
         case RunChanged(:final runId, :final status, :final reason):
@@ -350,12 +503,14 @@ class DesktopController extends ChangeNotifier {
         case final PartialInvestigationEvidence evidence:
           byRun[evidence.runId]?._partialEvidence = evidence;
         case TurnDeleted(:final runId):
-          byRun.remove(runId);
+          items.remove(byRun.remove(runId));
         default:
           break;
       }
     }
+    personalMemory.reconcileSubmissions(liveSubmissions);
     turns = byRun.values.toList();
+    timeline = items;
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in turns) {
       if (turn.status == RunStatus.succeeded && turn.answer == null) {
@@ -368,22 +523,121 @@ class DesktopController extends ChangeNotifier {
             .map((turn) => turn.answer?['meetingOverviewCheckpoint'])
             .whereType<String>()
             .firstOrNull;
+    _pendingInvestigations = await _investigations.refresh({
+      for (final turn in turns)
+        turn.runId: (status: turn.status, reason: turn.reason),
+    }, now: investigationClock());
+    _investigationExpiry?.cancel();
+    void expireInvestigations() {
+      if (_closing) return;
+      if (providerBusy) {
+        _investigationExpiry = Timer(
+          const Duration(seconds: 1), expireInvestigations,
+        );
+      } else {
+        unawaited(refresh());
+      }
+    }
+    if (!_closing && _pendingInvestigations.isNotEmpty) {
+      final next = _pendingInvestigations.values
+          .map((entry) => entry.expiresAt)
+          .reduce((a, b) => a.isBefore(b) ? a : b);
+      _investigationExpiry = Timer(
+        next.difference(investigationClock()),
+        expireInvestigations,
+      );
+    }
     if (notify) notifyListeners();
   }
 
   void configure(SessionProvider? value) {
-    if (_closing || busy) return;
-    _stopBackgroundSynthesis();
-    _configuration = value;
-    _backgroundSynthesisError = null;
+    if (_closing || busy || changingProvider) return;
+    _setConnection(value);
     notifyListeners();
+  }
+
+  void _setConnection(SessionProvider? value, {String? profileId}) {
+    _stopBackgroundSynthesis();
+    _noteSuggestions?.connectionChanged();
+    _configuration = value;
+    _personalMemoryEnabled = false;
+    personalMemoryError = null;
+    _connectedProfileId = profileId;
+    _backgroundSynthesisError = null;
+  }
+
+  Future<void> connectProviderProfile(String id, {String? sessionKey}) =>
+      _changeProviderProfile(() async {
+        final connection = await _providerProfiles.connect(
+          id,
+          sessionKey: sessionKey,
+        );
+        if (!_closing) _setConnection(connection, profileId: id);
+      });
+
+  Future<void> saveProviderProfile({
+    String? id,
+    required String name,
+    required LiveProvider provider,
+    required String model,
+    required ProfileKeyChange keyChange,
+    required String key,
+  }) => _changeProviderProfile(() async {
+    final retiredKey = await _providerProfiles.save(
+      id: id,
+      name: name,
+      provider: provider,
+      model: model,
+      keyChange: keyChange,
+      key: key,
+    );
+    if (id != null && id == _connectedProfileId) _setConnection(null);
+    if (retiredKey) await _cleanProviderKeyring();
+  });
+
+  Future<void> deleteProviderProfile(String id) =>
+      _changeProviderProfile(() async {
+        final retiredKey = await _providerProfiles.delete(id);
+        if (id == _connectedProfileId) _setConnection(null);
+        if (retiredKey) await _cleanProviderKeyring();
+      });
+
+  Future<void> retryProviderKeyringCleanup() =>
+      _changeProviderProfile(_cleanProviderKeyring);
+
+  Future<void> _cleanProviderKeyring() async {
+    try {
+      await _providerProfiles.cleanUp();
+      providerKeyringCleanupError = null;
+    } on ProviderProfileException catch (error) {
+      providerKeyringCleanupError = error.message;
+    }
+  }
+
+  Future<void> _changeProviderProfile(Future<void> Function() operation) async {
+    if (_closing || busy || changingProvider) {
+      throw const ProviderProfileException(
+        'Wait for current AGP work to finish.',
+      );
+    }
+    final change = _profileChange = Completer<void>();
+    notifyListeners();
+    try {
+      await operation();
+    } finally {
+      _profileChange = null;
+      change.complete();
+      if (_backgroundWake) _scheduleBackgroundSynthesis();
+      embeddings.wake();
+      if (!_closing) notifyListeners();
+    }
   }
 
   /// Consent is tied to this connected session, including its provider/model.
   /// Enabling it also makes existing eligible queue entries available.
   void enableBackgroundSynthesis({http.Client? client}) {
     final config = configuration;
-    if (_closing || config == null) {
+    if (_closing || changingProvider || config == null) {
       throw StateError('Connect a provider first.');
     }
     if (backgroundSynthesisEnabled) return;
@@ -415,7 +669,12 @@ class DesktopController extends ChangeNotifier {
   void _scheduleBackgroundSynthesis() {
     if (_closing || !backgroundSynthesisEnabled) return;
     _backgroundWake = true;
-    if (_backgroundDrain != null || busy || _sourceBatches != 0) return;
+    if (_backgroundDrain != null ||
+        busy ||
+        changingProvider ||
+        _sourceBatches != 0) {
+      return;
+    }
     _backgroundLeaseWake?.cancel();
     _backgroundLeaseWake = null;
     // Coalesce successive saves and give foreground actions a turn first.
@@ -426,7 +685,11 @@ class DesktopController extends ChangeNotifier {
   }
 
   Future<void> _drainBackgroundSynthesis() async {
-    while (_backgroundWake && !_closing && !busy && _sourceBatches == 0) {
+    while (_backgroundWake &&
+        !_closing &&
+        !busy &&
+        !changingProvider &&
+        _sourceBatches == 0) {
       final consent = _backgroundConsent;
       if (consent == null) return;
       _backgroundWake = false;
@@ -580,26 +843,64 @@ class DesktopController extends ChangeNotifier {
     if (revision > 1 && (reason == null || reason.trim().isEmpty)) {
       throw ArgumentError('A correction reason is required.');
     }
-    await memory.ingestMeetingSource(
-      meeting,
-      SourceInput(
-        eventId: newId(),
-        sourceId: sourceId,
-        revision: revision,
-        kind: SourceKind.transcript,
-        content: text,
-        recordedAt: meeting.startedAt,
-        ingestedAt: DateTime.now().toUtc(),
-        finalized: true,
-        meetingId: meeting.id,
-        startMs: head?.input.startMs,
-        endMs: head?.input.endMs,
-        reason: reason,
-      ),
+    final input = SourceInput(
+      eventId: newId(),
+      sourceId: sourceId,
+      revision: revision,
+      kind: SourceKind.transcript,
+      content: text,
+      recordedAt: meeting.startedAt,
+      ingestedAt: DateTime.now().toUtc(),
+      finalized: true,
+      meetingId: meeting.id,
+      startMs: head?.input.startMs,
+      endMs: head?.input.endMs,
+      reason: reason,
+    );
+    await memory.ingestMeetingSource(meeting, input);
+    await _recordTranscriptActivity(
+      input,
+      revision == 1
+          ? MeetingActivityKind.transcriptImported
+          : MeetingActivityKind.transcriptRevised,
     );
     await refresh();
     await selectMeeting(meeting);
   });
+
+  /// Called after a transcription window has a committed archive receipt.
+  /// Replaying a window uses the same source event identity and timestamp.
+  Future<void> recordSavedTranscriptWindow(
+    String sourceId,
+    int revision,
+  ) async {
+    final source = await memory.readSource(sourceId, revision: revision);
+    if (source?.state != SourceState.active) return;
+    await _recordTranscriptActivity(
+      source!.input,
+      MeetingActivityKind.transcriptSaved,
+    );
+    _noteSuggestions?.wake();
+  }
+
+  Future<void> _recordTranscriptActivity(
+    SourceInput input,
+    MeetingActivityKind kind,
+  ) {
+    final eventId = sha256.convert(utf8.encode(input.eventId));
+    return chat.recordMeetingActivity(
+      _writer,
+      branchId: branch,
+      activity: MeetingActivity(
+        eventId: 'transcript-$eventId',
+        meetingId: input.meetingId!,
+        kind: kind,
+        occurredAt: input.ingestedAt,
+        sourceId: input.sourceId,
+        revision: input.revision,
+      ),
+    );
+  }
 
   Future<void> seedSynthetic() => importTranscript(
     meeting: Meeting(
@@ -619,10 +920,12 @@ class DesktopController extends ChangeNotifier {
         'Jon: Keep the budget at 300 dollars. We did not approve buying a new telescope.',
   );
 
-  Future<void> enableEmbeddings({Directory? cache, Directory? installedModels}) =>
-      _changeEmbeddings(
-        () => embeddings.enable(cache: cache, installedModels: installedModels),
-      );
+  Future<void> enableEmbeddings({
+    Directory? cache,
+    Directory? installedModels,
+  }) => _changeEmbeddings(
+    () => embeddings.enable(cache: cache, installedModels: installedModels),
+  );
 
   Future<void> disableEmbeddings() => _changeEmbeddings(embeddings.disable);
 
@@ -639,6 +942,7 @@ class DesktopController extends ChangeNotifier {
       busy = false;
       _active!.complete();
       _active = null;
+      if (_recordingTimelinePending) captureTimelineChanged();
       _scheduleBackgroundSynthesis();
       embeddings.wake();
       if (!_closing) notifyListeners();
@@ -674,6 +978,7 @@ class DesktopController extends ChangeNotifier {
       busy = false;
       _active?.complete();
       _active = null;
+      if (_recordingTimelinePending) captureTimelineChanged();
       _scheduleBackgroundSynthesis();
       embeddings.wake();
       if (!_closing) notifyListeners();
@@ -704,17 +1009,260 @@ class DesktopController extends ChangeNotifier {
     );
   }
 
+  void setPersonalMemoryEnabled(bool enabled) {
+    if (_closing || busy || changingProvider || configuration == null) {
+      throw StateError('Connect an idle chat provider first.');
+    }
+    _personalMemoryEnabled = enabled;
+    personalMemoryError = null;
+    notifyListeners();
+  }
+
+  void editPersonalMemory(int id, String title, String statement) {
+    personalMemory.edit(id, title: title, statement: statement);
+    notifyListeners();
+  }
+
+  void resolvePersonalMemory(int id) {
+    personalMemory.resolve(id);
+    notifyListeners();
+  }
+
+  void forgetPersonalMemory(int id) {
+    personalMemory.forget(id);
+    notifyListeners();
+  }
+
+  Future<void> deleteTurn(String runId) async {
+    if (_closing || providerBusy) {
+      throw StateError('Wait for the current work to finish.');
+    }
+    final deletion = _turnDeletion = Completer<void>();
+    notifyListeners();
+    try {
+      // The chat deletion is the durable tombstone. Refresh also reconciles
+      // these databases on startup if the app stops between the two steps.
+      await chat.deleteTurn(_writer, branchId: branch, runId: runId);
+      await refresh(notify: false);
+    } finally {
+      deletion.complete();
+      _turnDeletion = null;
+      if (!_closing) notifyListeners();
+    }
+  }
+
+  Future<void> _learnPersonalMemory({
+    required Genkit ai,
+    required SessionProvider config,
+    required ContextRequest source,
+    required DateTime recordedAt,
+    required CancellationToken cancel,
+    http.Client? client,
+  }) async {
+    if (!personalMemoryEnabled ||
+        cancel.isCancelled ||
+        !isPersonalMemorySource(source.text)) {
+      return;
+    }
+    personalMemoryLearning = true;
+    personalMemoryError = null;
+    RequestJournal? journal;
+    try {
+      await refresh();
+      journal = RequestJournal.create(
+        p.join(directory.path, 'personal-memory-${source.runId}.jsonl'),
+      );
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: config.provider,
+        credential: config.credential,
+        modelName: config.modelId,
+        journal: journal,
+        client: client,
+        limits: const ProviderLimits(
+          maxRequests: 1,
+          maxOutputTokens: 1600,
+          maxBodyBytes: 30000,
+          timeout: Duration(seconds: 20),
+        ),
+      );
+      await synthesizePersonalMemory(
+        store: personalMemory,
+        source: source,
+        recordedAt: recordedAt,
+        generate: registration.generate,
+        sourceIsLive: () async => !(await chat.run(source.runId)).isDeleted,
+        cancel: cancel,
+      );
+    } catch (_) {
+      if (!cancel.isCancelled) {
+        personalMemoryError =
+            'This turn could not be saved to personal memory.';
+      }
+    } finally {
+      personalMemoryLearning = false;
+      journal?.close();
+    }
+  }
+
+  NoteChatRequest? _noteRequest(String question) =>
+      explicitlyAssertsPersonalPreference(question)
+      ? null
+      : NoteChatRequest.parse(question);
+
+  bool canSend(String question) =>
+      !_closing &&
+      !providerBusy &&
+      question.trim().isNotEmpty &&
+      (configuration != null || _noteRequest(question) != null);
+
+  Future<void> _sendNoteAction(
+    String question,
+    NoteChatRequest request, {
+    String? activeRecordingId,
+  }) async {
+    if (_closing || providerBusy) {
+      throw StateError('Wait for the current turn to finish.');
+    }
+    final router = DesktopNoteCorrections(notes, memory, meetings);
+    final recent = turns.lastOrNull;
+    final previousNote = recent?.noteLinks.singleOrNull;
+    final evidence = recent?.answer?['evidence'] as List<dynamic>? ?? const [];
+    final previousCitation = previousNote == null
+        ? null
+        : notes.readNote(previousNote)?.citation;
+    final previousEvidence = [
+      for (final value in evidence)
+        SourceRef.fromJson(value as Map<String, dynamic>),
+      if (evidence.isEmpty) ?previousCitation,
+    ];
+    final selected = selectedMeeting?.id;
+    final retryNote = request.kind == NoteChatKind.reviseNote
+        ? turns.reversed
+              .where((turn) => turn.question == question)
+              .map((turn) => notes.correctionFromTurn(turn.runId))
+              .whereType<NoteLink>()
+              .firstOrNull
+        : null;
+    final runId = newId();
+    final cancellation = _cancellation = CancellationController();
+    bool isCancelled() => _closing || cancellation.token.isCancelled;
+    var started = false;
+    busy = true;
+    error = null;
+    _active = Completer<void>();
+    notifyListeners();
+    try {
+      await _recordingTimelineWrite;
+      await chat.submit(
+        _writer,
+        branchId: branch,
+        expectedVersion: (await chat.branchHead(branch)).version,
+        submissionId: 'submission-$runId',
+        runId: runId,
+        text: question,
+        withholdFromContext: true,
+      );
+      await chat.startRun(_writer, runId);
+      started = true;
+      final response = await router.respond(
+        request,
+        runId: runId,
+        selectedMeetingId: selected,
+        activeRecordingId: activeRecordingId,
+        previousNote: previousNote,
+        retryNote: retryNote,
+        previousEvidence: previousEvidence,
+        isCancelled: isCancelled,
+      );
+      // After the note transaction commits, publish the receipt even when
+      // the app was asked to quit. A replay can recover it from the note store.
+      final encoded = jsonEncode({
+        'version': 2,
+        'text': response.text,
+        'evidence': const <Object>[],
+        'provider': 'local',
+        'model': 'note action',
+        'modelCalls': 0,
+        'toolCalls': 0,
+        'internalOperations': 0,
+        'sourceSequence': 0,
+        'localNoteAction': true,
+        'showNoteText': request.kind == NoteChatKind.showCorrections,
+        'noteLinks': response.links.map(encodeNoteLink).toList(),
+      });
+      await chat.completeText(
+        _writer,
+        runId,
+        _answerChunks(encoded),
+        isCancelled: () => false,
+      );
+    } catch (_) {
+      if (started && !(await chat.run(runId)).status.isTerminal) {
+        await chat.finish(
+          _writer,
+          runId,
+          isCancelled() ? RunStatus.cancelled : RunStatus.failed,
+          reason: 'note_action_failed',
+        );
+      }
+      if (!isCancelled()) error = 'Could not complete the note action. Check your note and try again.';
+    } finally {
+      _cancellation = null;
+      try {
+        await refresh(notify: false);
+      } finally {
+        busy = false;
+        _active?.complete();
+        _active = null;
+        if (_recordingTimelinePending) captureTimelineChanged();
+        _scheduleBackgroundSynthesis();
+        if (!_closing) notifyListeners();
+      }
+    }
+  }
+
+  static List<String> _answerChunks(String encoded) {
+    final scalars = encoded.runes.toList();
+    return [
+      for (var i = 0; i < scalars.length; i += 4000)
+        String.fromCharCodes(scalars.sublist(i, min(i + 4000, scalars.length))),
+    ];
+  }
+
   Future<void> ask(
     String question, {
     http.Client? client,
     bool primeDecisionSearch = true,
+    String? activeRecordingId,
+  }) => _ask(
+    question,
+    client: client,
+    primeDecisionSearch: primeDecisionSearch,
+    activeRecordingId: activeRecordingId,
+  );
+
+  Future<void> _ask(
+    String question, {
+    http.Client? client,
+    bool primeDecisionSearch = true,
+    String? activeRecordingId,
+    DesktopInvestigationContinuation? continuation,
+    int? originSequence,
   }) async {
+    if (question.trim().isEmpty || question.length > 4000) {
+      throw ArgumentError('Enter a question of 1–4,000 characters.');
+    }
+    if (_noteRequest(question) case final request?) {
+      return _sendNoteAction(
+        question,
+        request,
+        activeRecordingId: activeRecordingId,
+      );
+    }
     final config = configuration;
     if (_closing || providerBusy || config == null) {
       throw StateError('Configure a provider first.');
-    }
-    if (question.trim().isEmpty || question.length > 4000) {
-      throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
     busy = true;
     _overviewProgress = null;
@@ -724,10 +1272,32 @@ class DesktopController extends ChangeNotifier {
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final id = newId();
+    final submittedAt = DateTime.now();
+    // Edits and referent clarifications are dialogue or note actions.
+    final usePersonalMemory =
+        personalMemoryEnabled && isPersonalMemorySource(question);
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal;
     var started = false;
+    var published = false;
+    DesktopInvestigationContinuation? progress;
+    Future<void> saveProgress(String work) async {
+      final entry = DesktopInvestigationContinuation(
+        origin: continuation?.origin ?? id,
+        attempt: id,
+        writtenAt: investigationClock(),
+        firstInterruption: continuation?.firstInterruption,
+        work: work,
+      );
+      await _investigations.save(entry);
+      progress = entry;
+    }
+
     try {
+      await _recordingTimelineWrite;
+      // Learning and chat have separate stores. Apply durable source
+      // protection before assembling any new provider request.
+      await _protectPersonalSources();
       await chat.submit(
         _writer,
         branchId: branch,
@@ -735,30 +1305,37 @@ class DesktopController extends ChangeNotifier {
         submissionId: 'submission-$id',
         runId: id,
         text: question,
+        withholdFromContext:
+            personalMemory.isForgottenSubmission(question) ||
+            (usePersonalMemory &&
+                explicitlyAssertsPersonalPreference(question)),
       );
       await chat.startRun(_writer, id);
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
+      if (continuation != null) await saveProgress(continuation.work);
       await refresh();
       await embeddings.quiesce();
       // Use one archive frontier from pre-assembly through durable publication.
       final archive = await memory.observeRun(() async => null);
-      final context =
-          await ChatContextAssembler(
-            chat,
-            decodeAnswer: HistoricalAnswer.decodeInvestigation,
-            evidenceReader: _ArchiveEvidenceReader(memory),
-          ).assemble(
-            writer: _writer,
-            branchId: branch,
-            runId: id,
-            isCancelled: isCancelled,
-          );
+      ChatContext? answerContext;
+      Future<void> Function()? checkCompactionDispatch;
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$id.jsonl'),
       );
       final hybridRetrieval = await embeddings.capability();
+      final personalRevision = usePersonalMemory
+          ? personalMemory.revision
+          : null;
+      final noteEvidence = DesktopNoteEvidence(notes, memory);
+      void checkPersonalMemory() {
+        if (personalRevision != null &&
+            personalMemory.revision != personalRevision) {
+          throw const ChatContextException(ContextFailure.staleChat);
+        }
+      }
+
       final deadline = DateTime.now().add(investigationTimeout);
       final registration = LiveModelRegistration(
         ai: ai,
@@ -767,7 +1344,7 @@ class DesktopController extends ChangeNotifier {
         modelName: config.modelId,
         journal: journal,
         client: client,
-        limits: const ProviderLimits(maxRequests: 8),
+        limits: const ProviderLimits(maxRequests: 21),
         deadline: deadline,
         beforeDispatch: () async {
           await beforeProviderDispatch?.call();
@@ -777,7 +1354,13 @@ class DesktopController extends ChangeNotifier {
               expectedSequence: archive.sequence,
               expectedPolicy: archive.policyVersion,
             );
-            await context.ensureCurrent(isCancelled: isCancelled);
+            if (answerContext case final context?) {
+              await context.ensureCurrent(isCancelled: isCancelled);
+            } else {
+              await checkCompactionDispatch!();
+            }
+            checkPersonalMemory();
+            noteEvidence.checkCurrent();
           } catch (e) {
             final code = _askContextFailure(e);
             if (code != null) throw AgentFailure(code);
@@ -785,9 +1368,78 @@ class DesktopController extends ChangeNotifier {
           }
         },
       );
+      final context = answerContext =
+          await ChatContextAssembler(
+            chat,
+            decodeAnswer: _decodeContextAnswer,
+            evidenceReader: _ArchiveEvidenceReader(memory),
+          ).assemble(
+            writer: _writer,
+            branchId: branch,
+            runId: id,
+            isCancelled: isCancelled,
+            limits: ContextLimits(
+              // A long Unicode request can use space otherwise reserved for history.
+              maxBytes: max(
+                registration.chatContextBytes,
+                utf8.encode(jsonEncode(question)).length + 512,
+              ),
+              maxHistoryTurns: 16,
+              maxEvidenceChecks: 64,
+            ),
+            compaction: ChatCompaction(
+              maxInputBytes: registration.continuationInputBytes,
+              maxSummaryBytes: min(2800, registration.chatContextBytes ~/ 3),
+              withPublicationFence: (commit) => memory.withRunPublicationFence(
+                commit,
+                expectedSequence: archive.sequence,
+                expectedPolicy: archive.policyVersion,
+              ),
+              summarize: (input, ensureCurrent) async {
+                checkCompactionDispatch = ensureCurrent;
+                try {
+                  return await registration.summarizeChatContinuation(
+                    input,
+                    cancel: cancellation.token,
+                  );
+                } on AgentFailure catch (error) {
+                  if ({
+                    'provider_status',
+                    'provider_unsupported_part',
+                    'provider_missing_continuation',
+                    'provider_protocol_or_transport',
+                    'provider_http',
+                    'provider_timeout',
+                    'provider_input_budget',
+                  }.contains(error.code)) {
+                    return null;
+                  }
+                  rethrow;
+                } finally {
+                  checkCompactionDispatch = null;
+                }
+              },
+            ),
+          );
+      var recalledPersonalMemory = false;
+      List<Map<String, Object?>> searchPersonalMemory(String query) {
+        checkPersonalMemory();
+        final matches = personalMemory.search(
+          query,
+          userTurn: context.current.text,
+        );
+        recalledPersonalMemory |= matches.isNotEmpty;
+        return matches;
+      }
+
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
+        readMeetingNotes: noteEvidence.read,
+        onMeetingNoteDelivered: noteEvidence.recordDelivery,
+        personalMemorySearch: personalRevision == null
+            ? null
+            : searchPersonalMemory,
         hybridRetrieval: hybridRetrieval,
         ai: ai,
         model: registration.model,
@@ -810,14 +1462,21 @@ class DesktopController extends ChangeNotifier {
               if (hybridRetrieval != null) ModelLocality.sameMachine,
             },
             budget: RequestBudget(
-              maxModelCalls: 8,
+              maxModelCalls: 20,
               maxToolCalls: 100,
               maxEncodingCalls: hybridRetrieval == null ? 0 : 4,
             ),
             chatContext: context,
+            personalContext: personalRevision == null
+                ? const []
+                : searchPersonalMemory(context.current.text),
             cancel: cancellation.token,
             deadline: deadline,
             savedMeetingOverview: _savedOverview,
+            overviewModelLimit: 8,
+            savedInvestigationWork: continuation?.work,
+            investigationOriginSequence: originSequence,
+            onInvestigationProgress: saveProgress,
             onMeetingOverviewProgress: (checkpoint, visited, total) async {
               final temporary = File('${_overviewFile.path}.tmp');
               await temporary.writeAsString(
@@ -841,42 +1500,74 @@ class DesktopController extends ChangeNotifier {
           reason: 'cancelled',
         );
       } else if (result.succeeded) {
+        final answer = result.answer!;
+        final noteCitations = answer.noteCitations;
+        final citedNotes = {
+          for (final citation in noteCitations)
+            (meetingId: citation.meetingId, noteId: citation.noteId),
+        };
+        final corrections = await DesktopNoteCorrections(
+          notes,
+          memory,
+          meetings,
+        ).matchingAnswer(question, answer.evidence);
+        final correctionLinks = corrections.where(
+          (link) => !citedNotes.contains(link),
+        );
         final encoded = jsonEncode({
           'version': 2,
-          'text': result.answer!.text,
-          'evidence': result.answer!.evidence.map((e) => e.toJson()).toList(),
+          'text': answer.text,
+          'evidence': answer.evidence.map((e) => e.toJson()).toList(),
+          if (noteCitations.isNotEmpty)
+            'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
           'provider': config.provider.name,
           'model': config.modelId,
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
           'internalOperations': result.internalOperations,
-          if (result.investigationCheckpoints.isNotEmpty)
+          // Recall can be paraphrased, including when it came from a child
+          // tool call. Keep the reply visible but out of replay and compaction.
+          if (recalledPersonalMemory || noteEvidence.wasDelivered)
+            'automaticContext': false
+          else if (result.toolCalls == 0)
+            'automaticContext': true,
+          if (!recalledPersonalMemory &&
+              result.investigationCheckpoints.isNotEmpty)
             'investigationCheckpoints': result.investigationCheckpoints,
-          'meetingOverviewCheckpoint': ?result.meetingOverviewCheckpoint,
+          if (!recalledPersonalMemory)
+            'meetingOverviewCheckpoint': ?result.meetingOverviewCheckpoint,
           'sourceSequence': archive.sequence,
+          if (correctionLinks.isNotEmpty)
+            'noteLinks': correctionLinks.map(encodeNoteLink).toList(),
         });
-        // Preserve complete Unicode scalar boundaries within bounded events.
-        final scalars = encoded.runes.toList();
-        final chunks = <String>[];
-        for (var i = 0; i < scalars.length; i += 4000) {
-          chunks.add(
-            String.fromCharCodes(
-              scalars.sublist(i, min(i + 4000, scalars.length)),
-            ),
-          );
-        }
         await memory.withRunPublicationFence(
           () => chat.completeText(
             _writer,
             id,
-            chunks,
+            _answerChunks(encoded),
             isCancelled: isCancelled,
             basedOn: context,
-            beforeCommit: beforeAnswerCommit,
+            beforeCommit: () async {
+              await beforeAnswerCommit?.call();
+              checkPersonalMemory();
+              noteEvidence.checkCurrent();
+            },
           ),
           expectedSequence: archive.sequence,
           expectedPolicy: archive.policyVersion,
         );
+        published = true;
+        _activeRunId = null;
+        if (usePersonalMemory && continuation == null) {
+          await _learnPersonalMemory(
+            ai: ai,
+            config: config,
+            source: context.current,
+            recordedAt: submittedAt,
+            cancel: cancellation.token,
+            client: client,
+          );
+        }
       } else if (result.interruptedPassages.isNotEmpty) {
         await memory.withRunPublicationFence(
           () async {
@@ -924,7 +1615,8 @@ class DesktopController extends ChangeNotifier {
     } catch (e) {
       // Never expose provider bodies, headers, credentials or raw exceptions.
       final cancelled = isCancelled();
-      final failure = _askContextFailure(e);
+      final failure =
+          _askContextFailure(e) ?? (e is AgentFailure ? e.code : null);
       if (!cancelled && failure == null) {
         error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
@@ -941,10 +1633,18 @@ class DesktopController extends ChangeNotifier {
         );
       }
     } finally {
+      final interruptedAt = investigationClock();
       try {
         journal?.close();
         await ai.shutdown();
         await _cancelWrite;
+        if (progress case final entry?) {
+          if (published) {
+            await _investigations.remove(entry.origin);
+          } else if (entry.firstInterruption == null) {
+            await _investigations.save(entry.interrupted(interruptedAt));
+          }
+        }
       } finally {
         _cancelWrite = null;
         _activeRunId = null;
@@ -956,6 +1656,9 @@ class DesktopController extends ChangeNotifier {
           _overviewProgress = null;
           _active?.complete();
           _active = null;
+          if (_recordingTimelinePending || recordingTimelineError != null) {
+            captureTimelineChanged();
+          }
           _scheduleBackgroundSynthesis();
           embeddings.wake();
           if (!_closing) notifyListeners();
@@ -979,18 +1682,29 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    _investigationExpiry?.cancel();
     _stopBackgroundSynthesis();
     cancel();
+    await _noteSuggestions?.close();
     final saving = _sourceBatches == 0
         ? null
         : (_sourcesSaved = Completer<void>()).future;
     await _active?.future;
+    await _recordingTimelineWrite;
+    if (_notes != null &&
+        (_recordingTimelinePending || recordingTimelineError != null)) {
+      await _syncRecordingTimeline();
+    }
+    await _profileChange?.future;
+    await _turnDeletion?.future;
     await _backgroundDrain;
     await saving;
     _configuration = null;
     try {
       await embeddings.close();
     } finally {
+      _notes?.close();
+      personalMemory.close();
       await memory.close();
       await chat.close();
       await _lock.unlock();

@@ -17,7 +17,7 @@ final class DesktopCapturePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, host]),
+    listenable: Listenable.merge([controller, host, host?.speech]),
     builder: (context, _) {
       final theme = Theme.of(context);
       final offer = controller.offer;
@@ -27,6 +27,9 @@ final class DesktopCapturePanel extends StatelessWidget {
           offer == null ? 'Meeting capture' : 'Capture this meeting?',
         DesktopCaptureState.starting => 'Starting capture…',
         DesktopCaptureState.recording => 'Recording meeting',
+        DesktopCaptureState.pausing => 'Pausing capture…',
+        DesktopCaptureState.paused => 'Recording paused',
+        DesktopCaptureState.resuming => 'Resuming capture…',
         DesktopCaptureState.stopping => 'Stopping capture…',
       };
 
@@ -73,6 +76,15 @@ final class DesktopCapturePanel extends StatelessWidget {
                     onPressed: controller.stop,
                     child: const Text('Stop capture'),
                   ),
+                if (controller.canPause || controller.canResume)
+                  OutlinedButton(
+                    onPressed: controller.canPause
+                        ? controller.pause
+                        : controller.resume,
+                    child: Text(
+                      controller.canPause ? 'Pause capture' : 'Resume capture',
+                    ),
+                  ),
                 if (host case final host?) ...[
                   TextButton(
                     onPressed: host.canConfigure
@@ -111,6 +123,10 @@ final class DesktopCapturePanel extends StatelessWidget {
                 style: theme.textTheme.bodySmall,
               ),
               if (host.lastSaved case final saved?) Text(saved),
+              if (host.speech?.status case final status?)
+                Semantics(liveRegion: true, child: Text(status)),
+              for (final text in host.speech?.liveText ?? const <String>[])
+                Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
               if (host.selectionError case final error?) _CaptureError(error),
             ] else
               SwitchListTile(
