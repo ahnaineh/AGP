@@ -68,6 +68,7 @@ final class DesktopEmbeddings {
   bool _wakeRequested = false;
   Future<bool>? _batch;
   Future<void>? _modelTest;
+  Future<void>? _disabling;
   String? _modelTestResult;
   bool _modelTestFailed = false;
 
@@ -273,7 +274,14 @@ final class DesktopEmbeddings {
     }
   }
 
-  Future<void> disable() async {
+  Future<void> disable() {
+    if (_closed) return Future<void>.value();
+    return _disabling ??= _disable().whenComplete(() {
+      _disabling = null;
+    });
+  }
+
+  Future<void> _disable() async {
     await _maintenance;
     await _modelTest;
     try {
@@ -554,6 +562,7 @@ final class DesktopEmbeddings {
   Future<void> close() async {
     _closed = true;
     _sequenceProbe?.cancel();
+    await _disabling;
     await _maintenance;
     await _modelTest;
     final worker = _worker;

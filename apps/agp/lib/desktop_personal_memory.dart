@@ -280,6 +280,9 @@ class DesktopPersonalMemory {
           caseSensitive: false,
         ).hasMatch(query);
     final hits = <(int, PersonalMemoryEntry)>[];
+    final allowScopedFallback =
+        !forSynthesis && asksOwnPersonalPreference(userTurn);
+    final scopedCandidates = <PersonalMemoryEntry>[];
     for (final row in _db.select(
       '''
       SELECT * FROM entries AS e WHERE (status = 'current' OR (? AND status = 'conflict'))
@@ -292,10 +295,15 @@ class DesktopPersonalMemory {
     )) {
       final entry = PersonalMemoryEntry(row);
       final scoped = entry.scope != PersonalMemoryScope.global;
+      final exactScope =
+          scoped && mentionsPersonalMemoryScope(userTurn, entry.label);
       if (scoped &&
-          !mentionsPersonalMemoryScope(userTurn, entry.label) &&
+          !exactScope &&
           (forSynthesis || !_matchesTopicInflection(userTurn, entry))) {
         continue;
+      }
+      if (allowScopedFallback && exactScope) {
+        scopedCandidates.add(entry);
       }
       final entryTerms = _relevantTerms(
         '${entry.title} ${entry.key} ${entry.statement}',
@@ -309,6 +317,11 @@ class DesktopPersonalMemory {
       final byScore = b.$1.compareTo(a.$1);
       return byScore == 0 ? b.$2.id.compareTo(a.$2.id) : byScore;
     });
+    // A scoped question can paraphrase all saved vocabulary. Avoid exposing
+    // unrelated entries when more than one scoped value could answer it.
+    if (hits.isEmpty && scopedCandidates.length == 1) {
+      return scopedCandidates;
+    }
     return hits.take(limit).map((hit) => hit.$2).toList();
   }
 

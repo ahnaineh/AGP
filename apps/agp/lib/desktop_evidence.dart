@@ -3,6 +3,8 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_controller.dart';
+import 'desktop_note_evidence.dart';
+import 'desktop_notes.dart';
 
 /// Resolves a saved span from the pinned original under the archive read fence.
 Future<({EvidenceExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
@@ -143,3 +145,50 @@ class SavedEvidence extends StatelessWidget {
 
 const _historicalNotice =
     'Historical citation. A newer source revision exists. Ask again for current evidence.';
+
+class SavedNoteEvidence extends StatelessWidget {
+  const SavedNoteEvidence({
+    super.key,
+    required this.notes,
+    required this.citations,
+  });
+
+  final DesktopNotes notes;
+  final List<NoteCitation> citations;
+
+  Future<void> _open(BuildContext context, NoteCitation citation) {
+    final result = readSavedNote(notes, citation);
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('User note citation'),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: SelectableText(result.text ?? result.unavailable!),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6,
+    children: [
+      for (final (index, citation) in citations.indexed)
+        ActionChip(
+          label: Text(
+            citations.length == 1 ? 'User note' : 'User note ${index + 1}',
+          ),
+          onPressed: () => _open(context, citation),
+        ),
+    ],
+  );
+}

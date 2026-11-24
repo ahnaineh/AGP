@@ -16,6 +16,8 @@ void main() {
   const question = 'What was the original target for the observatory evening?';
   // The desktop's opaque IDs have a variable-width decimal random suffix.
   final desktopId = RegExp(r'd\d{16}-\d{1,10}\b');
+  // Imported activity timestamps can have optional microsecond digits.
+  final timestamp = RegExp(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z');
   const intent = 'original target for the observatory evening';
   for (final (label, ask, delegate, search, eligible) in [
     ('matching label', question, intent, 'observatory evening', true),
@@ -63,7 +65,11 @@ void main() {
             sizes.add(request.bodyBytes.length);
             normalizedSizes.add(
               utf8
-                  .encode(request.body.replaceAll(desktopId, 'fixture-id'))
+                  .encode(
+                    request.body
+                        .replaceAll(desktopId, 'fixture-id')
+                        .replaceAll(timestamp, 'fixture-time'),
+                  )
                   .length,
             );
             final json = jsonDecode(request.body) as Json;
@@ -81,7 +87,11 @@ void main() {
                 child++;
                 return openAiResponse(
                   call('memory_search', {
-                    'query': delegate,
+                    // Identical delegations can reuse the first handoff. Use
+                    // a new lead so this case really tests a second child.
+                    'query': label == 'stale handle' && child == 2
+                        ? '$delegate later records'
+                        : delegate,
                     if (label == 'matching label')
                       'referents': ['Observatory evening'],
                     if (label == 'different label')
@@ -91,6 +101,15 @@ void main() {
                     if (label == 'continue' && child == 2)
                       'investigation_id': outputs.single['investigation_id'],
                   }, 'delegate-$child'),
+                );
+              }
+              if (label == 'fresh again' && outputs.length == 2) {
+                expect(outputs.last['status'], 'repeated_delegation');
+              }
+              if (label == 'continue' && outputs.length == 2) {
+                expect(
+                  outputs.last['investigation_id'],
+                  outputs.first['investigation_id'],
                 );
               }
               return openAiResponse(
@@ -111,6 +130,10 @@ void main() {
             }
             final initial = task['untrustedInitialSearch'] as Json?;
             expect(initial != null, prime && eligible && child == 1);
+            if (label == 'no hit' && outputs.isEmpty) {
+              // A primed zero-hit read has already checked the archive.
+              expect(json['tool_choice'] == 'required', initial == null);
+            }
             if (label == 'continue' && child == 2) {
               expect(task, contains('untrustedInvestigationHints'));
             }
@@ -172,6 +195,10 @@ void main() {
             expect(turn.answer, isNull);
           } else {
             expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+          }
+          if (label == 'no hit') {
+            expect(turn.answer!['evidence'], isEmpty);
+            expect(selected, isEmpty);
           }
           metrics.add({
             'requests': sizes.length,

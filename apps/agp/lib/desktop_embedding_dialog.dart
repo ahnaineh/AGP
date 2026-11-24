@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+
+import 'desktop_settings_form.dart';
+
 import 'package:path/path.dart' as p;
 
 import 'desktop_controller.dart';
@@ -13,19 +16,19 @@ Future<void> desktopEmbeddingDialog(
   DesktopController controller,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => _EmbeddingDialog(controller: controller),
+  builder: (context) => EmbeddingSettingsPanel(controller: controller),
 );
 
-class _EmbeddingDialog extends StatefulWidget {
-  const _EmbeddingDialog({required this.controller});
+class EmbeddingSettingsPanel extends StatefulWidget {
+  const EmbeddingSettingsPanel({super.key, required this.controller});
 
   final DesktopController controller;
 
   @override
-  State<_EmbeddingDialog> createState() => _EmbeddingDialogState();
+  State<EmbeddingSettingsPanel> createState() => _EmbeddingSettingsPanelState();
 }
 
-class _EmbeddingDialogState extends State<_EmbeddingDialog> {
+class _EmbeddingSettingsPanelState extends State<EmbeddingSettingsPanel> {
   DesktopController get controller => widget.controller;
   DesktopEmbeddings get embeddings => controller.embeddings;
   late final _path = TextEditingController(text: _savedPath);
@@ -114,7 +117,7 @@ class _EmbeddingDialogState extends State<_EmbeddingDialog> {
       final staging = target?.state == 'staging' ? target : null;
       final errorStyle = TextStyle(color: Theme.of(context).colorScheme.error);
 
-      return AlertDialog(
+      return SettingsForm(
         scrollable: true,
         title: const Text('Local semantic retrieval'),
         content: SizedBox(
@@ -279,10 +282,11 @@ class _EmbeddingDialogState extends State<_EmbeddingDialog> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
+          if (!SettingsSurface.contains(context))
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
           if (embeddings.optedIn)
             TextButton(
               onPressed: _canChangeModel ? _turnOff : null,

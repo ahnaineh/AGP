@@ -228,6 +228,31 @@ class MemoryRun {
     return passage;
   });
 
+  /// Reopen a bounded checkpoint outcome in one fenced operation, recording
+  /// evidence only after all source generations have been verified.
+  Future<List<SourcePassage>?> reopenInvestigationPassages(
+    List<({SourceRef ref, int generation})> checked,
+  ) => _call('reopen_investigation_passages', () async {
+    if (!readOnly || checked.length > 20) _fail('invalid_request');
+    final passages = await _observe(() async {
+      final found = <SourcePassage>[];
+      for (final entry in checked) {
+        final passage = await _store.readCitedPassage(entry.ref);
+        if (passage == null || passage.generation != entry.generation) {
+          return null;
+        }
+        found.add(passage);
+      }
+      return found;
+    });
+    if (passages != null) {
+      for (final passage in passages) {
+        _observePassage(passage);
+      }
+    }
+    return passages;
+  });
+
   Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
     String query, {
     int limit = 5,

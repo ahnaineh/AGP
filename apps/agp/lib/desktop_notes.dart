@@ -29,6 +29,7 @@ final class MeetingNote {
     : id = row['id'] as String,
       meetingId = row['meeting_id'] as String,
       text = row['body'] as String,
+      revision = row['revision'] as String,
       correctionRunId = row['correction_run_id'] as String?,
       correctedAt = row['corrected_at'] == null
           ? null
@@ -44,7 +45,7 @@ final class MeetingNote {
       epoch = row['epoch'] as String?,
       anchorUnavailable = row['anchor_lost'] == 1;
 
-  final String id, meetingId, text, author;
+  final String id, meetingId, revision, text, author;
   final String? correctionRunId;
   final DateTime? correctedAt;
   NoteLink get link => (meetingId: meetingId, noteId: id);
@@ -66,7 +67,12 @@ final class MeetingNote {
     return '$origin · $unit $time';
   }
 
-  Map<String, Object?> toOverlay() => {'id': id, 'text': text, 'label': label};
+  Map<String, Object?> toOverlay() => {
+    'id': id,
+    'text': text,
+    'label': label,
+    'author': author,
+  };
 }
 
 typedef NoteLink = ({String meetingId, String noteId});
@@ -80,8 +86,7 @@ typedef PendingMeetingEvent = ({
   String text,
 });
 
-/// Local notes and a durable outbox for recording context. Notes never enter
-/// the agent prompt automatically. The outbox contains recording metadata only.
+/// Local notes and a durable outbox containing recording metadata only.
 final class DesktopNotes {
   DesktopNotes.open(Directory workspace)
     : _db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite')) {
@@ -94,7 +99,7 @@ final class DesktopNotes {
           id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, body TEXT NOT NULL,
           author TEXT NOT NULL, offset_ms INTEGER, citation TEXT,
           track TEXT, epoch TEXT, frame INTEGER, anchor_lost INTEGER NOT NULL DEFAULT 0,
-          original TEXT NOT NULL, created_at TEXT NOT NULL
+          original TEXT NOT NULL, created_at TEXT NOT NULL, revision TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS notes_by_meeting ON notes(meeting_id, created_at);
         CREATE TABLE IF NOT EXISTS note_corrections (
@@ -103,6 +108,12 @@ final class DesktopNotes {
         );
         CREATE INDEX IF NOT EXISTS corrections_by_note ON note_corrections(note_id);
         CREATE INDEX IF NOT EXISTS corrections_by_meeting ON note_corrections(meeting_id);
+        CREATE TABLE IF NOT EXISTS note_suggestion_revisions (
+          meeting_id TEXT NOT NULL, note_id TEXT NOT NULL, revision TEXT NOT NULL,
+          previous_revision TEXT NOT NULL, previous_body TEXT NOT NULL,
+          context TEXT NOT NULL, accepted_at TEXT NOT NULL,
+          PRIMARY KEY(meeting_id, note_id, revision)
+        );
         CREATE TABLE IF NOT EXISTS epoch_limits (
           meeting_id TEXT NOT NULL, epoch TEXT NOT NULL, track TEXT NOT NULL,
           end_frame INTEGER NOT NULL, PRIMARY KEY(meeting_id, epoch, track)
@@ -113,6 +124,17 @@ final class DesktopNotes {
           UNIQUE(meeting_id, phase)
         );
       ''');
+      _transaction(() {
+        if (_db
+            .select('PRAGMA table_info(notes)')
+            .any((column) => column['name'] == 'revision')) {
+          return;
+        }
+        _db.execute(
+          "ALTER TABLE notes ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
+        );
+        _db.execute('UPDATE notes SET revision=lower(hex(randomblob(16)))');
+      });
     } catch (_) {
       _db.close();
       rethrow;
@@ -148,6 +170,28 @@ final class DesktopNotes {
       MeetingNote._(row),
   ];
 
+  /// Candidates for an already opened section. Live recording marks become
+  /// eligible after the recorder confirms that the corresponding frames exist.
+  List<MeetingNote> anchoredNotes(String meetingId) => [
+    for (final row in _db.select(
+      '''
+      $_noteProjection
+      WHERE n.meeting_id=? AND n.anchor_lost=0 AND (
+        n.citation IS NOT NULL OR (
+          n.offset_ms >= 0 AND n.frame >= 0 AND EXISTS (
+            SELECT 1 FROM epoch_limits AS limits
+            WHERE limits.meeting_id=n.meeting_id AND limits.epoch=n.epoch
+              AND limits.track=n.track AND n.frame <= limits.end_frame
+          )
+        )
+      )
+      ORDER BY n.citation IS NULL, n.created_at DESC, n.id DESC
+      ''',
+      [meetingId],
+    ))
+      MeetingNote._(row),
+  ];
+
   MeetingNote? readNote(NoteLink link) {
     final rows = _db.select(
       '$_noteProjection WHERE n.meeting_id=? AND n.id=?',
@@ -155,6 +199,64 @@ final class DesktopNotes {
     );
     return rows.isEmpty ? null : MeetingNote._(rows.single);
   }
+
+  bool hasRetainedAnchor(MeetingNote note) => _db
+      .select(
+        '''
+    SELECT 1 FROM notes n JOIN epoch_limits l
+      ON l.meeting_id=n.meeting_id AND l.epoch=n.epoch AND l.track=n.track
+    WHERE n.meeting_id=? AND n.id=? AND n.revision=? AND n.anchor_lost=0
+      AND n.frame>=0 AND n.frame<=l.end_frame AND n.offset_ms>=0
+    ''',
+        [note.meetingId, note.id, note.revision],
+      )
+      .isNotEmpty;
+
+  List<SourceRef> suggestionContext(MeetingNote note) {
+    final rows = _db.select(
+      'SELECT context FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=? AND revision=?',
+      [note.meetingId, note.id, note.revision],
+    );
+    return rows.isEmpty
+        ? []
+        : [
+            for (final ref
+                in jsonDecode(rows.single['context'] as String) as List)
+              SourceRef.fromJson(ref as Map<String, dynamic>),
+          ];
+  }
+
+  String acceptSuggestion(
+    MeetingNote expected,
+    String wording,
+    List<SourceRef> context,
+  ) => _transaction(() {
+    final current = readNote(expected.link);
+    if (current?.revision != expected.revision || current?.author != 'user') {
+      throw StateError('Note changed. Open the current revision.');
+    }
+    final body = _text(wording, verbatim: true);
+    final revision =
+        _db.select('SELECT lower(hex(randomblob(16))) AS token').single['token']
+            as String;
+    _db.execute(
+      'UPDATE notes SET body=?, revision=? WHERE id=? AND meeting_id=?',
+      [body, revision, expected.id, expected.meetingId],
+    );
+    _db.execute(
+      'INSERT INTO note_suggestion_revisions VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        expected.meetingId,
+        expected.id,
+        revision,
+        expected.revision,
+        expected.text,
+        jsonEncode(context.map((ref) => ref.toJson()).toList()),
+        _iso(DateTime.now()),
+      ],
+    );
+    return revision;
+  });
 
   List<NoteLink> matchNote(String selector) {
     final byId = _db.select('SELECT id, meeting_id FROM notes WHERE id=?', [
@@ -171,15 +273,19 @@ final class DesktopNotes {
     ];
   }
 
-  bool get hasCorrections =>
-      _db.select('SELECT 1 FROM note_corrections LIMIT 1').isNotEmpty;
+  bool get hasCorrections => _db.select('''
+        SELECT 1 FROM note_corrections c
+        JOIN notes n ON n.id=c.note_id AND n.meeting_id=c.meeting_id LIMIT 1
+      ''').isNotEmpty;
 
   List<NoteLink> correctionsFor(Iterable<String> meetingIds) => [
     for (final id in meetingIds.toSet())
       for (final row in _db.select(
         '''
-        SELECT note_id FROM note_corrections WHERE meeting_id=?
-        GROUP BY note_id ORDER BY max(rowid) DESC LIMIT 5
+        SELECT c.note_id FROM note_corrections c
+        JOIN notes n ON n.id=c.note_id AND n.meeting_id=c.meeting_id
+        WHERE c.meeting_id=?
+        GROUP BY c.note_id ORDER BY max(c.rowid) DESC LIMIT 5
       ''',
         [id],
       ))
@@ -341,7 +447,8 @@ final class DesktopNotes {
   void _clearUnverifiedAnchors(String id, {String? epoch}) {
     _db.execute(
       '''
-      UPDATE notes SET offset_ms=NULL, anchor_lost=1
+      UPDATE notes SET offset_ms=NULL, anchor_lost=1,
+        revision=lower(hex(randomblob(16)))
       WHERE meeting_id=? AND frame IS NOT NULL AND anchor_lost=0
         AND (? IS NULL OR epoch=?) AND NOT EXISTS (
           SELECT 1 FROM epoch_limits AS limits
@@ -380,8 +487,18 @@ final class DesktopNotes {
     String id,
     String text, {
     RecordingNoteAnchor? anchor,
-  }) =>
-      _transaction(() => _insert(id, meetingId, text, 'user', anchor: anchor));
+    SourceRef? passage,
+  }) => _transaction(
+    () => _insert(
+      id,
+      meetingId,
+      text,
+      'user',
+      anchor: anchor,
+      citation: passage,
+      verbatim: true,
+    ),
+  );
 
   /// One explicit request has one stable identity. Mark-now retries reuse the
   /// first committed mark even if the recorder has advanced in the meantime.
@@ -436,9 +553,14 @@ final class DesktopNotes {
     RecordingNoteAnchor? anchor,
     SourceRef? citation,
     int? passageMs,
+    bool verbatim = false,
   }) {
-    final text = _text(raw);
-    final original = _digest([text, if (author == 'user') anchor?.toJson()]);
+    final text = _text(raw, verbatim: verbatim);
+    final original = _digest([
+      text,
+      if (author == 'user') anchor?.toJson(),
+      if (author == 'user' && citation != null) citation.toJson(),
+    ]);
     final prior = _db.select(
       'SELECT meeting_id, original FROM notes WHERE id=?',
       [id],
@@ -469,8 +591,9 @@ final class DesktopNotes {
     _db.execute(
       '''
       INSERT INTO notes(id, meeting_id, body, author, offset_ms, citation,
-                        track, epoch, frame, anchor_lost, original, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        track, epoch, frame, anchor_lost, original, created_at,
+                        revision)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
     ''',
       [
         id,
@@ -490,20 +613,35 @@ final class DesktopNotes {
   }
 
   void edit(String meetingId, String id, String text) {
-    _db.execute('UPDATE notes SET body=? WHERE id=? AND meeting_id=?', [
-      _text(text),
-      id,
-      meetingId,
-    ]);
+    final body = _text(text);
+    _db.execute(
+      '''
+      UPDATE notes SET body=?,
+        revision=CASE WHEN body=? THEN revision ELSE lower(hex(randomblob(16))) END
+      WHERE id=? AND meeting_id=?
+      ''',
+      [body, body, id, meetingId],
+    );
     if (_db.updatedRows != 1) throw StateError('Note is unavailable.');
   }
+
+  void delete(String meetingId, String id) => _transaction(() {
+    _db.execute(
+      'DELETE FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=?',
+      [meetingId, id],
+    );
+    _db.execute('DELETE FROM notes WHERE meeting_id=? AND id=?', [
+      meetingId,
+      id,
+    ]);
+  });
 
   static String newUserId() =>
       'note-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
-  static String _text(String raw) {
-    final text = raw.trim();
-    if (text.isEmpty ||
+  static String _text(String raw, {bool verbatim = false}) {
+    final text = verbatim ? raw : raw.trim();
+    if (text.trim().isEmpty ||
         text.length > maxMeetingNoteLength ||
         text.contains('\u0000')) {
       throw ArgumentError(

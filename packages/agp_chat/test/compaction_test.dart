@@ -154,70 +154,64 @@ void main() {
     },
   );
 
-  test(
-    'retains structured operation outcomes and rejects stale evidence and late receipts',
-    () async {
-      await start(1);
-      await chat.intendTool(
-        writer,
-        ToolIntended('r1', 'operation-1', 'call-1', 'writePage', {
-          'private': 'sealed input',
-        }),
-      );
-      await chat.reserveDispatch(writer, 'operation-1');
-      await chat.finish(writer, 'r1', RunStatus.failed);
-      await start(2);
-      await answer(2);
-      await start(3);
-      await answer(3);
-      await start(4);
-      await answer(4);
-      await start(5);
-      final staleInput = await assemble(5, (input) async {
-        final payload = jsonEncode(input.toJson());
-        expect(payload, contains('operation-1'));
-        expect(payload, contains('unresolved'));
-        expect(payload, isNot(contains('sealed input')));
-        expect(payload, contains('Answer 2'));
-        return 'Operation-1 is unresolved. Answer 2 was saved.';
-      });
-      archive.revision++;
-      await expectLater(
-        staleInput.ensureCurrent(),
-        throwsA(isA<ChatContextException>()),
-      );
-      final rebuilt = await assemble(5, (input) async {
-        expect(input.previous, isNull);
-        expect(jsonEncode(input.toJson()), isNot(contains('Answer 2')));
-        return 'Operation-1 is unresolved.';
-      });
-      await chat.recordReceipt(
-        writer,
-        ToolReceipted(
-          'r1',
-          'operation-1',
-          'receipt-1',
-          ReceiptOutcome.succeeded,
-          {'private': 'sealed result'},
-        ),
-      );
-      await expectLater(
-        rebuilt.ensureCurrent(),
-        throwsA(isA<ChatContextException>()),
-      );
-      final reconciled = await assemble(5, (input) async {
-        expect(input.previous, isNull);
-        final payload = jsonEncode(input.toJson());
-        expect(
-          payload,
-          contains('"state":"succeeded","receiptId":"receipt-1"'),
-        );
-        expect(payload, isNot(contains('sealed result')));
-        return 'Operation-1 has a successful receipt.';
-      });
-      expect(reconciled.continuation!.text, contains('successful receipt'));
-    },
-  );
+  test('retains structured operation outcomes and rejects stale evidence and late receipts', () async {
+    await start(1);
+    await chat.intendTool(
+      writer,
+      ToolIntended('r1', 'operation-1', 'call-1', 'writePage', {
+        'private': 'sealed input',
+      }),
+    );
+    await chat.reserveDispatch(writer, 'operation-1');
+    await chat.finish(writer, 'r1', RunStatus.failed);
+    await start(2);
+    await answer(2);
+    await start(3);
+    await answer(3);
+    await start(4);
+    await answer(4);
+    await start(5);
+    final staleInput = await assemble(5, (input) async {
+      final payload = jsonEncode(input.toJson());
+      expect(payload, contains('operation-1'));
+      expect(payload, contains('unresolved'));
+      expect(payload, isNot(contains('sealed input')));
+      expect(payload, contains('Answer 2'));
+      return 'Operation-1 is unresolved. Answer 2 was saved.';
+    });
+    archive.revision++;
+    await expectLater(
+      staleInput.ensureCurrent(),
+      throwsA(isA<ChatContextException>()),
+    );
+    final rebuilt = await assemble(5, (input) async {
+      expect(input.previous, isNull);
+      expect(jsonEncode(input.toJson()), isNot(contains('Answer 2')));
+      return 'Operation-1 is unresolved.';
+    });
+    await chat.recordReceipt(
+      writer,
+      ToolReceipted(
+        'r1',
+        'operation-1',
+        'receipt-1',
+        ReceiptOutcome.succeeded,
+        {'private': 'sealed result'},
+      ),
+    );
+    await expectLater(
+      rebuilt.ensureCurrent(),
+      throwsA(isA<ChatContextException>()),
+    );
+    final reconciled = await assemble(5, (input) async {
+      expect(input.previous, isNull);
+      final payload = jsonEncode(input.toJson());
+      expect(payload, contains('"state":"succeeded","receiptId":"receipt-1"'));
+      expect(payload, isNot(contains('sealed result')));
+      return 'Operation-1 has a successful receipt.';
+    });
+    expect(reconciled.continuation!.text, contains('successful receipt'));
+  });
 
   test('an unusable or stale summary cannot replace a valid prefix', () async {
     for (var i = 1; i <= 3; i++) {
@@ -249,6 +243,47 @@ void main() {
     });
     expect(resumed.continuation!.text, 'Continued prefix');
   });
+
+  test(
+    'a smaller summary budget cannot replace a longer saved prefix',
+    () async {
+      for (var i = 1; i <= 15; i++) {
+        await start(i);
+        await answer(i);
+      }
+      await start(16);
+      final original = await assemble(16, (_) async => 'Detailed Quartz ' * 40);
+      expect(original.historyTruncated, isFalse);
+      final smaller = await assembler.assemble(
+        writer: writer,
+        branchId: 'branch',
+        runId: 'r16',
+        limits: limits,
+        compaction: ChatCompaction(
+          maxInputBytes: 10000,
+          maxSummaryBytes: 100,
+          maxBatches: 1,
+          summarize: (input, _) async {
+            expect(input.previous, isNull);
+            return 'Partial Quartz summary.';
+          },
+        ),
+      );
+      expect(smaller.historyTruncated, isTrue);
+      expect(
+        smaller.continuation!.throughSequence,
+        lessThan(original.continuation!.throughSequence),
+      );
+      await chat.close();
+      await reopen();
+      await start(17);
+      final restored = await assemble(17, (input) async {
+        expect(input.previous!.text, original.continuation!.text);
+        return null;
+      });
+      expect(restored.continuation!.text, original.continuation!.text);
+    },
+  );
 
   test(
     'a corrected meeting survives compaction beside a withheld turn',
@@ -316,13 +351,41 @@ void main() {
       activity: activity,
     );
     expect((await chat.branchHead('branch')).sequence, head.sequence);
+    for (final (id, meeting, kind) in [
+      ('start', 'meeting-a', MeetingActivityKind.recordingStarted),
+      ('end', 'meeting-a', MeetingActivityKind.recordingEnded),
+      ('recap', 'meeting-a', MeetingActivityKind.recordingRecap),
+      ('local-only', 'meeting-b', MeetingActivityKind.recordingStarted),
+    ]) {
+      await chat.recordMeetingActivity(
+        writer,
+        branchId: 'branch',
+        activity: MeetingActivity(
+          eventId: id,
+          meetingId: meeting,
+          kind: kind,
+          occurredAt: DateTime.utc(2026, 11, 21),
+          recordingText: 'Local recording fixture',
+        ),
+      );
+    }
     await start(1);
     final context = await assemble(
       1,
       (_) async => throw StateError('No previous turns'),
     );
-    expect(context.meetingActivity.single.toJson()['meetingId'], 'meeting-a');
-    expect(jsonEncode(context.toJson()), isNot(contains('archive-source')));
+    expect(context.meetingActivity.map((item) => item.toJson()['kind']), [
+      'transcriptSaved',
+      'recordingStarted',
+      'recordingEnded',
+    ]);
+    expect(
+      context.meetingActivity.map((item) => item.toJson()['meetingId']),
+      everyElement('meeting-a'),
+    );
+    final wire = jsonEncode(context.toJson());
+    expect(wire, isNot(contains('archive-source')));
+    expect(wire, isNot(contains('Local recording fixture')));
     archive.revision++;
     expect((await assemble(1, (_) async => null)).meetingActivity, isEmpty);
   });

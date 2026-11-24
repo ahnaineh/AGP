@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
+import 'desktop_speech_run.dart';
 
 typedef _Route = (CaptureTargetKind, int, int, int);
 
@@ -62,6 +63,10 @@ final class DesktopCaptureHost extends ChangeNotifier {
   final int _segmentFrames;
   final DesktopNotes? notes;
   final VoidCallback? onLifecycle;
+  DesktopSpeechRun? speech;
+  void Function(NoteLink)? onReviewNote;
+  void Function(NoteLink)? onSubmitNote;
+  String? Function(NoteLink)? noteSuggestionStatus;
   ({String meeting, String id, RecordingNoteAnchor? anchor})? _draft;
 
   String? get activeMeetingId => _recording?.id;
@@ -112,6 +117,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
       final text = args['text'] as String;
       if (noteId != null) {
         notes!.edit(meeting, noteId, text);
+        onSubmitNote?.call((meetingId: meeting, noteId: noteId));
       } else {
         final draft = _draft;
         if (draft == null || draft.meeting != meeting) {
@@ -123,11 +129,26 @@ final class DesktopCaptureHost extends ChangeNotifier {
           text,
           anchor: args['anchored'] == true ? draft.anchor : null,
         );
+        onSubmitNote?.call((meetingId: meeting, noteId: draft.id));
       }
       return null;
     }
     if (command == 'notesList') {
-      return notes!.list(meeting).map((note) => note.toOverlay()).toList();
+      return [
+        for (final note in notes!.list(meeting))
+          {
+            ...note.toOverlay(),
+            'suggestion': ?noteSuggestionStatus?.call(note.link),
+          },
+      ];
+    }
+    if (command == 'notesReview') {
+      final link = (meetingId: meeting, noteId: args['id'] as String);
+      if (notes!.readNote(link)?.author != 'user' || onReviewNote == null) {
+        throw StateError('The user note is unavailable.');
+      }
+      onReviewNote!(link);
+      return null;
     }
     throw StateError('The recording changed.');
   }
@@ -359,10 +380,15 @@ final class DesktopCaptureHost extends ChangeNotifier {
       'capture-${startedAt.microsecondsSinceEpoch}-'
       '${Random.secure().nextInt(1 << 32).toRadixString(16)}',
     );
-    await _startLeg(recording);
+    speech?.startCapture(recording.id);
     try {
+      await _startLeg(recording);
       notes?.startCapture(recording.id, startedAt);
+    } on DesktopCaptureFailure {
+      speech?.abortCapture();
+      rethrow;
     } catch (_) {
+      speech?.abortCapture();
       await _settleLeg(recording);
       throw const DesktopCaptureFailure(
         'Could not open local notes for this recording.',
@@ -398,12 +424,15 @@ final class DesktopCaptureHost extends ChangeNotifier {
       chosen.sort((a, b) => a.kind.index.compareTo(b.kind.index));
       for (final target in chosen) {
         final track = target.kind.name;
+        final format = PcmFormat(sampleRate: _rate, channels: target.channels);
         tracks[track] = await _capture.startRolling(
           library: library,
           target: target,
           sessionId: recording.id,
           trackId: track,
-          format: PcmFormat(sampleRate: _rate, channels: target.channels),
+          format: format,
+          onPcm: (frame, pcm) =>
+              speech?.addPcm(track, epoch, format, frame, pcm),
           segmentFrames: _segmentFrames,
           epochId: epoch,
           startFrame: recording.frames[track] ?? 0,
@@ -478,6 +507,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     if (!identical(_recording, recording)) return;
     _recording = null;
     controls.captureEnded(message: message);
+    speech?.endCapture(recording.id, interrupted || recording.hadIssue);
     onLifecycle?.call();
     notifyListeners();
   }
@@ -489,6 +519,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     final results = await (leg.results ??= Future.wait(
       leg.tracks.values.map((track) => track.stop()),
     ));
+    speech?.pauseEpoch(leg.epoch);
     final frames = {
       for (final (i, track) in leg.tracks.keys.indexed)
         track: (recording.frames[track] ?? 0) + results[i].savedFrames,

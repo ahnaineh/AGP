@@ -186,6 +186,7 @@ Future<({AssistantAnswer answer, String? checkpoint})> _traverseMeetingArchive({
   required bool resume,
   Set<String>? meetingIds,
   required RequestBudget budget,
+  int? modelLimit,
   required int handoffLimit,
   required void Function() reserveOperation,
   required void Function() check,
@@ -290,6 +291,10 @@ Future<({AssistantAnswer answer, String? checkpoint})> _traverseMeetingArchive({
 
   var pauseForContext = false;
   var firstPage = true;
+  final maxModels = min(
+    budget.maxModelCalls,
+    modelLimit ?? budget.maxModelCalls,
+  );
   while (firstPage || progress.offset < progress.total) {
     final page = await observe(
       () => store.archiveOverviewBatch(progress.offset, meetingIds: meetingIds),
@@ -307,7 +312,7 @@ Future<({AssistantAnswer answer, String? checkpoint})> _traverseMeetingArchive({
     if (page.meetings.isEmpty) break;
 
     // Reserve a model call for selecting across all reviewed batches.
-    if (budget.modelCalls + 1 >= budget.maxModelCalls) break;
+    if (budget.modelCalls + 1 >= maxModels) break;
     final delivered = <String, SourcePassage>{};
     final excerpts = <Map<String, Object?>>[];
     final task = <String, Object?>{
@@ -407,7 +412,7 @@ Future<({AssistantAnswer answer, String? checkpoint})> _traverseMeetingArchive({
 
   final selected = <_OverviewPoint>[];
   var selectionRan = false;
-  if (offered.isNotEmpty && budget.modelCalls < budget.maxModelCalls) {
+  if (offered.isNotEmpty && budget.modelCalls < maxModels) {
     final result = await generate(_archiveWriterInstructions, task);
     selectionRan = true;
     _keys(result, ['points']);

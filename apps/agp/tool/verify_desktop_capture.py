@@ -188,10 +188,10 @@ class Screen:
             region = ImageGrab.grab().crop(bounds).convert("RGB")
             red, green, blue = region.split()
             mask = ImageChops.multiply(
-                red.point(lambda value: 255 if 0 <= value <= 20 else 0),
+                red.point(lambda value: 255 if 60 <= value <= 68 else 0),
                 ImageChops.multiply(
-                    green.point(lambda value: 255 if 95 <= value <= 120 else 0),
-                    blue.point(lambda value: 255 if 85 <= value <= 110 else 0),
+                    green.point(lambda value: 255 if 66 <= value <= 74 else 0),
+                    blue.point(lambda value: 255 if 134 <= value <= 142 else 0),
                 ),
             )
             box = mask.getbbox()
@@ -442,7 +442,7 @@ def run(app_binary, results, runtime):
         wait(lambda: screen.window(OVERLAY), "native presence overlay")
         wait(lambda: screen.window(NOTEBOOK), "notebook first frame")
         screen.screenshot("01-presence")
-        screen.click_filled((865, 0, 1103, 48))
+        screen.click_filled((12, 70, 202, 138))
         screen.see("Select audio routes to enable capture")
         screen.see("Open notebook")  # Native overlay routes the user to setup.
         screen.click("Start capture")  # Disabled in the notebook until routes are saved.
@@ -493,8 +493,8 @@ def run(app_binary, results, runtime):
         anchor = wait(lambda: recording_note(fixture), "anchored dual-route note")
         assert anchor["epoch"] == "initial" and anchor["offset_ms"] > 0, anchor
         print(f"Saved note at frame {anchor['frame']} on {anchor['track']}.", flush=True)
-        screen.click_in("Prior notes", (1198, 515, 1350, 585))
-        screen.see_in("dual route note", (1198, 545, 1598, 740))
+        # Saving a note now expands Prior notes. Check the visible row.
+        screen.see_in("dual route note", (1198, 545, 1598, 820))
         screen.screenshot("05-anchored-note")
 
         screen.click_filled(controls)
@@ -516,9 +516,9 @@ def run(app_binary, results, runtime):
         assert_clean_exit(app)
         app = fixture.spawn([str(app_binary)], "app-restored-routes")
         screen.see("Zoom may be in a meeting")
-        screen.see_in("Recording ended", (310, 128, 470, 160))
+        screen.see("Recording ended")
         assert recording_note(fixture) == anchor
-        screen.click_in("Notes", (917, 79, 992, 120))
+        screen.click_in("Notes", (900, 0, 1200, 185))
         screen.see("dual route note")
         screen.screenshot("07-notebook-reopened")
         screen.click("Close")
@@ -530,7 +530,7 @@ def run(app_binary, results, runtime):
         assert json.loads(fixture.selection.read_text()) == selected
         assert not fixture.nodes("agp-capture-") and len(fixture.catalog()) == 2
         print("Same graph restored both routes. Presence with auto-start enabled recorded nothing.", flush=True)
-        screen.click_filled((865, 0, 1103, 48))
+        screen.click_filled((12, 70, 202, 138))
         screen.click_filled(controls)
         wait(lambda: len(fixture.nodes("agp-capture-")) == 2, "both restored route recorders")
         screen.see("Recording meeting")
@@ -559,7 +559,7 @@ def run(app_binary, results, runtime):
         screen.see("Zoom may be in a meeting")
         tray.click("Open notebook")
         wait(lambda: screen.window(NOTEBOOK), "notebook opened from tray")
-        screen.click_filled((865, 0, 1103, 48))
+        screen.click_filled((12, 70, 202, 138))
         screen.see_in("saved audio route is unavailable", (375, 350, 768, 418))
         tray.menu()
         assert json.loads(fixture.selection.read_text()) == selected

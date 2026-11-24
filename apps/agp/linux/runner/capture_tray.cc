@@ -257,9 +257,44 @@ void LoadPrior(CaptureTray* tray) {
             gtk_widget_grab_focus(active->editor);
             UpdateNoteControls(active);
           }), self);
-          for (GtkWidget* child : {label, text, edit}) {
+          for (GtkWidget* child : {label, text}) {
             gtk_container_add(GTK_CONTAINER(row), child);
           }
+          auto* actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+          gtk_box_pack_start(GTK_BOX(actions), edit, FALSE, FALSE, 0);
+          if (g_strcmp0(ReadString(data, "author"), "user") == 0) {
+            const auto* suggestion = ReadString(data, "suggestion");
+            if (*suggestion != '\0') {
+              auto* status = gtk_label_new(suggestion);
+              gtk_label_set_xalign(GTK_LABEL(status), 0);
+              gtk_container_add(GTK_CONTAINER(row), status);
+            }
+            auto* review = gtk_button_new_with_label(
+                g_strcmp0(suggestion, "Suggestion ready") == 0
+                    ? "Review suggestion…" : "Review wording…");
+            gtk_widget_set_halign(review, GTK_ALIGN_START);
+            g_object_set_data_full(G_OBJECT(review), "note-id",
+                                   g_strdup(ReadString(data, "id")), g_free);
+            g_signal_connect(review, "clicked",
+                G_CALLBACK(+[](GtkWidget* widget, CaptureTray* active) {
+                  if (active->draft_dirty || active->note_busy) return;
+                  g_autoptr(FlValue) args = NoteArguments(active);
+                  const auto* id = static_cast<const char*>(
+                      g_object_get_data(G_OBJECT(widget), "note-id"));
+                  fl_value_set_string_take(args, "id", fl_value_new_string(id));
+                  NoteRequest(active, "notesReview", args,
+                      [](CaptureTray* self, FlValue*, const char* error) {
+                        if (error != nullptr) {
+                          NoteStatus(self, error);
+                        } else {
+                          gtk_widget_hide(self->notes_panel);
+                          self->ShowNotebook();
+                        }
+                      });
+                }), self);
+            gtk_box_pack_start(GTK_BOX(actions), review, FALSE, FALSE, 0);
+          }
+          gtk_container_add(GTK_CONTAINER(row), actions);
           gtk_container_add(GTK_CONTAINER(self->note_rows), row);
         }
         gtk_widget_show_all(self->note_rows);
@@ -335,8 +370,8 @@ void MakeNotes(CaptureTray* tray, GtkWidget* content) {
         GtkTextIter end;
         gtk_text_buffer_get_bounds(buffer, &start, &end);
         g_autofree char* text = gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
-        g_strstrip(text);
-        if (*text == '\0' || g_utf8_strlen(text, -1) > 8000) {
+        g_autofree char* checked = g_strdup(text);
+        if (*g_strstrip(checked) == '\0' || g_utf8_strlen(text, -1) > 8000) {
           NoteStatus(self, "Enter a note of 1–8,000 characters.");
           return;
         }
@@ -358,7 +393,11 @@ void MakeNotes(CaptureTray* tray, GtkWidget* content) {
               } else {
                 ResetDraft(active);
                 NoteStatus(active, "Note saved");
-                LoadPrior(active);
+                if (gtk_expander_get_expanded(GTK_EXPANDER(active->prior))) {
+                  LoadPrior(active);
+                } else {
+                  gtk_expander_set_expanded(GTK_EXPANDER(active->prior), TRUE);
+                }
                 if (active->capture_id.empty() && active->state == "idle") {
                   gtk_widget_hide(GTK_WIDGET(active->overlay));
                 }
@@ -680,7 +719,11 @@ CaptureTray* capture_tray_new(GtkWindow* notebook, FlBinaryMessenger* messenger)
       +[](FlMethodChannel*, FlMethodCall* call, gpointer data) {
         auto* self = static_cast<CaptureTray*>(data);
         FlValue* args = fl_method_call_get_args(call);
-        if (g_strcmp0(fl_method_call_get_name(call), "update") != 0) {
+        if (g_strcmp0(fl_method_call_get_name(call), "refreshNotes") == 0) {
+          if (!self->draft_dirty && !self->note_busy &&
+              gtk_widget_get_visible(self->notes_panel)) LoadPrior(self);
+          fl_method_call_respond_success(call, nullptr, nullptr);
+        } else if (g_strcmp0(fl_method_call_get_name(call), "update") != 0) {
           fl_method_call_respond_not_implemented(call, nullptr);
         } else if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
           fl_method_call_respond_error(call, "invalid-capture-state", "Expected a map", nullptr, nullptr);

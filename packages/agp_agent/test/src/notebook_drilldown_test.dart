@@ -18,8 +18,9 @@ const _exactQuestion = 'What check used Cedar East opening code AX-732?';
 const _discussion = 'For the eastern branch, keep "Blue Lantern" on standby.';
 const _qualification =
     'That restriction only applies while the door sensor fails the wet-weather retest.';
-const _reversal =
-    'At the eastern branch, "Blue Lantern" is cleared for opening. The wet-weather retest passed.';
+const _clearance = 'At the eastern branch, "Blue Lantern" is cleared for opening.';
+const _retest = 'The wet-weather retest passed.';
+const _reversal = '$_clearance $_retest';
 const _distractor = 'At the western branch, "Blue Lantern" stays on standby.';
 const _corrected =
     'We had to pause the Cedar East opening because of a broken hinge, which was repaired.';
@@ -100,11 +101,19 @@ void main() {
         _Case.stale => [_corrected],
         _Case.exact => [_exact],
       };
-      expect(answer.text, expected.join('\n'));
+      if (scenario == _Case.current) {
+        // The notebook mentions Cedar East. The two originals only name
+        // Blue Lantern and a branch. The notebook cannot prove the alias.
+        expect(answer.text, contains('couldn’t verify'));
+        expect(answer.text, contains('Cedar East'));
+        expect(answer.text, isNot(contains(_clearance)));
+      } else {
+        expect(answer.text, expected.single);
+      }
       expect(answer.text, isNot(contains('western branch')));
       expect(answer.text, isNot(contains(_summary)));
       expect(evidenceForWriter, hasLength(expected.length));
-      expect(answer.excerpts, hasLength(expected.length));
+      expect(answer.excerpts, hasLength(scenario == _Case.current ? 0 : expected.length));
       for (final excerpt in answer.excerpts) {
         final ref = excerpt.source;
         expect(
@@ -119,7 +128,7 @@ void main() {
       expect(
         sourceIds,
         unorderedEquals(switch (scenario) {
-          _Case.current => ['planning', 'clearance'],
+          _Case.current => <String>[],
           _Case.stale => ['planning'],
           _Case.exact => ['checks'],
         }),

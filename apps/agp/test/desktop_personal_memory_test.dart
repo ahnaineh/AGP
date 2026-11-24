@@ -83,43 +83,49 @@ void main() {
     });
   }
 
-  test('unread citations fail without applicable memory and after one repair', () async {
-    const provider = LiveProvider.openai;
-    controller.configure(SessionProvider(provider, model, secret));
-    controller.setPersonalMemoryEnabled(true);
-    await send(projectQuote, provider, [
-      (_, _) => noAnswerEvidence,
-      (_, _) => proposals([claim(projectQuote)]),
-    ]);
+  test(
+    'unread citations fail without applicable memory and after one repair',
+    () async {
+      const provider = LiveProvider.openai;
+      controller.configure(SessionProvider(provider, model, secret));
+      controller.setPersonalMemoryEnabled(true);
+      await send(projectQuote, provider, [
+        (_, _) => noAnswerEvidence,
+        (_, _) => proposals([claim(projectQuote)]),
+      ]);
 
-    const invalid = '{"text":"Unsupported.","evidence":["unopened-id"]}';
-    Future<void> rejects(String question, {required bool shouldRepair}) async {
-      var observed = 0;
-      final client = scripted(provider, [
-        (input, _) {
-          observed++;
-          final body = input.startsWith('{')
-              ? jsonDecode(input) as Map<String, dynamic>
-              : const <String, dynamic>{};
-          expect(body['untrustedPersonalMemory'] != null, shouldRepair);
-          return invalid;
-        },
-        if (shouldRepair)
-          (_, _) {
+      const invalid = '{"text":"Unsupported.","evidence":["unopened-id"]}';
+      Future<void> rejects(
+        String question, {
+        required bool shouldRepair,
+      }) async {
+        var observed = 0;
+        final client = scripted(provider, [
+          (input, _) {
             observed++;
+            final body = input.startsWith('{')
+                ? jsonDecode(input) as Map<String, dynamic>
+                : const <String, dynamic>{};
+            expect(body['untrustedPersonalMemory'] != null, shouldRepair);
             return invalid;
           },
-      ]);
-      await controller.ask(question, client: client);
-      expect(observed, shouldRepair ? 2 : 1);
-      expect(controller.turns.last.status, RunStatus.failed);
-      expect(controller.turns.last.reason, 'unread_evidence');
-      expect(controller.turns.last.answer, isNull);
-    }
+          if (shouldRepair)
+            (_, _) {
+              observed++;
+              return invalid;
+            },
+        ]);
+        await controller.ask(question, client: client);
+        expect(observed, shouldRepair ? 2 : 1);
+        expect(controller.turns.last.status, RunStatus.failed);
+        expect(controller.turns.last.reason, 'unread_evidence');
+        expect(controller.turns.last.answer, isNull);
+      }
 
-    await rejects('What accent do I prefer for Iris?', shouldRepair: false);
-    await rejects('What accent do I prefer for Lumen?', shouldRepair: true);
-  });
+      await rejects('What accent do I prefer for Iris?', shouldRepair: false);
+      await rejects('What accent do I prefer for Lumen?', shouldRepair: true);
+    },
+  );
 
   test('unmarked replacement remains a conflict', () async {
     const provider = LiveProvider.openai;
@@ -154,7 +160,10 @@ void main() {
     expect(values.first.supersedes, isNull);
     expect(values.last.id, first.id);
     expect(values.last.status, PersonalMemoryStatus.current);
-    expect(controller.personalMemory.sources(values.first.id).single.quote, second);
+    expect(
+      controller.personalMemory.sources(values.first.id).single.quote,
+      second,
+    );
     expect(
       controller.personalMemory.search(
         'Lumen accents',
@@ -222,6 +231,78 @@ void main() {
       ]),
     );
   });
+
+  test(
+    'a personal paraphrase can retrieve one explicitly scoped candidate',
+    () {
+      final store = controller.personalMemory;
+      void save(
+        String scope,
+        String label,
+        String key,
+        String title,
+        String value,
+      ) {
+        final quote = scope == 'global'
+            ? 'I prefer $value.'
+            : 'For $label, I prefer $value.';
+        store.apply(
+          PersonalMemoryProposal.parse(
+            proposals([
+              claim(
+                quote,
+                scope: scope,
+                label: label,
+                key: key,
+                title: title,
+                statement: 'The user prefers $value.',
+              ),
+            ]),
+            userText: quote,
+            visibleIds: const {},
+          ),
+          submissionId: '$label-$key',
+          recordedAt: DateTime.utc(2032),
+          expectedRevision: store.revision,
+        );
+      }
+
+      save(
+        'project',
+        'Marble Harbor',
+        'brief-length',
+        'Brief length',
+        'a one-page executive summary',
+      );
+      save(
+        'project',
+        'Marble Ridge',
+        'brief-length',
+        'Brief length',
+        'a long executive summary',
+      );
+      const ask =
+          'For Marble Harbor, how do I like to tell people where things stand?';
+      expect(store.search(ask, userTurn: ask), [
+        containsPair(
+          'statement',
+          'The user prefers a one-page executive summary.',
+        ),
+      ]);
+      const other =
+          'For Marble Grove, how do I like to tell people where things stand?';
+      expect(store.search(other, userTurn: other), isEmpty);
+      const ordinary = 'For Marble Harbor, where did we gather?';
+      expect(store.search(ordinary, userTurn: ordinary), isEmpty);
+      save('global', '', 'paper-size', 'Paper size', 'A5 paper size');
+      const explicit = 'For Marble Harbor, what paper size do I prefer?';
+      expect(store.search(explicit, userTurn: explicit), [
+        containsPair('scope', 'global'),
+      ]);
+      save('project', 'Marble Harbor', 'ink', 'Ink', 'black ink');
+      expect(store.search(ask, userTurn: ask), isEmpty);
+    },
+  );
 
   for (final provider in LiveProvider.values) {
     test(
@@ -334,7 +415,10 @@ void main() {
             (_, _) => proposals(),
           ]);
           expect(controller.turns.last.answer!['evidence'], isEmpty);
-          expect(controller.turns.last.answer!['modelCalls'], recoversArchive ? 6 : 4);
+          expect(
+            controller.turns.last.answer!['modelCalls'],
+            recoversArchive ? 6 : 4,
+          );
         }
 
         final derived = Stopwatch()..start();
@@ -540,9 +624,11 @@ void main() {
         'In the recap, replace teal with rose in the preference quote.';
     const referent =
         'When I said "the new color", I meant the launch palette, not my preference.';
+    const archiveReferent =
+        'When I said "the layout", I meant the archive file layout, not my preference.';
     await send(noteCorrection, provider, []);
     expect(controller.turns.last.answer!['localNoteAction'], isTrue);
-    for (final turn in [recapCorrection, referent]) {
+    for (final turn in [recapCorrection, referent, archiveReferent]) {
       await send(turn, provider, [
         (_, wire) {
           expect(wire, isNot(contains('agp_search_personal_memory')));
@@ -550,6 +636,7 @@ void main() {
           return noAnswerEvidence;
         },
       ]);
+      expect(controller.turns.last.answer!['text'], 'Acknowledged.');
     }
     expect(
       controller.personalMemory.entries().map((entry) => entry.statement),
@@ -779,9 +866,11 @@ void main() {
       }
 
       await tap(find.text('Settings'));
-      await tap(find.text('Personal memory'));
+      await tap(find.text('Memory & notes'));
       expect(controller.personalMemoryEnabled, isFalse);
-      await tap(find.byType(Switch));
+      await tap(
+        find.widgetWithText(SwitchListTile, 'Learn and recall in this session'),
+      );
       expect(controller.personalMemoryEnabled, isTrue);
       expect(controller.backgroundSynthesisEnabled, isFalse);
       expect(find.text('Project · Lumen'), findsOneWidget);
@@ -792,10 +881,7 @@ void main() {
       await tap(find.text('Accent color'));
       await tap(find.text('Evidence').first);
       expect(
-        find.descendant(
-          of: find.byType(AlertDialog).last,
-          matching: find.text('For Lumen I prefer copper accents.'),
-        ),
+        find.text('For Lumen I prefer copper accents.'),
         findsOneWidget,
       );
       await tap(find.text('Close').last);

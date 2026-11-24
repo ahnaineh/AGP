@@ -418,6 +418,17 @@ final class DesktopCaptureController extends ChangeNotifier {
 
   void _updateLinux() => unawaited(_sendLinuxState());
 
+  Future<void> refreshOverlayNotes() async {
+    if (!_linuxConnected) return;
+    try {
+      await _linuxChannel.invokeMethod<void>('refreshNotes');
+    } on PlatformException {
+      // Meeting Notes remains available if the native view has closed.
+    } on MissingPluginException {
+      // Hosts without the Flutter Linux runner use the notebook view.
+    }
+  }
+
   Future<void> _sendLinuxState() async {
     try {
       await _linuxChannel.invokeMethod<void>('update', {

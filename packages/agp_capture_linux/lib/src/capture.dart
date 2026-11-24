@@ -56,6 +56,8 @@ final class CaptureResult {
   final CaptureIssue? issue;
 }
 
+typedef CapturePcmTap = void Function(int startFrame, Uint8List pcm);
+
 final class CaptureRecording {
   CaptureRecording._(this._run) : completed = _run.record();
 
@@ -137,6 +139,7 @@ final class LinuxCapture {
     required int segmentFrames,
     String epochId = 'initial',
     int startFrame = 0,
+    CapturePcmTap? onPcm,
   }) async {
     final initial = SegmentSpec(
       sessionId: sessionId,
@@ -157,7 +160,13 @@ final class LinuxCapture {
       throw const CaptureException(CaptureIssue.storageFailure);
     }
     try {
-      return await _start(library, target, initial, rolling: true);
+      return await _start(
+        library,
+        target,
+        initial,
+        rolling: true,
+        onPcm: onPcm,
+      );
     } catch (error) {
       try {
         await queue.run(
@@ -178,6 +187,7 @@ final class LinuxCapture {
     CaptureTarget target,
     SegmentSpec segment, {
     required bool rolling,
+    CapturePcmTap? onPcm,
   }) async {
     if (!Platform.isLinux || Endian.host != Endian.little) {
       throw const CaptureException(CaptureIssue.unsupportedPlatform);
@@ -221,6 +231,7 @@ final class LinuxCapture {
       queue,
       library,
       rolling,
+      onPcm,
     );
     try {
       await run.connect(sources);
@@ -276,6 +287,7 @@ final class _CaptureRun {
     this.queue,
     this.library,
     this.rolling,
+    this.onPcm,
   ) {
     process.stderr.drain<void>().ignore();
     unawaited(process.exitCode.then((_) => _exited = true));
@@ -298,6 +310,7 @@ final class _CaptureRun {
   final _MediaQueue queue;
   final MediaLibrary library;
   final bool rolling;
+  final CapturePcmTap? onPcm;
   late final StreamIterator<List<int>> reader;
   late final Future<bool> _firstRead;
   late final List<Port> _sources;
@@ -377,8 +390,9 @@ final class _CaptureRun {
   bool _samePorts(List<Port>? current, List<Port> expected) =>
       current != null &&
       current.length == expected.length &&
-      Iterable<int>.generate(current.length)
-          .every((i) => current[i] == expected[i]);
+      Iterable<int>.generate(
+        current.length,
+      ).every((i) => current[i] == expected[i]);
 
   Future<CaptureResult> record() async {
     Future<void>? routeCheck;
@@ -473,11 +487,14 @@ final class _CaptureRun {
             min(available - start, limit - written),
             1024 * 1024,
           );
-          await queue.run(
-            () => _sink!.write(
-              Uint8List.sublistView(bytes, start, start + count),
-            ),
-          );
+          final pcm = Uint8List.sublistView(bytes, start, start + count);
+          await queue.run(() => _sink!.write(pcm));
+          try {
+            onPcm?.call(segment.startFrame + capturedFrames, pcm);
+          } catch (_) {
+            // Monitoring is best effort. The recorder owns this buffer and
+            // its disk write regardless of the observer's state.
+          }
           start += count;
           written += count;
           capturedFrames += count ~/ frameSize;

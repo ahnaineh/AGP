@@ -1,6 +1,8 @@
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
 
+import 'desktop_settings_form.dart';
+
 import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart' show providerName;
@@ -10,7 +12,14 @@ Future<void> showPersonalMemorySettings(
   DesktopController controller,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => ListenableBuilder(
+  builder: (_) => PersonalMemorySettingsPanel(controller),
+);
+
+class PersonalMemorySettingsPanel extends StatelessWidget {
+  const PersonalMemorySettingsPanel(this.controller, {super.key});
+  final DesktopController controller;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
       final configuration = controller.configuration;
@@ -31,7 +40,7 @@ Future<void> showPersonalMemorySettings(
               : scope;
         });
       final theme = Theme.of(context);
-      return AlertDialog(
+      return SettingsForm(
         scrollable: true,
         title: const Text('Personal memory'),
         content: SizedBox(
@@ -100,15 +109,16 @@ Future<void> showPersonalMemorySettings(
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
+          if (!SettingsSurface.contains(context))
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
         ],
       );
     },
-  ),
-);
+  );
+}
 
 class _MemorySection extends StatelessWidget {
   const _MemorySection({required this.controller, required this.entries});
@@ -272,9 +282,10 @@ class _MemoryCard extends StatelessWidget {
   Future<void> _showEvidence(BuildContext context, PersonalMemoryEntry entry) {
     final sources = controller.personalMemory.sources(entry.id);
     final dates = MaterialLocalizations.of(context);
-    return showDialog<void>(
+    return openSettingsDetail<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => SettingsForm(
+        showPageTitle: true,
         scrollable: true,
         title: Text(entry.title),
         content: SizedBox(
@@ -317,7 +328,7 @@ class _MemoryCard extends StatelessWidget {
   }
 
   Future<void> _edit(BuildContext context, PersonalMemoryEntry entry) async {
-    final changes = await showDialog<(String, String)>(
+    final changes = await openSettingsDetail<(String, String)>(
       context: context,
       builder: (context) => _EditMemoryDialog(entry: entry),
     );
@@ -396,7 +407,8 @@ class _EditMemoryDialogState extends State<_EditMemoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => SettingsForm(
+    showPageTitle: true,
     scrollable: true,
     title: const Text('Edit memory'),
     content: SizedBox(

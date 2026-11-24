@@ -116,9 +116,16 @@ extension NotebookSearch on MemoryStore {
     );
   }
 
-  Future<String> investigationArchiveId() async => (await _rows(
-    'SELECT identity FROM archive_identity WHERE id=1',
-  )).single.read<String>('identity');
+  Future<String> investigationArchiveId() async =>
+      (await _rows('SELECT identity FROM archive_identity WHERE id=1')).single
+          .read<String>('identity');
+
+  /// Monotonic across corrections and removals. New sources and notebook
+  /// pages start at generation/revision one, so additions leave this unchanged.
+  Future<int> investigationRevisionEpoch() async => (await _rows(
+    'SELECT (SELECT coalesce(sum(generation - 1), 0) FROM source_heads) + '
+    '(SELECT coalesce(sum(revision - 1), 0) FROM page_heads) AS epoch',
+  )).single.read<int>('epoch');
 
   /// Startup discovery uses only bounded, supported current notebook revisions.
   /// This never reads transcript text or adds to a run's evidence ledger.

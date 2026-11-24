@@ -34,6 +34,9 @@ void main() {
       );
       addTearDown(store.close);
       final fixture = _FixtureEncoder();
+      final disposalStarted = Completer<void>();
+      final finishDisposal = Completer<void>();
+      var delayDisposal = false;
       final bundle = Directory(p.join(directory.path, 'embedding-models'));
       final modelId = LinuxX64E5Bundle.manifest.id;
       await Directory(p.join(bundle.path, modelId)).create(recursive: true);
@@ -48,7 +51,17 @@ void main() {
         bundledModels: root,
         openWorker: (selected) async {
           expect(selected.path, root.path);
-          return fixture.open(selected);
+          final worker = await fixture.open(selected);
+          return (
+            encoder: worker.encoder,
+            close: () async {
+              if (delayDisposal && !disposalStarted.isCompleted) {
+                disposalStarted.complete();
+                await finishDisposal.future;
+              }
+              await worker.close();
+            },
+          );
         },
       );
 
@@ -66,8 +79,24 @@ void main() {
         isNot(contains('modelRoot')),
       );
 
-      await embeddings.disable();
-      await embeddings.close();
+      delayDisposal = true;
+      final disposing = embeddings.disable();
+      var closed = false;
+      final Future<void> closing;
+      try {
+        await disposalStarted.future.timeout(const Duration(seconds: 5));
+        closing = embeddings.close().then((_) {
+          closed = true;
+        });
+        // Close must wait for a worker that Disable has detached but is
+        // still disposing, before the workspace's database can close.
+        await Future<void>.delayed(Duration.zero);
+        expect(closed, isFalse);
+      } finally {
+        finishDisposal.complete();
+        await disposing;
+      }
+      await closing;
       final moved = await bundle.rename(
         p.join(directory.path, 'relocated-models'),
       );
@@ -102,14 +131,15 @@ void main() {
     await tester.pumpWidget(AgpApp(controller: controller));
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Local embeddings off'), findsOneWidget);
-    await tester.tap(find.text('Local embeddings'));
+    await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
-    expect(find.text('Local semantic retrieval'), findsOneWidget);
+    expect(find.text('Local embeddings off'), findsOneWidget);
+    expect(find.text('Local embeddings'), findsOneWidget);
     expect(find.text('Import offline cache'), findsOneWidget);
     expect(find.text('Browse…'), findsOneWidget);
     expect(find.text('Model folder path'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'relative/models');
+    await tester.ensureVisible(find.text('Enable local embeddings'));
     await tester.tap(find.text('Enable local embeddings'));
     await tester.pumpAndSettle();
     expect(

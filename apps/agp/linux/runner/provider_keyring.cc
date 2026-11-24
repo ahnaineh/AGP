@@ -176,8 +176,12 @@ void handle_method(FlMethodChannel*, FlMethodCall* call, gpointer) {
   const gchar* slot = id != nullptr && fl_value_get_type(id) == FL_VALUE_TYPE_STRING
                           ? fl_value_get_string(id)
                           : "";
-  if (std::strlen(slot) != 32 ||
-      std::strspn(slot, "0123456789abcdef") != 32) {
+  // Transcription profile slots are disjoint from existing chat slots.
+  const gchar* hex = g_str_has_prefix(slot, "transcription-")
+                         ? slot + std::strlen("transcription-")
+                         : slot;
+  if (std::strlen(hex) != 32 ||
+      std::strspn(hex, "0123456789abcdef") != 32) {
     fl_method_call_respond_error(call, "unavailable", nullptr, nullptr, nullptr);
     return;
   }

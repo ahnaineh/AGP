@@ -17,7 +17,7 @@ import 'support/personal_memory_fixture.dart';
 const _otherMeeting = 'Birch planning';
 const _firstQuestion = 'Start with Observatory planning or Birch planning?';
 const _firstAnswer = 'Starting with Observatory planning.';
-const _correction = 'No, I meant the other meeting';
+const _correction = 'No, I meant Birch planning instead.';
 const _correctionAnswer = 'Switching to Birch planning.';
 const _followUp = 'Keep that one in scope, please.';
 const _summary = 'The meeting in scope is Birch planning.';

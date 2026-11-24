@@ -209,23 +209,32 @@ AND r.deleted=0 AND r.withhold_context=0 LIMIT 1
   Future<List<ContextMeetingActivity>> _meetingActivity(String branchId) async {
     final rows = await _rows(
       '''
-SELECT sequence,payload,payload_version FROM events
-WHERE branch_id=? AND type='meetingActivity'
-  AND json_extract(payload, '\$.sourceId') IS NOT NULL
-ORDER BY sequence DESC LIMIT 9
+WITH archive_activity AS (
+  SELECT sequence,payload,payload_version FROM events
+  WHERE branch_id=? AND type='meetingActivity'
+    AND json_extract(payload, '\$.sourceId') IS NOT NULL
+  ORDER BY sequence DESC LIMIT 9
+), recording_boundaries AS (
+  SELECT sequence,payload,payload_version FROM events
+  WHERE branch_id=? AND type='meetingActivity'
+    AND json_extract(payload, '\$.kind') IN ('recordingStarted','recordingEnded')
+  ORDER BY sequence DESC LIMIT 9
+)
+SELECT * FROM archive_activity
+UNION ALL SELECT * FROM recording_boundaries
+ORDER BY sequence DESC
 ''',
-      [branchId],
+      [branchId, branchId],
     );
     return [
       for (final row in rows)
         ContextMeetingActivity._(
           row.read<int>('sequence'),
           ChatEventData.decode(
-                'meetingActivity',
-                row.read<String>('payload'),
-                row.read<int>('payload_version'),
-              )
-              as MeetingActivity,
+            'meetingActivity',
+            row.read<String>('payload'),
+            row.read<int>('payload_version'),
+          ) as MeetingActivity,
         ),
     ];
   }

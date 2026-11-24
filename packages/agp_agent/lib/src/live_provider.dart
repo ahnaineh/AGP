@@ -83,6 +83,7 @@ class LiveModelRegistration {
     http.Client? client,
     this.beforeDispatch,
     this.deadline,
+    this.openAiLowReasoning = false,
   }) : _credential = credential,
        _client = client {
     modelId = modelName;
@@ -131,6 +132,7 @@ class LiveModelRegistration {
   /// Host-owned freshness check after request serialization and before admission.
   /// Throw [AgentFailure] to stop the request without reserving or sending it.
   final Future<void> Function()? beforeDispatch;
+  final bool openAiLowReasoning;
 
   /// Shared absolute deadline of a desktop investigation, when provided.
   final DateTime? deadline;
@@ -532,6 +534,7 @@ class LiveModelRegistration {
       'model': modelId,
       'store': false,
       'service_tier': 'default',
+      if (openAiLowReasoning) 'reasoning': {'effort': 'low'},
       'include': ['reasoning.encrypted_content'],
       'input': input,
       if (r.output?.schema case final schema?)

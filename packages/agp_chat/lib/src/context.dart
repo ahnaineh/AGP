@@ -370,8 +370,11 @@ final class ChatContextAssembler {
         .length; // ,"meetingActivityTruncated":true
     final meetingLimit = min(bounds.maxBytes ~/ 6, 1500);
     var meetingBytes = 0;
-    var meetingsTruncated = snapshot.meetings.length > 8;
-    for (final item in snapshot.meetings.take(8)) {
+    // Recording boundaries have no source of their own. Include them only
+    // for meetings with a current archive anchor in this bounded window.
+    final currentActivities = <int>{};
+    final archivedMeetings = <String>{};
+    for (final item in snapshot.meetings) {
       final activity = item._activity;
       if ((activity.sourceId, activity.revision) case (
         final sourceId?,
@@ -384,7 +387,18 @@ final class ChatContextAssembler {
         ))) {
           continue;
         }
+        currentActivities.add(item.sequence);
+        archivedMeetings.add(activity.meetingId);
       }
+    }
+    final candidates = snapshot.meetings.where(
+      (item) =>
+          currentActivities.contains(item.sequence) ||
+          (item._activity.sourceId == null &&
+              archivedMeetings.contains(item._activity.meetingId)),
+    );
+    var meetingsTruncated = candidates.length > 8;
+    for (final item in candidates.take(8)) {
       final bytes =
           _jsonBytes(item.toJson()) +
           (meetings.isEmpty ? ',"meetingActivity":[]'.length : 1);
@@ -403,10 +417,13 @@ final class ChatContextAssembler {
 
     var saved = snapshot.continuation;
     var continuation = saved;
+    var preserveSaved = false;
     if (continuation != null) {
-      if (_continuationBytes(continuation) > bounds.maxBytes - used ||
-          _jsonBytes(continuation.text) > compaction!.maxSummaryBytes ||
-          !await _allEligible(continuation._references, eligible)) {
+      if (!await _allEligible(continuation._references, eligible)) {
+        continuation = null;
+      } else if (_continuationBytes(continuation) > bounds.maxBytes - used ||
+          _jsonBytes(continuation.text) > compaction!.maxSummaryBytes) {
+        preserveSaved = true;
         continuation = null;
       }
     }
@@ -551,19 +568,25 @@ final class ChatContextAssembler {
             summary,
             batch.refs,
           );
-          Future<void> commit() => store._saveContinuation(
-            snapshot.stamp,
-            runId,
-            saved,
-            next,
-            checkCancellation,
-          );
-          if (compaction.withPublicationFence case final fence?) {
-            await fence(commit);
-          } else {
-            await commit();
+          // A smaller context can rebuild only part of a usable saved prefix
+          // within this run's batch limit. Keep that partial rebuild in memory.
+          if (!preserveSaved || next.throughSequence > saved!.throughSequence) {
+            Future<void> commit() => store._saveContinuation(
+              snapshot.stamp,
+              runId,
+              saved,
+              next,
+              checkCancellation,
+            );
+            if (compaction.withPublicationFence case final fence?) {
+              await fence(commit);
+            } else {
+              await commit();
+            }
+            saved = next;
+            preserveSaved = false;
           }
-          saved = continuation = next;
+          continuation = next;
           newestFirst.removeWhere(
             (turn) => turn.request.sequence <= next.throughSequence,
           );
@@ -946,13 +969,11 @@ ORDER BY sequence LIMIT ?
     final buffer = StringBuffer();
     var bytes = 0;
     for (final chunk in chunks) {
-      final data =
-          ChatEventData.decode(
-                'textAppended',
-                chunk.read<String>('payload'),
-                chunk.read<int>('payload_version'),
-              )
-              as TextAppended;
+      final data = ChatEventData.decode(
+        'textAppended',
+        chunk.read<String>('payload'),
+        chunk.read<int>('payload_version'),
+      ) as TextAppended;
       bytes += utf8.encode(data.text).length;
       if (bytes > maxBytes) return (null, true);
       buffer.write(data.text);

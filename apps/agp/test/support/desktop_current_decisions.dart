@@ -110,7 +110,7 @@ void main() {
         expect(turn.status, RunStatus.succeeded, reason: turn.reason);
         final answer = turn.answer!;
         if (hasCorrection) {
-          expect(answer['text'], 'Late returns are no longer permitted.');
+          expect(answer['text'], 'Original excerpt: “$correction”');
         } else {
           expect(answer['text'], contains('couldn’t verify a final decision'));
           expect(answer['text'], contains(proposal));
@@ -129,6 +129,7 @@ void main() {
         await controller.close();
         controller = await DesktopController.open(workspace);
         expect(controller.turns.single.answer, answer);
+        // ignore: avoid_print
         print(
           jsonEncode({
             'case': selectedSource,

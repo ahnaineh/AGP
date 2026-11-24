@@ -86,6 +86,7 @@ void main() {
       var allHistoryBytes = 0;
       var sawOriginal = false;
       var sawClarification = false;
+      var summaryUnavailable = false;
       Map<String, dynamic>? followUp;
       final started = Stopwatch()..start();
       MockClient mock(LiveProvider provider) => MockClient((request) async {
@@ -103,6 +104,10 @@ void main() {
         if (request.body.contains('Write a short continuation note')) {
           summaryCalls++;
           summaryBytes += size;
+          if (summaryCalls == 1) {
+            summaryUnavailable = true;
+            return http.Response('', 503);
+          }
           if (isOpenAI) {
             expect(body['store'], isFalse);
             expect(body['tools'], isEmpty);
@@ -136,7 +141,12 @@ void main() {
             '{"text":"$_oldFact, Orchard and $_otherMeeting.","evidence":[]}',
           );
         }
-        expect(data['historyTruncated'], isNull);
+        if (summaryUnavailable) {
+          expect(data['historyTruncated'], isTrue);
+          summaryUnavailable = false;
+        } else {
+          expect(data['historyTruncated'], isNull);
+        }
         expect(
           data['untrustedMeetingActivity'],
           contains(containsPair('kind', 'transcriptImported')),

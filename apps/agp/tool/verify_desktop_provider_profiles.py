@@ -23,27 +23,33 @@ MARKER = "AGP_PRIVATE_KEYRING_FIXTURE"
 
 
 class ProfilesScreen(OrganizerScreen):
-    def locate(self, label, occurrence=0):
+    def locate(self, label, occurrence=0, **options):
+        if options:
+            return super().locate(label, occurrence, **options)
         return super().locate(label, occurrence) or super().locate(
             label, occurrence, bounds=(340, 55, 940, 665), scale=2,
         )
 
-    def primary(self, *, onboarding=False):
-        # Filled buttons have white text on teal, which the shared dark-text
+    def primary(self):
+        # Filled buttons have white text on indigo, which the shared dark-text
         # OCR pass does not reliably recover. Match a solid interior row.
         def locate():
             image = ImageGrab.grab().convert("RGB")
-            start = image.height * 9 // 10 if onboarding else image.height // 4
+            start = image.height // 4
             pixels = image.load()
             for y in range(image.height - 8, start, -1):
                 run = 0
                 for x in range(image.width // 2, image.width):
-                    run = run + 1 if pixels[x, y] == (0, 106, 96) else 0
+                    run = run + 1 if pixels[x, y] == (64, 70, 138) else 0
                     if run >= 54:
                         return x - run // 2, y - 3
             return None
 
         self.click_at(*wait(locate, "primary provider button"))
+
+    def submit_inline(self):
+        x, y = self.see_in("Cancel", (315, 190, 398, 700))
+        self.click_filled((x + 38, y - 18, x + 210, y + 19))
 
     def enter(self, label, value, *, replace=False, bounds=(420, 90, 835, 650)):
         # Crop out the input outlines, which can absorb the field labels.
@@ -120,7 +126,8 @@ def run(binary, output, runtime):
     app = daemon = None
     try:
         app = launch("01-onboarding")
-        screen.primary(onboarding=True)
+        wait(lambda: screen.window("AGP Meeting notebook"), "AGP window", seconds=120)
+        screen.click("Connect provider")
         screen.see("No saved profiles")
         screen.click("Add profile")
         screen.enter("Profile name", "native openai")
@@ -165,11 +172,11 @@ def run(binary, output, runtime):
 
         screen.settings()
         screen.click("Edit")
-        screen.enter("Model ID", "changed-model", replace=True)
+        screen.enter("Model ID", "changed-model", replace=True, bounds=(268, 155, 990, 570))
         screen.click("Keep remembered key")
         screen.click("Replace remembered key")
-        screen.enter("API key", KEYS[1])
-        screen.primary()
+        screen.enter("API key", KEYS[1], bounds=(268, 165, 990, 660))
+        screen.submit_inline()
         wait(
             lambda: saved()["profiles"][0]["model"] == "changed-model",
             "edited profile metadata",
@@ -181,9 +188,9 @@ def run(binary, output, runtime):
         wait(lambda: matches(old_slot) == ([], []), "replacement key cleanup")
         assert len(matches(new_slot)[0]) == 1
         screen.click("Connect")
-        screen.click("Review background synthesis")
+        screen.click("Advanced")
         screen.see("Off")
-        screen.type_keys("Escape")
+        screen.click("Chat provider")
         screen.screenshot("04-edited-connected-profile")
 
         screen.close_notebook()
@@ -193,10 +200,10 @@ def run(binary, output, runtime):
         screen.see("Disconnected")
         screen.see("changed-model")
         screen.click("Connect")
-        screen.see("Review background synthesis")
-        screen.click("Review background synthesis")
+        screen.see("Disconnect")
+        screen.click("Advanced")
         screen.see("Off")
-        screen.type_keys("Escape")
+        screen.click("Chat provider")
 
         call("Lock", GLib.Variant("(ao)", ([collection],)))
         assert len(matches(new_slot)[1]) == 1
@@ -205,14 +212,13 @@ def run(binary, output, runtime):
         screen.screenshot("05-locked-keyring")
         # The failed keyring read leaves the prior explicit connection intact.
         # Disconnect on the stable locked-state form before the session override.
-        screen.click_at(511, 536)
+        screen.click("Disconnect")
         screen.see("Disconnected")
         screen.click("Use session key")
         screen.see("for this session")
-        screen.click_at(500, 372)
-        screen.type_text(KEYS[2])
-        screen.primary()
-        screen.see("Review background synthesis")
+        screen.enter("API key", KEYS[2], bounds=(270, 130, 1000, 665))
+        screen.submit_inline()
+        screen.see("Disconnect")
         assert saved()["profiles"][0]["keyringId"] == new_slot
         assert len(matches(new_slot)[1]) == 1
 
@@ -235,7 +241,7 @@ def run(binary, output, runtime):
         screen.settings()
         screen.see("Keyring cleanup pending")
         screen.click("Retry keyring cleanup")
-        screen.see("No saved profiles")
+        screen.see("Profile name")
         wait(lambda: saved()["retiredKeyringIds"] == [], "retired key clean-up")
         assert matches(new_slot) == ([], [])
         screen.screenshot("06-keyring-cleanup-complete")
@@ -266,7 +272,7 @@ if __name__ == "__main__":
         binary = Path(sys.argv[1]).resolve(strict=True)
         output = Path(sys.argv[2]).resolve()
         output.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="agp-private-keyring-", dir="/tmp") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agp-private-keyring-", dir="/dev/shm") as tmp:
             root = Path(tmp)
             for child in ("home", "config", "data", "cache", "runtime", "keyring"):
                 (root / child).mkdir(mode=0o700)
@@ -282,7 +288,7 @@ if __name__ == "__main__":
                 "HOME": str(root / "home"),
                 "XDG_CONFIG_HOME": str(root / "config"),
                 "XDG_DATA_HOME": str(root / "data"),
-                "XDG_CACHE_HOME": str(root / "cache"),
+                "XDG_CACHE_HOME": str(output / "cache"),
                 "XDG_RUNTIME_DIR": str(root / "runtime"),
                 "PIPEWIRE_REMOTE": "agp-private-provider-fixture",
                 "PIPEWIRE_RUNTIME_DIR": str(root / "runtime"),

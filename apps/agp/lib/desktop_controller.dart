@@ -13,7 +13,10 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_embeddings.dart';
+import 'desktop_investigation_continuation.dart';
 import 'desktop_note_corrections.dart';
+import 'desktop_note_evidence.dart';
+import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
@@ -29,9 +32,13 @@ String newId() =>
     'd${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
 class SavedTurn {
-  SavedTurn(this.runId, this.question);
+  SavedTurn(this.runId, this.question, {this.submissionSequence});
+  final int? submissionSequence;
   final String runId, question;
   List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
+  List<NoteCitation> get noteCitations => _decodeNoteCitations(
+    answer?['noteEvidence'],
+  );
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
@@ -61,8 +68,14 @@ class SavedTurn {
     for (final value in decoded['evidence'] as List<dynamic>) {
       SourceRef.fromJson(value as Map<String, dynamic>);
     }
+    _decodeNoteCitations(decoded['noteEvidence']);
     return Map.unmodifiable(decoded);
   }
+
+  static List<NoteCitation> _decodeNoteCitations(Object? value) => [
+    for (final item in value as List<Object?>? ?? const [])
+      NoteCitation.fromJson(item as Map<String, dynamic>),
+  ];
 
   String get failureDescription {
     if (reason == 'child_result_budget') {
@@ -216,6 +229,7 @@ class DesktopController extends ChangeNotifier {
   bool get providerBusy =>
       busy ||
       changingProvider ||
+      _noteSuggestions?.running == true ||
       backgroundSynthesisRunning ||
       _turnDeletion != null;
   int get backgroundSynthesisRevision => _backgroundSynthesisRevision;
@@ -226,6 +240,21 @@ class DesktopController extends ChangeNotifier {
   List<Object> timeline = [];
   DesktopNotes? _notes;
   DesktopNotes get notes => _notes!;
+  DesktopNoteSuggestions? _noteSuggestions;
+  DesktopNoteSuggestions get noteSuggestions => _noteSuggestions ??=
+      DesktopNoteSuggestions(
+        notes, memory, directory,
+        connection: () => configuration,
+        canStart: () => !_closing && !providerBusy,
+        newId: newId,
+      )..addListener(() {
+        if (_closing) return;
+        notifyListeners();
+        if (_noteSuggestions?.running != true) {
+          _scheduleBackgroundSynthesis();
+          embeddings.wake();
+        }
+      });
   Future<void>? _recordingTimelineWrite;
   bool _recordingTimelinePending = false;
   String? recordingTimelineError;
@@ -270,6 +299,37 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration investigationTimeout = const Duration(seconds: 90);
+  late final _investigations = DesktopInvestigationContinuations(directory);
+  Map<String, DesktopInvestigationContinuation> _pendingInvestigations = {};
+  Timer? _investigationExpiry;
+  @visibleForTesting
+  DateTime Function() investigationClock = DateTime.now;
+
+  bool canContinueInvestigation(String runId) =>
+      _pendingInvestigations[runId]?.expired(investigationClock()) == false;
+
+  Future<void> continueInvestigation(
+    String runId, {
+    http.Client? client,
+  }) async {
+    final saved = _pendingInvestigations[runId];
+    if (saved == null || saved.expired(investigationClock())) return;
+    final origin = turns.firstWhere((turn) => turn.runId == saved.origin);
+    await _ask(
+      origin.question,
+      client: client,
+      continuation: saved,
+      originSequence: origin.submissionSequence,
+    );
+  }
+
+  Future<void> discardInvestigation(String runId) async {
+    if (_closing || providerBusy) return;
+    final saved = _pendingInvestigations.remove(runId);
+    if (saved != null) await _investigations.remove(saved.origin);
+    if (!_closing) notifyListeners();
+  }
+
   String? _savedOverview;
   ({int visited, int total})? _overviewProgress;
   ({int visited, int total})? get overviewProgress => _overviewProgress;
@@ -428,7 +488,9 @@ class DesktopController extends ChangeNotifier {
       switch (event.data) {
         case UserSubmitted(:final runId, :final submissionId, :final text):
           liveSubmissions[submissionId] = text;
-          final turn = SavedTurn(runId, text);
+          final turn = SavedTurn(
+            runId, text, submissionSequence: event.sequence,
+          );
           byRun[runId] = turn;
           items.add(turn);
         case final MeetingActivity activity when activity.kind.isRecording:
@@ -461,6 +523,30 @@ class DesktopController extends ChangeNotifier {
             .map((turn) => turn.answer?['meetingOverviewCheckpoint'])
             .whereType<String>()
             .firstOrNull;
+    _pendingInvestigations = await _investigations.refresh({
+      for (final turn in turns)
+        turn.runId: (status: turn.status, reason: turn.reason),
+    }, now: investigationClock());
+    _investigationExpiry?.cancel();
+    void expireInvestigations() {
+      if (_closing) return;
+      if (providerBusy) {
+        _investigationExpiry = Timer(
+          const Duration(seconds: 1), expireInvestigations,
+        );
+      } else {
+        unawaited(refresh());
+      }
+    }
+    if (!_closing && _pendingInvestigations.isNotEmpty) {
+      final next = _pendingInvestigations.values
+          .map((entry) => entry.expiresAt)
+          .reduce((a, b) => a.isBefore(b) ? a : b);
+      _investigationExpiry = Timer(
+        next.difference(investigationClock()),
+        expireInvestigations,
+      );
+    }
     if (notify) notifyListeners();
   }
 
@@ -472,6 +558,7 @@ class DesktopController extends ChangeNotifier {
 
   void _setConnection(SessionProvider? value, {String? profileId}) {
     _stopBackgroundSynthesis();
+    _noteSuggestions?.connectionChanged();
     _configuration = value;
     _personalMemoryEnabled = false;
     personalMemoryError = null;
@@ -793,6 +880,7 @@ class DesktopController extends ChangeNotifier {
       source!.input,
       MeetingActivityKind.transcriptSaved,
     );
+    _noteSuggestions?.wake();
   }
 
   Future<void> _recordTranscriptActivity(
@@ -1017,11 +1105,6 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  static final _meetingClarification = RegExp(
-    r'^(?:no[, ]+)?i meant the other meeting[.!?]*$',
-    caseSensitive: false,
-  );
-
   NoteChatRequest? _noteRequest(String question) =>
       explicitlyAssertsPersonalPreference(question)
       ? null
@@ -1152,6 +1235,20 @@ class DesktopController extends ChangeNotifier {
     http.Client? client,
     bool primeDecisionSearch = true,
     String? activeRecordingId,
+  }) => _ask(
+    question,
+    client: client,
+    primeDecisionSearch: primeDecisionSearch,
+    activeRecordingId: activeRecordingId,
+  );
+
+  Future<void> _ask(
+    String question, {
+    http.Client? client,
+    bool primeDecisionSearch = true,
+    String? activeRecordingId,
+    DesktopInvestigationContinuation? continuation,
+    int? originSequence,
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
@@ -1178,12 +1275,24 @@ class DesktopController extends ChangeNotifier {
     final submittedAt = DateTime.now();
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
-        personalMemoryEnabled &&
-        !_meetingClarification.hasMatch(question.trim()) &&
-        isPersonalMemorySource(question);
+        personalMemoryEnabled && isPersonalMemorySource(question);
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal;
     var started = false;
+    var published = false;
+    DesktopInvestigationContinuation? progress;
+    Future<void> saveProgress(String work) async {
+      final entry = DesktopInvestigationContinuation(
+        origin: continuation?.origin ?? id,
+        attempt: id,
+        writtenAt: investigationClock(),
+        firstInterruption: continuation?.firstInterruption,
+        work: work,
+      );
+      await _investigations.save(entry);
+      progress = entry;
+    }
+
     try {
       await _recordingTimelineWrite;
       // Learning and chat have separate stores. Apply durable source
@@ -1205,6 +1314,7 @@ class DesktopController extends ChangeNotifier {
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
+      if (continuation != null) await saveProgress(continuation.work);
       await refresh();
       await embeddings.quiesce();
       // Use one archive frontier from pre-assembly through durable publication.
@@ -1218,6 +1328,7 @@ class DesktopController extends ChangeNotifier {
       final personalRevision = usePersonalMemory
           ? personalMemory.revision
           : null;
+      final noteEvidence = DesktopNoteEvidence(notes, memory);
       void checkPersonalMemory() {
         if (personalRevision != null &&
             personalMemory.revision != personalRevision) {
@@ -1233,7 +1344,7 @@ class DesktopController extends ChangeNotifier {
         modelName: config.modelId,
         journal: journal,
         client: client,
-        limits: const ProviderLimits(maxRequests: 10),
+        limits: const ProviderLimits(maxRequests: 21),
         deadline: deadline,
         beforeDispatch: () async {
           await beforeProviderDispatch?.call();
@@ -1249,6 +1360,7 @@ class DesktopController extends ChangeNotifier {
               await checkCompactionDispatch!();
             }
             checkPersonalMemory();
+            noteEvidence.checkCurrent();
           } catch (e) {
             final code = _askContextFailure(e);
             if (code != null) throw AgentFailure(code);
@@ -1296,6 +1408,8 @@ class DesktopController extends ChangeNotifier {
                     'provider_unsupported_part',
                     'provider_missing_continuation',
                     'provider_protocol_or_transport',
+                    'provider_http',
+                    'provider_timeout',
                     'provider_input_budget',
                   }.contains(error.code)) {
                     return null;
@@ -1321,6 +1435,8 @@ class DesktopController extends ChangeNotifier {
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
+        readMeetingNotes: noteEvidence.read,
+        onMeetingNoteDelivered: noteEvidence.recordDelivery,
         personalMemorySearch: personalRevision == null
             ? null
             : searchPersonalMemory,
@@ -1346,7 +1462,7 @@ class DesktopController extends ChangeNotifier {
               if (hybridRetrieval != null) ModelLocality.sameMachine,
             },
             budget: RequestBudget(
-              maxModelCalls: 8,
+              maxModelCalls: 20,
               maxToolCalls: 100,
               maxEncodingCalls: hybridRetrieval == null ? 0 : 4,
             ),
@@ -1357,6 +1473,10 @@ class DesktopController extends ChangeNotifier {
             cancel: cancellation.token,
             deadline: deadline,
             savedMeetingOverview: _savedOverview,
+            overviewModelLimit: 8,
+            savedInvestigationWork: continuation?.work,
+            investigationOriginSequence: originSequence,
+            onInvestigationProgress: saveProgress,
             onMeetingOverviewProgress: (checkpoint, visited, total) async {
               final temporary = File('${_overviewFile.path}.tmp');
               await temporary.writeAsString(
@@ -1380,15 +1500,26 @@ class DesktopController extends ChangeNotifier {
           reason: 'cancelled',
         );
       } else if (result.succeeded) {
-        final correctionLinks = await DesktopNoteCorrections(
+        final answer = result.answer!;
+        final noteCitations = answer.noteCitations;
+        final citedNotes = {
+          for (final citation in noteCitations)
+            (meetingId: citation.meetingId, noteId: citation.noteId),
+        };
+        final corrections = await DesktopNoteCorrections(
           notes,
           memory,
           meetings,
-        ).matchingAnswer(question, result.answer!.evidence);
+        ).matchingAnswer(question, answer.evidence);
+        final correctionLinks = corrections.where(
+          (link) => !citedNotes.contains(link),
+        );
         final encoded = jsonEncode({
           'version': 2,
-          'text': result.answer!.text,
-          'evidence': result.answer!.evidence.map((e) => e.toJson()).toList(),
+          'text': answer.text,
+          'evidence': answer.evidence.map((e) => e.toJson()).toList(),
+          if (noteCitations.isNotEmpty)
+            'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
           'provider': config.provider.name,
           'model': config.modelId,
           'modelCalls': result.modelCalls,
@@ -1396,7 +1527,7 @@ class DesktopController extends ChangeNotifier {
           'internalOperations': result.internalOperations,
           // Recall can be paraphrased, including when it came from a child
           // tool call. Keep the reply visible but out of replay and compaction.
-          if (recalledPersonalMemory)
+          if (recalledPersonalMemory || noteEvidence.wasDelivered)
             'automaticContext': false
           else if (result.toolCalls == 0)
             'automaticContext': true,
@@ -1419,13 +1550,15 @@ class DesktopController extends ChangeNotifier {
             beforeCommit: () async {
               await beforeAnswerCommit?.call();
               checkPersonalMemory();
+              noteEvidence.checkCurrent();
             },
           ),
           expectedSequence: archive.sequence,
           expectedPolicy: archive.policyVersion,
         );
+        published = true;
         _activeRunId = null;
-        if (usePersonalMemory) {
+        if (usePersonalMemory && continuation == null) {
           await _learnPersonalMemory(
             ai: ai,
             config: config,
@@ -1500,10 +1633,18 @@ class DesktopController extends ChangeNotifier {
         );
       }
     } finally {
+      final interruptedAt = investigationClock();
       try {
         journal?.close();
         await ai.shutdown();
         await _cancelWrite;
+        if (progress case final entry?) {
+          if (published) {
+            await _investigations.remove(entry.origin);
+          } else if (entry.firstInterruption == null) {
+            await _investigations.save(entry.interrupted(interruptedAt));
+          }
+        }
       } finally {
         _cancelWrite = null;
         _activeRunId = null;
@@ -1541,8 +1682,10 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    _investigationExpiry?.cancel();
     _stopBackgroundSynthesis();
     cancel();
+    await _noteSuggestions?.close();
     final saving = _sourceBatches == 0
         ? null
         : (_sourcesSaved = Completer<void>()).future;

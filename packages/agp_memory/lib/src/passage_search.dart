@@ -92,6 +92,51 @@ WHERE s.state = 'active'
 ''';
 
 extension PassageSearch on MemoryStore {
+  /// Bounded, same-track context for a retained recording mark.
+  Future<List<SourcePassage>> nearbyRecordingPassages({
+    required String meetingId,
+    required String track,
+    required String epoch,
+    required int offsetMs,
+  }) async {
+    final prefix = 'asr/$meetingId/$track/$epoch/';
+    const start = r"json_extract(v.payload, '$.start_ms')";
+    const end = r"json_extract(v.payload, '$.end_ms')";
+    const finalized = r"json_extract(v.payload, '$.finalized')";
+    final rows = await _rows(
+      '''
+      $_sourcePassageRows AND s.meeting_id=? AND s.kind='transcript'
+        AND substr(s.id, 1, length(?))=?
+        AND $finalized=1
+        AND $start >= 0 AND $end > $start AND $start < ? AND $end > ?
+      ORDER BY max($start - ?, ? - $end, 0), abs($start - ?), s.id LIMIT 3
+      ''',
+      [
+        2160,
+        meetingId,
+        prefix,
+        prefix,
+        offsetMs + 15000,
+        offsetMs - 15000,
+        offsetMs,
+        offsetMs,
+        offsetMs,
+      ],
+    );
+    return [
+      for (final row in rows)
+        if (_passageContent(row) case (final text, final limited))
+          if (text.isNotEmpty)
+            _makePassage(
+              row,
+              text,
+              0,
+              _passageBoundary(text, math.min(720, text.length)),
+              sourceLimited: limited,
+            ),
+    ];
+  }
+
   /// Bounded lexical scan over active originals. Exact words rank above
   /// single-edit variants. With notebook discovery, an unscoped multi-term
   /// search can reserve its last slot for one nonoverlapping cited original
@@ -337,9 +382,9 @@ extension PassageSearch on MemoryStore {
           final overlap = _notebookTermMatches(passage.text, terms).length;
           // Within the same relevant block, prefer originals that contribute
           // additional vocabulary when query coverage ties.
-          final novelty = _passageVocabulary(
-            passage.text,
-          ).difference(lexicalVocabulary).length;
+          final novelty = _passageVocabulary(passage.text)
+              .difference(lexicalVocabulary)
+              .length;
           if (overlap > bestOverlap ||
               (overlap == bestOverlap && novelty > bestNovelty)) {
             best = passage;
@@ -427,19 +472,21 @@ extension PassageSearch on MemoryStore {
     }
     // Include one code unit of lookahead for exact citations so a delimiter
     // at the edge can be checked against the source. Keep the UTF-8 byte cap.
-    final rows =
-        await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
+    final rows = await _rows(
+      '$_sourcePassageRows AND s.id = ? AND s.revision = ?',
+      [
+        math.min(
+          _maxPassageSourceBytes,
           math.min(
-            _maxPassageSourceBytes,
-            math.min(
-                  end + (withContext ? _passageWidth : 1),
-                  _maxPassageSourceBytes,
-                ) *
-                3,
-          ),
-          ref.sourceId,
-          ref.revision,
-        ]);
+                end + (withContext ? _passageWidth : 1),
+                _maxPassageSourceBytes,
+              ) *
+              3,
+        ),
+        ref.sourceId,
+        ref.revision,
+      ],
+    );
     if (rows.isEmpty) return null;
     final row = rows.single;
     final (text, limited) = _passageContent(row);

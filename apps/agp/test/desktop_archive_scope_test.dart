@@ -283,71 +283,92 @@ void main() {
         expect(controller.pendingOverview, isNull);
       });
 
-      test('recovers via focused search and cites Meeting 0', () async {
-        var calls = 0;
-        final client = MockClient((request) async {
-          expect(request.body, isNot(contains('untrustedMeetingExcerpts')));
-          expect(request.body, isNot(contains(_decoy)));
-          switch (++calls) {
-            case 1:
-              return reply(provider, _broadCall);
-            case 2:
-              expect(_toolOutput(provider, request.body), {
-                'status': 'archive_scope_unconfirmed',
-              });
-              return reply(
-                provider,
-                _call('memory_search', 'focused', {
-                  'query': 'What changed in Meeting 0?',
-                }),
-              );
-            case 3:
-              return reply(
-                provider,
-                _call('agp_search_passages', 'original', {
-                  'query': 'tracking change',
-                  'meeting_id': 'm0',
-                }),
-              );
-            case 4:
-              final hit =
-                  (_toolOutput(provider, request.body)['hits'] as List).single
-                      as Map;
-              expect(hit['text'], _target);
-              return reply(
-                provider,
-                message({
-                  'text': _target,
-                  'evidence': [hit['passage_id']],
-                }),
-              );
-            case 5:
-              final handoff = _toolOutput(provider, request.body);
-              expect(handoff['text'], _target);
-              return reply(
-                provider,
-                message({'text': _target, 'evidence': handoff['evidence']}),
-              );
-            default:
-              fail('Unexpected extra provider request');
+      for (final scoped in [true, false]) {
+        final label = scoped ? 'cites Meeting 0' : 'withholds Meeting 19';
+        final transcript = scoped ? _target : _decoy;
+        test('recovers via focused search and $label', () async {
+          var calls = 0;
+          final client = MockClient((request) async {
+            expect(request.body, isNot(contains('untrustedMeetingExcerpts')));
+            if (scoped) expect(request.body, isNot(contains(_decoy)));
+            switch (++calls) {
+              case 1:
+                return reply(provider, _broadCall);
+              case 2:
+                expect(_toolOutput(provider, request.body), {
+                  'status': 'archive_scope_unconfirmed',
+                });
+                return reply(
+                  provider,
+                  _call('memory_search', 'focused', {
+                    'query': 'What changed in Meeting 0?',
+                  }),
+                );
+              case 3:
+                return reply(
+                  provider,
+                  _call('agp_search_passages', 'original', {
+                    'query': 'tracking change',
+                    'meeting_id': scoped ? 'm0' : 'm19',
+                  }),
+                );
+              case 4:
+                final hit =
+                    (_toolOutput(provider, request.body)['hits']
+                                as List<Object?>)
+                            .single
+                        as Map<String, Object?>;
+                expect(hit['text'], transcript);
+                return reply(
+                  provider,
+                  message({
+                    'text': transcript,
+                    'evidence': [hit['passage_id']],
+                  }),
+                );
+              case 5:
+                final handoff = _toolOutput(provider, request.body);
+                expect(handoff['text'], transcript);
+                return reply(
+                  provider,
+                  message({
+                    'text': transcript,
+                    'evidence': handoff['evidence'],
+                  }),
+                );
+              default:
+                fail('Unexpected extra provider request');
+            }
+          });
+          addTearDown(client.close);
+          await controller.ask('What changed in Meeting 0?', client: client);
+          final turn = controller.turns.last;
+          expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+          final answer = turn.answer!;
+          expect(
+            answer['text'],
+            scoped ? _target : contains('couldn’t verify'),
+          );
+          expect(answer['modelCalls'], 5);
+          expect(answer['toolCalls'], 3);
+          if (scoped) {
+            final ref = SourceRef.fromJson(
+              (answer['evidence'] as List<Object?>).single
+                  as Map<String, Object?>,
+            );
+            expect(ref.sourceId, 's0');
+            expect(
+              (await controller.memory.readCitedPassage(ref))?.text,
+              _target,
+            );
+          } else {
+            expect(answer['evidence'], isEmpty);
+            expect(answer['text'], isNot(contains(_decoy)));
           }
+          expect(progress, isEmpty);
+          expect(controller.pendingOverview, isNull);
         });
-        addTearDown(client.close);
-        await controller.ask('What changed in Meeting 0?', client: client);
-        final turn = controller.turns.last;
-        expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-        final answer = turn.answer!;
-        expect(answer['text'], _target);
-        expect(answer['modelCalls'], 5);
-        expect(answer['toolCalls'], 3);
-        final ref = SourceRef.fromJson(
-          (answer['evidence'] as List).single as Map<String, dynamic>,
-        );
-        expect(ref.sourceId, 's0');
-        expect((await controller.memory.readCitedPassage(ref))?.text, _target);
-        expect(progress, isEmpty);
-        expect(controller.pendingOverview, isNull);
-      });
+      }
 
       test(
         'accepts an explicit whole-archive paraphrase from the model route',

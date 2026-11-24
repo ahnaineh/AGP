@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -79,14 +80,15 @@ void main() {
             'Identify who owns the booking and preserve any qualifiers. 🎙️  ';
         const followUp = 'And who owns it?';
         const focus = 'Read the original planning evidence.';
-        const priorAnswer =
+        const childDraft =
             'The room booking is assigned to Jon; invitations are undecided.';
         const referents = ['observatory room booking'];
         late Map<String, dynamic> passage;
         late String investigationId;
         late String resumePassage;
+        late String releasedPriorAnswer;
         var requests = 0;
-        final client = MockClient((request) async {
+        Future<http.Response> respond(http.Request request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final n = requests++ % 5;
           if (provider == LiveProvider.openai) {
@@ -130,7 +132,7 @@ void main() {
                 (context['untrustedPriorTurns'] as List).single as Map;
             expect(prior['question'], originalQuestion);
             expect(prior['status'], 'succeeded');
-            expect(prior['answer'], priorAnswer);
+            expect(prior['answer'], releasedPriorAnswer);
             expect(context['untrustedAvailableInvestigations'], [
               {
                 'investigation_id': investigationId,
@@ -180,7 +182,8 @@ void main() {
               expect(checked['source'], passage['source']);
               resumePassage = checked['passage_id'] as String;
               expect(hints['open_questions'], ['decision_status']);
-              expect(request.body, isNot(contains(priorAnswer)));
+              expect(request.body, isNot(contains(childDraft)));
+              expect(request.body, isNot(contains('Original excerpt:')));
             }
           }
           if (n == 3) {
@@ -194,11 +197,32 @@ void main() {
               'end_utf16': passage['end_utf16'],
             });
           }
-          String citePassage() => jsonEncode({
-            'text': priorAnswer,
-            'evidence': [passage['source']],
-            if (n == 3) 'open_questions': ['decision_status'],
-          });
+          String citePassage() {
+            if (n == 3) {
+              return jsonEncode({
+                'text': childDraft,
+                'evidence': [passage['source']],
+                'open_questions': ['decision_status'],
+              });
+            }
+            final handoff = readWriterHandoff(lastToolOutput());
+            final offers = (handoff['statements'] as List<dynamic>)
+                .cast<Map<String, dynamic>>();
+            final ids = [
+              for (final quote in [
+                'Jon: I will book the telescope room by Tuesday.',
+                'The invitation is not approved yet.',
+              ])
+                offers.singleWhere((offer) => offer['text'] == quote)['id'],
+            ];
+            return jsonEncode({
+              'claims': [
+                {'kind': 'report', 'evidence': ids},
+              ],
+              'gaps': <String>[],
+            });
+          }
+
           if (n == 4) {
             final output = lastToolOutput();
             if (requests == 5) {
@@ -263,8 +287,21 @@ void main() {
             }),
             200,
           );
+        }
+
+        (Object, StackTrace)? mockFailure;
+        final client = MockClient((request) async {
+          try {
+            return await respond(request);
+          } catch (error, stack) {
+            mockFailure = (error, stack);
+            rethrow;
+          }
         });
         await c.ask(originalQuestion, client: client);
+        if (mockFailure case (final error, final stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
         expect(
           c.turns.single.status,
           RunStatus.succeeded,
@@ -272,7 +309,9 @@ void main() {
         );
         expect(requests, 5);
         final saved = c.turns.single.answer!;
-        expect(saved['text'], contains('Jon'));
+        releasedPriorAnswer = saved['text'] as String;
+        expect(releasedPriorAnswer, contains('Jon'));
+        expect(releasedPriorAnswer, isNot(contains(childDraft)));
         expect(saved['modelCalls'], 5);
         expect(saved['toolCalls'], 3);
         expect(saved['internalOperations'], 18);
@@ -290,6 +329,9 @@ void main() {
           SessionProvider(provider, 'explicit-model-id', 'OFFLINE-ONLY-SECRET'),
         );
         await c.ask(followUp, client: client);
+        if (mockFailure case (final error, final stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
         expect(requests, 10);
         expect(
           c.turns.last.status,
@@ -982,7 +1024,7 @@ void main() {
   );
 
   test(
-    'desktop enforces the shared eight-request budget across delegation',
+    'desktop interrupts runaway discovery before consuming the writer slot',
     () async {
       c.configure(
         SessionProvider(
@@ -994,7 +1036,7 @@ void main() {
       var requests = 0;
       final client = MockClient((_) async {
         final n = requests++;
-        expect(requests, lessThanOrEqualTo(8));
+        expect(requests, lessThanOrEqualTo(19));
         return http.Response(
           jsonEncode({
             'model': 'explicit-model-id',
@@ -1011,9 +1053,11 @@ void main() {
         );
       });
       await c.ask('Investigate', client: client);
-      expect(requests, 8);
+      expect(requests, 19);
       expect(c.turns.single.status, RunStatus.failed);
+      expect(c.turns.single.reason, 'child_model_budget');
       expect(c.turns.single.encodedAnswer, isEmpty);
+      expect(c.canContinueInvestigation(c.turns.single.runId), isTrue);
       client.close();
     },
   );
@@ -1288,6 +1332,54 @@ void main() {
   );
 
   testWidgets(
+    'profile detail stays in Settings across sections and compact navigation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.runAsync(
+        () => c.saveProviderProfile(
+          name: 'Office',
+          provider: LiveProvider.openai,
+          model: 'saved-model',
+          keyChange: ProfileKeyChange.keep,
+          key: '',
+        ),
+      );
+      await tester.pumpWidget(AgpApp(controller: c));
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Settings');
+      await tap('Edit');
+      expect(find.byType(AlertDialog), findsNothing);
+      final field = find.widgetWithText(TextField, 'Model ID');
+      await tester.enterText(field, 'draft-model');
+      await tap('Advanced');
+      expect(find.text('Local embeddings'), findsOneWidget);
+      tester.view.physicalSize = const Size(390, 640);
+      await tester.pumpAndSettle();
+      await tap('Chat provider');
+      expect(find.text('draft-model'), findsOneWidget);
+      await tap('Meetings');
+      await tap('Settings');
+      expect(find.text('draft-model'), findsOneWidget);
+      await tap('Cancel');
+      expect(find.text('Office'), findsOneWidget);
+      expect(c.providerProfiles.single.modelId, 'saved-model');
+      expect(c.configuration, isNull);
+      await tap('Chat');
+      expect(find.text('Ask a question or follow up'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'chat is home and keyboard navigation preserves a draft through resize',
     (tester) async {
       tester.view.physicalSize = const Size(360, 540);
@@ -1316,6 +1408,34 @@ void main() {
         findsWidgets,
       );
       expect(composer, findsNothing);
+      await tester.tap(find.text(c.meetings.single.title).first);
+      await tester.pumpAndSettle();
+      final titleSearch = find.widgetWithText(
+        TextField,
+        'Search meeting titles',
+      );
+      await tester.enterText(titleSearch, 'missing meeting');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching meeting titles.'), findsOneWidget);
+      await tester.enterText(titleSearch, c.meetings.single.title);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(ListTile, c.meetings.single.title),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // SQLite runs on a real isolate. Let its reply pass through the widget
+      // clock before navigating away and closing the workspace.
+      for (var i = 0; i < 100 && c.selectedSource == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump();
+      }
+      expect(c.selectedSource?.input.sourceId, 'synthetic-planning-transcript');
+      expect(titleSearch, findsNothing);
       await tester.tap(find.text('Chat'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');
@@ -1326,10 +1446,21 @@ void main() {
       expect(find.text('Meetings library'), findsNothing);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
-      expect(find.text('Background synthesis'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Workspace settings'), findsOneWidget);
+      final name = find.widgetWithText(TextField, 'Profile name');
+      await tester.enterText(name, 'Work draft');
+      await tester.tap(find.text('Memory & notes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Learn and recall in this session'), findsOneWidget);
+      await tester.tap(find.text('Chat provider'));
+      await tester.pumpAndSettle();
+      expect(find.text('Work draft'), findsOneWidget);
+      await tester.tap(name);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('Background synthesis'), findsNothing);
+      expect(find.text('Workspace settings'), findsNothing);
       expect(find.text('Who owns the room booking?'), findsOneWidget);
 
       await tester.tap(find.text('Meetings'));

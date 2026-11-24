@@ -17,7 +17,7 @@ final class DesktopCapturePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, host]),
+    listenable: Listenable.merge([controller, host, host?.speech]),
     builder: (context, _) {
       final theme = Theme.of(context);
       final offer = controller.offer;
@@ -123,6 +123,10 @@ final class DesktopCapturePanel extends StatelessWidget {
                 style: theme.textTheme.bodySmall,
               ),
               if (host.lastSaved case final saved?) Text(saved),
+              if (host.speech?.status case final status?)
+                Semantics(liveRegion: true, child: Text(status)),
+              for (final text in host.speech?.liveText ?? const <String>[])
+                Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
               if (host.selectionError case final error?) _CaptureError(error),
             ] else
               SwitchListTile(

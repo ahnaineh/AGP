@@ -15,7 +15,8 @@ from verify_desktop_organizer import OrganizerScreen
 
 class EmbeddingScreen(OrganizerScreen):
     def see(self, label, occurrence=0):
-        return wait(lambda: self.locate(label, occurrence), repr(label), seconds=60)
+        return wait(lambda: self.locate(label, occurrence) or self.locate(label, occurrence, scale=2),
+                    repr(label), seconds=60)
 
 
 def run(binary, output, workspace):
@@ -48,10 +49,10 @@ def run(binary, output, workspace):
 
     def local_settings():
         screen.click("Settings")
-        screen.click("Local embeddings")
+        screen.click("Advanced")
 
     def search():
-        screen.click("Meetings")
+        screen.click_in("Meetings", (48, 150, 195, 218))
         screen.click("Find exact words across transcripts")
         screen.type_keys(*"telescope", "Return")
         screen.see("transcript matches")
@@ -90,12 +91,10 @@ def run(binary, output, workspace):
         assert json.loads(preferences.read_text())["enabled"] is True
         assert "modelRoot" not in json.loads(preferences.read_text())
 
-        screen.click("Meetings")
+        screen.click_in("Meetings", (48, 150, 195, 218))
         screen.see("Import a transcript or add an example")
-        # The standard Linux window is 1280x720 at the origin under Xvfb.
-        # Tesseract can omit the label inside this outlined button.
         started = time.monotonic()
-        screen.click_at(315, 253)
+        screen.click("Add synthetic example")
         generation, chunks = wait(
             lambda: (index if (index := coverage()) and index[1] else None),
             "automatic native vector", seconds=120,
@@ -111,8 +110,8 @@ def run(binary, output, workspace):
         screen.screenshot("01-exact-search")
         local_settings()
         screen.see("sources indexed")
-        _, header_y = screen.see("Local semantic retrieval")
-        screen.click_at(470, header_y + 161)
+        screen.see("Local embeddings")
+        screen.click("Test local model")
         screen.see("Local model test passed")
         screen.screenshot("02-model-and-index")
         timings["first_process_peak_rss_kib"] = peak_rss(process)
@@ -126,8 +125,8 @@ def run(binary, output, workspace):
         assert coverage() == (generation, chunks)
         screen.screenshot("03-reopened-model")
         timings["reopened_process_peak_rss_kib"] = peak_rss(process)
-        _, header_y = screen.see("Local semantic retrieval")
-        screen.click_at(850, header_y + 267)
+        screen.see("Local embeddings")
+        screen.click("Turn off")
         wait(lambda: json.loads(preferences.read_text())["enabled"] is False,
              "saved opt-out")
         screen.close_notebook()

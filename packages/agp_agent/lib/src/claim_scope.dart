@@ -1,0 +1,303 @@
+part of 'runtime.dart';
+
+// A named subject is an anchor, not proof of the predicate. Keep the
+// question's whole name (including directional qualifiers), independent of
+// tool queries, search rank, model prose, and source metadata.
+final _scopeWord = RegExp(
+  r"[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*",
+  unicode: true,
+);
+final _capitalizedScopeWord = RegExp(r'^\p{Lu}', unicode: true);
+final _scopeBreak = RegExp(r'[^ \t-]');
+const _scopeFunctionWords = {
+  'a',
+  'an',
+  'and',
+  'are',
+  'at',
+  'about',
+  'by',
+  'can',
+  'could',
+  'did',
+  'do',
+  'does',
+  'for',
+  'from',
+  'has',
+  'have',
+  'how',
+  'i',
+  'in',
+  'is',
+  'of',
+  'on',
+  'or',
+  'our',
+  'should',
+  'the',
+  'to',
+  'was',
+  'we',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'why',
+  'will',
+  'would',
+  'yes',
+  'no',
+  'if',
+  'it',
+  'that',
+  'these',
+  'this',
+  'those',
+};
+final _scopeContrast = RegExp(
+  r'\b(?:but|while|whereas)\b|;|[.!?]\s+',
+  caseSensitive: false,
+);
+final _scopeReference = RegExp(
+  r'^(?:the|that|this|these|those|it|they|its|their)\b',
+  caseSensitive: false,
+);
+final _scopeAnaphoraBreak = RegExp(r'\n[ \t]*\r?\n');
+
+const _scopeQualifiers = {
+  'east',
+  'west',
+  'north',
+  'south',
+  'eastern',
+  'western',
+  'northern',
+  'southern',
+  'upper',
+  'lower',
+  'indoor',
+  'outdoor',
+};
+final _scopeDigits = RegExp(r'\d');
+final _scopePossessive = RegExp(r"['’]s$", caseSensitive: false);
+
+List<String> _scopeNames(String text) {
+  final names = <String>{};
+  var parts = <String>[];
+  var end = 0;
+  String? qualifier;
+  void flush() {
+    if (parts.isNotEmpty) names.add(parts.join(' '));
+    parts = [];
+  }
+
+  for (final match in _scopeWord.allMatches(text)) {
+    final word = match[0]!;
+    if (_scopeBreak.hasMatch(text.substring(end, match.start))) {
+      flush();
+      qualifier = null;
+    }
+    end = match.end;
+    final lower = word.toLowerCase();
+    if (!_capitalizedScopeWord.hasMatch(word) ||
+        _scopeFunctionWords.contains(lower) ||
+        _weekdays.any((day) => day.toLowerCase() == lower) ||
+        _scopeMonths.contains(lower)) {
+      flush();
+      qualifier = _scopeQualifiers.contains(lower) ? word : null;
+      continue;
+    }
+    if (qualifier case final prefix?) parts.add(prefix);
+    qualifier = null;
+    parts.add(word.replaceFirst(_scopePossessive, ''));
+  }
+  flush();
+  return names.toList(growable: false);
+}
+
+const _scopeMonths = {
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+};
+
+List<String> _scopeTokens(String text) => _scopeWord
+    .allMatches(text.toLowerCase())
+    .map((word) => word[0]!.replaceFirst(_scopePossessive, ''))
+    .toList();
+
+final _explicitPlace = RegExp(
+  r'^(?:what|which|who)\b.+\bat\s+([^,?!]+)\?$',
+  caseSensitive: false,
+);
+
+final _reportSubject = RegExp(
+  r'\b(?:say|report|mention|write|said|reported|mentioned|wrote)\s+'
+  r'(?:about|regarding)\s+([^?!]+)\?$',
+  caseSensitive: false,
+);
+
+bool _nameAppearsMidClause(String name, String question) =>
+    _scopeWord.allMatches(question).any((word) {
+      if (word[0]!.replaceFirst(_scopePossessive, '') != name) return false;
+      final before = question.substring(0, word.start);
+      final currentLine = before
+          .substring(before.lastIndexOf('\n') + 1)
+          .trimRight();
+      return currentLine.isNotEmpty &&
+          !'.!?'.contains(currentLine[currentLine.length - 1]);
+    });
+
+final _numberedMeetingLocator = RegExp(
+  r'\b(?:in|during) (?:the )?(meeting [0-9]+)[.!?]*$',
+  caseSensitive: false,
+);
+
+String? _requestedMeetingLocator(String question) {
+  final match = _numberedMeetingLocator.firstMatch(question.trim());
+  if (match == null ||
+      _scopeNames(question.trim().substring(0, match.start)).isNotEmpty) {
+    return null;
+  }
+  return match[1];
+}
+
+List<String> _requestedScopeNames(String question) {
+  if (_requestedMeetingLocator(question) case final title?) return [title];
+  // A speaker named in the framing cannot anchor a different subject.
+  final reported = _reportSubject.firstMatch(question.trim())?[1];
+  if (reported != null) {
+    final subjects = _scopeNames(reported);
+    if (subjects.isNotEmpty) return subjects;
+  }
+  final names = _scopeNames(question)
+      .where((name) {
+        // An initial capital is insufficient for a one-word proper name.
+        return name.contains(' ') ||
+            (!_scopeDigits.hasMatch(name) &&
+                _nameAppearsMidClause(name, question));
+      })
+      .toList(growable: false);
+  if (names.isNotEmpty) return names;
+  final place = _explicitPlace.firstMatch(question.trim())?[1];
+  if (place == null) return const [];
+  final tokens = _scopeTokens(place);
+  return tokens.length >= 2 && tokens.length <= 5 ? [place] : const [];
+}
+
+final class _QuestionClaimScope {
+  _QuestionClaimScope(String question, {this.meetingId})
+    : names = _requestedScopeNames(question);
+
+  final String? meetingId;
+
+  final List<String> names;
+  bool get active => names.isNotEmpty;
+
+  bool _matches(String text) {
+    final wording = ' ${_scopeTokens(text).join(' ')} ';
+    return names.any(
+      (name) => wording.contains(' ${_scopeTokens(name).join(' ')} '),
+    );
+  }
+
+  bool _hasCompetingVariant(String text) {
+    final candidates = _scopeNames(text).map(_scopeTokens);
+    return names.map(_scopeTokens).any((requested) {
+      if (requested.length < 2) return false;
+      return candidates.any(
+        (other) =>
+            other.length == requested.length &&
+            other.first != requested.first &&
+            other.skip(1).join(' ') == requested.skip(1).join(' ') &&
+            !_matches(other.join(' ')),
+      );
+    });
+  }
+
+  bool allowsExpandedQuote(String quote) {
+    if (!active) return true;
+    return !_hasCompetingVariant(quote) &&
+        !quote
+            .split(_scopeContrast)
+            .any(
+              (part) =>
+                  !_matches(part) &&
+                  _scopeNames(part).any((name) => name.contains(' ')),
+            );
+  }
+
+  bool supportsNote(
+    MeetingNoteEvidence note,
+    Map<String, EvidenceExcerpt> originals,
+  ) {
+    if (!active) return true;
+    if (_hasCompetingVariant(note.text)) return false;
+    final excerpt = originals[_refKey(note.openedSource)];
+    if (excerpt == null) return false;
+    final anchor = note.passageAnchor;
+    return _writerStatements(excerpt).any((line) {
+      if (!supports(line, excerpt)) return false;
+      final anchorStart = anchor?.startUtf16;
+      final anchorEnd = anchor?.endUtf16;
+      if (anchorStart == null || anchorEnd == null) return true;
+      final start = excerpt.source.startUtf16! + line.start!;
+      return start < anchorEnd && start + line.quote.length > anchorStart;
+    });
+  }
+
+  bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
+    if (meetingId != null) return excerpt._meetingId == meetingId;
+    if (!active) return true;
+    final clause = _claimClause(statement);
+    if (_hasCompetingVariant(clause)) return false;
+    if (_matches(clause) || _matches(statement.quote)) {
+      // A separate attributed assertion about an alternate subject is not
+      // grounded by an in-scope clause elsewhere in the same sentence.
+      return !clause
+          .split(_scopeContrast)
+          .any(
+            (part) => !_matches(part) && _scopeNames(part.trim()).isNotEmpty,
+          );
+    }
+
+    final start = statement.start ?? excerpt.text.indexOf(statement.quote);
+    if (start < 0 ||
+        _speakerPrefix(statement.quote) != null ||
+        !_scopeReference.hasMatch(clause) ||
+        _scopeNames(clause).isNotEmpty) {
+      return false;
+    }
+
+    // A definite reference can inherit the immediately preceding verified
+    // statement in the same speaker turn. A chapter header, next speaker, or
+    // distant mention cannot bind it to the requested entity.
+    final preceding = _writerStatements(excerpt)
+        .where(
+          (line) =>
+              line.start != null && line.start! + line.quote.length <= start,
+        )
+        .lastOrNull;
+    if (preceding == null) return false;
+    final between = excerpt.text.substring(
+      preceding.start! + preceding.quote.length,
+      start,
+    );
+    return between.trim().isEmpty &&
+        !_scopeAnaphoraBreak.hasMatch(between) &&
+        _matches(preceding.quote) &&
+        !_hasCompetingVariant(preceding.quote);
+  }
+}

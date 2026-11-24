@@ -965,6 +965,8 @@ void main() {
     await tester.pumpWidget(AgpApp(controller: controller));
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Background synthesis'));
     await tester.pumpAndSettle();
     final enable = find.widgetWithText(FilledButton, 'Enable for this session');
@@ -981,6 +983,7 @@ void main() {
     );
     expect(find.textContaining('no session spending cap'), findsOneWidget);
     expect(tester.widget<FilledButton>(enable).onPressed, isNotNull);
+    await tester.ensureVisible(enable);
     await tester.runAsync(() async {
       await tester.tap(enable);
       await controller.waitForBackgroundSynthesis();

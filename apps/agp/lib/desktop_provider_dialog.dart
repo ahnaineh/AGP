@@ -1,6 +1,8 @@
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
 
+import 'desktop_settings_form.dart';
+
 import 'desktop_background_synthesis_dialog.dart';
 import 'desktop_controller.dart';
 import 'desktop_provider_profiles.dart';
@@ -10,20 +12,21 @@ Future<void> providerDialog(
   DesktopController controller,
 ) => showDialog<void>(
   context: context,
-  builder: (_) => _ProviderDialog(controller: controller),
+  builder: (_) => ChatSettingsPanel(controller: controller),
 );
 
-class _ProviderDialog extends StatefulWidget {
-  const _ProviderDialog({required this.controller});
+class ChatSettingsPanel extends StatefulWidget {
+  const ChatSettingsPanel({super.key, required this.controller});
   final DesktopController controller;
 
   @override
-  State<_ProviderDialog> createState() => _ProviderDialogState();
+  State<ChatSettingsPanel> createState() => _ChatSettingsPanelState();
 }
 
-class _ProviderDialogState extends State<_ProviderDialog> {
+class _ChatSettingsPanelState extends State<ChatSettingsPanel> {
   DesktopController get controller => widget.controller;
   String? error;
+  bool sessionForm = false;
 
   Future<void> _run(Future<void> Function() operation) async {
     setState(() => error = null);
@@ -36,7 +39,7 @@ class _ProviderDialogState extends State<_ProviderDialog> {
     bool sessionOnly = false,
   }) async {
     setState(() => error = null);
-    await showDialog<void>(
+    await openSettingsDetail<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ProviderEditor(
@@ -82,9 +85,15 @@ class _ProviderDialogState extends State<_ProviderDialog> {
       final canChange = !working && !controller.busy;
       final canSave = canChange && controller.providerProfilesError == null;
       final connection = controller.configuration;
+      final firstProfile =
+          SettingsSurface.contains(context) &&
+          connection == null &&
+          controller.providerProfiles.isEmpty &&
+          controller.providerProfilesError == null &&
+          !controller.providerKeyringCleanupPending;
       return PopScope(
         canPop: !working,
-        child: AlertDialog(
+        child: SettingsForm(
           scrollable: true,
           title: const Text('Chat provider'),
           content: SizedBox(
@@ -103,7 +112,7 @@ class _ProviderDialogState extends State<_ProviderDialog> {
                 const Text(
                   'Sending a question may share recent chat and relevant meeting evidence with the connected provider and incur charges.',
                 ),
-                if (connection != null)
+                if (connection != null && !SettingsSurface.contains(context))
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(
@@ -136,7 +145,34 @@ class _ProviderDialogState extends State<_ProviderDialog> {
                     ),
                   ),
                 ],
-                if (controller.providerProfiles.isEmpty &&
+                if (firstProfile) ...[
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final session in [false, true])
+                        ChoiceChip(
+                          label: Text(
+                            session ? 'Session only' : 'Save a profile',
+                          ),
+                          selected: sessionForm == session,
+                          showCheckmark: false,
+                          onSelected: canChange
+                              ? (_) => setState(() => sessionForm = session)
+                              : null,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  _ProviderEditor(
+                    key: ValueKey(sessionForm),
+                    controller: controller,
+                    profile: null,
+                    sessionOnly: sessionForm,
+                    embedded: true,
+                  ),
+                ],
+                if (!firstProfile &&
+                    controller.providerProfiles.isEmpty &&
                     controller.providerProfilesError == null)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -225,18 +261,21 @@ class _ProviderDialogState extends State<_ProviderDialog> {
                     : null,
                 child: const Text('Disconnect'),
               ),
-            TextButton(
-              onPressed: canChange ? () => _edit(sessionOnly: true) : null,
-              child: const Text('Session only'),
-            ),
-            FilledButton.tonal(
-              onPressed: canSave ? () => _edit() : null,
-              child: const Text('Add profile'),
-            ),
-            FilledButton(
-              onPressed: working ? null : () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
+            if (!firstProfile)
+              TextButton(
+                onPressed: canChange ? () => _edit(sessionOnly: true) : null,
+                child: const Text('Session only'),
+              ),
+            if (!firstProfile)
+              FilledButton.tonal(
+                onPressed: canSave ? () => _edit() : null,
+                child: const Text('Add profile'),
+              ),
+            if (!SettingsSurface.contains(context))
+              FilledButton(
+                onPressed: working ? null : () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
           ],
         ),
       );
@@ -246,6 +285,8 @@ class _ProviderDialogState extends State<_ProviderDialog> {
 
 class _ProviderEditor extends StatefulWidget {
   const _ProviderEditor({
+    super.key,
+    this.embedded = false,
     required this.controller,
     required this.profile,
     required this.sessionOnly,
@@ -254,6 +295,7 @@ class _ProviderEditor extends StatefulWidget {
   final DesktopController controller;
   final ProviderProfile? profile;
   final bool sessionOnly;
+  final bool embedded;
 
   @override
   State<_ProviderEditor> createState() => _ProviderEditorState();
@@ -268,7 +310,9 @@ class _ProviderEditorState extends State<_ProviderEditor> {
   final keyField = TextEditingController();
   late LiveProvider provider = profile?.provider ?? LiveProvider.openai;
   ProfileKeyChange? keyChange = ProfileKeyChange.keep;
-  bool working = false;
+  bool _saving = false;
+  bool get working =>
+      _saving || widget.controller.changingProvider || widget.controller.busy;
   String? error;
 
   @override
@@ -282,7 +326,7 @@ class _ProviderEditorState extends State<_ProviderEditor> {
 
   Future<void> _submit() async {
     setState(() {
-      working = true;
+      _saving = true;
       error = null;
     });
     final message = await _providerAction(() async {
@@ -310,10 +354,11 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     if (!mounted) return;
     if (message == null) {
       keyField.clear();
-      Navigator.pop(context);
+      if (!widget.embedded) Navigator.pop(context);
+      if (widget.embedded) setState(() => _saving = false);
     } else {
       setState(() {
-        working = false;
+        _saving = false;
         error = message;
       });
     }
@@ -324,7 +369,8 @@ class _ProviderEditorState extends State<_ProviderEditor> {
     final canKeep = provider == profile?.provider;
     return PopScope(
       canPop: !working,
-      child: AlertDialog(
+      child: SettingsForm(
+        showPageTitle: !widget.embedded,
         scrollable: true,
         title: Text(
           sessionOnly
@@ -470,10 +516,11 @@ class _ProviderEditorState extends State<_ProviderEditor> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: working ? null : () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
+          if (!widget.embedded)
+            TextButton(
+              onPressed: working ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
           FilledButton(
             onPressed: working || keyChange == null ? null : _submit,
             child: Text(sessionOnly ? 'Connect' : 'Save profile'),
