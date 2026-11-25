@@ -261,6 +261,7 @@ Future<List<SpeechWord>> localSpeech(
   Directory workspace,
   SpeechProfile profile, {
   File? wav,
+  List<double> captureBreaks = const [],
 }) async {
   if (![
     profile.python,
@@ -293,7 +294,7 @@ Future<List<SpeechWord>> localSpeech(
         profile.whisper,
         profile.diarizer,
         profile.language.code,
-        if (wav != null) ...[wav.path, result.path],
+        if (wav != null) ...[wav.path, result.path, jsonEncode(captureBreaks)],
       ],
       includeParentEnvironment: false,
       environment: {

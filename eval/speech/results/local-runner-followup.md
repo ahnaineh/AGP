@@ -1,5 +1,10 @@
 # Local speech admission and timing follow-up
 
+Historical results for the first proposal at `6208a117` on 2026-11-24. The
+[2026-11-25 ICSI follow-up](icsi-pilot-2026-11-25.md) replaces the overly strict rejection of collapsed
+word alignment with explicitly coarse segment timing. The measurements below
+remain the original attempts; they have not been relabeled as successful runs.
+
 Measured on Windows on 2026-11-24, against main `70b88fd`.
 Normal desktop local transcription now uses Faster Whisper plus Community-1;
 the older Whisper.cpp adapter is a separate legacy-resume path.

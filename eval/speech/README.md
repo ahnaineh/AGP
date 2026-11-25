@@ -1,5 +1,9 @@
 # Speech evaluation
 
+For the complete recorded-meeting pilot with existing human references, see
+[ICSI.md](ICSI.md). It uses three full audio files and separates ASR diagnostics
+from the admission guard; the user does not need to fill a reference worksheet.
+
 ## Current desktop local runner
 
 Normal desktop local transcription uses Faster Whisper and Community-1. The Dart

@@ -131,6 +131,77 @@ class LocalRunnerTests(unittest.TestCase):
         with self.assertRaises(runner.InvalidSpeechResult):
             runner.collect_words([segment([word(text="  ")])], [], 1)
 
+    def test_collapsed_alignment_preserves_negation_at_reported_segment_precision(self):
+        utterance = NS(start=.05, end=.7, text='do not send', words=[
+            word(.05, .25, 'do'), word(.25, .25, 'not'), word(.25, .7, 'send')])
+        rows = runner.collect_words([utterance], [(0, 1, 'a')], 1)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['text'], 'do not send')
+        self.assertEqual((rows[0]['start'], rows[0]['end']), (.05, .7))
+        self.assertEqual(rows[0]['timing'], 'segment')
+        self.assertIsNone(rows[0]['speaker'])
+        self.assertEqual(utterance.words[1].start, utterance.words[1].end)
+
+    def test_coarse_fallback_cannot_hide_an_out_of_source_word(self):
+        utterance = NS(start=0, end=1, text='words', words=[word(.1, .1), word(.7, 1.01)])
+        with self.assertRaises(runner.InvalidSpeechResult):
+            runner.collect_words([utterance], [], 1)
+
+    def test_coarse_bounds_must_contain_every_original_word(self):
+        utterance = NS(start=.2, end=.8, text='word', words=[word(.1, .1)])
+        with self.assertRaises(runner.InvalidSpeechResult):
+            runner.collect_words([utterance], [], 1)
+
+    def test_unlocated_collapsed_segment_still_fails_without_invented_duration(self):
+        for utterance in [segment([word(.3, .3)]),
+                          NS(start=.3, end=.3, text='word', words=[word(.3, .3)]),
+                          NS(start=0, end=1.01, text='word', words=[word(.3, .3)])]:
+            with self.subTest(utterance=utterance), self.assertRaises(runner.InvalidSpeechResult):
+                runner.collect_words([utterance], [], 1)
+
+    def test_coarse_fallback_does_not_reorder_prior_text_units(self):
+        later = NS(start=0, end=.8, text='word', words=[word(.5, .5)])
+        with self.assertRaises(runner.InvalidSpeechResult):
+            runner.collect_words([segment([word(.1, .2)]), later], [], 1)
+
+    def test_coarse_segment_distinguishes_simultaneous_from_sequential_speakers(self):
+        utterance = NS(start=.1, end=.9, text='words', words=[word(.4, .4)])
+        for turns, overlap in [([(0, .5, 'a'), (.5, 1, 'b')], False),
+                               ([(0, .7, 'a'), (.5, 1, 'b')], True)]:
+            with self.subTest(turns=turns):
+                row = runner.collect_words([utterance], turns, 1)[0]
+                self.assertIsNone(row['speaker'])
+                self.assertEqual(row['overlap'], overlap)
+
+    def test_coarse_segment_cannot_cross_a_packed_capture_discontinuity(self):
+        utterance = NS(start=.1, end=.9, text='words', words=[word(.4, .4)])
+        with self.assertRaises(runner.InvalidSpeechResult):
+            runner.collect_words([utterance], [], 1, capture_breaks=[.5])
+        rows = runner.collect_words([utterance], [], 1, capture_breaks=[.1, .9])
+        self.assertEqual(rows[0]['text'], 'quiet')
+
+    def test_invalid_capture_break_metadata_cannot_be_hidden_by_digital_zero(self):
+        self.audio()
+        for gaps in [[float('nan')], [True], [0], [1], [.7, .2], [.5, .5], 'wrong']:
+            loader = Mock()
+            with self.subTest(gaps=gaps), self.assertRaises(runner.InvalidSpeechResult):
+                runner.transcribe(self.wav, self.output, None, None, 'auto', loader=loader, capture_breaks=gaps)
+            loader.assert_not_called()
+            self.assertFalse(self.output.exists())
+
+    def test_whole_batch_publishes_coarse_text_without_silently_losing_point_words(self):
+        self.audio(b'\x01\x00' + bytes(31998))
+        utterance = NS(start=.1, end=.8, text='do not send',
+                       words=[word(.1, .3, 'do'), word(.3, .3, 'not'), word(.4, .8, 'send')])
+        model = NS(model=NS(is_multilingual=True), transcribe=Mock(return_value=([utterance], None)))
+        pipeline = Mock(return_value=NS(speaker_diarization=[((0, 1), 'a')]))
+        with patch.dict('sys.modules', {'torch': Mock()}):
+            runner.transcribe(self.wav, self.output, None, None, 'en', loader=lambda *_: (model, pipeline))
+        rows = json.loads(self.output.read_text())
+        self.assertEqual(rows[0]['text'], 'do not send')
+        self.assertGreater(rows[0]['end'], rows[0]['start'])
+        self.assertIsNone(rows[0]['speaker'])
+
     def test_gap_offsets_are_preserved_and_unattributed_speech_stays_unknown(self):
         rows = runner.collect_words([segment([word(2, 2.3), word(8, 8.4)])], [], 10)
         self.assertEqual([(r["start"], r["end"]) for r in rows], [(2, 2.3), (8, 8.4)])
@@ -176,6 +247,22 @@ class LocalRunnerTests(unittest.TestCase):
         with patch.object(runner, "transcribe", side_effect=runner.InvalidSpeechResult):
             self.assertEqual(runner.main(["transcribe", str(whisper), str(diarizer), "en", str(self.wav), str(self.output)]), 6)
         self.assertFalse(self.output.exists())
+
+    def test_cli_forwards_capture_discontinuities_without_changing_legacy_mode(self):
+        whisper, diarizer = self.root/'whisper', self.root/'diarizer'
+        whisper.mkdir(); diarizer.mkdir()
+        for name in ['config.json', 'model.bin', 'tokenizer.json']:
+            (whisper/name).write_text('fixture')
+        (diarizer/'config.yaml').write_text('fixture')
+        arguments = ['transcribe', str(whisper), str(diarizer), 'en', str(self.wav), str(self.output)]
+        with patch.object(runner, 'transcribe') as transcribe:
+            self.assertEqual(runner.main(arguments+['[0.5]']), 0)
+            self.assertEqual(transcribe.call_args.kwargs['capture_breaks'], [.5])
+            self.assertEqual(runner.main(arguments), 0)
+            self.assertEqual(transcribe.call_args.kwargs['capture_breaks'], [])
+            transcribe.reset_mock()
+            self.assertEqual(runner.main(arguments+['bad-json']), 2)
+            transcribe.assert_not_called()
 
 
 if __name__ == "__main__":

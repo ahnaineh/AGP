@@ -91,7 +91,8 @@ def main():
                 segments, _ = model.transcribe(case['wav'], word_timestamps=True, vad_filter=True,
                                                language=None if case['language'] == 'auto' else case['language'])
                 words = runner.collect_words(segments, [], duration)
-            row.update(status='accepted', timed_words=len(words),
+            row.update(status='accepted', timed_units=len(words),
+                       lexical_word_count=len(tokens(' '.join(w['text'] for w in words))),
                        maximum_word_end=max((w['end'] for w in words), default=0))
             if 'reference' in case:
                 reference = tokens(case['reference'])
