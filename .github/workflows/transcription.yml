@@ -21,10 +21,14 @@ jobs:
           python-version: '3.12'
       - name: Check local speech admission and timing without model dependencies
         run: python -B eval/speech/test_local_runner.py -v
-      - name: Install pinned transcript alignment scorer
-        run: 'python -m pip install --disable-pip-version-check --only-binary=:all: rapidfuzz==3.14.3'
+      - name: Install pinned transcript and interval scorers
+        run: 'python -m pip install --disable-pip-version-check --only-binary=:all: rapidfuzz==3.14.3 numpy==2.5.5 scipy==1.18.1'
       - name: Check ICSI annotation conversion and scoring without model inference
         run: python -B eval/speech/test_icsi_reference.py -v
+      - name: Check benchmark child cleanup and timeout handling
+        run: python -B eval/speech/test_serial_comparison.py -v
+      - name: Check speaker-label permutation, coverage and ambiguous intervals
+        run: python -B eval/speech/test_speaker_pilot.py -v
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.13.5'

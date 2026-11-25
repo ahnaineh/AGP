@@ -44,6 +44,18 @@ model beside the executable and indexes eligible transcripts locally. Use
 reopens the saved index on later launches and uses the bundled model from the
 current app location. Exact transcript search is available while indexing.
 
+## Windows validation
+
+Windows headless speech, SQLite and citation checks are tracked in
+[validation status](../../docs/validation-status.md). The real-audio acceptance
+uses local models and a scripted answer transport; its measured coverage and
+CPU cost are in the [audio-chain report](../../eval/speech/results/windows-audio-chain-2026-11-25.md).
+
+The repository currently has no Windows desktop runner or native Windows audio
+capture. Transcription controls and the bundled E5 provider still depend on the
+Linux host. Passing headless tests does not provide a buildable Windows desktop
+application. Linux remains required and has its own deferred validation list.
+
 ## First use
 
 1. Choose **Import text**. Supply stable meeting/source IDs, meeting title, explicit start instant with UTC offset, and timezone label. Paste non-blank text or choose a UTF-8 `.txt` file. Each source revision accepts up to 256 KiB (262,144 UTF-8 bytes). The app saves the complete accepted text, including whitespace and line endings. Oversized inputs are rejected in full. Split larger transcripts into named sources under the same meeting. Timestamps inside text remain text.

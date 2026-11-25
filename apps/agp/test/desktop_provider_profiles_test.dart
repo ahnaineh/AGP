@@ -131,6 +131,8 @@ void main() {
       expect(desktop.backgroundSynthesisEnabled, isFalse);
       expect(keyring.reads, 2);
 
+      // Release the Windows byte-range lock before scanning every saved file.
+      await desktop.close();
       for (final file in workspace.listSync().whereType<File>()) {
         final contents = latin1.decode(await file.readAsBytes());
         expect(contents, isNot(contains('synthetic-key-')), reason: file.path);
@@ -170,6 +172,7 @@ void main() {
       expect(desktop.connectedProfileId, session);
       expect(desktop.turns.single.reason, 'provider_auth');
       expect(keyring.reads, 1);
+      await desktop.close();
       for (final file in workspace.listSync().whereType<File>()) {
         final contents = latin1.decode(await file.readAsBytes());
         expect(

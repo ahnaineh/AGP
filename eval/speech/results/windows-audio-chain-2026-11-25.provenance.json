@@ -1,0 +1,16 @@
+{
+  "original_meeting": "Bmr013",
+  "original_sha256": "2aa0b9f72620a96a3f7099383f0f8c5c8dae681fbb814d70d0101f7f0e00f89c",
+  "excerpt_start_seconds": 100,
+  "excerpt_duration_seconds": 180,
+  "excerpt_sha256": "75a105c7ad0e597ddafcef9df4d354a9eb335e61053b33946f80559f2e9fe0f3",
+  "reference_kind": "ICSI human MRT transcription; utterance-level bounds",
+  "isolated_utterances": 44,
+  "reference_speakers": [
+    "fe008",
+    "fe016",
+    "me011",
+    "me013"
+  ],
+  "selection": "Fixed first 180 seconds after the excluded meeting preamble; no model output used in selection."
+}

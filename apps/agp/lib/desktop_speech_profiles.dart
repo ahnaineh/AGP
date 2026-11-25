@@ -303,11 +303,16 @@ Future<List<SpeechWord>> localSpeech(
             name: ?Platform.environment[name],
           'TEMP': dir.path,
           'TMP': dir.path,
+          // Windows Python resolves ~ from USERPROFILE rather than HOME.
+          // Give libraries the disposable workspace, not the user's profile.
+          'USERPROFILE': dir.path,
         } else
           'PATH': '/usr/bin:/bin',
         'HOME': dir.path,
         'TMPDIR': dir.path,
         'XDG_CACHE_HOME': dir.path,
+        'HF_HOME': dir.path,
+        'MPLCONFIGDIR': dir.path,
         'HF_HUB_OFFLINE': '1',
         'TRANSFORMERS_OFFLINE': '1',
         'HF_HUB_DISABLE_TELEMETRY': '1',
@@ -322,8 +327,7 @@ Future<List<SpeechWord>> localSpeech(
     final code = await process.exitCode.timeout(
       wav == null ? const Duration(minutes: 2) : const Duration(hours: 2),
       onTimeout: () async {
-        process.kill(ProcessSignal.sigkill);
-        await process.exitCode;
+        await stopLocalSpeechProcess(process);
         throw const SpeechFailure(
           'Local inference timed out. Check the CPU runtime and model installation.',
         );
@@ -362,4 +366,26 @@ Future<List<SpeechWord>> localSpeech(
   } finally {
     await dir.delete(recursive: true);
   }
+}
+
+/// Windows virtual-environment launchers create a separate interpreter child.
+/// Terminating only the launcher can leave model inference running after timeout.
+@visibleForTesting
+Future<void> stopLocalSpeechProcess(Process process) async {
+  if (Platform.isWindows) {
+    final windows = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+    try {
+      await Process.run(
+        p.join(windows, 'System32', 'taskkill.exe'),
+        ['/PID', '${process.pid}', '/T', '/F'],
+        includeParentEnvironment: false,
+        environment: {'SystemRoot': windows, 'WINDIR': windows},
+      );
+    } finally {
+      process.kill(ProcessSignal.sigkill);
+    }
+  } else {
+    process.kill(ProcessSignal.sigkill);
+  }
+  await process.exitCode;
 }

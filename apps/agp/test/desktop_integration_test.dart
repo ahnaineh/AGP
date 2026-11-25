@@ -363,6 +363,9 @@ void main() {
           (await c.memory.findSources('invitations')).single.input.revision,
           2,
         );
+        // Release the mandatory Windows byte-range lock before inspecting every
+        // persisted file, including the lock file, for leaked credentials.
+        await c.close();
         for (final file in dir.listSync().whereType<File>()) {
           expect(
             latin1

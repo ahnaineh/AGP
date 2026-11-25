@@ -67,6 +67,49 @@ file and supply `--runner-source /absolute/original-runner.py` during decoding.
 The scoring command then replays the current candidate guard on the cached
 output. Do not replace failed attempts with later successful attempts.
 
+## Sequential model comparison
+
+Run one complete recording with both models before expanding a candidate. The
+model root must contain the provisioned `faster-whisper-tiny` and
+`faster-whisper-small` directories. Use the same pinned ASR/scorer environment
+above and an output directory that does not already exist:
+
+```sh
+python -B eval/speech/run_serial_comparison.py \
+  --data-dir /absolute/data/icsi \
+  --models-root /absolute/models \
+  --output-root /absolute/runs/first-pair
+```
+
+Only one inference child runs at a time. On Windows the report samples process
+working set, peak committed virtual memory and available system memory each
+second. Peak commit is not physical RAM. The timeout and sustained low-memory
+guard stop and reap the owned child; stopped or failed attempts keep their raw
+output and do not receive a completed-case diagnostic. A transient minimum of
+available RAM does not establish sustained pressure. Linux sampling code still
+requires a separate Linux run.
+
+Use a base Python executable for Windows memory comparisons. A Windows venv
+launcher creates another interpreter process, so measuring only that launcher
+would produce false memory numbers. The controller rejects that configuration.
+It is possible to use the base executable with a provisioned venv's
+`Lib/site-packages` on `PYTHONPATH`; the application itself uses the venv normally.
+
+This is one unseeded run per case on a working desktop. Temperature fallback
+and background activity can affect recognition and elapsed time. Report them as
+pilot observations, without statistical confidence or a causal claim that a
+model alone explains every difference from historical runs. Recognition,
+admission, latency and memory are separate results. If a configuration is worth
+expanding, run the remaining meetings sequentially:
+
+```sh
+python -B eval/speech/run_serial_comparison.py \
+  --data-dir /absolute/data/icsi \
+  --models-root /absolute/models \
+  --models small --meetings Bmr018 Bro021 \
+  --output-root /absolute/runs/small-expansion
+```
+
 ## Scoring conventions and limitations
 
 MRT is parsed as structured annotations, not stripped with a regular expression.
@@ -129,12 +172,111 @@ does not improve recognition accuracy or certify the text as true.
 
 ## Remaining validation
 
-These tools do not invoke Community-1 or the Flutter app and do not test physical
-capture, Zoom connection, archive ingestion or cited answers. Speaker accuracy
-is ungraded. English headset audio does not establish Arabic, code-switching,
+The ASR-only preparation, decode and transcript-scoring tools above do not invoke
+Community-1 or the Flutter app and do not test physical capture, Zoom connection,
+archive ingestion or cited answers. Their speaker accuracy is ungraded. The
+separate Windows application check below has a limited interval-label audit.
+English headset audio does not establish Arabic, code-switching,
 far-field, video or live-call performance. Linux model validation and full
 Flutter checks must be recorded separately. Published results must name the
-model and distinguish incomplete Small runs from complete Tiny runs.
+model and distinguish interrupted attempts from later complete cases.
 
 No worksheet is required for this public pilot. A private meeting still needs
 its own checked reference before making accuracy claims about that recording.
+
+## Windows real-audio application check
+
+The [recorded acceptance run](results/windows-audio-chain-2026-11-25.md) used
+real offline speech models and a scripted final-answer transport. It tests
+archive/citation mechanics, not live-provider answer quality or a native
+Windows recording UI.
+
+Create an isolated Python 3.12 environment. Install the official CPU PyTorch
+build before resolving the complete Windows pins:
+
+```powershell
+python -m venv .venv-speech
+.\.venv-speech\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0
+.\.venv-speech\Scripts\python.exe -m pip install -r eval/speech/requirements-local-speech-windows.txt
+.\.venv-speech\Scripts\python.exe -m pip check
+```
+
+Provision Tiny as above. The operator must accept the provider's
+[Community-1 access conditions](https://huggingface.co/pyannote/speaker-diarization-community-1).
+Acquire the official model snapshot at revision
+`3533c8cf8e369892e6b79ff1bf80f7b0286a54ee` with an approved download method;
+AGP does not accept account conditions. Its local directory needs:
+
+```text
+config.yaml
+embedding/pytorch_model.bin
+segmentation/pytorch_model.bin
+plda/plda.npz
+plda/xvec_transform.npz
+```
+
+The measured setup used authenticated browser downloads, checked the binary
+SHA-256 values against the official file pages and verified the configuration's
+Git blob. A CLI account-management grant is not necessary for offline execution.
+The pinned Lightning 2.5.5 packages are intentional: an unconstrained 2.6.6
+installation failed to load these pyannote 4.0.0 checkpoints. The in-memory PCM
+path passed without working TorchCodec file-path decoding.
+
+Create the fixed excerpt from the verified public Bmr013 WAV with Python's
+standard `wave` module, which writes the canonical PCM header expected by this
+test. This selects audio before inspecting model output:
+
+```python
+import wave
+with wave.open('C:/data/icsi/Bmr013.interaction.wav', 'rb') as source:
+    assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (16000, 1, 2)
+    source.setpos(100 * 16000)
+    pcm = source.readframes(180 * 16000)
+with wave.open('C:/data/icsi/excerpt.wav', 'wb') as target:
+    target.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+    target.writeframes(pcm)
+```
+
+Save a local JSON configuration with existing absolute paths and an existing
+parent directory for the report. `start_frame` preserves the original recording
+clock when the excerpt is saved in the media catalog. No reference text or
+speaker-count hint is included:
+
+```json
+{
+  "wav": "C:/data/icsi/excerpt.wav",
+  "python": "C:/AGP/.venv-speech/Scripts/python.exe",
+  "whisper": "C:/models/faster-whisper-tiny",
+  "diarizer": "C:/models/pyannote-community-1",
+  "start_frame": 1600000,
+  "report": "C:/reports/audio-chain.json"
+}
+```
+
+With Flutter dependencies resolved, run the opt-in check from `apps/agp`:
+
+```powershell
+$env:AGP_REAL_SPEECH_CONFIG = 'C:/reports/audio-config.json'
+flutter test --no-pub --concurrency 1 test/real_saved_audio_test.dart
+```
+
+The test uses nonzero real audio, loads both local models, checks anonymous
+attribution and source bounds, verifies idempotent replay and reopens a saved
+citation after SQLite restart. It runs no speech models unless explicitly
+configured. The independent Windows descendant-termination regression uses
+`AGP_TEST_PYTHON` and does not load any models.
+
+After a passing run, audit the archived labels against complete isolated MRT
+utterance intervals. From the repository root, with the scorer dependencies:
+
+```powershell
+.\.venv-speech\Scripts\python.exe -B eval/speech/score_icsi_speaker_pilot.py --reference C:/data/icsi/references/Bmr013.json --app-report C:/reports/audio-chain.json --start 100 --end 280 --output C:/reports/speaker-audit.json
+```
+
+The audit reports both attributed coverage and optimal anonymous-label agreement.
+Unknown/overlapping application labels get no correct-label credit. MRT utterance
+bounds can include pauses and application passages are coarse; this diagnostic
+must never be presented as DER, identity recognition or Community-1's standalone
+accuracy. Keep failed setup attempts and interrupted runs distinct from success.
+Run substantial Flutter checks and speech inference sequentially on low-memory
+machines. Linux remains a required, separately deferred validation target.
