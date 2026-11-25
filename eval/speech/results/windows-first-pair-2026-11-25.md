@@ -34,6 +34,11 @@ model-speed benchmark**. Committed virtual memory is not physical RAM; paging
 can reduce the observed working set. Transient available-RAM minima were
 18.47 MiB (Tiny) and 6.50 MiB (Small), which do not prove sustained pressure.
 
+Later inspection of Windows power events also identified idle standby during
+this pair. The elapsed observations therefore do not isolate CPU processing
+cost. This timing qualification does not change either completed recognition
+score or admission result.
+
 One unseeded run per case does not establish statistical confidence. Do not
 compare this one-meeting Tiny result with the historical three-meeting aggregate
 as if the test population or fallback outputs were identical.

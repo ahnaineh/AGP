@@ -218,6 +218,7 @@
     "Inference children were sequential, but the desktop was not otherwise quiescent.",
     "Small elapsed time includes overlapping dependency installation and an interrupted Flutter run that caused memory contention. It is not an isolated model-speed comparison.",
     "Peak commit is virtual committed memory, not physical RAM. Working-set peaks can be affected by paging.",
+    "Later Windows power-event review found idle standby during the first pair. Elapsed times do not establish isolated CPU processing cost.",
     "No Community-1, native capture, archive ingestion or LLM answer-quality test is included in these two cases.",
     "The execution controller was an initial local draft. Subsequent cleanup/status fixes do not alter the ASR settings or runner digest recorded per case."
   ],

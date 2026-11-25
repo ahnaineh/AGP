@@ -1,0 +1,364 @@
+{
+  "date": "2026-11-26",
+  "pilot_started_date": "2026-11-25",
+  "status": "complete",
+  "scope": "Three complete public ICSI audio inputs; Windows CPU Small ASR only",
+  "host": {
+    "platform": "Windows",
+    "processor": "Intel Core i5-13420H",
+    "installed_memory": "8 GB",
+    "python": "3.12.14"
+  },
+  "sources": [
+    {
+      "meeting": "Bmr013",
+      "duration_seconds": 2907.44,
+      "audio_sha256": "2aa0b9f72620a96a3f7099383f0f8c5c8dae681fbb814d70d0101f7f0e00f89c",
+      "reference_sha256": "56147eb45917c72b2ec4644cac4bfbb4d46dffbbc168f0fb4a2d63603099e9e4",
+      "url": "https://groups.inf.ed.ac.uk/ami/ICSIsignals/NXT/Bmr013.interaction.wav"
+    },
+    {
+      "meeting": "Bmr018",
+      "duration_seconds": 3421.896,
+      "audio_sha256": "9362bd30bfb35a0a023b1add5f559a2c22382f0fb1a883e8bea9940f9bab8be7",
+      "reference_sha256": "49964d189196213540022961d46dec9e1edd5f606891251b08752aef65349b6c",
+      "url": "https://groups.inf.ed.ac.uk/ami/ICSIsignals/NXT/Bmr018.interaction.wav"
+    },
+    {
+      "meeting": "Bro021",
+      "duration_seconds": 3628.6346875,
+      "audio_sha256": "a1f8f56e529f21b15978ffae2a6a7407c9fe1a14a9051a08e3c985c01a620715",
+      "reference_sha256": "1d58b665b95d54c2e9a807a7111663e7cfcd7c8282ac0ca2419b1ef98805edd9",
+      "url": "https://groups.inf.ed.ac.uk/ami/ICSIsignals/NXT/Bro021.interaction.wav"
+    }
+  ],
+  "model": {
+    "repository": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "files": [
+      {
+        "file": "config.json",
+        "size": 2370,
+        "git_blob_sha": "e5047537059bd8f182d9ca64c470201585015187",
+        "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 2203239,
+        "git_blob_sha": "7818adb6de9fa3064d3ff81226fdd675be1f6344",
+        "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+      },
+      {
+        "file": "vocabulary.txt",
+        "size": 459861,
+        "git_blob_sha": "c9074644d9d1205686f16d411564729461324b75",
+        "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+      },
+      {
+        "name": "model.bin",
+        "size": 483546902,
+        "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin",
+        "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+        "verified": true
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "Bmr013",
+      "model": "small",
+      "status": "process-complete",
+      "memory_samples": 2152,
+      "peak_resident_bytes": 2338955264,
+      "peak_commit_bytes": 5778886656,
+      "minimum_available_system_bytes": 6819840,
+      "wall_seconds": 2358.6090000000004,
+      "exit_code": 0,
+      "run": {
+        "scope": "ASR-only complete-input diagnostic; no diarization, Flutter, capture or memory",
+        "status": "decoder-complete",
+        "duration_seconds": 2907.44,
+        "digital_zero": false,
+        "runner_sha256": "c1a2f1444469b84b5c84fca62c5777e7b81d6a60e335367750792d0af8f73522",
+        "model_directory_name": "faster-whisper-small",
+        "settings": {
+          "language": "auto",
+          "compute_type": "int8",
+          "cpu_threads": 4,
+          "word_timestamps": true,
+          "vad_filter": true
+        },
+        "reference_supplied_to_model": false,
+        "speaker_accuracy": null,
+        "versions": {
+          "faster-whisper": "1.2.1",
+          "ctranslate2": "4.9.1",
+          "av": "16.0.1",
+          "onnxruntime": "1.32.0"
+        },
+        "detected_language": "en",
+        "decoded_segments": 738,
+        "latest_segment_end": 2895.36,
+        "wall_seconds": 2356.457938400001,
+        "raw_word_count": 7437,
+        "admission": "accepted",
+        "admitted_units": 6739
+      },
+      "diagnostics": {
+        "raw_ordered_transcript_diagnostic": {
+          "reference_words": 9507,
+          "hypothesis_words": 7466,
+          "errors": 2516,
+          "insertions": 46,
+          "deletions": 2087,
+          "substitutions": 383,
+          "wer": 0.26464710213526876,
+          "inserted_words_on_empty_reference": null
+        },
+        "isolated_utterance_diagnostic": {
+          "reference_words": 4893,
+          "hypothesis_words": 3985,
+          "errors": 1125,
+          "insertions": 16,
+          "deletions": 924,
+          "substitutions": 185,
+          "wer": 0.2299202942979767,
+          "inserted_words_on_empty_reference": null
+        },
+        "zero_duration_alignment_points": 76,
+        "warning": "Diagnostic custom-normalized SISO scores; overlapping utterance order and model word timing affect results. Not an official ICSI/DER/cpWER score."
+      },
+      "real_time_factor": 0.8104923707453983
+    },
+    {
+      "id": "Bmr018",
+      "model": "small",
+      "status": "process-complete",
+      "memory_samples": 4456,
+      "peak_resident_bytes": 2215911424,
+      "peak_commit_bytes": 6378393600,
+      "minimum_available_system_bytes": 4337664,
+      "wall_seconds": 5472.781000000003,
+      "exit_code": 0,
+      "run": {
+        "scope": "ASR-only complete-input diagnostic; no diarization, Flutter, capture or memory",
+        "status": "decoder-complete",
+        "duration_seconds": 3421.896,
+        "digital_zero": false,
+        "runner_sha256": "c1a2f1444469b84b5c84fca62c5777e7b81d6a60e335367750792d0af8f73522",
+        "model_directory_name": "faster-whisper-small",
+        "settings": {
+          "language": "auto",
+          "compute_type": "int8",
+          "cpu_threads": 4,
+          "word_timestamps": true,
+          "vad_filter": true
+        },
+        "reference_supplied_to_model": false,
+        "speaker_accuracy": null,
+        "versions": {
+          "faster-whisper": "1.2.1",
+          "ctranslate2": "4.9.1",
+          "av": "16.0.1",
+          "onnxruntime": "1.32.0"
+        },
+        "detected_language": "en",
+        "decoded_segments": 1527,
+        "latest_segment_end": 3410.32,
+        "wall_seconds": 5470.042687999998,
+        "raw_word_count": 10555,
+        "admission": "accepted",
+        "admitted_units": 9422
+      },
+      "diagnostics": {
+        "raw_ordered_transcript_diagnostic": {
+          "reference_words": 12816,
+          "hypothesis_words": 10336,
+          "errors": 3305,
+          "insertions": 105,
+          "deletions": 2585,
+          "substitutions": 615,
+          "wer": 0.2578807740324594,
+          "inserted_words_on_empty_reference": null
+        },
+        "isolated_utterance_diagnostic": {
+          "reference_words": 3973,
+          "hypothesis_words": 3449,
+          "errors": 742,
+          "insertions": 24,
+          "deletions": 548,
+          "substitutions": 170,
+          "wer": 0.18676063428139944,
+          "inserted_words_on_empty_reference": null
+        },
+        "zero_duration_alignment_points": 245,
+        "warning": "Diagnostic custom-normalized SISO scores; overlapping utterance order and model word timing affect results. Not an official ICSI/DER/cpWER score."
+      },
+      "real_time_factor": 1.5985414775902007
+    },
+    {
+      "id": "Bro021",
+      "model": "small",
+      "status": "process-complete",
+      "memory_samples": 2233,
+      "peak_resident_bytes": 2180333568,
+      "peak_commit_bytes": 6213865472,
+      "minimum_available_system_bytes": 8073216,
+      "idle_sleep_prevention_requested": true,
+      "wall_seconds": 2237.7350000000006,
+      "exit_code": 0,
+      "run": {
+        "scope": "ASR-only complete-input diagnostic; no diarization, Flutter, capture or memory",
+        "status": "decoder-complete",
+        "duration_seconds": 3628.6346875,
+        "digital_zero": false,
+        "runner_sha256": "c1a2f1444469b84b5c84fca62c5777e7b81d6a60e335367750792d0af8f73522",
+        "model_directory_name": "faster-whisper-small",
+        "settings": {
+          "language": "auto",
+          "compute_type": "int8",
+          "cpu_threads": 4,
+          "word_timestamps": true,
+          "vad_filter": true
+        },
+        "reference_supplied_to_model": false,
+        "speaker_accuracy": null,
+        "versions": {
+          "faster-whisper": "1.2.1",
+          "ctranslate2": "4.9.1",
+          "av": "16.0.1",
+          "onnxruntime": "1.32.0"
+        },
+        "detected_language": "en",
+        "decoded_segments": 697,
+        "latest_segment_end": 3563.49,
+        "wall_seconds": 2235.1095226000034,
+        "raw_word_count": 7276,
+        "admission": "accepted",
+        "admitted_units": 7080
+      },
+      "diagnostics": {
+        "raw_ordered_transcript_diagnostic": {
+          "reference_words": 8885,
+          "hypothesis_words": 7133,
+          "errors": 2505,
+          "insertions": 51,
+          "deletions": 1803,
+          "substitutions": 651,
+          "wer": 0.2819358469330332,
+          "inserted_words_on_empty_reference": null
+        },
+        "isolated_utterance_diagnostic": {
+          "reference_words": 4546,
+          "hypothesis_words": 3799,
+          "errors": 1110,
+          "insertions": 21,
+          "deletions": 768,
+          "substitutions": 321,
+          "wer": 0.24417069951605808,
+          "inserted_words_on_empty_reference": null
+        },
+        "zero_duration_alignment_points": 16,
+        "warning": "Diagnostic custom-normalized SISO scores; overlapping utterance order and model word timing affect results. Not an official ICSI/DER/cpWER score."
+      },
+      "real_time_factor": 0.6159643268305728
+    }
+  ],
+  "prior_incomplete_attempt": {
+    "id": "Bro021",
+    "model": "small",
+    "status": "timed-out",
+    "memory_samples": 474,
+    "peak_resident_bytes": 1555869696,
+    "peak_commit_bytes": 6213185536,
+    "minimum_available_system_bytes": 1728512,
+    "wall_seconds": 11243.921999999999,
+    "exit_code": 1,
+    "run": {
+      "scope": "ASR-only complete-input diagnostic; no diarization, Flutter, capture or memory",
+      "status": "decoding",
+      "duration_seconds": 3628.6346875,
+      "digital_zero": false,
+      "runner_sha256": "c1a2f1444469b84b5c84fca62c5777e7b81d6a60e335367750792d0af8f73522",
+      "model_directory_name": "faster-whisper-small",
+      "settings": {
+        "language": "auto",
+        "compute_type": "int8",
+        "cpu_threads": 4,
+        "word_timestamps": true,
+        "vad_filter": true
+      },
+      "reference_supplied_to_model": false,
+      "speaker_accuracy": null,
+      "versions": {
+        "faster-whisper": "1.2.1",
+        "ctranslate2": "4.9.1",
+        "av": "16.0.1",
+        "onnxruntime": "1.32.0"
+      },
+      "detected_language": "en",
+      "decoded_segments": 121,
+      "latest_segment_end": 643.51,
+      "wall_seconds": 458.21401499999774
+    }
+  },
+  "retry_reason": "Windows power events confirmed standby during the incomplete Bro021 attempt. Only that case was rerun from fresh input with identical ASR settings and temporary idle-sleep prevention.",
+  "small_aggregate": {
+    "raw_ordered_transcript_diagnostic": {
+      "reference_words": 31208,
+      "hypothesis_words": 24935,
+      "errors": 8326,
+      "insertions": 202,
+      "deletions": 6475,
+      "substitutions": 1649,
+      "wer": 0.26679056652140476
+    },
+    "isolated_utterance_diagnostic": {
+      "reference_words": 13412,
+      "hypothesis_words": 11233,
+      "errors": 2977,
+      "insertions": 61,
+      "deletions": 2240,
+      "substitutions": 676,
+      "wer": 0.22196540411571727
+    }
+  },
+  "historical_tiny": {
+    "evidence": "icsi-pilot-2026-11-25.json",
+    "aggregate": {
+      "raw_ordered_transcript_diagnostic": {
+        "reference_words": 31208,
+        "hypothesis_words": 25056,
+        "errors": 9727,
+        "insertions": 341,
+        "deletions": 6493,
+        "substitutions": 2893,
+        "wer": 0.31168290182004615
+      },
+      "isolated_utterance_diagnostic": {
+        "reference_words": 13412,
+        "hypothesis_words": 11415,
+        "errors": 3337,
+        "insertions": 141,
+        "deletions": 2138,
+        "substitutions": 1058,
+        "wer": 0.24880703847300925
+      }
+    },
+    "comparison": "Separate unseeded historical cohort; not a contemporaneous paired speed trial"
+  },
+  "limitations": [
+    "Complete decoder iteration is required; the latest speech timestamp need not reach file duration because of trailing silence.",
+    "One completed unseeded decode per graded case; the earlier incomplete Bro021 attempt is retained without scores. Temperature fallback may change recognition.",
+    "Custom normalized ordered and isolated-utterance diagnostics, not official ICSI WER, ORC-WER, cpWER or DER.",
+    "The historical Tiny cohort uses the same frozen inputs and nominal ASR settings, but different fallback outputs and admission-runner bytes.",
+    "Bmr013 Small elapsed time includes dependency installation, an interrupted Flutter run and idle standby. Do not compare model speed using it.",
+    "Windows power events confirm standby during Bmr018 and the incomplete Bro021 attempt. Their wall times cannot isolate CPU processing cost.",
+    "The remaining Small cases ran sequentially without another neural job or Flutter suite; background desktop activity was not controlled.",
+    "Peak commit is committed virtual memory, not physical RAM. Paging affects working-set measurements.",
+    "ASR-only cases do not validate diarization, native capture, the GUI, SQLite retrieval or a live provider answer.",
+    "English public headset mixes do not establish Arabic/code-switching or everyday microphone performance.",
+    "Linux execution remains required and explicitly deferred."
+  ],
+  "decision": "Keep model selection open. Review deletions, missing speaker coverage and Windows resource cost before promoting Small."
+}

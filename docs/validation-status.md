@@ -7,7 +7,10 @@ required platform and is explicitly deferred, not dropped from the project.
 
 - [x] Compare Tiny and Small sequentially on one full ICSI recording, measuring
   recognition errors, elapsed time and peak memory under the same settings.
-- [ ] Expand a promising model/configuration to the other two frozen recordings.
+- [x] Expand Small to the other two frozen recordings; all three complete
+  outputs passed admission. See the [corpus observations](../eval/speech/results/windows-small-corpus-2026-11-26.md).
+- [ ] Repeat the Tiny/Small timing pair with Windows idle-sleep prevention after
+  the final corpus case; preserve the earlier standby-affected observations.
 - [x] Exercise real Community-1 attribution on a fixed three-minute ICSI excerpt.
   Its archived-label coverage audit is limited to isolated MRT intervals, not DER.
 - [x] Exercise the Windows headless saved audio → transcript → SQLite memory →
@@ -18,15 +21,22 @@ required platform and is explicitly deferred, not dropped from the project.
 
 Bmr018 completed and passed admission: ordered diagnostic WER 25.79%, isolated
 diagnostic WER 18.68%, with 2,585 and 548 reference deletions respectively.
-Its observed ASR processing time was 91.17 minutes for 57.03 minutes of audio on
-the working desktop. This is not an isolated speed measurement.
+Its observed model-process wall time was 91.17 minutes for 57.03 minutes of
+audio. Windows power events confirm idle standby during this completed run,
+so that time must not be used as a model-speed measurement.
 
 The first Bro021 expansion attempt timed out without completing. Windows power
 events confirm standby during that attempt; its elapsed time includes suspended
 execution and cannot establish model processing speed. It remains ungraded.
-Only Bro021 is being retried from fresh input with the same model/settings and
-a temporary Windows idle-sleep request. Results remain pending until its complete
-decoder iterator has been exhausted; interrupted output must not receive scores.
+The fresh Bro021 retry completed with the same model/settings and a temporary
+Windows idle-sleep request: ordered diagnostic WER 28.19%, isolated WER 24.42%,
+admission accepted. Its ASR timer wall time was 37.25 minutes for 60.48 minutes
+of audio. The original incomplete attempt remains ungraded in the evidence.
+
+Across the frozen Small cohort, weighted diagnostic WER is 26.68% ordered and
+22.20% isolated. Historical Tiny scored 31.17% and 24.88%; these are separate
+unseeded cohorts. Small has 102 more isolated-subset reference deletions despite
+fewer total errors. The new protected timing pair is running separately.
 
 Known starting limits: microphone/system-audio capture is implemented for Linux;
 the current desktop host disables capture and the transcription settings view on
@@ -62,10 +72,13 @@ Windows checks on 2026-11-25:
   CLI credential or account-management authorization was retained.
 - Both models completed the first full meeting. Small's ordered diagnostic WER
   was 26.46%, versus Tiny's 30.97%, but reference deletions increased. Timings
-  include desktop contention and must not be used as isolated speed comparisons.
+  include desktop contention and idle standby and must not be used as isolated
+  speed comparisons.
   See the [first-pair observations](../eval/speech/results/windows-first-pair-2026-11-25.md).
 - The real-audio archive acceptance passed in 11 min 24 s for 180 s of audio,
-  including model validation/loading and citation checks. Only 57.09% of the
+  including model validation/loading and citation checks. Later power-log
+  inspection found idle standby during that test, so this wall time does not
+  isolate CPU cost. Only 57.09% of the
   selected human isolated-utterance interval time had an archived label. The
   conditional agreement does not compensate for missing attribution. See the
   [full scope and evidence](../eval/speech/results/windows-audio-chain-2026-11-25.md).

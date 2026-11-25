@@ -23,7 +23,11 @@ was supplied to either speech model. Four human participant IDs occur in the
 The Flutter test completed in 11 minutes 24 seconds. The measured path includes
 model validation/loading, saved-audio preparation, real speech inference,
 archiving and citation checks; it is not an isolated neural-inference latency.
-This CPU cost is a material limitation for the current i5-13420H / 8 GB host.
+Later inspection of Windows power events also found idle standby during the
+test. The 682.46-second observation includes that affected execution period and
+must not be interpreted as isolated CPU cost on this i5-13420H / 8 GB host.
+The saved correctness checks completed; active-runtime performance needs a
+separate measurement protected from automatic idle sleep.
 
 ## Speaker-label coverage
 
