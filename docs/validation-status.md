@@ -16,6 +16,10 @@ required platform and is explicitly deferred, not dropped from the project.
 - [ ] Validate a native Windows build and launch after adding the runner and
   provisioning the required C++ desktop toolchain.
 
+The remaining Small cases, Bmr018 and Bro021, are being decoded sequentially on
+Windows. Results remain pending until each complete decoder iterator has been
+exhausted; interrupted cases must not receive completed-case error scores.
+
 Known starting limits: microphone/system-audio capture is implemented for Linux;
 the current desktop host disables capture and the transcription settings view on
 Windows. The bundled E5 embedding provider also targets Linux x64. These are not
