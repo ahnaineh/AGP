@@ -1,5 +1,12 @@
 # Desktop transcription
 
+The desktop controls described below currently require the Linux capture host.
+Windows has a verified headless local speech/archive path, but no native runner
+or recording/transcription UI yet. See the [Windows validation evidence](../../../eval/speech/results/windows-audio-chain-2026-11-25.md),
+[pinned Windows speech runtime](../../../eval/speech/requirements-local-speech-windows.txt)
+and [implementation plan](../capture/windows-plan.md). A passing service-path
+test does not make these controls available in a Windows application.
+
 The local runner validates complete mono PCM16 input and bounds every word and speaker interval against the decoded audio. Invalid or unlocated speech prevents result publication; word times are not clamped to make a run pass. Exact zero-valued PCM produces an empty result without invoking either model. This is not a low-volume threshold, a general noise detector, or proof that physical capture worked. Existing saved transcripts are not automatically reprocessed by this guard.
 
 Whisper alignment can place a word at a point with identical start and end times. If any word in a segment has collapsed alignment, AGP preserves all of that segment's decoded words as one text unit using the decoder's existing, positive segment interval. The JSON unit is marked `timing: segment`, and its speaker is unknown. Normal units are marked `timing: word`. This does not manufacture individual word durations or establish that the text is accurate. Every original word must still have finite, ordered bounds inside the source and that segment. A fallback crossing a packed capture discontinuity is rejected before publication; the host supplies those boundaries to the Python runner. Source mapping and citations therefore do not silently clip a coarse unit across missing audio.

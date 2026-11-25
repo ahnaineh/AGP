@@ -37,6 +37,21 @@ Zoom account access, scheduled/recurring meeting identity, cloud recordings and
 provider transcripts remain separate integration work. A running app or audible
 stream does not prove that the user joined a meeting, or identify its host.
 
+Evaluate Zoom RTMS as an optional Zoom-specific integration alongside OS capture.
+Zoom's November 2026 migration guide describes native audio/transcript delivery
+without an additional attendee, with a public HTTPS/WebSocket backend and
+Developer Pack credits. That introduces service/network dependencies distinct
+from the on-computer recorder. This repository has no RTMS implementation. See
+[Zoom's integration guide](https://developers.zoom.us/blueprints/migrate-bot-to-rtms/).
+
+RTMS can auto-start in owned or attended meetings, with account/admin controls
+and host permission requirements, including standing approval. Do not promise
+capture in every external meeting merely because a user connected an account.
+Validate host, same-account participant and external participant flows separately.
+See [Zoom's host/admin controls](https://developers.zoom.us/docs/rtms/meetings/ux-host-admin-tools-ctrls/).
+The native integration still has visible content-sharing disclosures; bot-free
+does not mean invisible. See [Zoom's host experience](https://developers.zoom.us/docs/rtms/meetings/ux-host/).
+
 Do not silently substitute all-system audio when app isolation fails. Endpoint
 loopback records the rendering endpoint's mix and supports shared mode; expose
 it as a separate, explicitly selected scope if implemented. See
