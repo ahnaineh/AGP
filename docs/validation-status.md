@@ -9,10 +9,13 @@ required platform and is explicitly deferred, not dropped from the project.
   recognition errors, elapsed time and peak memory under the same settings.
 - [x] Expand Small to the other two frozen recordings; all three complete
   outputs passed admission. See the [corpus observations](../eval/speech/results/windows-small-corpus-2026-11-26.md).
-- [ ] Repeat the Tiny/Small timing pair with Windows idle-sleep prevention after
-  the final corpus case; preserve the earlier standby-affected observations.
+- [x] Repeat the Tiny/Small timing pair with Windows idle-sleep prevention;
+  preserve the earlier standby-affected observations. See the
+  [protected pair](../eval/speech/results/windows-awake-pair-2026-11-26.md).
 - [x] Exercise real Community-1 attribution on a fixed three-minute ICSI excerpt.
   Its archived-label coverage audit is limited to isolated MRT intervals, not DER.
+- [ ] Check Small + Community-1 on that same excerpt through the real saved-audio
+  archive path, separately from the earlier Tiny observation.
 - [x] Exercise the Windows headless saved audio → transcript → SQLite memory →
   cited answer path, with real speech models and a scripted final-answer transport.
 - [x] Run Windows formatting, Flutter analysis and the full headless test suite.
@@ -36,7 +39,18 @@ of audio. The original incomplete attempt remains ungraded in the evidence.
 Across the frozen Small cohort, weighted diagnostic WER is 26.68% ordered and
 22.20% isolated. Historical Tiny scored 31.17% and 24.88%; these are separate
 unseeded cohorts. Small has 102 more isolated-subset reference deletions despite
-fewer total errors. The new protected timing pair is running separately.
+fewer total errors. The separate protected pair also completed: Tiny 29.89% vs
+Small 26.46% ordered diagnostic WER, with 9.12 vs 36.92 minutes observed producer
+wall time on the same 48.46-minute input. Both passed admission. The power-log
+audit found zero standby events in that run window. Small again had more
+reference deletions; these remain single unseeded observations on a working
+desktop, not an isolated hardware benchmark.
+
+At this checkpoint, the Small + Community-1 archive test is running on the same
+fixed 180-second excerpt as the earlier Tiny test. No completed Small
+speaker-label score is available yet. See the
+[continuation checkpoint](windows-validation-checkpoint.md) for completed work
+and the remaining checks.
 
 Known starting limits: microphone/system-audio capture is implemented for Linux;
 the current desktop host disables capture and the transcription settings view on

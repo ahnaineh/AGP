@@ -36,6 +36,10 @@ runner bytes and fallback outputs differ. The
 separate evidence. Do not combine its Tiny result with the historical
 aggregate as if all outputs belonged to one controlled execution.
 
+A separate [protected timing pair](windows-awake-pair-2026-11-26.md) repeats
+Bmr013 with both models. This frozen three-meeting cohort retains its original
+Bmr013 Small output rather than selecting between repeats.
+
 | Meeting | Observed process wall time | Peak working set | Peak commit | Minimum available system RAM |
 | --- | ---: | ---: | ---: | ---: |
 | Bmr013 | 39.27 min | 2.18 GiB | 5.38 GiB | 6.50 MiB |

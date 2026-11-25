@@ -1,5 +1,8 @@
 # Windows sequential first-pair pilot — 2026-11-25
 
+The later [protected timing recheck](windows-awake-pair-2026-11-26.md) has its
+own observations. The original results below are preserved.
+
 Both Tiny and Small decoded the complete 48.46-minute public ICSI Bmr013
 recording. Both outputs passed the current admission guard. Models used the
 same CPU int8, four-thread, automatic-language, word-timestamp and VAD settings.

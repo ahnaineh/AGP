@@ -27,6 +27,25 @@ For local processing, provide the absolute path to a Python interpreter with Fas
 
 Capture produces separate audio routes. Each route supplies one mono stream to the selected provider, with a stereo source recorded as a stereo WAV and downmixed for inference. Rollover WAVs within a route and capture epoch are submitted together in batch. Anonymous labels are scoped to that track and epoch, with a separate scope after a live reconnect. They do not establish a person's identity. Community-1's simultaneous-speaker intervals can mark overlapping words; whether a cloud engine can attribute overlapping speech depends on its results. Unattributed words appear as unknown.
 
+## Existing transcripts and model changes
+
+Changing the selected model or language does not currently upgrade an already
+saved recording. In [the batch path](../../../apps/agp/lib/desktop_speech_run.dart#L246),
+the decoder identity contains the provider name, while the saved-window
+fingerprint contains finalized media metadata, hashes and frame counts. It does
+not contain the model or language. A matching saved window returns before
+another transcription runs. A different provider/mode is rejected by the
+existing recording contract.
+
+Required follow-up is an explicit reprocessing operation with non-secret model,
+language, diarizer and runner provenance. Define transcript revision selection,
+preserve old cited revisions, and review anonymous speaker mappings when outputs
+change. Verify both identical-configuration replay and a deliberate model change.
+This is proposed work. The real-model comparison uses fresh temporary workspaces
+so an earlier saved transcript cannot stand in for the selected candidate.
+
+## Live transcription
+
 Live interim results appear in recording controls. A clean stop drains final results into searchable transcript passages with capture route, timing and speaker evidence. A stream interruption leaves the local recording running. AGP tries to reconnect, and an interrupted live transcript stays out of the archive so an explicitly authorized saved-audio run can cover the recording without duplicate passages.
 
 [Speechmatics batch](https://docs.speechmatics.com/api-ref/batch/create-a-new-job) · [Speechmatics realtime](https://docs.speechmatics.com/api-ref/realtime-transcription-websocket) · [Language packs](https://docs.speechmatics.com/speech-to-text/languages) · [Deepgram diarization](https://developers.deepgram.com/docs/diarization) · [Nova-3 language prompting](https://developers.deepgram.com/docs/nova-3-language-prompting)
