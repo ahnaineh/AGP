@@ -118,7 +118,12 @@ class WorkspaceFrame extends StatelessWidget {
         () => navigate(true),
         selected: !settingsSelected && library,
       );
-      final prefs = destination('Settings', Icons.tune, settings, selected: settingsSelected);
+      final prefs = destination(
+        'Settings',
+        Icons.tune,
+        settings,
+        selected: settingsSelected,
+      );
       final action = destination(
         'Import text',
         Icons.note_add_outlined,

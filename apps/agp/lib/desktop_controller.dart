@@ -36,9 +36,8 @@ class SavedTurn {
   final int? submissionSequence;
   final String runId, question;
   List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
-  List<NoteCitation> get noteCitations => _decodeNoteCitations(
-    answer?['noteEvidence'],
-  );
+  List<NoteCitation> get noteCitations =>
+      _decodeNoteCitations(answer?['noteEvidence']);
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
@@ -243,7 +242,9 @@ class DesktopController extends ChangeNotifier {
   DesktopNoteSuggestions? _noteSuggestions;
   DesktopNoteSuggestions get noteSuggestions => _noteSuggestions ??=
       DesktopNoteSuggestions(
-        notes, memory, directory,
+        notes,
+        memory,
+        directory,
         connection: () => configuration,
         canStart: () => !_closing && !providerBusy,
         newId: newId,
@@ -489,7 +490,9 @@ class DesktopController extends ChangeNotifier {
         case UserSubmitted(:final runId, :final submissionId, :final text):
           liveSubmissions[submissionId] = text;
           final turn = SavedTurn(
-            runId, text, submissionSequence: event.sequence,
+            runId,
+            text,
+            submissionSequence: event.sequence,
           );
           byRun[runId] = turn;
           items.add(turn);
@@ -532,12 +535,14 @@ class DesktopController extends ChangeNotifier {
       if (_closing) return;
       if (providerBusy) {
         _investigationExpiry = Timer(
-          const Duration(seconds: 1), expireInvestigations,
+          const Duration(seconds: 1),
+          expireInvestigations,
         );
       } else {
         unawaited(refresh());
       }
     }
+
     if (!_closing && _pendingInvestigations.isNotEmpty) {
       final next = _pendingInvestigations.values
           .map((entry) => entry.expiresAt)

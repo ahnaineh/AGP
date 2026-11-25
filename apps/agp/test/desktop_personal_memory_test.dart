@@ -880,10 +880,7 @@ void main() {
       );
       await tap(find.text('Accent color'));
       await tap(find.text('Evidence').first);
-      expect(
-        find.text('For Lumen I prefer copper accents.'),
-        findsOneWidget,
-      );
+      expect(find.text('For Lumen I prefer copper accents.'), findsOneWidget);
       await tap(find.text('Close').last);
       await tap(find.text('Keep this value').first);
       expect(

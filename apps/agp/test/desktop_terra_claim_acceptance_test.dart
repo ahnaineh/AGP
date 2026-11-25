@@ -107,9 +107,12 @@ void main() {
             'endpoint': url.toString(),
             'effort': effort,
             'body_bytes': utf8.encode(outboundBody).length,
-            'direct_enabled': const bool.fromEnvironment('AGP_TRIAL_DIRECT_LOOKUP'),
+            'direct_enabled': const bool.fromEnvironment(
+              'AGP_TRIAL_DIRECT_LOOKUP',
+            ),
             'tool_names': [
-              for (final tool in (payload['tools'] as List? ?? []).cast<_Json>())
+              for (final tool
+                  in (payload['tools'] as List? ?? []).cast<_Json>())
                 tool['name'],
             ],
             'call': calls,
@@ -123,18 +126,25 @@ void main() {
           final http.Response response;
           try {
             response = await http.Response.fromStream(
-              await transport.send(outbound).timeout(const Duration(seconds: 70)),
+              await transport
+                  .send(outbound)
+                  .timeout(const Duration(seconds: 70)),
             ).timeout(const Duration(seconds: 15));
           } on Object catch (error) {
             record({
-              'phase': 'transport_error', 'call': calls,
+              'phase': 'transport_error',
+              'call': calls,
               'error_type': error.runtimeType.toString(),
             });
             rethrow;
           }
           final decoded = jsonDecode(response.body);
           if (decoded is! _Json) {
-            record({'phase': 'response', 'call': calls, 'http': response.statusCode});
+            record({
+              'phase': 'response',
+              'call': calls,
+              'http': response.statusCode,
+            });
             throw StateError('Non-object provider reply');
           }
           final result = decoded;
