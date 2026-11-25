@@ -28,7 +28,7 @@ Windows features merely because the Dart memory packages are cross-platform.
 Windows checks on 2026-11-25:
 
 - Python admission, reference/scoring, child-process and speaker-audit controls:
-  56 passed in the scorer runtime.
+  58 passed in the scorer runtime, including six speaker-audit controls.
 - Flutter 3.47.6 / Dart 3.13.5 analysis: no issues, including fatal info checks.
 - Formatting: 84 application files checked, no remaining changes required.
 - Final Windows headless suite: 235 passed, 16 optional checks skipped, zero
@@ -60,6 +60,10 @@ Windows checks on 2026-11-25:
   selected human isolated-utterance interval time had an archived label. The
   conditional agreement does not compensate for missing attribution. See the
   [full scope and evidence](../eval/speech/results/windows-audio-chain-2026-11-25.md).
+  Re-auditing those saved intervals separates unassigned time into 5.888 s with
+  no archived passage, 30.465 s covered without a usable anonymous label and
+  1.154 s reported as overlap. This identifies where to investigate, not the
+  underlying acoustic cause. Six speaker-audit controls pass after the extension.
 - The real path exposed Windows Python's `USERPROFILE` requirement. The app now
   uses its temporary directory for the profile and library caches. Windows
   timeout termination also targets interpreter descendants; the native regression
@@ -67,6 +71,10 @@ Windows checks on 2026-11-25:
 
 CI includes a separate Windows headless analysis/test job. It does not claim a
 Windows native build, capture implementation, or a successful hosted CI run.
+
+The [Windows capture plan](subsystems/capture/windows-plan.md) records the current
+Linux coupling, primary-source WASAPI research, implementation order and native
+acceptance matrix. It is a proposal; no Windows recorder is implemented by it.
 
 ## Required follow-up — Linux (deferred by user)
 

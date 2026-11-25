@@ -38,6 +38,9 @@ count duplicate passage intervals.
 | Reference interval time | 87.403 seconds |
 | Time with one archived anonymous label | 49.896 seconds / 57.09% |
 | Unassigned reference interval time | 37.507 seconds / 42.91% |
+| No archived passage covering that time | 5.888 seconds |
+| Covered by a passage without a usable anonymous label | 30.465 seconds |
+| Covered by a passage marked overlapping speakers | 1.154 seconds |
 | Best-mapped correct label time | 49.839 seconds |
 | Agreement on attributed time only | 99.89% |
 | Agreement including unassigned reference time | 57.02% |
@@ -53,6 +56,21 @@ ICSI or full-recording speaker-accuracy scores.**
 Recognition omissions and the safe coarse-timing fallback can leave speech
 without an archived label. Improving coverage while retaining honest unknown
 attribution is required before claiming strong speaker-labelled meeting recall.
+
+A post-inference re-audit of the same saved intervals splits the 37.507
+unassigned seconds into the three disjoint rows above. An unlabeled or
+unrecognized passage takes precedence over a simultaneous overlap label;
+either masks a simultaneous known label. No speech model was rerun and the
+original aggregate scores and input fingerprints are unchanged.
+
+The largest missing-label category is speech covered by an archived passage
+without a usable anonymous label (30.465 seconds). This narrows the next
+investigation to the timing/attribution/abstention path as well as ASR omissions.
+The saved report does not retain enough intermediate timing and diarization
+metadata to determine which component caused those abstentions. Preserve that
+metadata in a future diagnostic run before choosing a fix; do not fill unknown
+labels merely to raise coverage. A reported overlap here is an application
+label, not proof that the human reference contains simultaneous speech.
 
 ## What passed and what remains open
 

@@ -34,6 +34,28 @@ class SpeakerAuditTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit(self.reference, [self.row(0, 5, 'Speaker 1')], 0, 4)
 
+    def test_missing_unlabeled_and_reported_overlap_are_disjoint(self):
+        result = audit(self.reference, [self.row(1, 2, None),
+                                       self.row(2, 3, 'Overlapping speakers'),
+                                       self.row(3, 4, 'Speaker 1')], 0, 4)
+        self.assertEqual(result['unknown_seconds'], 3)
+        self.assertEqual(result['unassigned_reasons'], {
+            'no_archived_source_seconds': 1,
+            'unlabeled_or_unrecognized_seconds': 1,
+            'reported_overlap_seconds': 1})
+
+    def test_unknown_source_masks_known_label_without_double_counting(self):
+        result = audit(self.reference, [self.row(0, 4, 'Speaker 1'),
+                                       self.row(0, 2, 'Overlapping speakers'),
+                                       self.row(0, 1, None),
+                                       self.row(0, 1, None)], 0, 4)
+        self.assertEqual(result['unknown_seconds'], 2)
+        self.assertEqual(result['singly_attributed_seconds'], 2)
+        self.assertEqual(result['unassigned_reasons'], {
+            'no_archived_source_seconds': 0,
+            'unlabeled_or_unrecognized_seconds': 1,
+            'reported_overlap_seconds': 1})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -38,17 +38,32 @@ def audit(reference, sources, start, end):
         label = row.get('speaker')
         if label is not None and not isinstance(label, str):
             raise ValueError('Invalid speaker label')
-        checked.append((a, b, label if label and re.fullmatch(r'Speaker [1-9][0-9]*', label) else None))
+        known = label if label and re.fullmatch(r'Speaker [1-9][0-9]*', label) else None
+        reason = ('reported_overlap_seconds' if label == 'Overlapping speakers'
+                  else 'unlabeled_or_unrecognized_seconds') if known is None else None
+        checked.append((a, b, known, reason))
     weights, total, attributed, unknown, ambiguous = {}, 0.0, 0.0, 0.0, 0.0
+    unassigned_reasons = dict(no_archived_source_seconds=0.0,
+                              unlabeled_or_unrecognized_seconds=0.0,
+                              reported_overlap_seconds=0.0)
     for u in gold:
         a, b = u['start'], u['end']
         total += b - a
-        active = [(x, y, label) for x, y, label in checked if x < b and y > a]
-        edges = sorted({a, b} | {max(a, x) for x, _, _ in active} | {min(b, y) for _, y, _ in active})
+        active = [(x, y, label, reason) for x, y, label, reason in checked if x < b and y > a]
+        edges = sorted({a, b} | {max(a, x) for x, _, _, _ in active} | {min(b, y) for _, y, _, _ in active})
         for x, y in zip(edges, edges[1:]):
-            labels = {label for first, after, label in active if first < y and after > x}
+            covering = [(label, reason) for first, after, label, reason in active if first < y and after > x]
+            labels = {label for label, _ in covering}
             if not labels or None in labels:
                 unknown += y - x
+                # Disjoint descriptive categories, not inferred acoustic causes.
+                # An unlabeled source takes precedence over a reported overlap;
+                # either takes precedence over a simultaneous known label.
+                reasons = {reason for _, reason in covering}
+                reason = ('no_archived_source_seconds' if not covering else
+                          'unlabeled_or_unrecognized_seconds' if 'unlabeled_or_unrecognized_seconds' in reasons else
+                          'reported_overlap_seconds')
+                unassigned_reasons[reason] += y - x
             elif len(labels) > 1:
                 ambiguous += y - x
             else:
@@ -70,6 +85,7 @@ def audit(reference, sources, start, end):
                 reference_utterances=len(gold), reference_speakers=len({u['speaker'] for u in gold}),
                 reference_seconds=total, singly_attributed_seconds=attributed,
                 unknown_seconds=unknown, ambiguous_seconds=ambiguous,
+                unassigned_reasons=unassigned_reasons,
                 best_mapped_correct_seconds=correct,
                 singly_attributed_coverage=attributed / total,
                 agreement_on_singly_attributed_time=correct / attributed if attributed else None,
