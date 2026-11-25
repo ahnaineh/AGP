@@ -1,2 +1,5 @@
 # Preserve whitespace in the upstream notice shipped in the Linux package.
 /apps/agp/linux/licenses/e5/tokenizers-ffi-ThirdPartyNotices.txt -whitespace
+
+# Reports reference captured artifact digests; keep checkout bytes stable.
+/eval/speech/results/*.json text eol=lf
