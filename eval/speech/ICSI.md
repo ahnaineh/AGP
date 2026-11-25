@@ -89,6 +89,16 @@ output and do not receive a completed-case diagnostic. A transient minimum of
 available RAM does not establish sustained pressure. Linux sampling code still
 requires a separate Linux run.
 
+During active Windows inference, the controller requests `ES_SYSTEM_REQUIRED`
+with `ES_CONTINUOUS` and restores the thread's prior state on exit, including
+failure. It does not request that the display remain on or change the power
+plan. Explicit user sleep remains possible. See
+[Microsoft's execution-state API](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate).
+The report records whether this request was acquired. This is a benchmark-harness
+control, not an implementation of Windows application background capture.
+An older Bro021 attempt entered standby and timed out; it remains incomplete
+and ungraded. Its parent wall time is not a standalone model latency measurement.
+
 Use a base Python executable for Windows memory comparisons. A Windows venv
 launcher creates another interpreter process, so measuring only that launcher
 would produce false memory numbers. The controller rejects that configuration.

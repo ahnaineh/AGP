@@ -16,9 +16,17 @@ required platform and is explicitly deferred, not dropped from the project.
 - [ ] Validate a native Windows build and launch after adding the runner and
   provisioning the required C++ desktop toolchain.
 
-The remaining Small cases, Bmr018 and Bro021, are being decoded sequentially on
-Windows. Results remain pending until each complete decoder iterator has been
-exhausted; interrupted cases must not receive completed-case error scores.
+Bmr018 completed and passed admission: ordered diagnostic WER 25.79%, isolated
+diagnostic WER 18.68%, with 2,585 and 548 reference deletions respectively.
+Its observed ASR processing time was 91.17 minutes for 57.03 minutes of audio on
+the working desktop. This is not an isolated speed measurement.
+
+The first Bro021 expansion attempt timed out without completing. Windows power
+events confirm standby during that attempt; its elapsed time includes suspended
+execution and cannot establish model processing speed. It remains ungraded.
+Only Bro021 is being retried from fresh input with the same model/settings and
+a temporary Windows idle-sleep request. Results remain pending until its complete
+decoder iterator has been exhausted; interrupted output must not receive scores.
 
 Known starting limits: microphone/system-audio capture is implemented for Linux;
 the current desktop host disables capture and the transcription settings view on
@@ -28,7 +36,8 @@ Windows features merely because the Dart memory packages are cross-platform.
 Windows checks on 2026-11-25:
 
 - Python admission, reference/scoring, child-process and speaker-audit controls:
-  58 passed in the scorer runtime, including six speaker-audit controls.
+  62 passed in the scorer runtime, including six speaker-audit controls and
+  idle-sleep request restoration/failure cleanup.
 - Flutter 3.47.6 / Dart 3.13.5 analysis: no issues, including fatal info checks.
 - Formatting: 84 application files checked, no remaining changes required.
 - Final Windows headless suite: 235 passed, 16 optional checks skipped, zero

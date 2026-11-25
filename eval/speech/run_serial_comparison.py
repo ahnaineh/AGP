@@ -4,6 +4,7 @@ Each case gets a fresh directory. Reports distinguish decoder completion,
 admission and recognition diagnostics. No reference is supplied to the model.
 """
 import argparse
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import json
@@ -73,33 +74,62 @@ def write_json(path, data):
     temporary.replace(path)
 
 
+@contextmanager
+def prevent_idle_sleep(set_state=None, windows=None):
+    """Request active computation without changing the display or power plan.
+
+    Windows still permits explicit user sleep. Restore this thread's prior
+    request on every exit, including failure and interruption.
+    """
+    if windows is None:
+        windows = os.name == 'nt'
+    if not windows:
+        yield False
+        return
+    if set_state is None:
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        set_state = kernel.SetThreadExecutionState
+        set_state.argtypes = [wintypes.DWORD]
+        set_state.restype = wintypes.DWORD
+    previous = set_state(0x80000000 | 0x00000001)  # CONTINUOUS | SYSTEM_REQUIRED
+    if not previous:
+        raise OSError('Windows rejected idle-sleep prevention')
+    try:
+        yield True
+    finally:
+        if not set_state(previous):
+            raise OSError('Windows could not restore the prior execution state')
+
+
 def monitor(process, row, timeout, progress, sample_memory=memory_sample):
     """Reap the owned child on timeout, interruption or a monitoring failure."""
     started = last_report = time.monotonic()
     pressure_started = None
     try:
-        while process.poll() is None:
-            sample = sample_memory(process.pid)
-            now = time.monotonic()
-            if sample:
-                row['memory_samples'] += 1
-                row['peak_resident_bytes'] = max(row['peak_resident_bytes'], sample['peak_resident_bytes'])
-                if 'peak_commit_bytes' in sample:
-                    row['peak_commit_bytes'] = max(row['peak_commit_bytes'] or 0, sample['peak_commit_bytes'])
-                available = sample['available_system_bytes']
-                previous = row['minimum_available_system_bytes']
-                row['minimum_available_system_bytes'] = available if previous is None else min(previous, available)
-                pressure_started = (now if pressure_started is None else pressure_started) if available < 256*1024*1024 else None
-            if now-started > timeout or (pressure_started is not None and now-pressure_started > 60):
-                row['status'] = 'timed-out' if now-started > timeout else 'stopped-for-memory-pressure'
-                process.kill()
-                break
-            if now-last_report >= 30:
-                row['wall_seconds'] = now-started
-                progress()
-                last_report = now
-            time.sleep(min(1, max(0.01, timeout-(now-started))))
-        process.wait()
+        with prevent_idle_sleep() as requested:
+            row['idle_sleep_prevention_requested'] = requested
+            while process.poll() is None:
+                sample = sample_memory(process.pid)
+                now = time.monotonic()
+                if sample:
+                    row['memory_samples'] += 1
+                    row['peak_resident_bytes'] = max(row['peak_resident_bytes'], sample['peak_resident_bytes'])
+                    if 'peak_commit_bytes' in sample:
+                        row['peak_commit_bytes'] = max(row['peak_commit_bytes'] or 0, sample['peak_commit_bytes'])
+                    available = sample['available_system_bytes']
+                    previous = row['minimum_available_system_bytes']
+                    row['minimum_available_system_bytes'] = available if previous is None else min(previous, available)
+                    pressure_started = (now if pressure_started is None else pressure_started) if available < 256*1024*1024 else None
+                if now-started > timeout or (pressure_started is not None and now-pressure_started > 60):
+                    row['status'] = 'timed-out' if now-started > timeout else 'stopped-for-memory-pressure'
+                    process.kill()
+                    break
+                if now-last_report >= 30:
+                    row['wall_seconds'] = now-started
+                    progress()
+                    last_report = now
+                time.sleep(min(1, max(0.01, timeout-(now-started))))
+            process.wait()
     finally:
         if process.poll() is None:
             process.kill()
