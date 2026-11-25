@@ -13,7 +13,8 @@ Windows is the current focus. Linux remains required and explicitly deferred.
 | Fresh protected Tiny/Small pair, one 48.46-minute recording | 29.89% / 26.46% ordered WER; 9.12 / 36.92 min observed producer wall; zero standby events in the run window |
 | Real 180-second Tiny + Community-1 archive path | Speech → SQLite → scripted answer/tool exchange → citation readable after restart passed |
 | Tiny archived-label interval audit | 57.09% coverage over 44 isolated MRT utterances; conditional agreement is not overall accuracy |
-| Windows local checks | 62 Python controls, clean Flutter analysis, 84 app files formatted, 235 headless tests passed / 16 optional skips |
+| Same 180-second Small + Community-1 archive path | Passed, including citation after restart; 92.30% label coverage over the same isolated MRT intervals |
+| Windows local checks | 63 Python controls, clean Flutter analysis, 84 app files formatted, 235 headless tests passed / 16 optional skips |
 
 These are pilot observations. They do not establish official ICSI scores,
 full-meeting speaker accuracy, semantic recall or live-provider answer quality.
@@ -26,18 +27,22 @@ uses bundled SQLite on Windows, and terminates interpreter descendants on timeou
 The benchmark requests temporary idle-sleep protection and restores the prior
 thread state. This does not implement Windows application capture.
 
-## Running at this checkpoint
+## Final real-audio comparison
 
-The **Small + Community-1** version of the existing real-audio archive test is
-running on the same preselected 180-second Bmr013 excerpt, original time 100–280 s.
-It started only after the paired ASR jobs finished. Its result and speaker-label
-audit are **pending**; no partial output has a completed-case quality score.
+The **Small + Community-1** version of the existing real-audio archive test
+passed on the same preselected 180-second Bmr013 excerpt, original time 100–280 s.
+It started only after the paired ASR jobs finished. The full test took 561.22 s,
+excluding its queue wait. All speech processing was real and offline; the five
+final-answer requests were scripted.
 
-After it finishes, verify the test exit and saved application report, run the
-existing speaker interval scorer on the same reference/bounds, and compare
-coverage, conditional agreement and agreement including unassigned time against
-the Tiny baseline. This is an independent combined pipeline run, not an isolated
-ablation of Whisper. Publish metrics and fingerprints without speech text.
+Over the same 44 isolated MRT utterance intervals (87.403 s), archived-label
+coverage rose from 57.09% to 92.30%; agreement including unassigned time rose
+from 57.02% to 92.30%. Small still leaves 6.730 s unassigned. Its 100% conditional
+agreement applies only to the assigned time and is not overall accuracy.
+Both neural components ran anew, so this does not isolate Whisper's effect.
+Exact application reports and model/audio fingerprints are published without
+speech text. A scorer arithmetic correction prevents floating-point rounding
+from producing agreement above 100%; the regression and all 63 controls pass.
 
 ## Required development follow-up
 
@@ -60,6 +65,7 @@ threads before merge; this checkpoint does not assert passing hosted CI.
 - [Complete Small corpus](../eval/speech/results/windows-small-corpus-2026-11-26.md)
 - [Protected Tiny/Small pair](../eval/speech/results/windows-awake-pair-2026-11-26.md)
 - [Tiny real-audio archive test and scoped speaker audit](../eval/speech/results/windows-audio-chain-2026-11-25.md)
+- [Completed Small real-audio comparison](../eval/speech/results/windows-audio-chain-small-2026-11-26.md)
 - [Protocol and reproduction](../eval/speech/ICSI.md)
 - [Existing opt-in real-model test](../apps/agp/test/real_saved_audio_test.dart)
 - [Windows speech dependency pins](../eval/speech/requirements-local-speech-windows.txt)

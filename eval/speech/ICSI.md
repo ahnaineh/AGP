@@ -201,6 +201,11 @@ real offline speech models and a scripted final-answer transport. It tests
 archive/citation mechanics, not live-provider answer quality or a native
 Windows recording UI.
 
+The [later Small comparison](results/windows-audio-chain-small-2026-11-26.md)
+also passed on the same fixed excerpt with a fresh archive. It reports the same
+isolated reference intervals and all unassigned categories alongside Tiny.
+Both speech components ran anew, so it does not isolate a single model's effect.
+
 Create an isolated Python 3.12 environment. Install the official CPU PyTorch
 build before resolving the complete Windows pins:
 

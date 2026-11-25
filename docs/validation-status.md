@@ -14,7 +14,7 @@ required platform and is explicitly deferred, not dropped from the project.
   [protected pair](../eval/speech/results/windows-awake-pair-2026-11-26.md).
 - [x] Exercise real Community-1 attribution on a fixed three-minute ICSI excerpt.
   Its archived-label coverage audit is limited to isolated MRT intervals, not DER.
-- [ ] Check Small + Community-1 on that same excerpt through the real saved-audio
+- [x] Check Small + Community-1 on that same excerpt through the real saved-audio
   archive path, separately from the earlier Tiny observation.
 - [x] Exercise the Windows headless saved audio → transcript → SQLite memory →
   cited answer path, with real speech models and a scripted final-answer transport.
@@ -46,9 +46,14 @@ audit found zero standby events in that run window. Small again had more
 reference deletions; these remain single unseeded observations on a working
 desktop, not an isolated hardware benchmark.
 
-At this checkpoint, the Small + Community-1 archive test is running on the same
-fixed 180-second excerpt as the earlier Tiny test. No completed Small
-speaker-label score is available yet. See the
+The Small + Community-1 archive test passed on the same fixed 180-second excerpt
+as the earlier Tiny test, including SQLite restart and saved-citation checks.
+Archived-label coverage over the same 44 isolated MRT utterance intervals rose
+from 57.09% to 92.30%; agreement including unassigned time rose from 57.02% to
+92.30%. Small still leaves 6.730 s unassigned. Its conditional agreement is not
+overall speaker accuracy. Both speech components ran anew; this is not a causal
+ablation of Whisper. The final-answer transport remained scripted. See the
+[completed comparison](../eval/speech/results/windows-audio-chain-small-2026-11-26.md) and
 [continuation checkpoint](windows-validation-checkpoint.md) for completed work
 and the remaining checks.
 
@@ -57,11 +62,12 @@ the current desktop host disables capture and the transcription settings view on
 Windows. The bundled E5 embedding provider also targets Linux x64. These are not
 Windows features merely because the Dart memory packages are cross-platform.
 
-Windows checks on 2026-11-25:
+Windows checks on 2026-11-25–26:
 
 - Python admission, reference/scoring, child-process and speaker-audit controls:
-  62 passed in the scorer runtime, including six speaker-audit controls and
-  idle-sleep request restoration/failure cleanup.
+  63 passed in the scorer runtime, including seven speaker-audit controls and
+  idle-sleep request restoration/failure cleanup. The final added regression
+  catches absolute-timestamp rounding that could push agreement above 100%.
 - Flutter 3.47.6 / Dart 3.13.5 analysis: no issues, including fatal info checks.
 - Formatting: 84 application files checked, no remaining changes required.
 - Final Windows headless suite: 235 passed, 16 optional checks skipped, zero

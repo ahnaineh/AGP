@@ -11,10 +11,10 @@
     "unlabeled_or_unrecognized_seconds": 30.465000000000003,
     "reported_overlap_seconds": 1.1539999999999964
   },
-  "best_mapped_correct_seconds": 49.839,
+  "best_mapped_correct_seconds": 49.83900000000004,
   "singly_attributed_coverage": 0.5708728533345536,
-  "agreement_on_singly_attributed_time": 0.9988576238576232,
-  "agreement_including_unassigned_time": 0.5702207018065737,
+  "agreement_on_singly_attributed_time": 0.9988576238576241,
+  "agreement_including_unassigned_time": 0.5702207018065742,
   "optimal_label_mapping": {
     "Speaker 3": "me011",
     "Speaker 1": "me013"

@@ -42,13 +42,13 @@ def audit(reference, sources, start, end):
         reason = ('reported_overlap_seconds' if label == 'Overlapping speakers'
                   else 'unlabeled_or_unrecognized_seconds') if known is None else None
         checked.append((a, b, known, reason))
-    weights, total, attributed, unknown, ambiguous = {}, 0.0, 0.0, 0.0, 0.0
+    weights, unknown, ambiguous = {}, 0.0, 0.0
+    total = math.fsum(u['end'] - u['start'] for u in gold)
     unassigned_reasons = dict(no_archived_source_seconds=0.0,
                               unlabeled_or_unrecognized_seconds=0.0,
                               reported_overlap_seconds=0.0)
     for u in gold:
         a, b = u['start'], u['end']
-        total += b - a
         active = [(x, y, label, reason) for x, y, label, reason in checked if x < b and y > a]
         edges = sorted({a, b} | {max(a, x) for x, _, _, _ in active} | {min(b, y) for _, y, _, _ in active})
         for x, y in zip(edges, edges[1:]):
@@ -69,8 +69,11 @@ def audit(reference, sources, start, end):
             else:
                 predicted = next(iter(labels))
                 key = (u['speaker'], predicted)
-                weights[key] = weights.get(key, 0.0) + y - x
-                attributed += y - x
+                weights[key] = weights.get(key, 0.0) + (y - x)
+    # Sum the same nonnegative weights for the denominator and mapped subset.
+    # Subtracting absolute timestamps after adding an old weight loses precision
+    # and can otherwise make a perfect mapping appear to exceed 100% agreement.
+    attributed = math.fsum(weights.values())
     mapping, correct = {}, 0.0
     if weights:
         import numpy as np
@@ -79,7 +82,7 @@ def audit(reference, sources, start, end):
         labels = sorted({label for _, label in weights})
         matrix = np.array([[weights.get((speaker, label), 0.0) for label in labels] for speaker in speakers])
         rows, columns = linear_sum_assignment(matrix, maximize=True)
-        correct = float(matrix[rows, columns].sum())
+        correct = math.fsum(float(matrix[i, j]) for i, j in zip(rows, columns))
         mapping = {labels[j]: speakers[i] for i, j in zip(rows, columns) if matrix[i, j] > 0}
     return dict(scope='Isolated MRT utterance-interval label audit; not DER or identity recognition',
                 reference_utterances=len(gold), reference_speakers=len({u['speaker'] for u in gold}),
@@ -107,7 +110,7 @@ def main():
     result.update(reference_sha256=hashlib.sha256(args.reference.read_bytes()).hexdigest(),
                   app_report_sha256=hashlib.sha256(args.app_report.read_bytes()).hexdigest(),
                   excerpt_start_seconds=args.start, excerpt_end_seconds=args.end)
-    args.output.write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8')
+    args.output.write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8', newline='\n')
     print(json.dumps(result))
 
 

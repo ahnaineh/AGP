@@ -108,6 +108,7 @@ successfully. Other pyannote file-path decoding entrypoints were not validated.
 
 ## Evidence and reproduction
 
+- [Later Small comparison on the same excerpt](windows-audio-chain-small-2026-11-26.md)
 - [Application result and anonymous source intervals](windows-audio-chain-2026-11-25.app.json)
 - [Speaker interval audit, mapping and input fingerprints](windows-audio-chain-2026-11-25.speaker.json)
 - [Fixed excerpt provenance and source fingerprint](windows-audio-chain-2026-11-25.provenance.json)

@@ -22,6 +22,19 @@ class SpeakerAuditTest(unittest.TestCase):
         self.assertEqual(result['singly_attributed_seconds'], 4)
         self.assertEqual(result['agreement_including_unassigned_time'], 0.5)
 
+    def test_fractional_absolute_times_cannot_exceed_perfect_agreement(self):
+        gold = [dict(start=round(100+i*4.1, 3),
+                     end=round(100+i*4.1+.173, 3), speaker=str(i % 3))
+                for i in range(8)]
+        sources = [dict(start_ms=round(u['start']*1000),
+                        end_ms=round(u['end']*1000), speaker=f'Speaker {i % 3+1}')
+                   for i, u in enumerate(gold)]
+        result = audit({'isolated_utterances': gold}, sources, 100, 140)
+        self.assertLessEqual(result['best_mapped_correct_seconds'],
+                             result['singly_attributed_seconds'])
+        self.assertEqual(result['agreement_on_singly_attributed_time'], 1)
+        self.assertEqual(result['agreement_including_unassigned_time'], 1)
+
     def test_unknown_and_ambiguous_time_receive_no_correct_credit(self):
         result = audit(self.reference, [self.row(0, 1, None), self.row(1, 3, 'Speaker 1'),
                                        self.row(2, 4, 'Speaker 2')], 0, 4)

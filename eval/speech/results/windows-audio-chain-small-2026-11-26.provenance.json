@@ -1,0 +1,92 @@
+{
+  "date": "2026-11-26",
+  "status": "passed",
+  "excerpt": {
+    "original_meeting": "Bmr013",
+    "original_sha256": "2aa0b9f72620a96a3f7099383f0f8c5c8dae681fbb814d70d0101f7f0e00f89c",
+    "excerpt_start_seconds": 100,
+    "excerpt_duration_seconds": 180,
+    "excerpt_sha256": "75a105c7ad0e597ddafcef9df4d354a9eb335e61053b33946f80559f2e9fe0f3",
+    "reference_kind": "ICSI human MRT transcription; utterance-level bounds",
+    "isolated_utterances": 44,
+    "reference_speakers": [
+      "fe008",
+      "fe016",
+      "me011",
+      "me013"
+    ],
+    "selection": "Fixed first 180 seconds after the excluded meeting preamble; no model output used in selection."
+  },
+  "whisper": {
+    "repository": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "files": [
+      {
+        "file": "config.json",
+        "size": 2370,
+        "git_blob_sha": "e5047537059bd8f182d9ca64c470201585015187",
+        "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+      },
+      {
+        "file": "tokenizer.json",
+        "size": 2203239,
+        "git_blob_sha": "7818adb6de9fa3064d3ff81226fdd675be1f6344",
+        "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+      },
+      {
+        "file": "vocabulary.txt",
+        "size": 459861,
+        "git_blob_sha": "c9074644d9d1205686f16d411564729461324b75",
+        "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+      },
+      {
+        "name": "model.bin",
+        "size": 483546902,
+        "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin",
+        "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+        "verified": true
+      }
+    ]
+  },
+  "community": {
+    "repository": "pyannote/speaker-diarization-community-1",
+    "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "assets": [
+      {
+        "path": "embedding/pytorch_model.bin",
+        "bytes": 26646242,
+        "sha256": "6f10ff60898a1d185fa22e1d11e0bfa8a92efec811f11bca48cb8cafebefd929"
+      },
+      {
+        "path": "segmentation/pytorch_model.bin",
+        "bytes": 5906507,
+        "sha256": "7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e"
+      },
+      {
+        "path": "plda/plda.npz",
+        "bytes": 133852,
+        "sha256": "9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255"
+      },
+      {
+        "path": "plda/xvec_transform.npz",
+        "bytes": 134376,
+        "sha256": "325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f"
+      },
+      {
+        "path": "config.yaml",
+        "bytes": 444,
+        "sha256": "5ce2bfa9a938dc132cec1172592d65173cbb8f444ea1e4133f10f9391de155be",
+        "git_blob": "4022db43960736338378fdb6b5a85cfdae198910"
+      }
+    ]
+  },
+  "runner_sha256": "c1a2f1444469b84b5c84fca62c5777e7b81d6a60e335367750792d0af8f73522",
+  "reference_supplied_to_models": false,
+  "recording_start_frame": 1600000,
+  "idle_sleep_prevention_requested": true,
+  "test_process_wall_seconds": 561.2189999999973,
+  "dependency_wait_excluded_from_test_time": true,
+  "comparison": "Independent complete pipeline runs on identical audio; no fixed neural seed or shared diarization output. Component causes are not isolated."
+}
