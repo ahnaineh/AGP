@@ -138,6 +138,45 @@ void main() {
     },
   );
 
+  test('background synthesis resumes on the enrolled route after restart and unlock', () async {
+    await save(
+      keyChange: ProfileKeyChange.remember,
+      key: 'synthetic-enrolled-key',
+    );
+    final id = desktop.providerProfiles.single.id;
+    final route = (
+      connectionId: id,
+      model: 'offline-model',
+      upstream: null as String?,
+    );
+    await desktop.authorizeConnection(id);
+    await desktop.assignProviderRole(ProviderRole.chat, route);
+    consent();
+    await desktop.waitForBackgroundSynthesis();
+
+    keyring.readProblem = KeyringProblem.locked;
+    await reopen();
+    expect(desktop.backgroundSynthesisEnabled, isTrue);
+    expect(desktop.backgroundSynthesisWaiting, isTrue);
+    expect(desktop.configuration, isNull);
+
+    await desktop.authorizeConnection(id, sessionKey: 'different-account-key');
+    expect(desktop.backgroundSynthesisWaiting, isTrue);
+    keyring.readProblem = null;
+    await desktop.authorizeConnection(id);
+    expect(desktop.backgroundSynthesisWaiting, isFalse);
+    await desktop.waitForBackgroundSynthesis();
+
+    await reopen();
+    expect(desktop.backgroundSynthesisEnabled, isTrue);
+    expect(desktop.backgroundSynthesisWaiting, isFalse);
+    await desktop.waitForBackgroundSynthesis();
+    await desktop.assignProviderRole(ProviderRole.chat, null);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+    await reopen();
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+  });
+
   test(
     'an auth failure uses only the selected profile without retrying',
     () async {
