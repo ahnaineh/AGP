@@ -4,7 +4,6 @@ import 'desktop_background_synthesis_dialog.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
-import 'desktop_embedding_dialog.dart';
 import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_personal_memory_dialog.dart';
@@ -115,9 +114,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           ),
           ExpansionTile(
             title: const Text('Background synthesis'),
-            subtitle: Text(
-              c.backgroundSynthesisEnabled ? 'Enabled for this session' : 'Off',
-            ),
+            subtitle: Text(c.backgroundSynthesisEnabled ? 'On' : 'Off'),
             children: [SynthesisSettingsPanel(c)],
           ),
           if (widget.capture case final host?)
@@ -136,13 +133,6 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          Text(
-            'Local embeddings',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          EmbeddingSettingsPanel(controller: c),
         ],
       ),
     };

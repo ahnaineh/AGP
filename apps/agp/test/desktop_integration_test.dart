@@ -1529,7 +1529,7 @@ void main() {
       final field = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(field, 'Draft office');
       await tap('Advanced');
-      expect(find.text('Local embeddings'), findsOneWidget);
+      expect(find.text('Background synthesis'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 640);
       await tester.pumpAndSettle();
       await tap('Connections');

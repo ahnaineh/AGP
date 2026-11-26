@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:agp_chat/agp_chat.dart';
+import 'package:crypto/crypto.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -63,6 +64,12 @@ class ProviderCredential {
   }
   final LiveProvider provider;
   final String _value;
+
+  /// Binds a local consent record to this credential without storing the key.
+  String backgroundSynthesisProof(String nonce) => Hmac(
+    sha256,
+    utf8.encode(_value),
+  ).convert(utf8.encode('agp-background-synthesis-v1:$nonce')).toString();
 
   T withSpeechKey<T>(T Function(String key) use) {
     if (!provider.speechOnly)

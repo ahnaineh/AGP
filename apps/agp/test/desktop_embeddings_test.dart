@@ -116,9 +116,7 @@ void main() {
     skip: Abi.current() != Abi.linuxX64,
   );
 
-  testWidgets('desktop exposes the offline opt-in with a fresh workspace', (
-    tester,
-  ) async {
+  testWidgets('automatic indexing has no manual settings', (tester) async {
     final controller = (await tester.runAsync(() async {
       final workspace = await Directory.systemTemp.createTemp(
         'agp-embedding-ui',
@@ -133,26 +131,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
-    expect(find.text('Local embeddings off'), findsOneWidget);
-    expect(find.text('Local embeddings'), findsOneWidget);
-    expect(find.text('Import offline cache'), findsOneWidget);
-    expect(find.text('Browse…'), findsOneWidget);
-    expect(find.text('Model folder path'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'relative/models');
-    await tester.ensureVisible(find.text('Enable local embeddings'));
-    await tester.tap(find.text('Enable local embeddings'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Paste the full folder path starting with /.'),
-      findsOneWidget,
-    );
-    expect(controller.embeddings.optedIn, isFalse);
-    expect(find.text('Test local model'), findsNothing);
-    expect(find.text('Advanced index controls'), findsOneWidget);
-    expect(find.text('Build E5 index'), findsNothing);
-    expect(find.text('Activate E5 index'), findsNothing);
-    expect(controller.embeddings.models.existsSync(), isFalse);
-  }, skip: Abi.current() != Abi.linuxX64);
+    for (final label in [
+      'Local embeddings',
+      'Enable local embeddings',
+      'Test local model',
+      'Advanced index controls',
+      'Import offline cache',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+  });
 
   test(
     'staging keeps the prior index until automatic activation after reopen',
