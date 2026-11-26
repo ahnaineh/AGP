@@ -117,7 +117,7 @@ class ProviderKeyringException extends ProviderProfileException {
     : super(switch (problem) {
         KeyringProblem.locked => 'The system keyring is locked. Unlock it in your desktop keyring app and retry, or use a session-only key.',
         KeyringProblem.unavailable => 'The system keyring is unavailable. Check that Secret Service and a default keyring are set up, or use a session-only key.',
-        KeyringProblem.missing => 'The remembered key is missing. Edit this profile to replace it, or use a session-only key.',
+        KeyringProblem.missing => 'The remembered key is missing. Edit this connection to replace it, or use a session-only key.',
         KeyringProblem.writeUnconfirmed => 'The keyring could not confirm the write. Retry keyring cleanup to remove any copy it saved.',
       });
 
@@ -255,7 +255,7 @@ class ProviderProfiles {
       }
       throw const FormatException();
     } on Object {
-      loadError = 'Saved profiles could not be read. You can still connect with a session-only key.';
+      loadError = 'Saved connections could not be read. You can still use chat for this session.';
     }
   }
 
@@ -275,7 +275,7 @@ class ProviderProfiles {
   ProviderProfile find(String id) =>
       _profiles.where((profile) => profile.id == id).firstOrNull ??
       (throw const ProviderProfileException(
-        'This profile is no longer saved.',
+        'This connection is no longer saved.',
       ));
 
   void _ensureWritable() {
@@ -311,7 +311,7 @@ class ProviderProfiles {
       await temp.rename(_file.path);
     } on FileSystemException {
       throw const ProviderProfileException(
-        'Saved profiles could not be updated. Check workspace permissions and disk space.',
+        'Saved connections could not be updated. Check workspace permissions and disk space.',
       );
     }
     _profiles = List.unmodifiable(profiles);
@@ -376,7 +376,7 @@ class ProviderProfiles {
     if (!_validName(name) ||
         (model.isNotEmpty && !validProviderModel(provider, model))) {
       throw const ProviderProfileException(
-        'Enter a profile name (up to 80 characters) and a valid model ID.',
+        'Enter a connection name of up to 80 characters. Any model ID must match the selected service.',
       );
     }
     final previous = id == null ? null : find(id);

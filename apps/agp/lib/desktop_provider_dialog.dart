@@ -162,7 +162,19 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
             ),
           ),
         if (_adding)
-          _ConnectionEditor(c, close: _close)
+          _ConnectionEditor(
+            c,
+            close: _close,
+            recovery: c.providerProfilesError != null,
+          )
+        else if (c.providerProfilesError != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: enabled ? () => setState(() => _adding = true) : null,
+              child: const Text('Use chat for this session'),
+            ),
+          )
         else
           Align(
             alignment: Alignment.centerLeft,
@@ -198,10 +210,16 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
 }
 
 class _ConnectionEditor extends StatefulWidget {
-  const _ConnectionEditor(this.c, {this.profile, required this.close});
+  const _ConnectionEditor(
+    this.c, {
+    this.profile,
+    required this.close,
+    this.recovery = false,
+  });
   final DesktopController c;
   final ProviderProfile? profile;
   final VoidCallback close;
+  final bool recovery;
 
   @override
   State<_ConnectionEditor> createState() => _ConnectionEditorState();
@@ -211,7 +229,8 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
   late final _name = TextEditingController(text: widget.profile?.name);
   final _key = TextEditingController();
   late LiveProvider _provider =
-      widget.profile?.provider ?? LiveProvider.openrouter;
+      widget.profile?.provider ??
+      (widget.recovery ? LiveProvider.openai : LiveProvider.openrouter);
   late bool _remember = widget.profile?.remembersKey ?? false;
   bool _working = false;
   String? _error;
@@ -232,6 +251,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
       final c = widget.c;
       final prior = widget.profile;
       final key = _key.text.trim();
+      if (widget.recovery) {
+        c.configure(SessionProvider(_provider, _name.text.trim(), key));
+        if (mounted) widget.close();
+        return;
+      }
       if (_remember && key.isEmpty && prior?.remembersKey != true) {
         throw const ProviderProfileException('Enter the API key to remember.');
       }
@@ -267,7 +291,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
           isExpanded: true,
           items: [
             for (final value in LiveProvider.values)
-              DropdownMenuItem(value: value, child: Text(providerName(value))),
+              if (!widget.recovery || value != LiveProvider.openrouter)
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(providerName(value)),
+                ),
           ],
           onChanged: _working || widget.profile != null
               ? null
@@ -282,7 +310,9 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
         TextField(
           controller: _name,
           enabled: !_working,
-          decoration: const InputDecoration(labelText: 'Connection name'),
+          decoration: InputDecoration(
+            labelText: widget.recovery ? 'Model ID' : 'Connection name',
+          ),
         ),
         if (_provider == LiveProvider.local)
           const Padding(
@@ -291,14 +321,15 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
           )
         else ...[
           _KeyField(_key, enabled: !_working),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _remember,
-            onChanged: _working
-                ? null
-                : (value) => setState(() => _remember = value!),
-            title: const Text('Remember in the system keyring'),
-          ),
+          if (!widget.recovery)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _remember,
+              onChanged: _working
+                  ? null
+                  : (value) => setState(() => _remember = value!),
+              title: const Text('Remember in the system keyring'),
+            ),
         ],
         if (_error case final error?) _Notice(error),
         Wrap(
@@ -306,7 +337,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
           children: [
             FilledButton(
               onPressed: _working ? null : _save,
-              child: const Text('Save connection'),
+              child: Text(
+                widget.recovery
+                    ? 'Connect for this session'
+                    : 'Save connection',
+              ),
             ),
             TextButton(
               onPressed: _working ? null : widget.close,

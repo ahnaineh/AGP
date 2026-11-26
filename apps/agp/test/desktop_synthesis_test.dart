@@ -974,7 +974,10 @@ void main() {
 
     configure();
     await tester.pump();
-    expect(find.textContaining('openai / offline-model'), findsWidgets);
+    expect(
+      find.textContaining('OpenAI · direct / offline-model'),
+      findsWidgets,
+    );
     expect(find.textContaining('queued and future'), findsOneWidget);
     expect(find.textContaining('may incur charges'), findsOneWidget);
     expect(
