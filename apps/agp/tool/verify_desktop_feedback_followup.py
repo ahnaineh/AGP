@@ -15,6 +15,7 @@ from verify_desktop_notes import Keyboard, seed_routes
 
 binary, output, runtime = map(Path, sys.argv[1:4])
 baseline = '--baseline' in sys.argv[4:]
+after_transcript = '--after-transcript' in sys.argv[4:]
 fixture = Fixture(runtime, output)
 for name in ('data', 'config', 'cache', 'state'):
     folder = output / name
@@ -94,66 +95,75 @@ try:
     fixture.start_graph()
     seed_routes(fixture)
     app = launch('first-launch')
-    screen.screenshot('01-conversation')
+    if not after_transcript:
+        screen.screenshot('01-conversation')
     if not baseline:
         wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
              'bundled E5 activation', 45)
-        open_latest_citation()
-        screen.see_in('Transcript evidence', (1129, 53, 1438, 98))
-        screen.see_in('Save as assistant note', (1131, 278, 1438, 345))
-        screen.screenshot('02-anchored-note')
-        screen.click_at(1290, 313)
-        if not rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?',
-                    ('pilot-kickoff',)):
-            screen.click_at(1290, 313)  # The anchored write is idempotent.
-        screen.screenshot('after-save-note')
-        note = wait(
-            lambda: rows('meeting-notes.sqlite',
-                         'SELECT author, offset_ms, citation FROM notes WHERE meeting_id=?',
-                         ('pilot-kickoff',)),
-            'anchored assistant note',
-        )
-        assert len(note) == 1 and note[0][:2] == ('assistant', 43000), note
-        assert source in note[0][2], note
+        if not after_transcript:
+            open_latest_citation()
+            screen.see_in('Transcript evidence', (1129, 53, 1438, 98))
+            screen.see_in('Save as assistant note', (1131, 278, 1438, 345))
+            screen.screenshot('02-anchored-note')
+            screen.click_at(1290, 313)
+            if not rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?',
+                        ('pilot-kickoff',)):
+                screen.click_at(1290, 313)  # The anchored write is idempotent.
+            screen.screenshot('after-save-note')
+            note = wait(
+                lambda: rows('meeting-notes.sqlite',
+                             'SELECT author, offset_ms, citation FROM notes WHERE meeting_id=?',
+                             ('pilot-kickoff',)),
+                'anchored assistant note',
+            )
+            assert len(note) == 1 and note[0][:2] == ('assistant', 43000), note
+            assert source in note[0][2], note
 
-        open_meetings()
-        select_kickoff()
-        screen.see_in('Microphone', (290, 215, 1390, 885))
-        screen.screenshot('03-segment-structure')
-        bounds = (290, 215, 1390, 885)
-        location = wait(lambda: screen.locate('Edit text', 2, bounds=bounds, scale=2),
-                        'third transcript segment edit')
-        screen.click_at(*location)
-        screen.see('Edit transcript text')
-        screen.click_at(480, 367)
-        keys.type('the review will take forty minutes', replace=True)
-        screen.see_in('the review will take forty minutes', (401, 340, 1040, 470))
-        x, y = screen.see_in('Correction reason', (400, 480, 1040, 534))
-        screen.click_at(x + 35, y)
-        keys.type('Correct the duration')
-        screen.screenshot('edit-before-commit')
-        click_primary((920, 559, 1049, 616))
-        wait(lambda: rows('memory.sqlite', 'SELECT revision FROM source_heads WHERE id=?', (source,)) == [(2,)],
-             'revision two written by UI')
-        current = rows('memory.sqlite',
-                       'SELECT content, payload FROM source_versions WHERE source_id=? AND revision=2',
-                       (source,))
-        assert current[0][0] == 'the review will take forty minutes', current
-        metadata = json.loads(current[0][1])
-        assert metadata['speaker_label'] == 'Nora' and metadata['start_ms'] == 43000, metadata
-        screen.screenshot('04-transcript-revised')
+            open_meetings()
+            select_kickoff()
+            screen.see_in('Microphone', (290, 215, 1390, 885))
+            screen.screenshot('03-segment-structure')
+            bounds = (290, 215, 1390, 885)
+            location = wait(lambda: screen.locate('Edit text', 2, bounds=bounds, scale=2),
+                            'third transcript segment edit')
+            screen.click_at(*location)
+            screen.see('Edit transcript text')
+            screen.click_at(480, 367)
+            keys.type('the review will take forty minutes', replace=True)
+            screen.see_in('the review will take forty minutes', (401, 340, 1040, 470))
+            x, y = screen.see_in('Correction reason', (400, 480, 1040, 534))
+            screen.click_at(x + 35, y)
+            keys.type('Correct the duration')
+            screen.screenshot('edit-before-commit')
+            click_primary((920, 559, 1049, 616))
+            wait(lambda: rows('memory.sqlite', 'SELECT revision FROM source_heads WHERE id=?', (source,)) == [(2,)],
+                 'revision two written by UI')
+            current = rows('memory.sqlite',
+                           'SELECT content, payload FROM source_versions WHERE source_id=? AND revision=2',
+                           (source,))
+            assert current[0][0] == 'the review will take forty minutes', current
+            metadata = json.loads(current[0][1])
+            assert metadata['speaker_label'] == 'Nora' and metadata['start_ms'] == 43000, metadata
+            screen.screenshot('04-transcript-revised')
 
-        # The edited row is selected. Delete the same segment via its visible control.
-        delete = wait(lambda: screen.locate('Delete text', 2, bounds=bounds, scale=2),
-                      'third transcript segment delete')
-        screen.click_at(*delete)
-        screen.see('Delete transcript text')
-        click_primary((710, 455, 1390, 635))
-        wait(lambda: rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)],
-             'segment tombstone')
-        assert rows('memory.sqlite', 'SELECT revision FROM source_versions WHERE source_id=?', (source,)) == []
-        assert len(rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',))) == 1
-        screen.click_in('Chat', (60, 0, 260, 96))
+            # The edited row is selected. Delete the same segment via its visible control.
+            delete = wait(lambda: screen.locate('Delete text', 2, bounds=bounds, scale=2),
+                          'third transcript segment delete')
+            screen.click_at(*delete)
+            screen.see('Delete transcript text')
+            click_primary((710, 455, 1390, 635))
+            wait(lambda: rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)],
+                 'segment tombstone')
+            assert rows('memory.sqlite', 'SELECT revision FROM source_versions WHERE source_id=?', (source,)) == []
+            assert len(rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',))) == 1
+        else:
+            assert rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)]
+        time.sleep(0.6)
+        screen.click_at(158, 24)
+        if not screen.locate('Conversation'):
+            screen.click_at(158, 24)
+        screen.see('Conversation')
+
         open_latest_citation()
         screen.see('Could not complete the action')
         screen.screenshot('05-citation-unavailable')
