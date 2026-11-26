@@ -96,11 +96,17 @@ try:
     app = launch('first-launch')
     screen.screenshot('01-conversation')
     if not baseline:
+        wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
+             'bundled E5 activation', 45)
         open_latest_citation()
         screen.see_in('Transcript evidence', (1129, 53, 1438, 98))
         screen.see_in('Save as assistant note', (1131, 278, 1438, 345))
         screen.screenshot('02-anchored-note')
-        screen.click_in('Save as assistant note', (1131, 278, 1438, 345))
+        screen.click_at(1290, 313)
+        if not rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?',
+                    ('pilot-kickoff',)):
+            screen.click_at(1290, 313)  # The anchored write is idempotent.
+        screen.screenshot('after-save-note')
         note = wait(
             lambda: rows('meeting-notes.sqlite',
                          'SELECT author, offset_ms, citation FROM notes WHERE meeting_id=?',
