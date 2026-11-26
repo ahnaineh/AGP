@@ -215,6 +215,12 @@ class DesktopController extends ChangeNotifier {
   SessionProvider? _configuration;
   SessionProvider? get configuration => _configuration;
 
+  /// Resolve the advanced heads-up role with a stable session instance.
+  SessionProvider? Function()? headsUpProviderOverride;
+  SessionProvider? get headsUpProvider => _closing || changingProvider
+      ? null
+      : headsUpProviderOverride?.call() ?? configuration;
+
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
   Future<void>? _backgroundDrain;
   CancellationController? _backgroundCancellation;
