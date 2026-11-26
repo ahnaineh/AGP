@@ -1,10 +1,13 @@
 // Creates a fresh synthetic archive for native desktop design review.
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 
 Future<void> main(List<String> args) async {
-  final dir = Directory(args.single);
+  final dir = Directory(args.first);
+  final populateConversation = args.skip(1).contains('--conversation');
   if (await dir.exists()) {
     throw ArgumentError('Choose a new directory for the synthetic workspace.');
   }
@@ -106,7 +109,81 @@ Future<void> main(List<String> args) async {
         ),
       );
     }
+    if (populateConversation) {
+      await _seedConversation(dir, await archive.sequence, paragraphs);
+    }
   } finally {
     await archive.close();
+  }
+}
+
+Future<void> _seedConversation(
+  Directory dir,
+  int sequence,
+  List<String> paragraphs,
+) async {
+  final chat = ChatStore.open(File('${dir.path}/chat.sqlite'));
+  try {
+    const branch = 'desktop-main';
+    final writer = await chat.acquireWriter('synthetic-desktop-review');
+    await chat.createConversation(
+      writer,
+      conversationId: 'desktop',
+      branchId: branch,
+      title: 'Meeting investigations',
+    );
+    final turns = [
+      (
+        question: 'When can we open the design pilot?',
+        answer: 'Maya proposed opening the design pilot on Tuesday and inviting the five people who helped test the transcript library.',
+        evidence: [0],
+      ),
+      (
+        question:
+            'Who is handling the invitations and what should the note include?',
+        answer: 'Omar will send the invitations by Monday at noon. The setup note should include a link to the audio routes guide.',
+        evidence: [1],
+      ),
+      (
+        question: 'What did we agree on for the first review?',
+        answer: 'The team agreed to keep the review to 30 minutes. The first 10 minutes cover capture, with the rest set aside for questions. Leila will add the session to the release checklist.',
+        evidence: [2, 3],
+      ),
+    ];
+    for (final (i, turn) in turns.indexed) {
+      final runId = 'preview-run-$i';
+      await chat.submit(
+        writer,
+        branchId: branch,
+        expectedVersion: (await chat.branchHead(branch)).version,
+        submissionId: 'preview-question-$i',
+        runId: runId,
+        text: turn.question,
+      );
+      await chat.startRun(writer, runId);
+      await chat.completeText(writer, runId, [
+        jsonEncode({
+          'version': 2,
+          'text': turn.answer,
+          'provider': 'fixture',
+          'model': 'synthetic-desktop-review',
+          'modelCalls': 0,
+          'toolCalls': 0,
+          'internalOperations': 0,
+          'sourceSequence': sequence,
+          'evidence': [
+            for (final i in turn.evidence)
+              SourceRef(
+                sourceId: 'asr/pilot-kickoff/microphone/initial/live/mono/$i',
+                revision: 1,
+                startUtf16: 0,
+                endUtf16: paragraphs[i].length,
+              ).toJson(),
+          ],
+        }),
+      ], isCancelled: () => false);
+    }
+  } finally {
+    await chat.close();
   }
 }

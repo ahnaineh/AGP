@@ -12,7 +12,17 @@ import 'runtime.dart';
 
 part 'text_adapters.dart';
 
-enum LiveProvider { openai, gemini, anthropic, openrouter, local }
+enum LiveProvider {
+  openai,
+  gemini,
+  anthropic,
+  openrouter,
+  local,
+  speechmatics,
+  deepgram;
+
+  bool get speechOnly => this == speechmatics || this == deepgram;
+}
 
 bool validProviderModel(LiveProvider provider, String model) {
   if (provider == LiveProvider.openrouter) {
@@ -53,6 +63,12 @@ class ProviderCredential {
   }
   final LiveProvider provider;
   final String _value;
+
+  T withSpeechKey<T>(T Function(String key) use) {
+    if (!provider.speechOnly)
+      throw const AgentFailure('provider_configuration');
+    return use(_value);
+  }
 
   /// Scoped to OpenRouter endpoints owned by this application.
   void authorizeOpenRouter(http.BaseRequest request) {
@@ -147,6 +163,8 @@ class LiveModelRegistration {
         'https://openrouter.ai/api/v1/chat/completions',
       LiveProvider.anthropic => 'https://api.anthropic.com/v1/messages',
       LiveProvider.local => 'http://127.0.0.1:11434/v1/chat/completions',
+      LiveProvider.speechmatics || LiveProvider.deepgram =>
+        throw const AgentFailure('provider_configuration'),
     });
     if (credential.provider != provider ||
         (endpoint != null && endpoint != _endpoint)) {
@@ -308,6 +326,8 @@ class LiveModelRegistration {
           LiveProvider.gemini => _geminiBody(request),
           LiveProvider.anthropic => _anthropicBody(request),
           LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
+          LiveProvider.speechmatics || LiveProvider.deepgram =>
+            throw const AgentFailure('provider_configuration'),
         }),
       );
     } on AgentFailure {
@@ -411,6 +431,8 @@ class LiveModelRegistration {
           wire.headers['anthropic-version'] = '2023-06-01';
         case LiveProvider.local:
           break;
+        case LiveProvider.speechmatics || LiveProvider.deepgram:
+          throw const AgentFailure('provider_configuration');
       }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
       final timeLeft = remaining();
@@ -472,6 +494,8 @@ class LiveModelRegistration {
         LiveProvider.gemini => _geminiResponse(data),
         LiveProvider.anthropic => _anthropicResponse(data),
         LiveProvider.openrouter || LiveProvider.local => _chatResponse(data),
+        LiveProvider.speechmatics || LiveProvider.deepgram =>
+          throw const AgentFailure('provider_configuration'),
       };
       if (result.message != null) {
         _issuedContinuations.add(jsonEncode(result.message!.toJson()));

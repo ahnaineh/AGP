@@ -78,6 +78,8 @@ final class MeetingNote {
 typedef NoteLink = ({String meetingId, String noteId});
 
 typedef NotesCapture = ({String id, DateTime startedAt, bool open});
+enum RecordingTranscription { running, complete, retry }
+
 typedef PendingMeetingEvent = ({
   int sequence,
   String meetingId,
@@ -94,6 +96,9 @@ final class DesktopNotes {
       _db.execute('''
         CREATE TABLE IF NOT EXISTS captures (
           id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS recording_transcription (
+          capture_id TEXT PRIMARY KEY, state TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS notes (
           id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -154,6 +159,21 @@ final class DesktopNotes {
         open: row['ended_at'] == null,
       ),
   ];
+
+  RecordingTranscription? transcriptionState(String id) {
+    final row = _db.select(
+      'SELECT state FROM recording_transcription WHERE capture_id=?', [id],
+    ).firstOrNull;
+    return row == null ? null : RecordingTranscription.values.byName(row['state'] as String);
+  }
+
+  void setTranscriptionState(String id, RecordingTranscription state) {
+    _db.execute(
+      'INSERT INTO recording_transcription(capture_id,state) VALUES (?,?) '
+      'ON CONFLICT(capture_id) DO UPDATE SET state=excluded.state',
+      [id, state.name],
+    );
+  }
 
   static const _noteProjection = '''
     SELECT n.*, c.run_id AS correction_run_id, c.corrected_at
@@ -422,6 +442,9 @@ final class DesktopNotes {
   });
 
   void recoverInterruptedCaptures() => _transaction(() {
+    _db.execute(
+      "UPDATE recording_transcription SET state='retry' WHERE state='running'",
+    );
     final now = DateTime.now();
     for (final capture in captures.where((capture) => capture.open)) {
       _db.execute('UPDATE captures SET ended_at=? WHERE id=?', [

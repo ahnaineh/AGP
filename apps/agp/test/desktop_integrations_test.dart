@@ -749,14 +749,10 @@ void main() {
         ('Memory & notes', 'Personal memory'),
         ('Integrations', 'Connected apps'),
         ('Advanced', 'Model overrides'),
-        ('Chat provider', 'Connect a provider'),
+        ('Chat provider', 'Add a compatible model in Connections.'),
       ]) {
         await tap(section);
-        if (section == 'Chat provider') {
-          expect(find.text('Save routing'), findsOneWidget);
-        } else {
-          expect(find.text(content), findsWidgets);
-        }
+        expect(find.text(content), findsWidgets);
       }
       await tap('Meetings');
       await tap('Meeting heads-up');

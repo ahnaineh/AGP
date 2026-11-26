@@ -9,12 +9,14 @@ class MeetingPicker extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.inline = false,
+    this.status,
   });
 
   final List<Meeting> meetings;
   final Meeting? selected;
   final ValueChanged<Meeting> onSelected;
   final bool inline;
+  final String? Function(String)? status;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +32,7 @@ class MeetingPicker extends StatelessWidget {
             meetings: meetings,
             selected: selected,
             onSelected: onSelected,
+            status: status,
             count: count,
           ),
         ),
@@ -41,7 +44,10 @@ class MeetingPicker extends StatelessWidget {
       child: ListTile(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
         leading: const Icon(Icons.calendar_today_outlined, size: 18),
-        title: Text(selected?.title ?? 'Choose a meeting'),
+        title: Text(
+          (selected == null ? null : meetingDisplayTitle(context, selected!)) ??
+              'Choose a meeting',
+        ),
         subtitle: Text(count),
         trailing: const Icon(Icons.expand_more, size: 20),
         onTap: () async {
@@ -55,6 +61,7 @@ class MeetingPicker extends StatelessWidget {
                 child: _MeetingList(
                   meetings: meetings,
                   selected: selected,
+                  status: status,
                   onSelected: (meeting) => Navigator.pop(context, meeting),
                 ),
               ),
@@ -79,11 +86,13 @@ class _MeetingList extends StatefulWidget {
     required this.selected,
     required this.onSelected,
     this.count,
+    this.status,
   });
   final List<Meeting> meetings;
   final Meeting? selected;
   final ValueChanged<Meeting> onSelected;
   final String? count;
+  final String? Function(String)? status;
   @override
   State<_MeetingList> createState() => _MeetingListState();
 }
@@ -94,7 +103,10 @@ class _MeetingListState extends State<_MeetingList> {
   Widget build(BuildContext context) {
     final rows =
         widget.meetings
-            .where((m) => m.title.toLowerCase().contains(query))
+            .where(
+              (m) =>
+                  meetingDisplayTitle(context, m).toLowerCase().contains(query),
+            )
             .toList()
           ..sort((a, b) {
             final date = b.startedAt.compareTo(a.startedAt);
@@ -142,12 +154,14 @@ class _MeetingListState extends State<_MeetingList> {
                           horizontal: 11,
                         ),
                         title: Text(
-                          meeting.title,
+                          meetingDisplayTitle(context, meeting),
                           style: theme.textTheme.titleSmall,
                         ),
                         subtitle: Text(
-                          MaterialLocalizations.of(context)
-                              .formatMediumDate(meeting.startedAt.toLocal()),
+                          widget.status?.call(meeting.id) ??
+                              MaterialLocalizations.of(
+                                context,
+                              ).formatMediumDate(meeting.startedAt.toLocal()),
                         ),
                         trailing: active
                             ? const Icon(Icons.chevron_right, size: 18)
@@ -161,4 +175,15 @@ class _MeetingListState extends State<_MeetingList> {
       ],
     );
   }
+}
+
+String meetingDisplayTitle(BuildContext context, Meeting meeting) {
+  if (!meeting.id.startsWith('capture-') ||
+      !meeting.title.startsWith('Recording • ')) {
+    return meeting.title;
+  }
+  final local = meeting.startedAt.toLocal();
+  final labels = MaterialLocalizations.of(context);
+  return 'Recording · ${labels.formatShortMonthDay(local)}, '
+      '${labels.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }
