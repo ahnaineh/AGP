@@ -6,6 +6,8 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
 import 'package:json_schema_builder/json_schema_builder.dart';
 
+import 'desktop_workspace.dart';
+
 const _catalogId = 'https://agp.local/catalog/meeting-evidence/v1';
 
 String _componentName(AnswerPresentationKind kind) => switch (kind) {
@@ -143,36 +145,52 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
       ),
     };
 
-    return Card.outlined(
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      clipBehavior: Clip.antiAlias,
-      color: colors.surfaceContainerLow,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(icon, size: 20, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(title, style: theme.textTheme.titleMedium),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              onChanged: (value) => setState(() {
-                _filter = value.trim().toLowerCase();
-                _selected = null;
-              }),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search, size: 18),
-                labelText: 'Filter entries',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
+            LayoutBuilder(
+              builder: (context, size) {
+                final heading = Row(
+                  children: [
+                    Icon(icon, size: 20, color: colors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(title, style: theme.textTheme.titleMedium),
+                    ),
+                  ],
+                );
+                final filter = TextField(
+                  onChanged: (value) => setState(() {
+                    _filter = value.trim().toLowerCase();
+                    _selected = null;
+                  }),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    labelText: 'Filter entries',
+                    isDense: true,
+                    fillColor: Colors.transparent,
+                  ),
+                );
+                return size.maxWidth >= 440
+                    ? Row(
+                        children: [
+                          Expanded(child: heading),
+                          const SizedBox(width: 12),
+                          SizedBox(width: 192, child: filter),
+                        ],
+                      )
+                    : Column(
+                        children: [heading, const SizedBox(height: 8), filter],
+                      );
+              },
             ),
             const SizedBox(height: 8),
             if (visible.isEmpty)
@@ -221,7 +239,8 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
                 ],
               )
             else
-              for (final index in visible) _entry(context, rows, index),
+              for (final (offset, index) in visible.indexed)
+                _entry(context, rows, index, offset, visible.length),
             if (selected != null && visible.contains(selected)) ...[
               const Divider(),
               if (widget.kind == AnswerPresentationKind.chart)
@@ -262,21 +281,56 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
     BuildContext context,
     List<AnswerPresentationRow> rows,
     int index,
+    int offset,
+    int length,
   ) {
     final row = rows[index];
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = _selected == index;
     final chart = widget.kind == AnswerPresentationKind.chart;
-    return ListTile(
-      selected: _selected == index,
-      selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      leading: chart ? null : const Icon(Icons.circle_outlined, size: 16),
-      onTap: () => _select(index),
-      title: Text(chart ? host.sourceLabel(row) : row.value!),
-      trailing: chart ? Text(row.value!) : null,
-      subtitle: chart
-          ? _bar(context, rows, row)
-          : Text('${host.sourceLabel(row)}\n${row.quote}'),
+    final content = Semantics(
+      selected: active,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          foregroundColor: colors.onSurface,
+          backgroundColor: active ? colors.secondaryContainer : null,
+        ),
+        onPressed: () => _select(index),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    host.sourceLabel(row),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                if (chart) Text(row.value!, style: theme.textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (chart)
+              _bar(context, rows, row)
+            else
+              Text(row.quote, style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ),
     );
+    return chart
+        ? Padding(padding: const EdgeInsets.only(bottom: 2), child: content)
+        : TimelineLane(
+            label: row.value!,
+            active: active,
+            first: offset == 0,
+            last: offset == length - 1,
+            child: content,
+          );
   }
 
   Widget _bar(

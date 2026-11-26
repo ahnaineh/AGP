@@ -1313,7 +1313,7 @@ void main() {
         ),
       );
       final chip = find.widgetWithText(
-        ActionChip,
+        TextButton,
         '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
       );
       Future<void> openCitation(Finder citation) async {
@@ -1341,7 +1341,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
       await openCitation(
-        find.widgetWithText(ActionChip, '$planningSource / r2'),
+        find.widgetWithText(TextButton, '$planningSource / r2'),
       );
       expect(tester.widget<SelectableText>(text).data, transcript);
       expect(
@@ -1501,7 +1501,11 @@ void main() {
 
       await tester.tap(find.text('Meetings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Chat'));
+      expect(titleSearch, findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(find.text('Who owns the room booking?'), findsOneWidget);
       expect(tester.takeException(), isNull);

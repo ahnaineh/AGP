@@ -377,7 +377,7 @@ void main() {
     }
 
     Future<void> openNoteChip(String expected) async {
-      await tester.tap(find.widgetWithText(ActionChip, 'User note').first);
+      await tester.tap(find.widgetWithText(TextButton, 'User note').first);
       await tester.pumpAndSettle();
       final dialog = find.byType(AlertDialog);
       expect(

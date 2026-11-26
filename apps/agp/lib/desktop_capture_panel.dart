@@ -26,6 +26,7 @@ final class DesktopCapturePanel extends StatelessWidget {
     listenable: Listenable.merge([controller, host, host?.speech]),
     builder: (context, _) {
       final theme = Theme.of(context);
+      final colors = theme.colorScheme;
       final offer = controller.offer;
       final state = controller.state;
       final status = switch (state) {
@@ -44,20 +45,63 @@ final class DesktopCapturePanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      state == DesktopCaptureState.recording
+                          ? Icons.fiber_manual_record
+                          : Icons.mic_none,
+                      color: state == DesktopCaptureState.recording
+                          ? colors.error
+                          : colors.primary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              status,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                          ),
+                          if (offer != null)
+                            Text(
+                              offer.verifiedJoined
+                                  ? 'Meeting joined in ${offer.application}.'
+                                  : '${offer.application} may be in a meeting.',
+                            ),
+                          if (host case final host?)
+                            Text(
+                              _routeSummary(host),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             Wrap(
-              spacing: 12,
+              spacing: 6,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(
-                  state == DesktopCaptureState.recording
-                      ? Icons.fiber_manual_record
-                      : Icons.mic_none,
-                  color: state == DesktopCaptureState.recording
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.primary,
-                ),
-                Semantics(liveRegion: true, child: Text(status)),
                 if (offer != null) ...[
                   FilledButton(
                     onPressed: controller.canStart
@@ -71,7 +115,7 @@ final class DesktopCapturePanel extends StatelessWidget {
                     child: const Text('Dismiss'),
                   ),
                 ] else if (state == DesktopCaptureState.idle)
-                  OutlinedButton(
+                  FilledButton(
                     onPressed: controller.canStart
                         ? controller.startManual
                         : null,
@@ -113,22 +157,11 @@ final class DesktopCapturePanel extends StatelessWidget {
                 ],
               ],
             ),
-            ?headsUpSetting,
-            if (offer != null)
-              Text(
-                offer.verifiedJoined
-                    ? 'Meeting joined in ${offer.application}.'
-                    : '${offer.application} may be in a meeting.',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+            if (headsUpSetting case final setting?) ...[
+              const Divider(height: 20),
+              setting,
+            ],
             if (host case final host?) ...[
-              Text(
-                _routeSummary(host),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
               if (host.lastSaved case final saved?) Text(saved),
               if (host.speech?.status case final status?)
                 Semantics(liveRegion: true, child: Text(status)),

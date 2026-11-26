@@ -15,15 +15,16 @@ import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
 
 enum _Section {
-  chat('Chat provider'),
-  connections('Connections'),
-  speech('Transcription'),
-  memory('Memory & notes'),
-  integrations('Integrations'),
-  advanced('Advanced');
+  chat('Chat provider', Icons.chat_bubble_outline),
+  connections('Connections', Icons.hub_outlined),
+  speech('Transcription', Icons.subtitles_outlined),
+  memory('Memory & notes', Icons.notes_outlined),
+  integrations('Integrations', Icons.extension_outlined),
+  advanced('Advanced', Icons.tune);
 
-  const _Section(this.label);
+  const _Section(this.label, this.icon);
   final String label;
+  final IconData icon;
 }
 
 class DesktopSettingsPage extends StatefulWidget {
@@ -141,93 +142,102 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     };
   }
 
+  Widget _sectionButton(BuildContext context, _Section section, bool docked) {
+    final colors = Theme.of(context).colorScheme;
+    final selected = _selected == section;
+    return Semantics(
+      selected: selected,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          backgroundColor: selected ? colors.secondaryContainer : null,
+          foregroundColor: selected
+              ? colors.onSecondaryContainer
+              : colors.onSurfaceVariant,
+        ),
+        onPressed: () => setState(() {
+          _selected = section;
+          _visited.add(section);
+        }),
+        icon: docked ? Icon(section.icon, size: 17) : null,
+        label: Text(section.label),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SettingsSurface(
-    child: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 890),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 12, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Workspace settings',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 3,
-                children: [
-                  for (final section in _Section.values)
-                    Semantics(
-                      selected: _selected == section,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: _selected == section
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).colorScheme.onSurfaceVariant,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        ),
-                        onPressed: () => setState(() {
-                          _selected = section;
-                          _visited.add(section);
-                        }),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                width: 2,
-                                color: _selected == section
-                                    ? Theme.of(context).colorScheme.primary
-                                    : Colors.transparent,
-                              ),
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            child: Text(section.label),
-                          ),
+    child: LayoutBuilder(
+      builder: (context, size) {
+        final docked = size.maxWidth >= 900;
+        final theme = Theme.of(context);
+        final sections = [
+          for (final section in _Section.values)
+            _sectionButton(context, section, docked),
+        ];
+        final detail = IndexedStack(
+          index: _selected.index,
+          sizing: StackFit.expand,
+          children: [
+            for (final section in _Section.values)
+              if (!_visited.contains(section))
+                const SizedBox.shrink()
+              else
+                TickerMode(
+                  enabled: _selected == section,
+                  child: Navigator(
+                    key: _stacks[section],
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (_) => SettingsScroll(
+                        child: ListenableBuilder(
+                          listenable: widget.controller,
+                          builder: (_, _) => _panel(section),
                         ),
                       ),
                     ),
-                ],
+                  ),
+                ),
+          ],
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 14),
+              child: Text(
+                'Workspace settings',
+                style: theme.textTheme.headlineSmall,
               ),
-              const SizedBox(width: 680, child: Divider(height: 18)),
-              Expanded(
-                child: IndexedStack(
-                  index: _selected.index,
-                  sizing: StackFit.expand,
-                  children: [
-                    for (final section in _Section.values)
-                      if (!_visited.contains(section))
-                        const SizedBox.shrink()
-                      else
-                        TickerMode(
-                          enabled: _selected == section,
-                          child: Navigator(
-                            key: _stacks[section],
-                            onGenerateRoute: (_) => MaterialPageRoute<void>(
-                              builder: (_) => SettingsScroll(
-                                child: ListenableBuilder(
-                                  listenable: widget.controller,
-                                  builder: (_, _) => _panel(section),
-                                ),
-                              ),
+            ),
+            if (!docked)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
+                child: Wrap(spacing: 4, runSpacing: 3, children: sections),
+              ),
+            const Divider(height: 1),
+            Expanded(
+              child: docked
+                  ? Row(
+                      children: [
+                        SizedBox(
+                          width: 218,
+                          child: ColoredBox(
+                            color: theme.colorScheme.surfaceContainerLow,
+                            child: ListView(
+                              padding: const EdgeInsets.all(12),
+                              children: sections,
                             ),
                           ),
                         ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: detail),
+                      ],
+                    )
+                  : detail,
+            ),
+          ],
+        );
+      },
     ),
   );
 }

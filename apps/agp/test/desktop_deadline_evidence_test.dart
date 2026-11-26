@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_evidence.dart';
 import 'package:agp/main.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -344,14 +345,20 @@ void main() {
     );
     expect(find.textContaining('The request timed out'), findsOneWidget);
     expect(find.text('Partial investigation evidence'), findsOneWidget);
-    expect(find.byType(ActionChip), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(SavedEvidence),
+        matching: find.byType(TextButton),
+      ),
+      findsNWidgets(2),
+    );
     final ref = _ref(_quotes.first);
     await tester.runAsync(() async {
       final opened = Completer<void>();
       observer.onPush = opened.complete;
       await tester.tap(
         find.widgetWithText(
-          ActionChip,
+          TextButton,
           '${ref.sourceId} / r1 / ${ref.startUtf16}–${ref.endUtf16}',
         ),
       );
