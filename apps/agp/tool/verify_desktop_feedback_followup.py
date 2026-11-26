@@ -185,7 +185,12 @@ try:
         # Capture real WAV frames from the private synthetic microphone.
         capture_ids = rows('meeting-notes.sqlite', 'SELECT id FROM captures')
         if not capture_ids:
-            screen.click_at(1340, 24)
+            time.sleep(0.7)  # Let the delete dialog finish dismissing.
+            screen.click_in('Record', (1260, 0, 1438, 50))
+            if screen.window(OVERLAY) is None:
+                time.sleep(0.8)
+                if screen.window(OVERLAY) is None:
+                    screen.click_at(1340, 24)
             overlay = wait(lambda: screen.window(OVERLAY), 'recording overlay', 20)
             screen.x11.XMoveWindow(screen.display, overlay, 1050, 465)
             screen.x11.XFlush(screen.display)
