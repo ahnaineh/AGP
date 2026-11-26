@@ -5,17 +5,21 @@ import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
+import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_personal_memory_dialog.dart';
 import 'desktop_provider_dialog.dart';
+import 'desktop_provider_profiles.dart';
 import 'desktop_settings_form.dart';
 import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
 
 enum _Section {
   chat('Chat provider'),
+  connections('Connections'),
   speech('Transcription'),
   memory('Memory & notes'),
+  integrations('Integrations'),
   advanced('Advanced');
 
   const _Section(this.label);
@@ -57,17 +61,29 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
   Widget _panel(_Section section) {
     final c = widget.controller;
     return switch (section) {
-      _Section.chat => ChatSettingsPanel(controller: c),
-      _Section.speech =>
-        widget.profiles == null
-            ? const Text('Transcription requires a Linux recording workspace.')
-            : ListenableBuilder(
+      _Section.chat => ProviderRolePanel(c, ProviderRole.chat),
+      _Section.connections => ConnectionsPanel(c),
+      _Section.speech => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.profiles == null)
+            const Text('Transcription requires a Linux recording workspace.')
+          else ...[
+            ProviderRolePanel(c, ProviderRole.transcription),
+            const Divider(height: 32),
+            if (c.providerRoute(ProviderRole.transcription) == null)
+              ListenableBuilder(
                 listenable: widget.profiles!,
                 builder: (context, _) => SpeechSettingsPanel(widget.profiles!),
               ),
+          ],
+        ],
+      ),
       _Section.memory => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ProviderRolePanel(c, ProviderRole.memory),
+          const Divider(height: 32),
           AutomaticNoteSuggestionConsent(service: c.noteSuggestions),
           const Divider(height: 32),
           Text(
@@ -77,9 +93,19 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           PersonalMemorySettingsPanel(c),
         ],
       ),
+      _Section.integrations => DesktopIntegrationSettings(c.integrations),
       _Section.advanced => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ExpansionTile(
+            title: const Text('Model overrides'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            children: [
+              ProviderRolePanel(c, ProviderRole.compaction),
+              const Divider(height: 24),
+              ProviderRolePanel(c, ProviderRole.headsUp),
+            ],
+          ),
           ExpansionTile(
             title: const Text('Background synthesis'),
             subtitle: Text(

@@ -6,8 +6,9 @@ import 'package:agp/desktop_speech_provider.dart';
 
 /// Wire-level fixtures use real HTTP uploads and WebSocket audio frames.
 class SpeechFixture {
-  SpeechFixture._(this.server);
+  SpeechFixture._(this.server, this.scriptedFinals);
   final HttpServer server;
+  final List<({String text, int speaker})> Function()? scriptedFinals;
   final sockets = <WebSocket>{};
   final requests = <Map<String, Object?>>[];
   final failures = <Object>[];
@@ -17,9 +18,11 @@ class SpeechFixture {
   int audioBytes = 0;
   int batches = 0;
 
-  static Future<SpeechFixture> open() async {
+  static Future<SpeechFixture> open({
+    List<({String text, int speaker})> Function()? scriptedFinals,
+  }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final fixture = SpeechFixture._(server);
+    final fixture = SpeechFixture._(server, scriptedFinals);
     server.listen((request) async {
       try {
         await fixture._handle(request);
@@ -138,7 +141,7 @@ class SpeechFixture {
     final socket = await WebSocketTransformer.upgrade(request);
     sockets.add(socket);
     final stream = ++streams;
-    var samples = 0, messages = 0;
+    var samples = 0, messages = 0, emitted = 0;
     var started = !sm, partial = false, finalized = false;
     void send(Map<String, Object?> packet) => socket.add(jsonEncode(packet));
     void words(bool isFinal) => send(
@@ -197,7 +200,39 @@ class SpeechFixture {
             words(false);
             partial = true;
           }
-          if (!finalized && samples >= 48000) {
+          if (!sm && scriptedFinals != null && messages % 12 == 0) {
+            final script = scriptedFinals!();
+            if (emitted >= script.length) continue;
+            // Unattributed words can occur inside an otherwise diarized result.
+            // Keep that case distinct from a provider that omits all labels.
+            final count = script[emitted].speaker < 0 ? 2 : 1;
+            final after = emitted + count;
+            if (after > script.length || samples < 48000 * after) continue;
+            final entries = script.sublist(emitted, after);
+            send({
+              'type': 'Results',
+              'is_final': true,
+              'channel': {
+                'alternatives': [
+                  {
+                    'transcript': entries.map((entry) => entry.text).join(' '),
+                    'words': [
+                      for (final (turn, entry) in entries.indexed)
+                        for (final (i, token) in entry.text.split(' ').indexed)
+                          {
+                            'word': token,
+                            'punctuated_word': token,
+                            'start': emitted + turn + i * 0.05,
+                            'end': emitted + turn + (i + 1) * 0.05,
+                            if (entry.speaker >= 0) 'speaker': entry.speaker,
+                          },
+                    ],
+                  },
+                ],
+              },
+            });
+            emitted = after;
+          } else if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
             finalized = true;
           }
@@ -218,12 +253,16 @@ class SpeechFixture {
           send({'message': 'RecognitionStarted'});
         } else if (sm && json['message'] == 'EndOfStream') {
           _check(json['last_seq_no'] == messages, 'wrong final sequence');
-          if (!finalized && samples >= 48000) words(true);
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
+            words(true);
+          }
           send({'message': 'EndOfTranscript'});
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else if (!sm && json['type'] == 'CloseStream') {
-          if (!finalized && samples >= 48000) words(true);
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
+            words(true);
+          }
           send({'type': 'Metadata', 'duration': samples / 48000});
           await socket.close(WebSocketStatus.normalClosure);
           return;

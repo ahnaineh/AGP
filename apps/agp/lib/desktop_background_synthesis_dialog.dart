@@ -1,3 +1,5 @@
+import 'desktop_provider_profiles.dart';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
@@ -21,7 +23,7 @@ class SynthesisSettingsPanel extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
-      final config = controller.configuration;
+      final config = controller.providerForRole(ProviderRole.memory);
       final enabled = controller.backgroundSynthesisEnabled;
       final running = controller.backgroundSynthesisRunning;
       final status = enabled
@@ -43,8 +45,7 @@ class SynthesisSettingsPanel extends StatelessWidget {
                       ? 'Connect a provider to enable background synthesis.'
                       : 'Enable to automatically synthesize eligible queued and future '
                             'transcripts in this workspace. AGP may send finalized meeting '
-                            'evidence and existing accounts to ${config.provider.name} / '
-                            '${config.modelId}. Each request may incur charges.',
+                            'evidence and existing accounts to ${config.routeLabel}. Each request may incur charges.',
                 ),
                 const SizedBox(height: 12),
                 Text(

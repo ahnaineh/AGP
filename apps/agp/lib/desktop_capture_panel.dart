@@ -10,10 +10,16 @@ import 'desktop_capture_host.dart';
 /// In-app manual controls and the automatic-capture preference. Provides the
 /// same offer actions if a Linux compositor does not surface the overlay.
 final class DesktopCapturePanel extends StatelessWidget {
-  const DesktopCapturePanel({super.key, required this.controller, this.host});
+  const DesktopCapturePanel({
+    super.key,
+    required this.controller,
+    this.host,
+    this.headsUpSetting,
+  });
 
   final DesktopCaptureController controller;
   final DesktopCaptureHost? host;
+  final Widget? headsUpSetting;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -107,6 +113,7 @@ final class DesktopCapturePanel extends StatelessWidget {
                 ],
               ],
             ),
+            ?headsUpSetting,
             if (offer != null)
               Text(
                 offer.verifiedJoined

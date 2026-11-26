@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'desktop_controller.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
 
@@ -31,21 +32,65 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   final _keys = <SpeechProvider, String>{};
   final _validated = <SpeechProvider>{};
   SpeechProvider? selected;
+  DesktopController? _connections;
+  ProviderRoute? _routerAssignment;
+  SessionProvider? _routerSession;
+
+  bool get hasRouterAssignment => _routerAssignment != null;
+  SessionProvider? get routerSession => _routerSession;
+  SpeechProvider? get batchProvider =>
+      hasRouterAssignment ? SpeechProvider.openrouter : selected;
+
+  void bindConnections(DesktopController? controller) {
+    _connections?.removeListener(_syncConnections);
+    _connections = controller;
+    controller?.addListener(_syncConnections);
+    _syncConnections();
+  }
+
+  void _syncConnections() {
+    final route = _connections?.providerRoute(ProviderRole.transcription);
+    final session = _connections?.providerForRole(ProviderRole.transcription);
+    if (_routerAssignment == route &&
+        identical(_routerSession?.credential, session?.credential)) {
+      return;
+    }
+    _routerAssignment = route;
+    _routerSession = session;
+    // Switching routes never carries an earlier automatic dispatch grant.
+    dispatch = SpeechDispatch.manual;
+    notifyListeners();
+  }
+
   SpeechDispatch dispatch = SpeechDispatch.manual;
   String? loadError;
 
   SpeechProfile profile(SpeechProvider provider) =>
-      _saved[provider] ??
-      (
-        provider: provider,
-        model: provider.models.keys.first,
-        language: speechOptions(provider, provider.models.keys.first).first,
-        python: '',
-        whisper: '',
-        diarizer: '',
-      );
+      provider == SpeechProvider.openrouter
+      ? (
+          provider: provider,
+          model: _routerAssignment?.model ?? '',
+          language: SpeechOption.detect,
+          python: '',
+          whisper: '',
+          diarizer: '',
+        )
+      : _saved[provider] ??
+            (
+              provider: provider,
+              model: provider.models.keys.first,
+              language: speechOptions(
+                provider,
+                provider.models.keys.first,
+              ).first,
+              python: '',
+              whisper: '',
+              diarizer: '',
+            );
 
-  bool ready(SpeechProvider provider) => _validated.contains(provider);
+  bool ready(SpeechProvider provider) => provider == SpeechProvider.openrouter
+      ? routerSession != null
+      : _validated.contains(provider);
   bool remembered(SpeechProvider provider) => _remembered.contains(provider);
 
   bool canLive(SpeechProfile profile) =>
@@ -55,7 +100,8 @@ class DesktopSpeechProfiles extends ChangeNotifier {
 
   ({SpeechProfile profile, String? key, SpeechDispatch mode})? get automatic {
     final provider = selected;
-    if (dispatch == SpeechDispatch.manual ||
+    if (hasRouterAssignment ||
+        dispatch == SpeechDispatch.manual ||
         provider == null ||
         !ready(provider)) {
       return null;
@@ -75,7 +121,8 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   void setDispatch(SpeechDispatch mode) {
     final provider = selected;
     if (mode != SpeechDispatch.manual &&
-        (provider == null ||
+        (hasRouterAssignment ||
+            provider == null ||
             !ready(provider) ||
             (mode == SpeechDispatch.live && !canLive(profile(provider))))) {
       throw const SpeechFailure(
@@ -244,6 +291,12 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       flush: true,
     );
     await temp.rename(_file.path);
+  }
+
+  @override
+  void dispose() {
+    _connections?.removeListener(_syncConnections);
+    super.dispose();
   }
 
   void _checkSelection(SpeechProfile profile) {

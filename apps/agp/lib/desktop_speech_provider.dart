@@ -9,7 +9,8 @@ import 'package:http/http.dart' as http;
 enum SpeechProvider {
   local('On this computer'),
   speechmatics('Speechmatics'),
-  deepgram('Deepgram');
+  deepgram('Deepgram'),
+  openrouter('OpenRouter');
 
   const SpeechProvider(this.label);
   final String label;
@@ -19,6 +20,7 @@ enum SpeechProvider {
     local => const {'whisper-community-1': 'Faster Whisper + Community-1'},
     speechmatics => const {'enhanced': 'Enhanced', 'standard': 'Standard'},
     deepgram => const {'nova-3': 'Nova-3'},
+    openrouter => const {},
   };
 }
 
@@ -53,6 +55,7 @@ typedef SpeechProfile = ({
 
 List<SpeechOption> speechOptions(SpeechProvider provider, String model) =>
     switch (provider) {
+      SpeechProvider.openrouter => [SpeechOption.detect],
       SpeechProvider.local => [
         SpeechOption.detect,
         SpeechOption.english,
@@ -111,6 +114,12 @@ class SpeechCloud {
       provider == SpeechProvider.speechmatics ? 'Bearer $key' : 'Token $key';
 
   Future<void> validate(SpeechProfile profile, String key) async {
+    if (profile.provider != SpeechProvider.speechmatics &&
+        profile.provider != SpeechProvider.deepgram) {
+      throw const SpeechFailure(
+        'Choose a direct speech provider for this operation.',
+      );
+    }
     final sm = profile.provider == SpeechProvider.speechmatics;
     final uri = sm
         ? _smBatch.replace(queryParameters: {'limit': '1'})
@@ -148,6 +157,12 @@ class SpeechCloud {
     String key,
     File wav,
   ) async {
+    if (profile.provider != SpeechProvider.speechmatics &&
+        profile.provider != SpeechProvider.deepgram) {
+      throw const SpeechFailure(
+        'Choose a direct speech provider for this operation.',
+      );
+    }
     final size = await wav.length();
     if (size > 1024 * 1024 * 1024) {
       throw const SpeechFailure(
@@ -285,6 +300,12 @@ class SpeechCloud {
     int sampleRate,
     SpeechUpdate onUpdate,
   ) async {
+    if (profile.provider != SpeechProvider.speechmatics &&
+        profile.provider != SpeechProvider.deepgram) {
+      throw const SpeechFailure(
+        'Choose a direct speech provider for this operation.',
+      );
+    }
     final sm = profile.provider == SpeechProvider.speechmatics;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     var transferred = false;

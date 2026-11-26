@@ -122,6 +122,10 @@ sealed class ChatEventData {
         recordingText: value['recordingText'] as String?,
       ),
       'turnDeleted' => TurnDeleted(str('runId')),
+      'turnBookmarkChanged' => TurnBookmarkChanged(
+        str('runId'),
+        value['bookmarked'] as bool,
+      ),
       'toolIntended' => ToolIntended(
         str('runId'),
         str('operationId'),
@@ -296,6 +300,20 @@ final class PartialInvestigationEvidence extends ChatEventData {
 }
 
 /// A previously submitted turn was removed. Replicas should drop the turn.
+/// Local bookmark metadata for a finished chat turn.
+final class TurnBookmarkChanged extends ChatEventData {
+  const TurnBookmarkChanged(this.runId, this.bookmarked);
+  final String runId;
+  final bool bookmarked;
+  @override
+  String get type => 'turnBookmarkChanged';
+  @override
+  Map<String, Object?> toJson() => {
+    'runId': checkedId(runId),
+    'bookmarked': bookmarked,
+  };
+}
+
 final class TurnDeleted extends ChatEventData {
   const TurnDeleted(this.runId);
   final String runId;

@@ -5,12 +5,28 @@ import 'dart:math';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_openrouter.dart';
+import 'desktop_provider_profiles.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_transcription_engines.dart'
     show TranscriptionFileIdentity, transcriptionDigest;
+
+/// A provider-final, attributed span on the capture clock. Speaker labels are
+/// scoped to a route, recording epoch and ASR connection.
+typedef FinalizedSpeechTurn = ({
+  String meetingId,
+  String track,
+  String epoch,
+  int connection,
+  String speaker,
+  int startMs,
+  int endMs,
+  String text,
+});
 
 typedef SpeechRun = ({SpeechProfile profile, String? key, SpeechDispatch mode});
 typedef SpeechTrack = ({String track, String epoch, PcmFormat format});
@@ -49,11 +65,15 @@ class DesktopSpeechRun extends ChangeNotifier {
     required this.inspectMedia,
     required this.save,
     required this.onSaved,
+    this.onFinalizedTurns,
+    this.routerClient,
   }) {
     profiles.addListener(_profilesChanged);
   }
 
+  final void Function(List<FinalizedSpeechTurn>)? onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
+  final http.Client? routerClient;
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
@@ -103,20 +123,62 @@ class DesktopSpeechRun extends ChangeNotifier {
   ) {
     final config = _config;
     if (config?.mode != SpeechDispatch.live) return;
+    final captureId = _recording!;
     final route = (track: track, epoch: epoch, format: format);
     final connection = _connections.putIfAbsent(
       (track, epoch),
-      () => _LiveTrack(route, config!, profiles.cloud, (gap) {
-        if (gap) {
-          _report(
-            'Live gap detected. Reconnecting while recording locally. Use saved audio after stop.',
-          );
-        } else if (!_connections.values.any((track) => track.gap)) {
-          _report('Live transcription · provider results may be revised.');
-        } else {
-          _notify();
-        }
-      }),
+      () => _LiveTrack(
+        route,
+        config!,
+        profiles.cloud,
+        (gap) {
+          if (gap) {
+            _report(
+              'Live gap detected. Reconnecting while recording locally. Use saved audio after stop.',
+            );
+          } else if (!_connections.values.any((track) => track.gap)) {
+            _report('Live transcription · provider results may be revised.');
+          } else {
+            _notify();
+          }
+        },
+        onFinalizedTurns == null
+            ? null
+            : (words, scope, speakers) {
+                if (_disposed ||
+                    (_recording != null && _recording != captureId)) {
+                  return;
+                }
+                final turns = <FinalizedSpeechTurn>[];
+                var first = 0;
+                while (first < words.length) {
+                  final word = words[first];
+                  final speaker = speakers[word.speaker];
+                  final after = _turnAfter(words, first);
+                  if (speaker != null && !word.overlap) {
+                    final span = words.getRange(first, after);
+                    turns.add((
+                      meetingId: captureId,
+                      track: track,
+                      epoch: epoch,
+                      connection: scope,
+                      speaker: 'Speaker $speaker',
+                      startMs: (word.start * 1000).floor(),
+                      endMs:
+                          (span.fold(
+                                    word.end,
+                                    (end, token) => max(end, token.end),
+                                  ) *
+                                  1000)
+                              .ceil(),
+                      text: span.map((token) => token.text).join(' '),
+                    ));
+                  }
+                  first = after;
+                }
+                onFinalizedTurns!(turns);
+              },
+      ),
     );
     connection.add(startFrame, pcm);
   }
@@ -230,6 +292,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     String id,
     SpeechProfile profile, {
     String? key,
+    SessionProvider? approvedRouter,
     bool automatic = false,
   }) => _startJob(() async {
     if (_config?.mode == SpeechDispatch.live) {
@@ -237,8 +300,22 @@ class DesktopSpeechRun extends ChangeNotifier {
         'Stop the live transcription before starting a batch.',
       );
     }
-    final credential = automatic ? key : profiles.keyFor(profile);
-    if (profile.provider.cloud && credential == null) {
+    final routed = profile.provider == SpeechProvider.openrouter;
+    if (routed &&
+        (automatic ||
+            approvedRouter == null ||
+            !identical(approvedRouter, profiles.routerSession) ||
+            profile != profiles.profile(SpeechProvider.openrouter))) {
+      throw const SpeechFailure(
+        'Review the current OpenRouter route before sending audio.',
+      );
+    }
+    final credential = routed
+        ? null
+        : automatic
+        ? key
+        : profiles.keyFor(profile);
+    if (profile.provider.cloud && !routed && credential == null) {
       throw const SpeechFailure(
         'Validate a transcription API key before sending audio.',
       );
@@ -304,7 +381,25 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
         final audio = await _joinTrack(wav, group, root);
-        final words = profile.provider.cloud
+        if (routed && !identical(approvedRouter, profiles.routerSession)) {
+          throw const SpeechFailure(
+            'The OpenRouter route changed. Review it before trying again.',
+          );
+        }
+        final words = routed
+            ? await transcribeOpenRouter(
+                approvedRouter!,
+                wav,
+                client: routerClient,
+                beforeDispatch: () {
+                  if (!identical(approvedRouter, profiles.routerSession)) {
+                    throw const SpeechFailure(
+                      'The OpenRouter route changed. Review it before trying again.',
+                    );
+                  }
+                },
+              )
+            : profile.provider.cloud
             ? await profiles.cloud.batch(profile, credential!, wav)
             : await localSpeech(profiles.workspace, profile, wav: wav);
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
@@ -396,11 +491,12 @@ typedef _ScopedWords = ({
 });
 
 class _LiveTrack {
-  _LiveTrack(this.route, this.config, this.cloud, this.changed);
+  _LiveTrack(this.route, this.config, this.cloud, this.changed, this.finalized);
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
   final void Function(bool gap) changed;
+  final void Function(List<SpeechWord>, int, Map<String, int>)? finalized;
   final completed = <_ScopedWords>[];
   final _buffer = <(int, Uint8List)>[];
   List<SpeechWord> _current = [];
@@ -475,7 +571,7 @@ class _LiveTrack {
               );
             }
             final offset = _base / rate;
-            _current.addAll([
+            final finalizedWords = <SpeechWord>[
               for (final word in words)
                 (
                   start: offset + min(word.start, length),
@@ -484,7 +580,9 @@ class _LiveTrack {
                   speaker: word.speaker,
                   overlap: word.overlap,
                 ),
-            ]);
+            ];
+            _current.addAll(finalizedWords);
+            finalized?.call(finalizedWords, scope, _speakerNames);
           } else {
             interim = display;
           }
@@ -596,6 +694,24 @@ DateTime _recordedAt(String id) {
   return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
 }
 
+int _turnAfter(List<SpeechWord> words, int first, {double? nextBreak}) {
+  final word = words[first];
+  var after = first + 1;
+  while (after < words.length && after - first < 64) {
+    final next = words[after];
+    if ((nextBreak != null && next.start >= nextBreak) ||
+        next.speaker != word.speaker ||
+        next.overlap != word.overlap ||
+        next.end - word.start > 12 ||
+        next.start - words[after - 1].end > 1.2 ||
+        next.start < words[after - 1].start) {
+      break;
+    }
+    after++;
+  }
+  return after;
+}
+
 List<SourceInput> _sourceRows(
   String id,
   SpeechTrack route,
@@ -616,21 +732,13 @@ List<SourceInput> _sourceRows(
           scope.breaks[boundary] <= word.start) {
         boundary++;
       }
-      var after = first + 1;
-      while (after < words.length) {
-        final next = words[after];
-        if ((boundary < scope.breaks.length &&
-                next.start >= scope.breaks[boundary]) ||
-            next.speaker != word.speaker ||
-            next.overlap != word.overlap ||
-            next.end - word.start > 12 ||
-            next.start - words[after - 1].end > 1.2 ||
-            next.start < words[after - 1].start ||
-            after - first >= 64) {
-          break;
-        }
-        after++;
-      }
+      final after = _turnAfter(
+        words,
+        first,
+        nextBreak: boundary < scope.breaks.length
+            ? scope.breaks[boundary]
+            : null,
+      );
       final label = word.overlap
           ? 'Overlapping speakers'
           : word.speaker == null

@@ -136,7 +136,8 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
                 isExpanded: true,
                 items: [
                   for (final item in SpeechProvider.values)
-                    DropdownMenuItem(value: item, child: Text(item.label)),
+                    if (item != SpeechProvider.openrouter)
+                      DropdownMenuItem(value: item, child: Text(item.label)),
                 ],
                 onChanged: _working
                     ? null
@@ -393,13 +394,17 @@ class _SpeechBatchState extends State<_SpeechBatch> {
   DesktopSpeechRun get run => widget.run;
 
   Future<void> _transcribe(SpeechProfile profile, String id) async {
+    final router = run.profiles.routerSession;
     if (profile.provider.cloud) {
       final allowed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Send saved audio to ${profile.provider.label}?'),
-          content: const Text(
-            'The selected recording’s available audio routes will be sent for transcription and speaker diarization.',
+          title: Text(
+            'Send saved audio to ${router?.routeLabel ?? profile.provider.label}?',
+          ),
+          content: Text(
+            'The selected recording’s available audio routes will be sent for transcription and speaker diarization.'
+            '${router == null ? "" : " Each recording track must fit within 24 MiB."}',
           ),
           actions: [
             TextButton(
@@ -417,7 +422,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
     }
     setState(() => _error = null);
     try {
-      await run.batch(id, profile);
+      await run.batch(id, profile, approvedRouter: router);
     } on SpeechFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -431,7 +436,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([run, run.profiles]),
     builder: (context, _) {
-      final selected = run.profiles.selected;
+      final selected = run.profiles.batchProvider;
       final profile = selected == null ? null : run.profiles.profile(selected);
       final ready = selected != null && run.profiles.ready(selected);
       return AlertDialog(
@@ -495,9 +500,10 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    profile == null
-                        ? 'Choose a transcription provider in Settings.'
-                        : '${profile.provider.label} · ${profile.provider.models[profile.model]} · ${profile.language.label}',
+                    run.profiles.routerSession?.routeLabel ??
+                        (profile == null
+                            ? 'Choose a transcription provider in Settings.'
+                            : '${profile.provider.label} · ${profile.provider.models[profile.model] ?? profile.model} · ${profile.language.label}'),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -509,14 +515,19 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                             : () => _transcribe(profile!, capture.id),
                         child: const Text('Transcribe with speaker labels'),
                       ),
-                      TextButton(
-                        onPressed: run.busy
-                            ? null
-                            : () => showSpeechSettings(context, run.profiles),
-                        child: const Text('Transcription settings'),
-                      ),
+                      if (selected != SpeechProvider.openrouter)
+                        TextButton(
+                          onPressed: run.busy
+                              ? null
+                              : () => showSpeechSettings(context, run.profiles),
+                          child: const Text('Transcription settings'),
+                        ),
                     ],
                   ),
+                  if (selected == SpeechProvider.openrouter && !ready)
+                    const Text(
+                      'Unlock the shared connection in Settings → Transcription.',
+                    ),
                   if (run.busy) const LinearProgressIndicator(),
                   if (_error case final error?)
                     _Notice(error)

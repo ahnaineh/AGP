@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:agp_agent/agp_agent.dart' show AnswerPresentationRow;
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
@@ -10,12 +11,15 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_answer_surface.dart';
 import 'desktop_settings_page.dart';
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_evidence.dart';
+import 'desktop_heads_up.dart';
+import 'desktop_heads_up_dialog.dart';
 import 'desktop_meeting_records.dart';
 import 'desktop_meeting_picker.dart';
 import 'desktop_note_suggestion_dialog.dart';
@@ -108,10 +112,14 @@ class AgpApp extends StatelessWidget {
     required this.controller,
     this.capture,
     this.speech,
+    this.headsUp,
+    this.onCalendarDraft,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
+  final DesktopHeadsUp? headsUp;
+  final CalendarDraftHandoff? onCalendarDraft;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'AGP',
@@ -122,6 +130,8 @@ class AgpApp extends StatelessWidget {
       controller: controller,
       capture: capture,
       speech: speech,
+      headsUp: headsUp,
+      onCalendarDraft: onCalendarDraft,
     ),
   );
 }
@@ -132,10 +142,14 @@ class DesktopShell extends StatefulWidget {
     required this.controller,
     this.capture,
     this.speech,
+    this.headsUp,
+    this.onCalendarDraft,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
+  final DesktopHeadsUp? headsUp;
+  final CalendarDraftHandoff? onCalendarDraft;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -143,6 +157,8 @@ class DesktopShell extends StatefulWidget {
 class _DesktopShellState extends State<DesktopShell>
     with WidgetsBindingObserver {
   final question = TextEditingController();
+  final _questionFocus = FocusNode();
+  var _bookmarksOnly = false;
   final search = TextEditingController();
   final _chatScroll = ScrollController();
   bool _showMeetings = false;
@@ -157,6 +173,8 @@ class _DesktopShellState extends State<DesktopShell>
   Future<AppExitResponse>? _exitAttempt;
   DesktopTranscriptionController? _transcription;
   DesktopSpeechRun? _speech;
+  late final DesktopHeadsUp _headsUp;
+  bool _headsUpReviewOpen = false;
   DesktopController get c => widget.controller;
   final _seenNoteSuggestions = <String>{};
   Set<NoteLink> _overlaySuggestions = {};
@@ -165,7 +183,17 @@ class _DesktopShellState extends State<DesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     c.noteSuggestions.addListener(_onNoteSuggestions);
+    _headsUp =
+        widget.headsUp ??
+        DesktopHeadsUp(c.directory, connection: () => c.headsUpProvider);
+    _headsUp.addListener(_refreshHeadsUpOverlay);
+    c.addListener(_headsUp.providerChanged);
     if (widget.capture case final capture?) {
+      capture.controls.onReviewHeadsUp = (meeting) {
+        if (capture.activeMeetingId == meeting) {
+          unawaited(_openHeadsUp(meeting));
+        }
+      };
       capture.onSubmitNote = c.noteSuggestions.submitted;
       capture.noteSuggestionStatus = c.noteSuggestions.status;
       capture.onReviewNote = (link) {
@@ -182,12 +210,14 @@ class _DesktopShellState extends State<DesktopShell>
         onWindowSaved: c.recordSavedTranscriptWindow,
       );
       final profiles = widget.speech ?? DesktopSpeechProfiles(c.directory);
+      profiles.bindConnections(c);
       capture.speech = _speech = DesktopSpeechRun(
         profiles: profiles,
         memory: c.memory,
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
         save: c.withFinalizedSourceBatch,
+        onFinalizedTurns: _headsUp.acceptFinalizedTurns,
         onSaved: (id, firstSource, focus) async {
           if (firstSource != null) {
             await c.recordSavedTranscriptWindow(firstSource, 1);
@@ -219,6 +249,7 @@ class _DesktopShellState extends State<DesktopShell>
       }
       await _transcription?.stopAndWait();
       await _speech?.wait();
+      await _headsUp.drain();
       await capture.close();
     }
     await c.close();
@@ -229,13 +260,19 @@ class _DesktopShellState extends State<DesktopShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     c.noteSuggestions.removeListener(_onNoteSuggestions);
+    c.removeListener(_headsUp.providerChanged);
+    _headsUp.removeListener(_refreshHeadsUpOverlay);
+    if (widget.headsUp == null) _headsUp.dispose();
+    widget.capture?.controls.onReviewHeadsUp = null;
     widget.capture?.onReviewNote = null;
     widget.capture?.onSubmitNote = null;
     widget.capture?.noteSuggestionStatus = null;
     widget.capture?.speech = null;
+    _speech?.profiles.bindConnections(null);
     _speech?.dispose();
     _transcription?.dispose();
     question.dispose();
+    _questionFocus.dispose();
     search.dispose();
     _chatScroll.dispose();
     super.dispose();
@@ -368,8 +405,32 @@ class _DesktopShellState extends State<DesktopShell>
     ),
   );
 
+  void _refreshHeadsUpOverlay() {
+    final capture = widget.capture;
+    final meeting = capture?.activeMeetingId;
+    if (capture == null || meeting == null || _exitAttempt != null) return;
+    final count = _headsUp.count(meeting);
+    unawaited(capture.controls.refreshOverlayHeadsUp(meeting, count));
+  }
+
+  Future<void> _openHeadsUp([String? meetingId]) async {
+    if (!mounted || _exitAttempt != null || _headsUpReviewOpen) return;
+    _headsUpReviewOpen = true;
+    try {
+      await showHeadsUp(
+        context,
+        _headsUp,
+        meetingId: meetingId,
+        onCalendarDraft: widget.onCalendarDraft,
+        integrations: c.integrations,
+      );
+    } finally {
+      _headsUpReviewOpen = false;
+    }
+  }
+
   Widget _recordButton(DesktopCaptureHost capture) => ListenableBuilder(
-    listenable: capture.controls,
+    listenable: Listenable.merge([capture.controls, _headsUp]),
     builder: (context, _) {
       final controls = capture.controls;
       final (label, icon, action) = switch (controls.state) {
@@ -397,11 +458,37 @@ class _DesktopShellState extends State<DesktopShell>
         DesktopCaptureState.resuming => ('Resuming…', Icons.mic_none, null),
         DesktopCaptureState.stopping => ('Saving…', Icons.stop, null),
       };
-      return FilledButton.icon(
+      final meeting = capture.activeMeetingId;
+      final count = meeting == null ? 0 : _headsUp.count(meeting);
+      if (count == 0) {
+        return FilledButton.icon(
+          onPressed: action,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          icon: Icon(icon),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+      }
+      final record = FilledButton(
         onPressed: action,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-        icon: Icon(icon),
-        label: Text(label),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+      return Row(
+        children: [
+          Expanded(child: record),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Review meeting heads-up ($count)',
+            onPressed: () => _openHeadsUp(meeting),
+            icon: Badge(
+              label: Text('$count'),
+              child: const Icon(Icons.flag_outlined),
+            ),
+          ),
+        ],
       );
     },
   );
@@ -427,6 +514,21 @@ class _DesktopShellState extends State<DesktopShell>
           child: DesktopCapturePanel(
             controller: capture.controls,
             host: capture,
+            headsUpSetting: ListenableBuilder(
+              listenable: Listenable.merge([_headsUp, c]),
+              builder: (_, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Live heads-up'),
+                subtitle: Text(
+                  c.headsUpProvider == null
+                      ? 'Connect a chat model to check finalized speaker turns.'
+                      : 'Sends finalized speaker turns to ${c.headsUpProvider!.modelId} during live transcription.',
+                ),
+                value: _headsUp.enabled,
+                onChanged: (value) =>
+                    act(() async => _headsUp.setEnabled(value)),
+              ),
+            ),
           ),
         ),
       ),
@@ -468,10 +570,10 @@ class _DesktopShellState extends State<DesktopShell>
             'Meetings library',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
-          if (widget.capture case final capture?)
-            Wrap(
-              spacing: 8,
-              children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              if (widget.capture case final capture?) ...[
                 TextButton.icon(
                   onPressed: _openNotes,
                   icon: const Icon(Icons.notes_outlined),
@@ -498,7 +600,13 @@ class _DesktopShellState extends State<DesktopShell>
                     ),
                   ),
               ],
-            ),
+              TextButton.icon(
+                onPressed: _openHeadsUp,
+                icon: const Icon(Icons.flag_outlined),
+                label: const Text('Meeting heads-up'),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: search,
@@ -663,6 +771,7 @@ class _DesktopShellState extends State<DesktopShell>
     final text = question.text;
     if (!c.canSend(text)) return;
     question.clear();
+    if (_bookmarksOnly) setState(() => _bookmarksOnly = false);
     if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
     unawaited(
       act(
@@ -671,7 +780,13 @@ class _DesktopShellState extends State<DesktopShell>
     );
   }
 
-  Widget _chat() => Center(
+  Widget _chat() {
+    final bookmarks = c.turns.where((turn) => turn.bookmarked).toList();
+    final items = _bookmarksOnly ? bookmarks : c.timeline;
+    return _chatContent(items, bookmarks.length);
+  }
+
+  Widget _chatContent(List<Object> items, int bookmarkCount) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 780),
       child: Padding(
@@ -679,8 +794,27 @@ class _DesktopShellState extends State<DesktopShell>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (bookmarkCount > 0 || _bookmarksOnly)
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilterChip(
+                  selected: _bookmarksOnly,
+                  showCheckmark: false,
+                  avatar: Icon(
+                    _bookmarksOnly ? Icons.bookmark : Icons.bookmark_border,
+                    size: 17,
+                  ),
+                  label: Text('Bookmarks ($bookmarkCount)'),
+                  onSelected: (value) {
+                    if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
+                    setState(() => _bookmarksOnly = value);
+                  },
+                ),
+              ),
             Expanded(
-              child: c.timeline.isEmpty
+              child: _bookmarksOnly && items.isEmpty
+                  ? const Center(child: Text('No bookmarked answers'))
+                  : items.isEmpty
                   ? Align(
                       alignment: const Alignment(0, -.25),
                       child: SingleChildScrollView(
@@ -730,10 +864,9 @@ class _DesktopShellState extends State<DesktopShell>
                         reverse: true,
                         shrinkWrap: true,
                         padding: const EdgeInsets.only(top: 24, bottom: 8),
-                        itemCount: c.timeline.length,
+                        itemCount: items.length,
                         itemBuilder: (context, index) {
-                          final item =
-                              c.timeline[c.timeline.length - 1 - index];
+                          final item = items[items.length - 1 - index];
                           return switch (item) {
                             SavedTurn() => _chatTurn(item),
                             MeetingActivity() => _recordingActivity(item),
@@ -799,6 +932,7 @@ class _DesktopShellState extends State<DesktopShell>
                         },
                         child: TextField(
                           controller: question,
+                          focusNode: _questionFocus,
                           minLines: 2,
                           maxLines: 4,
                           maxLength: 4000,
@@ -1015,6 +1149,36 @@ class _DesktopShellState extends State<DesktopShell>
     );
   }
 
+  String _presentationSourceLabel(AnswerPresentationRow row) =>
+      c.meetings
+          .where((meeting) => meeting.id == row.meetingId)
+          .firstOrNull
+          ?.title ??
+      row.source.sourceId;
+
+  Future<String> _reopenPresentationQuote(AnswerPresentationRow row) async {
+    final saved = await readSavedExcerpt(c.memory, row.source);
+    if (!saved.excerpt.text.contains(row.quote)) {
+      throw StateError('The selected statement is unavailable.');
+    }
+    return row.quote;
+  }
+
+  Future<void> _draftPresentationFollowUp(AnswerPresentationRow row) async {
+    final quote = await _reopenPresentationQuote(row);
+    if (!mounted) return;
+    if (question.text.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Send or clear your draft first.')),
+      );
+      return;
+    }
+    question.text =
+        'What does the meeting record say about this excerpt?\n\n“$quote”';
+    question.selection = TextSelection.collapsed(offset: question.text.length);
+    _questionFocus.requestFocus();
+  }
+
   Widget _chatTurn(SavedTurn turn) {
     final theme = Theme.of(context);
     return Padding(
@@ -1050,6 +1214,26 @@ class _DesktopShellState extends State<DesktopShell>
           ),
           const SizedBox(height: 14),
           if (turn.answer case final answer?) ...[
+            if (turn.presentation case final presentation?)
+              DesktopAnswerSurface(
+                key: ValueKey(turn.runId),
+                presentation: presentation,
+                sourceLabel: _presentationSourceLabel,
+                onOpenSource: (row) => act(
+                  () => SavedEvidence(
+                    controller: c,
+                    evidence: [row.source],
+                    act: act,
+                    onSaveNote: (ref) =>
+                        _saveCitedNote(turn, answer['text'] as String, ref),
+                  ).open(context, row.source),
+                ),
+                onCopy: (row) => act(() async {
+                  final quote = await _reopenPresentationQuote(row);
+                  await Clipboard.setData(ClipboardData(text: quote));
+                }),
+                onFollowUp: (row) => act(() => _draftPresentationFollowUp(row)),
+              ),
             SelectableText(
               answer['text'] as String,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
@@ -1152,10 +1336,36 @@ class _DesktopShellState extends State<DesktopShell>
           if (turn.status.isTerminal)
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: c.providerBusy ? null : () => _deleteChatTurn(turn),
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('Delete turn'),
+              child: Wrap(
+                children: [
+                  if (turn.status == RunStatus.succeeded)
+                    TextButton.icon(
+                      onPressed: c.providerBusy
+                          ? null
+                          : () => act(
+                              () => c.setTurnBookmarked(
+                                turn.runId,
+                                !turn.bookmarked,
+                              ),
+                            ),
+                      icon: Icon(
+                        turn.bookmarked
+                            ? Icons.bookmark
+                            : Icons.bookmark_border,
+                        size: 17,
+                      ),
+                      label: Text(
+                        turn.bookmarked ? 'Remove bookmark' : 'Bookmark',
+                      ),
+                    ),
+                  TextButton.icon(
+                    onPressed: c.providerBusy
+                        ? null
+                        : () => _deleteChatTurn(turn),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Delete turn'),
+                  ),
+                ],
               ),
             ),
         ],

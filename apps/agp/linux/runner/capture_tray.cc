@@ -33,6 +33,7 @@ struct CaptureTray {
   GtkWidget* dismiss = nullptr;
   GtkWidget* pause = nullptr;
   GtkWidget* notes_toggle = nullptr;
+  GtkWidget* heads_up = nullptr;
   GtkWidget* notes_panel = nullptr;
   GtkWidget* editor = nullptr;
   GtkWidget* anchor = nullptr;
@@ -456,13 +457,29 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_container_add(GTK_CONTAINER(tray->overlay), content);
   tray->heading = gtk_label_new(nullptr);
   tray->detail = gtk_label_new(nullptr);
+  GtkWidget* header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_size_request(header, -1, 34);
+  gtk_box_pack_start(GTK_BOX(content), header, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(header), tray->heading, TRUE, TRUE, 0);
+  tray->heads_up = gtk_button_new_with_label("Review follow-ups");
+  gtk_box_pack_end(GTK_BOX(header), tray->heads_up, FALSE, FALSE, 0);
+  g_signal_connect_swapped(tray->heads_up, "clicked",
+      G_CALLBACK(+[](CaptureTray* self) {
+        if (self->capture_id.empty()) return;
+        g_autoptr(FlValue) meeting = fl_value_new_string(self->capture_id.c_str());
+        gtk_widget_hide(GTK_WIDGET(self->overlay));
+        self->ShowNotebook();
+        self->Send("headsUpReview", meeting);
+      }), tray);
   for (GtkWidget* label : {tray->heading, tray->detail}) {
     gtk_label_set_xalign(GTK_LABEL(label), 0.0);
     gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(label), 36);
     gtk_label_set_lines(GTK_LABEL(label), 3);
     gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-    gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
+    if (label == tray->detail) {
+      gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
+    }
   }
 
   GtkWidget* actions = gtk_button_box_new(GTK_ORIENTATION_HORIZONTAL);
@@ -479,7 +496,7 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_container_add(GTK_CONTAINER(actions), tray->primary);
   MakeNotes(tray, content);
   gtk_widget_show_all(content);
-  for (GtkWidget* widget : {tray->notes_toggle, tray->pause, tray->notes_panel, tray->anchor}) {
+  for (GtkWidget* widget : {tray->notes_toggle, tray->pause, tray->notes_panel, tray->anchor, tray->heads_up}) {
     gtk_widget_set_no_show_all(widget, TRUE);
     gtk_widget_hide(widget);
   }
@@ -642,7 +659,11 @@ void Update(CaptureTray* tray, FlValue* args) {
   const bool paused = tray->state == "paused";
   const bool pausing = tray->state == "pausing";
   const bool starting = tray->state == "starting" || tray->state == "resuming";
-  tray->capture_id = ReadString(args, "notesCapture");
+  const std::string meeting = ReadString(args, "notesCapture");
+  if (tray->heads_up != nullptr && tray->capture_id != meeting) {
+    gtk_widget_hide(tray->heads_up);
+  }
+  tray->capture_id = meeting;
   const bool keep_draft = tray->draft_dirty || tray->note_busy;
   const bool stopping = tray->state == "stopping";
   const char* error = ReadString(args, "error");
@@ -722,6 +743,21 @@ CaptureTray* capture_tray_new(GtkWindow* notebook, FlBinaryMessenger* messenger)
         if (g_strcmp0(fl_method_call_get_name(call), "refreshNotes") == 0) {
           if (!self->draft_dirty && !self->note_busy &&
               gtk_widget_get_visible(self->notes_panel)) LoadPrior(self);
+          fl_method_call_respond_success(call, nullptr, nullptr);
+        } else if (g_strcmp0(fl_method_call_get_name(call), "refreshHeadsUp") == 0) {
+          if (self->heads_up != nullptr && args != nullptr &&
+              fl_value_get_type(args) == FL_VALUE_TYPE_MAP &&
+              !self->capture_id.empty() &&
+              self->capture_id == ReadString(args, "meeting")) {
+            FlValue* value = fl_value_lookup_string(args, "count");
+            if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_INT) {
+              const auto count = fl_value_get_int(value);
+              const auto label = std::to_string(count) + (count == 1 ? " follow-up" : " follow-ups");
+              gtk_button_set_label(GTK_BUTTON(self->heads_up), label.c_str());
+              // Update an existing overlay quietly. Never show or present it here.
+              gtk_widget_set_visible(self->heads_up, count > 0);
+            }
+          }
           fl_method_call_respond_success(call, nullptr, nullptr);
         } else if (g_strcmp0(fl_method_call_get_name(call), "update") != 0) {
           fl_method_call_respond_not_implemented(call, nullptr);

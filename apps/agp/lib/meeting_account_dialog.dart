@@ -1,3 +1,5 @@
+import 'desktop_provider_profiles.dart';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
@@ -117,7 +119,7 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final config = controller.configuration;
+    final config = controller.providerForRole(ProviderRole.memory);
     final canSynthesize =
         !running &&
         !openingCitation &&
@@ -137,7 +139,7 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
                   config == null
                       ? 'Connect a provider to synthesize this meeting.'
                       : 'Synthesize once may send this meeting’s eligible sources '
-                            'and existing account to ${config.provider.name} / ${config.modelId}. '
+                            'and existing account to ${config.routeLabel}. '
                             'Run next window step sends a window or selected original spans '
                             'and notes for reconciliation. Each action can incur charges and '
                             'makes at most one request.',

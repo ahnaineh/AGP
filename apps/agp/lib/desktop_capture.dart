@@ -99,6 +99,7 @@ final class DesktopCaptureController extends ChangeNotifier {
   final StopDesktopCapture _stop;
   final StopDesktopCapture? _pause, _resume;
   final Object? Function(String, Object?)? notesCommand;
+  void Function(String meetingId)? onReviewHeadsUp;
   DesktopMeetingOffer? _offer;
   String? _currentOccurrence;
   bool _consumed = false;
@@ -399,6 +400,10 @@ final class DesktopCaptureController extends ChangeNotifier {
         await pause();
       case 'resume':
         await resume();
+      case 'headsUpReview':
+        if (call.arguments case final String meetingId) {
+          onReviewHeadsUp?.call(meetingId);
+        }
       default:
         if (call.method.startsWith('notes') && notesCommand != null) {
           try {
@@ -417,6 +422,20 @@ final class DesktopCaptureController extends ChangeNotifier {
   }
 
   void _updateLinux() => unawaited(_sendLinuxState());
+
+  Future<void> refreshOverlayHeadsUp(String meeting, int count) async {
+    if (!_linuxConnected) return;
+    try {
+      await _linuxChannel.invokeMethod<void>('refreshHeadsUp', {
+        'meeting': meeting,
+        'count': count,
+      });
+    } on PlatformException {
+      // The notebook can still open heads-up review.
+    } on MissingPluginException {
+      // Some hosts have no native overlay.
+    }
+  }
 
   Future<void> refreshOverlayNotes() async {
     if (!_linuxConnected) return;

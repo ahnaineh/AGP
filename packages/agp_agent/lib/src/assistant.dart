@@ -15,10 +15,12 @@ class AssistantAnswer extends MemoryAnswer {
     super.text,
     super.evidence, {
     super.excerpts,
+    this.presentation,
     List<NoteCitation> noteCitations = const [],
   }) : noteCitations = List.unmodifiable(noteCitations);
 
   final List<NoteCitation> noteCitations;
+  final AnswerPresentation? presentation;
 }
 
 class AssistantOutcome extends AgentOutcome {
@@ -99,6 +101,7 @@ class AssistantAgent<C, M> {
     DateTime? deadline,
     bool retainInterruptedEvidence = false,
     bool compactTemporalEvidence = false,
+    bool offerPresentation = false,
     int maxContextCharacters = 32000,
     int maxChildResultCharacters = 8000,
   }) async {
@@ -636,7 +639,10 @@ class AssistantAgent<C, M> {
                     'A record’s date and a prior answer do not establish the date of an event. If completion cannot '
                     'be verified from the evidence, state that limit explicitly.',
               ),
-            if (personalContext.isNotEmpty || memory.personalMemorySearch != null)
+            if (offerPresentation && startupEnabled && !updatesAllowed)
+              TextPart(text: _presentationInstructions),
+            if (personalContext.isNotEmpty ||
+                memory.personalMemorySearch != null)
               TextPart(text: personalMemoryReplyInstructions),
             if (memory.readMeetingNotes != null)
               TextPart(
@@ -849,7 +855,7 @@ class AssistantAgent<C, M> {
         // Reject changed context before dispatching any child, too.
         await fence();
         history.add(message);
-        context();
+        if (message.toolRequests.isNotEmpty) context();
         if (backstop != null && message.toolRequests.isNotEmpty) {
           throw AgentFailure(backstop);
         }
@@ -861,6 +867,24 @@ class AssistantAgent<C, M> {
         }
         if (message.toolRequests.isEmpty) {
           final value = _object(jsonDecode(message.text));
+          final hasPresentation =
+              offerPresentation &&
+              startupEnabled &&
+              !updatesAllowed &&
+              value.containsKey('presentation');
+          final presentationIntent = hasPresentation
+              ? value.remove('presentation')
+              : null;
+          if (hasPresentation) {
+            // Only the canonical answer can enter a repair request or consume
+            // the remaining context budget.
+            history[history.length - 1] = Message(
+              role: Role.model,
+              content: [TextPart(text: jsonEncode(value))],
+            );
+          }
+          context();
+          final presented = <String, _PresentationEvidence>{};
           if (backstop != null &&
               value.length == 1 &&
               value['interrupted'] == true) {
@@ -892,6 +916,9 @@ class AssistantAgent<C, M> {
                   deliveredExcerpts,
                   offeredNotes,
                   claimScope,
+                  onPresentationEvidence: presentationIntent == null
+                      ? null
+                      : (id, row) => presented[id] = row,
                 )
               : null;
           final release = archiveRelease != null
@@ -1146,6 +1173,11 @@ class AssistantAgent<C, M> {
               refs.values.toList(),
               excerpts: excerpts,
               noteCitations: archiveRelease?.notes ?? const [],
+              presentation: AnswerPresentation._release(
+                presentationIntent,
+                presented,
+                excerpts,
+              ),
             ),
           );
         }
@@ -1469,8 +1501,7 @@ class AssistantAgent<C, M> {
                 });
               }
               if (jsonEncode(result).length > maxChildResultCharacters ||
-                  contextSize([...results, toolResult(result)]) >
-                      contextLimit) {
+                  contextSize([...results, toolResult(result)]) > contextLimit) {
                 if (markStatements) {
                   marks[index].remove(statement);
                   wireExcerpts[index] = withProvenance(
@@ -1492,7 +1523,8 @@ class AssistantAgent<C, M> {
             if (needsLink.isNotEmpty) {
               result['needs_subject_link'] = needsLink;
               if (jsonEncode(result).length > maxChildResultCharacters ||
-                  contextSize([...results, toolResult(result)]) > contextLimit) {
+                  contextSize([...results, toolResult(result)]) >
+                      contextLimit) {
                 result.remove('needs_subject_link');
               }
             }
