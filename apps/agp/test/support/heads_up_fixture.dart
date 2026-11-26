@@ -21,6 +21,7 @@ http.Response replyToHeadsUp(
   http.Request request, {
   void Function(Map<String, dynamic>)? seen,
   List<({String text, int speaker})> script = headsUpScript,
+  Map<int, String> titles = const {},
 }) {
   final wire = jsonDecode(request.body) as Map;
   final input = jsonDecode(
@@ -57,7 +58,7 @@ http.Response replyToHeadsUp(
     };
     updates.add({
       'kind': kind,
-      'title': title,
+      'title': titles[step] ?? title,
       'item': const {1, 2, 4}.contains(step)
           ? items.singleWhere(
               (item) =>

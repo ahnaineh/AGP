@@ -455,7 +455,9 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                 maxLength: 140,
               ),
               _timeField('Start', _start, (value) => _start = value),
+              const SizedBox(height: 12),
               _timeField('End', _end, (value) => _end = value),
+              const SizedBox(height: 12),
               TextFormField(
                 enabled: !_busy,
                 initialValue: _zone,

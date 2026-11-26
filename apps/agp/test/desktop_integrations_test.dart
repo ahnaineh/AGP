@@ -653,7 +653,15 @@ void main() {
       late DesktopHeadsUp detector;
       late VoidCallback disposeDetector;
       final model = MockClient(
-        (request) async => replyToHeadsUp(request, script: script),
+        (request) async => replyToHeadsUp(
+          request,
+          script: script,
+          titles: const {
+            0: 'Book the venue on December 1',
+            1: 'Book the venue on December 1',
+            2: 'Move the venue booking to December 2',
+          },
+        ),
       );
       addTearDown(model.close);
       final screenshot = GlobalKey();
@@ -754,15 +762,18 @@ void main() {
       await tap('Meeting heads-up');
       await tap('Send the agenda');
       await tap('Dismiss');
-      await tap('Venue moved to Monday');
+      await tap('Move the venue booking to December 2');
       expect(find.textContaining('Speaker 1 · Microphone'), findsOneWidget);
       expect(find.textContaining('Correction, book the venue'), findsOneWidget);
       await tap('Earlier versions');
       expect(
-        find.text('Agreement · Book the venue for Friday'),
+        find.text('Agreement · Book the venue on December 1'),
         findsOneWidget,
       );
-      expect(find.text('Proposal · Book the venue for Friday'), findsOneWidget);
+      expect(
+        find.text('Proposal · Book the venue on December 1'),
+        findsOneWidget,
+      );
       await tap('Edit title');
       await tester.enterText(
         find.byType(TextFormField),
@@ -826,6 +837,16 @@ void main() {
       expect(reopened.id, firstItem.id);
       await tap('Partner launch follow-up');
       await tap('Calendar draft');
+      final titleField = find.byType(TextFormField).first;
+      await tester.enterText(titleField, 'Changed request after restart');
+      await tap('Open in calendar review');
+      await tap('Check event status');
+      expect(fixture.calendarWrites, 1);
+      expect(
+        find.textContaining('already belongs to a different'),
+        findsOneWidget,
+      );
+      await tester.enterText(titleField, 'Partner launch follow-up');
       await tap('Open in calendar review');
       await tap('Check event status');
       expect(fixture.calendarWrites, 1);
