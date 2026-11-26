@@ -167,9 +167,9 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('History question 35'),
         300,
-        scrollable: find.descendant(
-          of: chat,
-          matching: find.byType(Scrollable),
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable && widget.controller == list().controller,
         ),
         maxScrolls: 60,
       );
@@ -1298,6 +1298,7 @@ void main() {
       find.widgetWithText(TextField, 'Model ID'),
       'offline-openai',
     );
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save model'));
     await tester.tap(find.text('Save model'));
     for (
