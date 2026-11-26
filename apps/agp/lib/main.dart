@@ -16,6 +16,8 @@ import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_evidence.dart';
+import 'desktop_heads_up.dart';
+import 'desktop_heads_up_dialog.dart';
 import 'desktop_meeting_records.dart';
 import 'desktop_meeting_picker.dart';
 import 'desktop_note_suggestion_dialog.dart';
@@ -108,10 +110,14 @@ class AgpApp extends StatelessWidget {
     required this.controller,
     this.capture,
     this.speech,
+    this.headsUp,
+    this.onCalendarDraft,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
+  final DesktopHeadsUp? headsUp;
+  final CalendarDraftHandoff? onCalendarDraft;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'AGP',
@@ -122,6 +128,8 @@ class AgpApp extends StatelessWidget {
       controller: controller,
       capture: capture,
       speech: speech,
+      headsUp: headsUp,
+      onCalendarDraft: onCalendarDraft,
     ),
   );
 }
@@ -132,10 +140,14 @@ class DesktopShell extends StatefulWidget {
     required this.controller,
     this.capture,
     this.speech,
+    this.headsUp,
+    this.onCalendarDraft,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
+  final DesktopHeadsUp? headsUp;
+  final CalendarDraftHandoff? onCalendarDraft;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -157,6 +169,8 @@ class _DesktopShellState extends State<DesktopShell>
   Future<AppExitResponse>? _exitAttempt;
   DesktopTranscriptionController? _transcription;
   DesktopSpeechRun? _speech;
+  late final DesktopHeadsUp _headsUp;
+  bool _headsUpReviewOpen = false;
   DesktopController get c => widget.controller;
   final _seenNoteSuggestions = <String>{};
   Set<NoteLink> _overlaySuggestions = {};
@@ -165,7 +179,17 @@ class _DesktopShellState extends State<DesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     c.noteSuggestions.addListener(_onNoteSuggestions);
+    _headsUp =
+        widget.headsUp ??
+        DesktopHeadsUp(c.directory, connection: () => c.headsUpProvider);
+    _headsUp.addListener(_refreshHeadsUpOverlay);
+    c.addListener(_headsUp.providerChanged);
     if (widget.capture case final capture?) {
+      capture.controls.onReviewHeadsUp = (meeting) {
+        if (capture.activeMeetingId == meeting) {
+          unawaited(_openHeadsUp(meeting));
+        }
+      };
       capture.onSubmitNote = c.noteSuggestions.submitted;
       capture.noteSuggestionStatus = c.noteSuggestions.status;
       capture.onReviewNote = (link) {
@@ -188,6 +212,7 @@ class _DesktopShellState extends State<DesktopShell>
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
         save: c.withFinalizedSourceBatch,
+        onFinalizedTurns: _headsUp.acceptFinalizedTurns,
         onSaved: (id, firstSource, focus) async {
           if (firstSource != null) {
             await c.recordSavedTranscriptWindow(firstSource, 1);
@@ -219,6 +244,7 @@ class _DesktopShellState extends State<DesktopShell>
       }
       await _transcription?.stopAndWait();
       await _speech?.wait();
+      await _headsUp.drain();
       await capture.close();
     }
     await c.close();
@@ -229,6 +255,10 @@ class _DesktopShellState extends State<DesktopShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     c.noteSuggestions.removeListener(_onNoteSuggestions);
+    c.removeListener(_headsUp.providerChanged);
+    _headsUp.removeListener(_refreshHeadsUpOverlay);
+    if (widget.headsUp == null) _headsUp.dispose();
+    widget.capture?.controls.onReviewHeadsUp = null;
     widget.capture?.onReviewNote = null;
     widget.capture?.onSubmitNote = null;
     widget.capture?.noteSuggestionStatus = null;
@@ -368,8 +398,31 @@ class _DesktopShellState extends State<DesktopShell>
     ),
   );
 
+  void _refreshHeadsUpOverlay() {
+    final capture = widget.capture;
+    final meeting = capture?.activeMeetingId;
+    if (capture == null || meeting == null || _exitAttempt != null) return;
+    final count = _headsUp.count(meeting);
+    unawaited(capture.controls.refreshOverlayHeadsUp(meeting, count));
+  }
+
+  Future<void> _openHeadsUp([String? meetingId]) async {
+    if (!mounted || _exitAttempt != null || _headsUpReviewOpen) return;
+    _headsUpReviewOpen = true;
+    try {
+      await showHeadsUp(
+        context,
+        _headsUp,
+        meetingId: meetingId,
+        onCalendarDraft: widget.onCalendarDraft,
+      );
+    } finally {
+      _headsUpReviewOpen = false;
+    }
+  }
+
   Widget _recordButton(DesktopCaptureHost capture) => ListenableBuilder(
-    listenable: capture.controls,
+    listenable: Listenable.merge([capture.controls, _headsUp]),
     builder: (context, _) {
       final controls = capture.controls;
       final (label, icon, action) = switch (controls.state) {
@@ -397,11 +450,37 @@ class _DesktopShellState extends State<DesktopShell>
         DesktopCaptureState.resuming => ('Resuming…', Icons.mic_none, null),
         DesktopCaptureState.stopping => ('Saving…', Icons.stop, null),
       };
-      return FilledButton.icon(
+      final meeting = capture.activeMeetingId;
+      final count = meeting == null ? 0 : _headsUp.count(meeting);
+      if (count == 0) {
+        return FilledButton.icon(
+          onPressed: action,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          icon: Icon(icon),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+      }
+      final record = FilledButton(
         onPressed: action,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-        icon: Icon(icon),
-        label: Text(label),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+      return Row(
+        children: [
+          Expanded(child: record),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Review meeting heads-up ($count)',
+            onPressed: () => _openHeadsUp(meeting),
+            icon: Badge(
+              label: Text('$count'),
+              child: const Icon(Icons.flag_outlined),
+            ),
+          ),
+        ],
       );
     },
   );
@@ -427,6 +506,21 @@ class _DesktopShellState extends State<DesktopShell>
           child: DesktopCapturePanel(
             controller: capture.controls,
             host: capture,
+            headsUpSetting: ListenableBuilder(
+              listenable: Listenable.merge([_headsUp, c]),
+              builder: (_, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Live heads-up'),
+                subtitle: Text(
+                  c.headsUpProvider == null
+                      ? 'Connect a chat model to check finalized speaker turns.'
+                      : 'Sends finalized speaker turns to ${c.headsUpProvider!.modelId} during live transcription.',
+                ),
+                value: _headsUp.enabled,
+                onChanged: (value) =>
+                    act(() async => _headsUp.setEnabled(value)),
+              ),
+            ),
           ),
         ),
       ),
@@ -476,6 +570,11 @@ class _DesktopShellState extends State<DesktopShell>
                   onPressed: _openNotes,
                   icon: const Icon(Icons.notes_outlined),
                   label: const Text('Recording notes'),
+                ),
+                TextButton.icon(
+                  onPressed: _openHeadsUp,
+                  icon: const Icon(Icons.flag_outlined),
+                  label: const Text('Meeting heads-up'),
                 ),
                 DesktopMeetingRecordsButton(
                   workspace: c.directory,

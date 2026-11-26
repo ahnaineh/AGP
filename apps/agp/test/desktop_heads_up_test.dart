@@ -1,0 +1,316 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_heads_up_dialog.dart';
+import 'package:agp_agent/agp_agent.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'support/heads_up_fixture.dart';
+
+FinalizedSpeechTurn _turn(
+  int i, {
+  String meeting = 'capture-1780000000000000-a',
+}) {
+  final script = headsUpScript[i];
+  return (
+    meetingId: meeting,
+    track: 'microphone',
+    epoch: 'initial',
+    connection: 1,
+    speaker: 'Speaker ${script.speaker}',
+    startMs: i * 1000,
+    endMs: i * 1000 + 900,
+    text: script.text,
+  );
+}
+
+void main() {
+  late Directory workspace;
+  final chat = SessionProvider(
+    LiveProvider.openai,
+    'gpt-6.1-terra',
+    'synthetic',
+  );
+  setUp(() => workspace = Directory.systemTemp.createTempSync('heads-up-'));
+  tearDown(() => workspace.deleteSync(recursive: true));
+
+  test('revisions keep their identity and user edits through later model results and reopen', () async {
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => chat,
+      client: MockClient((r) async => replyToHeadsUp(r)),
+    );
+    final meeting = _turn(0).meetingId;
+    Future<HeadsUpItem?> check(int turn, HeadsUpKind kind) async {
+      detector.acceptFinalizedTurns([_turn(turn)]);
+      await detector.drain();
+      return detector
+          .items(meeting)
+          .where((item) => item.history.last.kind == kind)
+          .firstOrNull;
+    }
+
+    expect(await check(0, HeadsUpKind.proposal), isNull);
+    detector.setEnabled(true);
+    final proposal = (await check(0, HeadsUpKind.proposal))!;
+    expect(detector.count(meeting), 0);
+    final agreement = (await check(1, HeadsUpKind.agreed))!;
+    expect(agreement.id, proposal.id);
+    detector.edit(agreement, 'Venue follow-up');
+    final correction = (await check(2, HeadsUpKind.corrected))!;
+    expect(correction.id, proposal.id);
+    expect(headsUpTitle(correction), 'Venue follow-up');
+    detector.dismiss(correction, true);
+    final action = (await check(3, HeadsUpKind.action))!;
+    detector.acceptFinalizedTurns([_turn(3)]);
+    await detector.drain();
+    final conflict = (await check(4, HeadsUpKind.conflict))!;
+    expect(conflict.dismissed, true);
+    expect(
+      conflict.history.last.evidence.map((source) => source.turn.speaker),
+      ['Speaker 1', 'Speaker 2'],
+    );
+    expect(detector.count(meeting), 1);
+    expect(detector.metrics(meeting).map((r) => r['outcome']), [
+      'published',
+      'published',
+      'edited',
+      'published',
+      'dismissed',
+      'published',
+      'published',
+    ]);
+    detector.dispose();
+
+    final reopened = DesktopHeadsUp(workspace, connection: () => null);
+    addTearDown(reopened.dispose);
+    expect(reopened.enabled, true);
+    expect(reopened.items(meeting).map((item) => item.id).toSet(), {
+      proposal.id,
+      action.id,
+    });
+    final saved = reopened
+        .items(meeting)
+        .singleWhere((item) => item.id == proposal.id);
+    expect(saved.history.map((revision) => revision.kind), [
+      HeadsUpKind.proposal,
+      HeadsUpKind.agreed,
+      HeadsUpKind.corrected,
+      HeadsUpKind.conflict,
+    ]);
+    expect(saved.dismissed, true);
+    expect(headsUpTitle(saved), 'Venue follow-up');
+  });
+
+  test(
+    'rejects invented evidence without publishing a partial batch',
+    () async {
+      final detector = DesktopHeadsUp(
+        workspace,
+        connection: () => chat,
+        client: MockClient((request) async {
+          final real = replyToHeadsUp(request);
+          final wire = jsonDecode(real.body) as Map;
+          final message =
+              ((wire['output'] as List).single['content'] as List).single
+                  as Map;
+          final payload = jsonDecode(message['text'] as String) as Map;
+          final items = payload['items'] as List;
+          items.add({
+            'kind': 'action',
+            'title': 'Invented quote',
+            'item': null,
+            'sources': [
+              {'turn': 0, 'quote': 'I never said this.'},
+            ],
+          });
+          message['text'] = jsonEncode(payload);
+          return http.Response(jsonEncode(wire), 200);
+        }),
+      );
+      addTearDown(detector.dispose);
+      detector.setEnabled(true);
+      detector.acceptFinalizedTurns([_turn(0)]);
+      await detector.drain();
+      expect(detector.items(_turn(0).meetingId), isEmpty);
+      expect(
+        detector.metrics(_turn(0).meetingId).single['outcome'],
+        'invalid_response',
+      );
+    },
+  );
+
+  test('connection changes fence late results and prevent sending prior turns to the new route', () async {
+    final requested = Completer<void>();
+    final finish = Completer<void>();
+    var current = chat;
+    var calls = 0;
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => current,
+      client: MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          requested.complete();
+          await finish.future;
+        }
+        return replyToHeadsUp(request);
+      }),
+    );
+    addTearDown(detector.dispose);
+    detector.setEnabled(true);
+    detector.acceptFinalizedTurns([_turn(0)]);
+    final draining = detector.drain();
+    await requested.future;
+    current = SessionProvider(
+      LiveProvider.openai,
+      'gpt-6.1-terra',
+      'other synthetic',
+    );
+    finish.complete();
+    await draining;
+    detector.acceptFinalizedTurns([_turn(3)]);
+    await detector.drain();
+    expect(calls, 1);
+    expect(detector.items(_turn(0).meetingId), isEmpty);
+    expect(detector.metrics(_turn(0).meetingId).single['outcome'], 'cancelled');
+
+    final next = _turn(3, meeting: 'capture-1780000000999999-b');
+    detector.acceptFinalizedTurns([next]);
+    await detector.drain();
+    expect(calls, 2);
+    expect(
+      detector.items(next.meetingId).single.history.last.kind,
+      HeadsUpKind.action,
+    );
+  });
+
+  test(
+    'bounds the pending queue and each request window during a burst',
+    () async {
+      final widths = <int>[];
+      final detector = DesktopHeadsUp(
+        workspace,
+        connection: () => chat,
+        client: MockClient(
+          (request) async => replyToHeadsUp(
+            request,
+            seen: (input) => widths.add((input['new_turns'] as List).length),
+          ),
+        ),
+      );
+      addTearDown(detector.dispose);
+      detector.setEnabled(true);
+      final neutral = _turn(6);
+      detector.acceptFinalizedTurns([
+        for (var i = 0; i < 30; i++)
+          (
+            meetingId: neutral.meetingId,
+            track: neutral.track,
+            epoch: neutral.epoch,
+            connection: neutral.connection,
+            speaker: neutral.speaker,
+            startMs: i * 1000,
+            endMs: i * 1000 + 300,
+            text: neutral.text,
+          ),
+      ]);
+      await detector.drain();
+      expect(widths, [4, 4, 4, 4, 4, 4]);
+      expect(detector.count(neutral.meetingId), 0);
+      final metrics = detector.metrics(neutral.meetingId);
+      expect(metrics.where((row) => row['outcome'] == 'overflow').length, 6);
+      expect(metrics.where((row) => row['outcome'] == 'quiet').length, 6);
+    },
+  );
+
+  testWidgets(
+    'calendar review passes the stable action ID and validated fields only after user confirmation',
+    (tester) async {
+      final detector = DesktopHeadsUp(
+        workspace,
+        connection: () => chat,
+        client: MockClient((request) async => replyToHeadsUp(request)),
+      );
+      addTearDown(detector.dispose);
+      final sent = <HeadsUpCalendarDraft>[];
+      final actionTurn = _turn(3);
+      await tester.runAsync(() async {
+        detector.setEnabled(true);
+        detector.acceptFinalizedTurns([actionTurn]);
+        await detector.drain();
+      });
+      final item = detector.items(actionTurn.meetingId).single;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showHeadsUp(
+                  context,
+                  detector,
+                  meetingId: item.meetingId,
+                  onCalendarDraft: (draft) async => sent.add(draft),
+                ),
+                child: const Text('Open review'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send the agenda'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Calendar draft'));
+      await tester.tap(find.text('Calendar draft'));
+      await tester.pumpAndSettle();
+      final confirm = find.text('Open in calendar review');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(sent, isEmpty);
+
+      final anchor = find.byType(TextFormField);
+      Future<void> enter(int index, String value) async {
+        await tester.ensureVisible(anchor.at(index));
+        await tester.enterText(anchor.at(index), value);
+      }
+
+      await enter(1, '2026-12-03T10:00+02:00');
+      await enter(2, '2026-12-03T09:00+02:00');
+      await enter(3, 'Asia/Beirut');
+      await enter(4, 'one@example.test, two@example.test');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(sent, isEmpty);
+      expect(find.text('End must be after start.'), findsOneWidget);
+
+      await enter(2, '2026-12-03T11:00+02:00');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(sent.single.attendees, ['one@example.test', 'two@example.test']);
+      expect(
+        (
+          id: sent.single.itemId,
+          title: sent.single.title,
+          start: sent.single.start,
+          end: sent.single.end,
+          timezone: sent.single.timezone,
+        ),
+        (
+          id: item.id,
+          title: 'Send the agenda',
+          start: '2026-12-03T10:00+02:00',
+          end: '2026-12-03T11:00+02:00',
+          timezone: 'Asia/Beirut',
+        ),
+      );
+    },
+  );
+}
