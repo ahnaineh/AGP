@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_openrouter.dart';
 import 'package:agp/desktop_provider_dialog.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -124,6 +125,70 @@ void main() {
       expect(keyring.reads, 1);
     },
   );
+
+  test('Heads-up detection uses its authorized role and pinned upstream', () async {
+    final chatId = await addRouter();
+    await c.assignProviderRole(ProviderRole.chat, route(chatId, 'fixture/chat'));
+    await c.saveProviderProfile(
+      name: 'Independent detector',
+      provider: LiveProvider.openrouter,
+      model: '',
+      key: '',
+      keyChange: ProfileKeyChange.keep,
+    );
+    final detectorId = c.providerProfiles.last.id;
+    final models = <String>[];
+    const speech = 'I will send the agenda.';
+    final client = MockClient((request) async {
+      expect(request.url.toString(), 'https://openrouter.ai/api/v1/chat/completions');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final model = body['model'] as String;
+      models.add(model);
+      if (model == 'fixture/heads-up') {
+        expect(request.headers['authorization'], 'Bearer detector-key');
+        expect(body['provider'], {...routing, 'only': ['detector/upstream']});
+      } else {
+        expect(request.headers['authorization'], 'Bearer $key');
+        expect(body['provider'], routing);
+      }
+      return jsonResponse(chatReply(body, jsonEncode({
+        'items': [
+          {'kind': 'action', 'title': 'Send the agenda', 'item': null, 'sources': [
+            {'turn': 0, 'quote': speech},
+          ]},
+        ],
+      })));
+    });
+    final SessionProvider? Function() resolve = () => c.headsUpProvider;
+    final detector = DesktopHeadsUp(work, connection: resolve, client: client);
+    addTearDown(detector.dispose);
+    addTearDown(client.close);
+    detector.setEnabled(true);
+    Future<int> detect(String meeting) async {
+      detector.acceptFinalizedTurns([(
+        meetingId: meeting, track: 'microphone', epoch: 'initial', connection: 1,
+        speaker: 'Speaker 1', startMs: 0, endMs: 900, text: speech,
+      )]);
+      await detector.drain();
+      return detector.items(meeting).length;
+    }
+    expect(resolve(), same(c.configuration));
+    expect(await detect('inherit'), 1);
+    await c.assignProviderRole(ProviderRole.headsUp, (
+      connectionId: detectorId, model: 'fixture/heads-up', upstream: 'detector/upstream',
+    ));
+    expect(resolve(), isNull);
+    expect(await detect('locked'), 0);
+    await c.authorizeConnection(detectorId, sessionKey: 'detector-key');
+    expect(resolve(), same(resolve()));
+    expect(await detect('override'), 1);
+    await c.disconnectConnection(detectorId);
+    expect(resolve(), isNull);
+    expect(await detect('disconnected'), 0);
+    await c.assignProviderRole(ProviderRole.headsUp, null);
+    expect(await detect('inherit-again'), 1);
+    expect(models, ['fixture/chat', 'fixture/heads-up', 'fixture/chat']);
+  });
 
   test(
     'chat tool loop, memory and compaction use their assigned models',

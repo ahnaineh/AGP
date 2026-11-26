@@ -47,6 +47,11 @@ class IntegrationJournal {
     return _database.updatedRows == 1;
   }
 
+  bool hasClaim(String key) => _database.select(
+    'SELECT 1 FROM integration_action WHERE operation_key = ?',
+    [key],
+  ).isNotEmpty;
+
   Row entry(String key) => _database.select(
     'SELECT fingerprint, remote_id, source_url FROM integration_action WHERE operation_key = ?',
     [key],

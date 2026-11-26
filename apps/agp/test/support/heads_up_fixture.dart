@@ -20,6 +20,7 @@ const headsUpScript = [
 http.Response replyToHeadsUp(
   http.Request request, {
   void Function(Map<String, dynamic>)? seen,
+  List<({String text, int speaker})> script = headsUpScript,
 }) {
   final wire = jsonDecode(request.body) as Map;
   final input = jsonDecode(
@@ -35,8 +36,8 @@ http.Response replyToHeadsUp(
   seen?.call(input);
   final turns = input['turns'] as List;
   final items = input['items'] as List;
-  Map<String, Object?> source(int script) {
-    final text = headsUpScript[script].text;
+  Map<String, Object?> source(int index) {
+    final text = script[index].text;
     final turn = turns.singleWhere((row) => row['text'] == text);
     return {'turn': turn['id'], 'quote': text};
   }
@@ -44,9 +45,9 @@ http.Response replyToHeadsUp(
   final updates = <Object>[];
   for (final id in input['new_turns'] as List) {
     final text = turns.singleWhere((row) => row['id'] == id)['text'];
-    final script = headsUpScript.indexWhere((turn) => turn.text == text);
-    if (script == 6) continue;
-    final (kind, title, refs) = switch (script) {
+    final step = script.indexWhere((turn) => turn.text == text);
+    if (step == 6) continue;
+    final (kind, title, refs) = switch (step) {
       0 => ('proposal', 'Book the venue for Friday', [0]),
       1 => ('agreed', 'Book the venue for Friday', [0, 1]),
       2 => ('corrected', 'Venue moved to Monday', [1, 2]),
@@ -57,7 +58,7 @@ http.Response replyToHeadsUp(
     updates.add({
       'kind': kind,
       'title': title,
-      'item': const {1, 2, 4}.contains(script)
+      'item': const {1, 2, 4}.contains(step)
           ? items.singleWhere(
               (item) =>
                   item['title'].toString().toLowerCase().contains('venue'),

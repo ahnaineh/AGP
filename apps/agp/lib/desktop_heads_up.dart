@@ -313,6 +313,7 @@ class DesktopHeadsUp extends ChangeNotifier {
         provider: route.provider,
         credential: route.credential,
         modelName: route.modelId,
+        upstream: route.upstream,
         openAiLowReasoning: true,
         journal: journal,
         limits: const ProviderLimits(

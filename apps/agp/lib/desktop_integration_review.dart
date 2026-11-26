@@ -10,6 +10,7 @@ Future<IntegrationReceipt?> reviewAndExecuteIntegrationAction(
   required String operationId,
   required IntegrationAction action,
   String? extensionId,
+  VoidCallback? checkCurrent,
 }) async {
   final draft = integrations.draft(
     operationId: operationId,
@@ -19,14 +20,26 @@ Future<IntegrationReceipt?> reviewAndExecuteIntegrationAction(
   final approval = await showDialog<IntegrationApproval>(
     context: context,
     builder: (context) =>
-        _IntegrationReview(draft: draft, integrations: integrations),
+        _IntegrationReview(
+          draft: draft,
+          integrations: integrations,
+          checkCurrent: checkCurrent,
+          calendarRetry: integrations.isCalendarRetry(draft),
+        ),
   );
   if (approval == null) return null;
   return integrations.execute(approval);
 }
 
 class _IntegrationReview extends StatefulWidget {
-  const _IntegrationReview({required this.draft, required this.integrations});
+  const _IntegrationReview({
+    required this.draft,
+    required this.integrations,
+    this.checkCurrent,
+    required this.calendarRetry,
+  });
+  final VoidCallback? checkCurrent;
+  final bool calendarRetry;
   final IntegrationDraft draft;
   final DesktopIntegrations integrations;
 
@@ -51,6 +64,11 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _detail('Account', draft.account),
+            if (widget.calendarRetry)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text('Check the event using the original approved details.'),
+              ),
             if (draft.extensionId case final id?) _detail('Extension', id),
             if (calendar) ...[
               _detail('Calendar', 'Primary calendar'),
@@ -83,6 +101,7 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
           onPressed: _error == null
               ? () {
                   try {
+                    widget.checkCurrent?.call();
                     final approval = widget.integrations.approve(draft);
                     Navigator.pop(context, approval);
                   } on IntegrationFailure catch (error) {
@@ -91,7 +110,9 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
                 }
               : null,
           child: Text(
-            calendar
+            widget.calendarRetry
+                ? 'Check event status'
+                : calendar
                 ? (action.attendees.isEmpty
                       ? 'Create event'
                       : 'Create and invite')

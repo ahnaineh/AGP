@@ -320,6 +320,11 @@ class DesktopIntegrations extends ChangeNotifier {
     );
   }
 
+  /// A Calendar retry can only recover the original event.
+  bool isCalendarRetry(IntegrationDraft draft) =>
+      draft.action is CalendarEventAction &&
+      _journal.hasClaim(_hash(draft.operationId));
+
   /// Trusted UI only. Call after explicit confirmation of this exact draft.
   IntegrationApproval approve(IntegrationDraft draft) {
     _check(draft._grant);

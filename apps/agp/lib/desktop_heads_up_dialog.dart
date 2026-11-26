@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 
 import 'desktop_heads_up.dart';
+import 'desktop_heads_up_calendar.dart';
+import 'desktop_integration_review.dart';
+import 'desktop_integrations.dart';
 
 Future<void> showHeadsUp(
   BuildContext context,
   DesktopHeadsUp detector, {
   String? meetingId,
   CalendarDraftHandoff? onCalendarDraft,
+  DesktopIntegrations? integrations,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _HeadsUpReview(
     detector: detector,
     meetingId: meetingId,
     onCalendarDraft: onCalendarDraft,
+    integrations: integrations,
   ),
 );
 
@@ -21,11 +26,13 @@ class _HeadsUpReview extends StatefulWidget {
     required this.detector,
     this.meetingId,
     this.onCalendarDraft,
+    this.integrations,
   });
 
   final DesktopHeadsUp detector;
   final String? meetingId;
   final CalendarDraftHandoff? onCalendarDraft;
+  final DesktopIntegrations? integrations;
 
   @override
   State<_HeadsUpReview> createState() => _HeadsUpReviewState();
@@ -34,6 +41,7 @@ class _HeadsUpReview extends StatefulWidget {
 class _HeadsUpReviewState extends State<_HeadsUpReview> {
   String? _selected;
   bool _dismissed = false;
+  final _calendarReceipts = <String, IntegrationReceipt>{};
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -102,6 +110,28 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                               1,
                             ))
                               _Revision(revision, showTitle: true),
+                          ],
+                        ),
+                      if (_calendarReceipts[item.id] case final receipt?)
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text('Calendar event confirmed'),
+                            if (receipt.sourceUrl case final url?)
+                              TextButton(
+                                onPressed: () async {
+                                  try {
+                                    await widget.integrations!.openUrl(url);
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Could not open the event.')),
+                                      );
+                                    }
+                                  }
+                                },
+                                child: const Text('Open event'),
+                              ),
                           ],
                         ),
                       Wrap(
@@ -175,27 +205,59 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
     }
   }
 
-  Future<void> _calendar(HeadsUpItem item) => showDialog<void>(
-    context: context,
-    builder: (_) => _CalendarDraft(
-      item: item,
-      onHandoff: widget.onCalendarDraft == null
-          ? null
-          : (draft) async {
-              final current = widget.detector
-                  .items(item.meetingId)
-                  .firstWhere((candidate) => candidate.id == item.id);
-              if (current.dismissed ||
-                  current.history.length != item.history.length ||
-                  current.editedTitle != item.editedTitle) {
-                throw StateError(
-                  'The item changed. Reopen the draft to review it.',
+  Future<void> _calendar(HeadsUpItem item) async {
+    final handoff = widget.onCalendarDraft;
+    final integrations = widget.integrations;
+    void checkCurrent() {
+      final current = widget.detector
+          .items(item.meetingId)
+          .where((candidate) => candidate.id == item.id)
+          .firstOrNull;
+      if (current == null ||
+          current.dismissed ||
+          current.history.length != item.history.length ||
+          current.editedTitle != item.editedTitle) {
+        throw const IntegrationFailure(
+          'The follow-up changed. Reopen the draft to see the latest evidence.',
+        );
+      }
+    }
+
+    final receipt = await showDialog<IntegrationReceipt>(
+      context: context,
+      builder: (draftContext) => _CalendarDraft(
+        item: item,
+        onHandoff: handoff == null && integrations == null
+            ? null
+            : (draft) async {
+                checkCurrent();
+                if (handoff != null) {
+                  await handoff(draft);
+                  return const IntegrationReceipt(
+                    outcome: IntegrationOutcome.sent,
+                  );
+                }
+                return reviewAndExecuteIntegrationAction(
+                  draftContext,
+                  integrations!,
+                  operationId: 'heads-up/${draft.itemId}',
+                  action: CalendarEventAction(
+                    title: draft.title,
+                    start: draft.start,
+                    end: draft.end,
+                    timezone: draft.timezone,
+                    attendees: draft.attendees,
+                  ),
+                  checkCurrent: checkCurrent,
                 );
-              }
-              await widget.onCalendarDraft!(draft);
-            },
-    ),
-  );
+              },
+      ),
+    );
+    if (mounted && receipt?.outcome == IntegrationOutcome.sent && handoff == null) {
+      setState(() => _calendarReceipts[item.id] = receipt!);
+    }
+  }
+
 }
 
 String _recordingLabel(String id) {
@@ -298,7 +360,7 @@ class _CalendarDraft extends StatefulWidget {
   const _CalendarDraft({required this.item, this.onHandoff});
 
   final HeadsUpItem item;
-  final CalendarDraftHandoff? onHandoff;
+  final Future<IntegrationReceipt?> Function(HeadsUpCalendarDraft)? onHandoff;
 
   @override
   State<_CalendarDraft> createState() => _CalendarDraftState();
@@ -307,28 +369,13 @@ class _CalendarDraft extends StatefulWidget {
 class _CalendarDraftState extends State<_CalendarDraft> {
   final _form = GlobalKey<FormState>();
   late String _title = headsUpTitle(widget.item);
-  String _start = '', _end = '', _zone = '', _attendees = '';
+  late final _prefill = headsUpCalendarFields(widget.item);
+  late String _start = _prefill.start;
+  late String _end = _prefill.end;
+  late String _zone = _prefill.timezone;
+  late String _attendees = _prefill.attendees.join(', ');
   String? _error;
   bool _busy = false;
-
-  static final _iso = RegExp(
-    r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])$',
-  );
-  static final _timezone = RegExp(r'^(UTC|[A-Za-z_]+(/[A-Za-z0-9_+\-]+)+)$');
-  static final _email = RegExp(r'^[^\s@,]+@[^\s@,]+\.[^\s@,]+$');
-
-  static DateTime? _instant(String value) {
-    if (!_iso.hasMatch(value)) return null;
-    // Dart normalizes out-of-range dates. Validate the local clock before
-    // parsing the offset so a typo cannot silently change the date.
-    final wall = value.substring(0, 16);
-    final clock = DateTime.tryParse('${wall}Z');
-    if (clock == null || !clock.toIso8601String().startsWith(wall)) return null;
-    final seconds = value.length > 17 && value[16] == ':'
-        ? int.parse(value.substring(17, 19))
-        : 0;
-    return seconds < 60 ? DateTime.tryParse(value) : null;
-  }
 
   List<String> get _emails => _attendees
       .split(',')
@@ -339,7 +386,7 @@ class _CalendarDraftState extends State<_CalendarDraft> {
 
   Future<void> _send() async {
     if (_busy || !_form.currentState!.validate()) return;
-    if (!_instant(_end.trim())!.isAfter(_instant(_start.trim())!)) {
+    if (!parseHeadsUpInstant(_end.trim())!.isAfter(parseHeadsUpInstant(_start.trim())!)) {
       setState(() => _error = 'End must be after start.');
       return;
     }
@@ -350,7 +397,7 @@ class _CalendarDraftState extends State<_CalendarDraft> {
     final activeDraft = ModalRoute.of(context)!;
     final navigator = Navigator.of(context);
     try {
-      await widget.onHandoff!((
+      final receipt = await widget.onHandoff!((
         itemId: widget.item.id,
         title: _title.trim(),
         start: _start.trim(),
@@ -358,12 +405,24 @@ class _CalendarDraftState extends State<_CalendarDraft> {
         timezone: _zone.trim(),
         attendees: List.unmodifiable(_emails),
       ));
-      if (mounted && activeDraft.isActive) navigator.removeRoute(activeDraft);
-    } catch (_) {
+      if (!mounted) return;
+      if (receipt?.outcome == IntegrationOutcome.sent && activeDraft.isActive) {
+        navigator.removeRoute(activeDraft, receipt);
+        return;
+      }
+      setState(() {
+        _busy = false;
+        if (receipt != null) {
+          _error = 'Calendar did not confirm the result. Review the same details to check the event without sending it again.';
+        }
+      });
+    } catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = 'Could not hand off the draft. Check the item and calendar connection.';
+          _error = error is IntegrationFailure
+              ? error.message
+              : 'Could not open calendar review. Check the item and calendar connection.';
         });
       }
     }
@@ -390,28 +449,31 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                     text!.trim().isEmpty ? 'Enter a title.' : null,
                 maxLength: 140,
               ),
-              _timeField('Start', (value) => _start = value),
-              _timeField('End', (value) => _end = value),
+              _timeField('Start', _start, (value) => _start = value),
+              _timeField('End', _end, (value) => _end = value),
               TextFormField(
                 enabled: !_busy,
+                initialValue: _zone,
                 maxLength: 80,
                 decoration: const InputDecoration(
                   labelText: 'Timezone',
                   hintText: 'Asia/Beirut',
                 ),
                 onChanged: (value) => _zone = value,
-                validator: (value) => _timezone.hasMatch(value!.trim())
+                validator: (value) => validHeadsUpTimezone(value!.trim())
                     ? null
                     : 'Enter a timezone such as Asia/Beirut.',
               ),
               TextFormField(
                 enabled: !_busy,
+                initialValue: _attendees,
                 maxLength: 1000,
                 decoration: const InputDecoration(
                   labelText: 'Attendee emails, separated by commas',
+                  helperText: 'Verify each address. Add missing invitees by email.',
                 ),
                 onChanged: (value) => _attendees = value,
-                validator: (_) => _emails.every(_email.hasMatch)
+                validator: (_) => _emails.every(validHeadsUpEmail)
                     ? null
                     : 'Enter valid attendee emails.',
               ),
@@ -435,14 +497,15 @@ class _CalendarDraftState extends State<_CalendarDraft> {
     ),
   );
 
-  Widget _timeField(String label, ValueChanged<String> change) => TextFormField(
+  Widget _timeField(String label, String initial, ValueChanged<String> change) => TextFormField(
+    initialValue: initial,
     enabled: !_busy,
     decoration: InputDecoration(
       labelText: label,
       hintText: '2026-12-03T10:00+02:00',
     ),
     onChanged: change,
-    validator: (text) => _instant(text!.trim()) != null
+    validator: (text) => parseHeadsUpInstant(text!.trim()) != null
         ? null
         : 'Enter a date and time with a UTC offset.',
   );

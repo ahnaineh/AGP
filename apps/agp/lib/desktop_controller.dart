@@ -229,7 +229,6 @@ class DesktopController extends ChangeNotifier {
   SessionProvider? _configuration;
   SessionProvider? get configuration => _configuration;
 
-  SessionProvider? Function()? headsUpProviderOverride;
   ProviderRoute? _headsUpRoute;
   ProviderCredential? _headsUpCredential;
   SessionProvider? _headsUpSession;
@@ -237,10 +236,13 @@ class DesktopController extends ChangeNotifier {
   /// A stable session lets capture fence results from a superseded route.
   SessionProvider? get headsUpProvider {
     if (_closing || changingProvider) return null;
-    final override = headsUpProviderOverride?.call();
-    if (override != null) return override;
     final route = providerRoute(ProviderRole.headsUp);
-    if (route == null) return configuration;
+    if (route == null) {
+      _headsUpRoute = null;
+      _headsUpCredential = null;
+      _headsUpSession = null;
+      return configuration;
+    }
     final credential = _connectionCredentials[route.connectionId];
     if (_headsUpRoute != route ||
         !identical(_headsUpCredential, credential)) {

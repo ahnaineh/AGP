@@ -422,6 +422,7 @@ class _DesktopShellState extends State<DesktopShell>
         _headsUp,
         meetingId: meetingId,
         onCalendarDraft: widget.onCalendarDraft,
+        integrations: c.integrations,
       );
     } finally {
       _headsUpReviewOpen = false;
@@ -569,19 +570,14 @@ class _DesktopShellState extends State<DesktopShell>
             'Meetings library',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
-          if (widget.capture case final capture?)
-            Wrap(
-              spacing: 8,
-              children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              if (widget.capture case final capture?) ...[
                 TextButton.icon(
                   onPressed: _openNotes,
                   icon: const Icon(Icons.notes_outlined),
                   label: const Text('Recording notes'),
-                ),
-                TextButton.icon(
-                  onPressed: _openHeadsUp,
-                  icon: const Icon(Icons.flag_outlined),
-                  label: const Text('Meeting heads-up'),
                 ),
                 DesktopMeetingRecordsButton(
                   workspace: c.directory,
@@ -604,7 +600,13 @@ class _DesktopShellState extends State<DesktopShell>
                     ),
                   ),
               ],
-            ),
+              TextButton.icon(
+                onPressed: _openHeadsUp,
+                icon: const Icon(Icons.flag_outlined),
+                label: const Text('Meeting heads-up'),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: search,
