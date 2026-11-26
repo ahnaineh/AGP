@@ -229,7 +229,10 @@ final class AnswerPresentation {
     }
     final clause = quote.substring(_speakerPrefix(quote)?.end ?? 0);
     return RegExp(
-      '^(?:(?:We (?:have|had|counted|recorded|logged)|There (?:are|were)) )?'
+      // A named meeting can precede the complete count clause.
+      r'^(?:At (?:this |the |our )?(?:[A-Za-z][A-Za-z-]* ){0,6}'
+      r'(?:triage|meeting|review|standup),? )?'
+      '(?:(?:We (?:have|had|counted|recorded|logged)|There (?:are|were)) )?'
       '${RegExp.escape(value)} ${RegExp.escape(metric!)}[.!]?'
       r'$',
       caseSensitive: false,

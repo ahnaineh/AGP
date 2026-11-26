@@ -104,6 +104,45 @@ void main() {
   );
 
   test(
+    'counts retain named triage context and exact original citations',
+    () async {
+      const quotes = [
+        'At this Saffron Lantern triage we have 17 open tickets.',
+        'At this Copper Beacon triage we have 9 open tickets.',
+      ];
+      await desktop.close();
+      final contextual = await directory.createTemp('contextual-');
+      desktop = await DesktopController.open(contextual);
+      await seedPresentation(desktop, counts: quotes);
+      desktop.configure(presentationProvider);
+      fixture.client.close();
+      fixture = PresentationFixture(counts: quotes, values: ['17', '9']);
+
+      final answer = await ask('Chart the open tickets');
+      final chart = answer.presentation!;
+      expect(chart.kind, AnswerPresentationKind.chart);
+      expect(chart.rows.map((row) => row.value), ['17', '9']);
+      expect(chart.rows.map((row) => row.quote), quotes);
+      for (final row in chart.rows) {
+        expect(row.source.revision, 1);
+        expect(
+          (await readSavedExcerpt(desktop.memory, row.source)).excerpt.text,
+          contains(row.quote),
+        );
+      }
+      final invalid = await ask('Chart invalid open tickets');
+      expect(invalid.presentation, isNull);
+      expect(invalid.answer!['evidence'], hasLength(2));
+      await desktop.close();
+      desktop = await DesktopController.open(contextual);
+      expect(desktop.turns.first.presentation!.rows.map((row) => row.value), [
+        '17',
+        '9',
+      ]);
+    },
+  );
+
+  test(
     'bookmark metadata survives reopening and is cleared with its turn',
     () async {
       final turn = await ask('Show a table of open tickets');

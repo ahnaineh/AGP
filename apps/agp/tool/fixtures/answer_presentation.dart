@@ -24,7 +24,10 @@ const _dates = [
   'Kai: The triage review is scheduled for 19 May 2031.',
 ];
 
-Future<void> seedPresentation(DesktopController controller) async {
+Future<void> seedPresentation(
+  DesktopController controller, {
+  List<String> counts = _counts,
+}) async {
   for (final (index, title) in ['Triage Monday', 'Triage Thursday'].indexed) {
     await controller.importTranscript(
       meeting: Meeting(
@@ -35,13 +38,17 @@ Future<void> seedPresentation(DesktopController controller) async {
       ),
       sourceId: 'triage-transcript-$index',
       revision: 1,
-      text: '${_counts[index]}\n${_dates[index]}',
+      text: '${counts[index]}\n${_dates[index]}',
     );
   }
 }
 
 /// Synthetic transport that uses dynamically issued Search and writer IDs.
 final class PresentationFixture {
+  PresentationFixture({this.counts = _counts, this.values = const ['12', '8']});
+
+  final List<String> counts;
+  final List<String> values;
   late final http.Client client = MockClient(_respond);
   int requests = 0;
   final questions = <String>[];
@@ -103,7 +110,7 @@ final class PresentationFixture {
     };
     final timeline = _question.contains('timeline');
     final chart = _question.contains('chart');
-    final quotes = timeline ? _dates : _counts;
+    final quotes = timeline ? _dates : counts;
     final ids = quotes
         .map(
           (quote) =>
@@ -140,7 +147,7 @@ final class PresentationFixture {
                 if (chart)
                   'value': _question.contains('invalid') && index == 1
                       ? '80'
-                      : ['12', '8'][index],
+                      : values[index],
               },
           ],
         },
