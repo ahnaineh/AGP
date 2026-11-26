@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 from verify_desktop_capture import (
     Fixture, NOTEBOOK, OVERLAY, Screen, TrayWatcher, assert_clean_exit, wait,
@@ -64,6 +65,7 @@ def run(binary, output, runtime):
 
     def click_review(label):
         screen.click_at(*see_review(label))
+        time.sleep(0.35)
 
     def focus(window):
         screen.x11.XRaiseWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
@@ -116,13 +118,19 @@ def run(binary, output, runtime):
         assert correction["id"] == proposal["id"]
         see_review("Venue moved to Monday")
         screen.screenshot("04-correction")
+        click_review("Venue moved to Monday")
         release(4)
         action = wait(lambda: current_kind("action"), "durable action")
         click_review("Send the agenda")
+        see_review("will send the agenda to")
         click_review("Edit title")
+        see_review("Edit follow-up title")
+        screen.click_in("Send the agenda", (500, 320, 780, 380))
         keyboard.type("send agenda to team", replace=True)
-        screen.click_filled((650, 300, 930, 580))
-        wait(lambda: any(item["edit"] == "send agenda to team" for item in items()), "saved user edit")
+        keyboard.key("Return", 1)
+        keyboard.key("Return", 0)
+        wait(lambda: any(item["id"] == action["id"] and item["edit"] == "send agenda to team"
+                         for item in items()), "saved user edit")
         release(5)
         conflict = wait(lambda: current_kind("conflict"), "durable conflict")
         assert conflict["id"] == proposal["id"]

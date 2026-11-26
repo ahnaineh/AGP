@@ -136,7 +136,7 @@ class Screen:
             text=True, stderr=subprocess.DEVNULL,
         )
         lines = {}
-        for row in csv.DictReader(io.StringIO(output), delimiter="\t"):
+        for row in csv.DictReader(io.StringIO(output), delimiter="\t", quoting=csv.QUOTE_NONE):
             if row["text"].strip():
                 key = tuple(row[field] for field in ("block_num", "par_num", "line_num"))
                 lines.setdefault(key, []).append(row)
