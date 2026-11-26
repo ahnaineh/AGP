@@ -19,6 +19,9 @@ from verify_desktop_notes import Keyboard, seed_routes
 
 def run(binary, output, runtime):
     fixture = Fixture(runtime, output)
+    # Keep the isolated X11 replay off the LLVM software renderer. Its worker
+    # crashed intermittently during tray shutdown on this verification host.
+    fixture.env.setdefault("GALLIUM_DRIVER", "softpipe")
     data = output / "workspace-data"
     fixture.env.update({
         "XDG_DATA_HOME": str(data),
@@ -136,10 +139,12 @@ def run(binary, output, runtime):
         assert conflict["id"] == proposal["id"]
         release(7)
         wait(lambda: rows("SELECT outcome FROM metrics WHERE outcome='quiet'"), "quiet chatter")
-        screen.close_dialog()
+        click_review("Close")
         tray.click("Stop capture")
         wait(lambda: not screen.window(OVERLAY), "capture stopped")
         wait(lambda: ready_archive(workspace), "archived live transcript")
+        screen.click_in("Meetings", (48, 160, 195, 218))
+        screen.see_in("1 meeting in library", (305, 125, 975, 255))
         tray.click("Quit AGP")
         assert_clean_exit(app)
 
@@ -153,14 +158,15 @@ def run(binary, output, runtime):
         see_review("Conflicting accounts")
         see_review("confirmation says Tuesday")
         screen.screenshot("05-reopened-conflict-and-action")
-        screen.close_dialog()
-        screen.click("Meeting heads-up")
+        click_review("Venue date needs confirmation")
         click_review("send agenda to team")
+        see_review("will send the agenda to")
         click_review("Dismiss")
         wait(lambda: any(item["id"] == action["id"] and item["dismissed"] for item in items()), "dismissal")
         click_review("Show dismissed")
         see_review("Dismissed")
         screen.screenshot("06-dismissed")
+        click_review("Close")
         tray.click("Quit AGP")
         assert_clean_exit(app)
         requests = [
