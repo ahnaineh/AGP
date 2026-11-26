@@ -28,33 +28,22 @@ export 'integrations/models.dart'
 export 'integrations/transport.dart'
     show OpenIntegrationUrl, openIntegrationUrl;
 
-typedef DesktopOAuthClient = ({
-  String clientId,
-  String secret,
-  bool read,
-  bool write,
-});
+typedef DesktopOAuthClient = ({String clientId, bool write});
 
-DesktopOAuthClient? desktopOAuthClientFromEnvironment(
-  IntegrationProvider provider,
-) {
-  final env = Platform.environment;
-  final calendar = provider == IntegrationProvider.calendar;
-  final clientId =
-      env[calendar
-              ? 'AGP_GOOGLE_DESKTOP_CLIENT_ID'
-              : 'AGP_SLACK_DESKTOP_CLIENT_ID']
-          ?.trim();
-  final secret = calendar
-      ? env['AGP_GOOGLE_DESKTOP_CLIENT_SECRET']?.trim()
-      : '';
-  if (clientId == null ||
-      clientId.isEmpty ||
-      secret == null ||
-      (calendar && secret.isEmpty)) {
-    return null;
-  }
-  return (clientId: clientId, secret: secret, read: true, write: false);
+DesktopOAuthClient? desktopOAuthClientFromBuild(IntegrationProvider provider) {
+  final (clientId, write) = switch (provider) {
+    IntegrationProvider.calendar => (
+      const String.fromEnvironment('AGP_GOOGLE_DESKTOP_CLIENT_ID'),
+      const bool.fromEnvironment('AGP_GOOGLE_DESKTOP_WRITE'),
+    ),
+    IntegrationProvider.slack => (
+      const String.fromEnvironment('AGP_SLACK_DESKTOP_CLIENT_ID'),
+      const bool.fromEnvironment('AGP_SLACK_DESKTOP_WRITE'),
+    ),
+  };
+  return clientId.trim().isEmpty
+      ? null
+      : (clientId: clientId.trim(), write: write);
 }
 
 class IntegrationDraft {
@@ -126,7 +115,7 @@ class DesktopIntegrations extends ChangeNotifier {
     Directory workspace, {
     http.Client? client,
     this.openUrl = openIntegrationUrl,
-    this.oauthClient = desktopOAuthClientFromEnvironment,
+    this.oauthClient = desktopOAuthClientFromBuild,
   }) : _ownedClient = client == null ? http.Client() : null,
        _journal = IntegrationJournal(workspace) {
     final transport = IntegrationTransport(client ?? _ownedClient!);
@@ -172,12 +161,16 @@ class DesktopIntegrations extends ChangeNotifier {
 
   Future<void> connect({
     required IntegrationProvider provider,
-    required String clientId,
-    String clientSecret = '',
-    required bool read,
-    required bool write,
+    bool read = true,
+    bool write = false,
   }) async {
     _assertOpen();
+    final registration = oauthClient(provider);
+    if (registration == null || (write && !registration.write)) {
+      throw const IntegrationFailure(
+        'This build is not provisioned for the requested access.',
+      );
+    }
     if (_sessions.containsKey(provider) ||
         _revoking.contains(provider) ||
         !_connecting.add(provider)) {
@@ -188,8 +181,7 @@ class DesktopIntegrations extends ChangeNotifier {
     try {
       final session = await _oauth.authorize(
         provider: provider,
-        clientId: clientId.trim(),
-        clientSecret: clientSecret.trim(),
+        clientId: registration.clientId,
         read: read,
         write: write,
         open: openUrl,

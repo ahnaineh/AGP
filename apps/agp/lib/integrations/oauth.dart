@@ -28,17 +28,14 @@ class IntegrationOAuth {
   Future<ProviderSession> authorize({
     required IntegrationProvider provider,
     required String clientId,
-    required String clientSecret,
     required bool read,
     required bool write,
     required OpenIntegrationUrl open,
   }) async {
     final calendar = provider == IntegrationProvider.calendar;
-    if (!validText(clientId, 300) ||
-        (!read && !write) ||
-        (calendar && !validText(clientSecret, 300))) {
+    if (!validText(clientId, 300) || (!read && !write)) {
       throw const IntegrationFailure(
-        'Enter the OAuth client details and select at least one permission.',
+        'The desktop app registration is invalid.',
       );
     }
     final state = randomIntegrationId();
@@ -121,7 +118,6 @@ class IntegrationOAuth {
         transport: transport,
         provider: provider,
         clientId: clientId,
-        clientSecret: calendar ? clientSecret : '',
       );
       await session.exchange({
         'grant_type': 'authorization_code',
@@ -170,13 +166,11 @@ class ProviderSession {
     required this.transport,
     required this.provider,
     required this.clientId,
-    required this.clientSecret,
   });
 
   final IntegrationTransport transport;
   final IntegrationProvider provider;
   final String clientId;
-  final String clientSecret;
   late String principal;
   late String label;
   late Set<IntegrationOperation> permissions;
@@ -200,11 +194,7 @@ class ProviderSession {
       _calendar
           ? Uri.https('oauth2.googleapis.com', '/token')
           : Uri.https('slack.com', '/api/oauth.v2.access'),
-      form: {
-        ...form,
-        'client_id': clientId,
-        if (_calendar) 'client_secret': clientSecret,
-      },
+      form: {...form, 'client_id': clientId},
       slack: !_calendar,
     );
     if (!_calendar) {

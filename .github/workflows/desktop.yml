@@ -24,7 +24,12 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test tool
       - run: flutter analyze --fatal-infos
       - run: flutter test --reporter expanded
-      - run: flutter build linux --release
+      - run: bash tool/build_linux_release.sh
+        env:
+          AGP_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.AGP_GOOGLE_DESKTOP_CLIENT_ID }}
+          AGP_SLACK_DESKTOP_CLIENT_ID: ${{ vars.AGP_SLACK_DESKTOP_CLIENT_ID }}
+          AGP_GOOGLE_DESKTOP_WRITE: ${{ vars.AGP_GOOGLE_DESKTOP_WRITE || 'false' }}
+          AGP_SLACK_DESKTOP_WRITE: ${{ vars.AGP_SLACK_DESKTOP_WRITE || 'false' }}
       - run: tar -C build/linux/x64/release/bundle -czf agp-linux-x64.tar.gz .
       - uses: actions/upload-artifact@v4
         with:

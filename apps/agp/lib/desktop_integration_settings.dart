@@ -18,9 +18,6 @@ class _DesktopIntegrationSettingsState
     extends State<DesktopIntegrationSettings> {
   DesktopIntegrations get integrations => widget.integrations;
   bool _busy = false;
-  final _overrides = <IntegrationProvider, DesktopOAuthClient>{};
-  DesktopOAuthClient? _configuration(IntegrationProvider provider) =>
-      _overrides[provider] ?? integrations.oauthClient(provider);
   String? _notice;
   String? _error;
   IntegrationDestination? _previewOf;
@@ -93,28 +90,6 @@ class _DesktopIntegrationSettingsState
             ),
           ),
         for (final provider in IntegrationProvider.values) _provider(provider),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Text('Advanced app registration'),
-          children: [
-            for (final provider in IntegrationProvider.values)
-              ListTile(
-                title: Text(provider.label),
-                subtitle: Text(
-                  _configuration(provider) == null
-                      ? 'Registration required'
-                      : 'Desktop client configured',
-                ),
-                trailing: TextButton(
-                  onPressed:
-                      _busy || integrations.connectedAccount(provider) != null
-                      ? null
-                      : () => _run(() => _configure(provider)),
-                  child: const Text('Configure'),
-                ),
-              ),
-          ],
-        ),
         const Divider(height: 30),
         Text(
           'Custom extensions',
@@ -151,7 +126,7 @@ class _DesktopIntegrationSettingsState
   Widget _provider(IntegrationProvider provider) {
     final account = integrations.connectedAccount(provider);
     final available = integrations.permissions(provider);
-    final configured = _configuration(provider) != null;
+    final registration = integrations.oauthClient(provider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -180,20 +155,45 @@ class _DesktopIntegrationSettingsState
           ),
           subtitle: Text(
             account ??
-                (configured
+                (registration != null
                     ? 'Sign in with your browser'
-                    : 'Desktop app registration required'),
+                    : 'Unavailable in this build'),
           ),
-          trailing: OutlinedButton(
-            onPressed: _busy || !configured && account == null
-                ? null
-                : () => _run(
-                    account == null
-                        ? () => _connect(provider)
-                        : () => _disconnect(provider),
+          trailing: account == null && registration?.write == true
+              ? PopupMenuButton<bool>(
+                  tooltip: 'Connect in browser',
+                  enabled: !_busy,
+                  onSelected: (write) =>
+                      _run(() => _connect(provider, write: write)),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: false,
+                      child: Text('Connect with read access'),
+                    ),
+                    PopupMenuItem(
+                      value: true,
+                      child: Text(
+                        'Connect with read and reviewed write access',
+                      ),
+                    ),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Connect in browser'),
                   ),
-            child: Text(account == null ? 'Connect in browser' : 'Disconnect'),
-          ),
+                )
+              : OutlinedButton(
+                  onPressed: _busy || registration == null && account == null
+                      ? null
+                      : () => _run(
+                          account == null
+                              ? () => _connect(provider)
+                              : () => _disconnect(provider),
+                        ),
+                  child: Text(
+                    account == null ? 'Connect in browser' : 'Disconnect',
+                  ),
+                ),
         ),
         if (account != null && provider == IntegrationProvider.calendar)
           for (final operation in available)
@@ -287,27 +287,13 @@ class _DesktopIntegrationSettingsState
     );
   }
 
-  Future<void> _configure(IntegrationProvider provider) async {
-    final credentials = await showDialog<DesktopOAuthClient>(
-      context: context,
-      builder: (_) => _ConnectionDialog(provider, _configuration(provider)),
-    );
-    if (credentials == null || !mounted) return;
-    setState(() => _overrides[provider] = credentials);
-  }
-
-  Future<void> _connect(IntegrationProvider provider) async {
-    final credentials = _configuration(provider);
-    if (credentials == null) return;
+  Future<void> _connect(
+    IntegrationProvider provider, {
+    bool write = false,
+  }) async {
     setState(() => _notice = 'Finish authorization in your browser.');
     try {
-      await integrations.connect(
-        provider: provider,
-        clientId: credentials.clientId,
-        clientSecret: credentials.secret,
-        read: credentials.read,
-        write: credentials.write,
-      );
+      await integrations.connect(provider: provider, write: write);
     } finally {
       if (mounted) setState(() => _notice = null);
     }
@@ -478,112 +464,6 @@ class _DesktopIntegrationSettingsState
                   }
                 }),
         ),
-    ],
-  );
-}
-
-class _ConnectionDialog extends StatefulWidget {
-  const _ConnectionDialog(this.provider, this.config);
-  final DesktopOAuthClient? config;
-  final IntegrationProvider provider;
-
-  @override
-  State<_ConnectionDialog> createState() => _ConnectionDialogState();
-}
-
-class _ConnectionDialogState extends State<_ConnectionDialog> {
-  late final _id = TextEditingController(text: widget.config?.clientId);
-  late final _secret = TextEditingController(text: widget.config?.secret);
-  late bool _read = widget.config?.read ?? true;
-  late bool _write = widget.config?.write ?? false;
-  bool get _calendar => widget.provider == IntegrationProvider.calendar;
-  @override
-  void dispose() {
-    _id.dispose();
-    _secret.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Register ${widget.provider.label} desktop access'),
-    scrollable: true,
-    content: SizedBox(
-      width: 460,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_calendar)
-            const Text(
-              'Register an OAuth Desktop app in Google Cloud, enable the Calendar API, and configure the consent screen and test users as needed. AGP opens the system browser and listens on a temporary 127.0.0.1 port.',
-            )
-          else ...[
-            const Text(
-              'Register a Slack app, enable PKCE, and register the exact redirect below. Configure the requested user scopes and obtain workspace installation approval if required. Desktop redirects support user scopes.',
-            ),
-            const SelectableText(DesktopIntegrations.slackRedirect),
-          ],
-          const SizedBox(height: 12),
-          const Text(
-            'These settings apply for this AGP session. Connect from the account row after saving.',
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _id,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'OAuth client ID'),
-          ),
-          if (_calendar)
-            TextField(
-              controller: _secret,
-              onChanged: (_) => setState(() {}),
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Desktop client secret',
-              ),
-            ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _read,
-            onChanged: (value) => setState(() => _read = value!),
-            title: Text(
-              _calendar ? 'Read primary calendar' : 'Read allowed channels',
-            ),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _write,
-            onChanged: (value) => setState(() => _write = value!),
-            title: Text(
-              _calendar ? 'Create reviewed events' : 'Post reviewed messages',
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed:
-            (!_read && !_write) ||
-                _id.text.trim().isEmpty ||
-                (_calendar && _secret.text.trim().isEmpty)
-            ? null
-            : () => Navigator.pop(context, (
-                clientId: _id.text.trim(),
-                secret: _secret.text.trim(),
-                read: _read,
-                write: _write,
-              )),
-        child: const Text('Save app settings'),
-      ),
     ],
   );
 }
