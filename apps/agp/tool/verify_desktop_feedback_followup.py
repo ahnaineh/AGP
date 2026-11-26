@@ -119,17 +119,20 @@ try:
                         'third transcript segment edit')
         screen.click_at(*location)
         screen.see('Edit transcript text')
-        keys.type('The review will take forty minutes', replace=True)
-        x, y = screen.see('Correction reason')
+        screen.click_at(480, 367)
+        keys.type('the review will take forty minutes', replace=True)
+        screen.see_in('the review will take forty minutes', (401, 340, 1040, 470))
+        x, y = screen.see_in('Correction reason', (400, 480, 1040, 534))
         screen.click_at(x + 35, y)
         keys.type('Correct the duration')
-        click_primary((650, 450, 1090, 820))
+        screen.screenshot('edit-before-commit')
+        click_primary((920, 559, 1049, 616))
         wait(lambda: rows('memory.sqlite', 'SELECT revision FROM source_heads WHERE id=?', (source,)) == [(2,)],
              'revision two written by UI')
         current = rows('memory.sqlite',
                        'SELECT content, payload FROM source_versions WHERE source_id=? AND revision=2',
                        (source,))
-        assert current[0][0] == 'The review will take forty minutes', current
+        assert current[0][0] == 'the review will take forty minutes', current
         metadata = json.loads(current[0][1])
         assert metadata['speaker_label'] == 'Nora' and metadata['start_ms'] == 43000, metadata
         screen.screenshot('04-transcript-revised')
@@ -191,6 +194,12 @@ try:
         assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload<>'null'") == [(7,)]
         assert rows('chat.sqlite', 'SELECT count(*) FROM runs WHERE deleted=0') == [(3,)]
         assert all(not wav.exists() for wav in wavs)
+        wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
+             'bundled embedding index after restart')
+        assert rows('memory.sqlite', '''
+            SELECT count(*) FROM embedding_manifests m
+            JOIN source_heads h ON h.id=m.source_id WHERE h.state='deleted'
+        ''') == [(0,)]
         screen.screenshot('08-after-restart')
         print('Verified the anchored note, timed segment edit and deletion, unavailable citation, meeting/WAV deletion, and chat preservation after restart.')
     close(app)
