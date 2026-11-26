@@ -186,6 +186,15 @@ void main() {
       find.widgetWithText(TextField, 'Correction reason'),
       'Correct the day.',
     );
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save revision'),
+          )
+          .onPressed,
+      isNotNull,
+    );
     Future<void> commit(Finder button, bool Function() finished) async {
       await tester.runAsync(() async {
         await tester.tap(button);
@@ -193,8 +202,8 @@ void main() {
         while (!finished() && DateTime.now().isBefore(limit)) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
-        expect(finished(), isTrue);
       });
+      expect(finished(), isTrue);
       await tester.pumpAndSettle();
     }
 
