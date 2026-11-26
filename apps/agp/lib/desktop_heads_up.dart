@@ -90,6 +90,11 @@ class DesktopHeadsUp extends ChangeNotifier {
           elapsed_ms INTEGER, received INTEGER NOT NULL, accepted INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS metrics_meeting ON metrics(meeting);
+        CREATE TABLE IF NOT EXISTS deleted_meetings (id TEXT PRIMARY KEY);
+        CREATE TRIGGER IF NOT EXISTS deleted_meeting_metric
+          BEFORE INSERT ON metrics
+          WHEN EXISTS (SELECT 1 FROM deleted_meetings WHERE id=NEW.meeting)
+          BEGIN SELECT RAISE(IGNORE); END;
       ''');
       return db;
     } catch (_) {
@@ -147,6 +152,11 @@ class DesktopHeadsUp extends ChangeNotifier {
       if (!enabled) return;
       final route = connection();
       final meeting = turns.first.meetingId;
+      if (_db.select('SELECT id FROM deleted_meetings WHERE id=?', [
+        meeting,
+      ]).isNotEmpty) {
+        return;
+      }
       if (_meeting != meeting) {
         _cancelPending();
         _meeting = meeting;
@@ -552,6 +562,19 @@ class DesktopHeadsUp extends ChangeNotifier {
       _db.execute('ROLLBACK');
       rethrow;
     }
+  }
+
+  void deleteMeeting(String id) {
+    if (_meeting == id) {
+      _cancelPending();
+      _meeting = null;
+    }
+    _transaction(() {
+      _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
+      _db.execute('DELETE FROM items WHERE meeting=?', [id]);
+      _db.execute('DELETE FROM metrics WHERE meeting=?', [id]);
+    });
+    notifyListeners();
   }
 
   List<HeadsUpItem> items(String meeting, {int limit = _itemCap}) => [

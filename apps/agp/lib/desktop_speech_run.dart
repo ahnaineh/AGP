@@ -90,9 +90,18 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool _disposed = false;
   String? status;
   String? _jobRecording;
-  final void Function(String id, RecordingTranscription state)? onRecordingState;
+  final void Function(String id, RecordingTranscription state)?
+  onRecordingState;
   String? get jobRecording => _jobRecording;
   bool _jobNeedsRetry = false;
+  bool _jobCancelled = false;
+  void stopMeeting(String id) {
+    if (_jobRecording == id) _jobCancelled = true;
+  }
+
+  void _checkJob() {
+    if (_jobCancelled) throw const SpeechFailure('Transcription stopped.');
+  }
 
   List<String> get liveText => [
     for (final track in _connections.values)
@@ -289,13 +298,17 @@ class DesktopSpeechRun extends ChangeNotifier {
   Future<void> _startJob(String id, Future<void> Function() work) {
     if (busy) throw const SpeechFailure('A transcription is already running.');
     _jobRecording = id;
+    _jobCancelled = false;
     _jobNeedsRetry = false;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
         onRecordingState?.call(
-          id, _jobNeedsRetry ? RecordingTranscription.retry : RecordingTranscription.complete,
+          id,
+          _jobNeedsRetry
+              ? RecordingTranscription.retry
+              : RecordingTranscription.complete,
         );
       } catch (_) {
         onRecordingState?.call(id, RecordingTranscription.retry);
@@ -392,6 +405,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     try {
       var index = 0;
       for (final group in groups.values) {
+        _checkJob();
         group.sort((a, b) => a.spec.startFrame.compareTo(b.spec.startFrame));
         final spec = group.first.spec;
         final route = (
@@ -404,6 +418,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
         final audio = await _joinTrack(wav, group, root);
+        _checkJob();
         if (routed && !identical(approvedRouter, profiles.routerSession)) {
           throw const SpeechFailure(
             'The OpenRouter route changed. Review it before trying again.',
@@ -415,6 +430,7 @@ class DesktopSpeechRun extends ChangeNotifier {
                 wav,
                 client: routerClient,
                 beforeDispatch: () {
+                  _checkJob();
                   if (!identical(approvedRouter, profiles.routerSession)) {
                     throw const SpeechFailure(
                       'The OpenRouter route changed. Review it before trying again.',
@@ -464,10 +480,12 @@ class DesktopSpeechRun extends ChangeNotifier {
     List<SourceInput> sources, {
     bool focus = false,
   }) async {
+    _checkJob();
     final started = _recordedAt(id);
     sources.sort((a, b) => a.startMs!.compareTo(b.startMs!));
     String? first;
     await save(() async {
+      _checkJob();
       final receipt = await memory.commitCaptureWindow(
         meeting: Meeting(
           id: id,

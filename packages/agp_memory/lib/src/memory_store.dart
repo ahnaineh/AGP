@@ -110,7 +110,64 @@ class MemoryStore {
   Never _fail(String code, String message) =>
       throw MemoryException(code: code, message: message);
 
+  // A null payload permanently reserves the ID without retaining the title,
+  // date or timezone. Source-head foreign keys continue to point to it.
+  Future<bool> isMeetingDeleted(String id) async => (await _rows(
+    "SELECT 1 FROM meeting_records WHERE id=? AND payload='null'",
+    [id],
+  )).isNotEmpty;
+
+  Future<Set<String>> deletedMeetingIds() async => {
+    for (final row in await _rows(
+      "SELECT id FROM meeting_records WHERE payload='null'",
+    ))
+      row.read<String>('id'),
+  };
+
+  Future<void> _requireLiveMeeting(String id) async {
+    if (await isMeetingDeleted(id)) {
+      _fail('meeting_deleted', 'This meeting was permanently deleted');
+    }
+  }
+
+  Future<void> deleteMeeting(String id) => _write(() async {
+    if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
+    if (await isMeetingDeleted(id)) return;
+    await _sql(
+      "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
+      "ON CONFLICT(id) DO UPDATE SET payload='null'",
+      [id],
+    );
+    final sequence = await _advance();
+    final sources = await _rows(
+      "SELECT id FROM source_heads WHERE meeting_id=? AND state<>'deleted'",
+      [id],
+    );
+    for (final source in sources) {
+      final sourceId = source.read<String>('id');
+      await deleteSource(
+        sourceId,
+        operationId: _hash(['meeting-delete', id, sequence, sourceId]),
+      );
+    }
+    final account = 'meeting-account:$id';
+    await _sql(
+      "UPDATE page_versions SET payload=NULL,health='sourceRemoved' WHERE page_id=?",
+      [account],
+    );
+    await _cancelJobs(account, ['repair_page', 'reindex_page']);
+    await _clearSynthesisProgress(id);
+    await _sql(
+      "DELETE FROM synthesis_state WHERE job_id IN (SELECT id FROM outbox_jobs "
+      "WHERE (kind='repair_page' AND target_id=?) OR "
+      "(kind='synthesize_source' AND target_id IN "
+      "(SELECT id FROM source_heads WHERE meeting_id=?)))",
+      [account, id],
+    );
+  });
+
   Future<void> putMeeting(Meeting meeting) => _write(() async {
+    await _requireLiveMeeting(meeting.id);
     final rows = await _rows(
       'SELECT payload FROM meeting_records WHERE id = ?',
       [meeting.id],
@@ -133,6 +190,7 @@ class MemoryStore {
 
   /// Register locally recovered meeting metadata without rewriting an existing record.
   Future<void> putMeetingIfAbsent(Meeting meeting) => _write(() async {
+    await _requireLiveMeeting(meeting.id);
     await _sql(
       'INSERT OR IGNORE INTO meeting_records (id,payload) VALUES (?,?)',
       [meeting.id, _encode(meeting.toJson())],
@@ -159,7 +217,7 @@ class MemoryStore {
   Future<List<Meeting>> listMeetings({int offset = 0, int limit = 100}) async {
     if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
     final rows = await _rows(
-      'SELECT payload FROM meeting_records ORDER BY id LIMIT ? OFFSET ?',
+      "SELECT payload FROM meeting_records WHERE payload<>'null' ORDER BY id LIMIT ? OFFSET ?",
       [limit, offset],
     );
     return rows
@@ -217,6 +275,7 @@ class MemoryStore {
   }
 
   Future<CommitReceipt> ingest(SourceInput input) => _write(() async {
+    if (input.meetingId case final id?) await _requireLiveMeeting(id);
     final request = {'kind': 'ingest', 'input': input.toJson()};
     final replay = await _replay(input.eventId, request);
     if (replay != null) return replay;

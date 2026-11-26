@@ -8,6 +8,7 @@ extension CaptureTranscription on MemoryStore {
     String captureId,
     String decoder,
   ) async {
+    await _requireLiveMeeting(captureId);
     return await _replay('asr-binding/$captureId', _decoderRequest(decoder)) !=
         null;
   }
@@ -28,6 +29,7 @@ extension CaptureTranscription on MemoryStore {
     required String fingerprint,
     required List<SourceInput> segments,
   }) => _write(() async {
+    await _requireLiveMeeting(meeting.id);
     final bindingId = 'asr-binding/${meeting.id}';
     final binding = _decoderRequest(decoder);
     final existingBinding = await _replay(bindingId, binding);

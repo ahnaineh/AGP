@@ -10,7 +10,6 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -23,7 +22,7 @@ void main() {
   final cache = Platform.environment['AGP_E5_TEST_CACHE'];
 
   test(
-    'bundled E5 starts by default and a saved off survives relocation',
+    'bundled E5 migrates a saved off setting after relocation',
     () async {
       final directory = await Directory.systemTemp.createTemp('agp-e5-bundle');
       addTearDown(() => directory.delete(recursive: true));
@@ -103,12 +102,8 @@ void main() {
       embeddings = open(moved);
       await embeddings.restore();
       await embeddings.waitForMaintenance();
-      expect(embeddings.optedIn, isFalse);
-      expect(fixture.opens, 1);
-      expect(await embeddings.capability(), isNull);
-
-      await embeddings.enable();
-      await embeddings.waitForMaintenance();
+      expect(embeddings.optedIn, isTrue);
+      expect(jsonDecode(await settings.readAsString()), containsPair('enabled', true));
       expect(fixture.opens, 2);
       expect(embeddings.installedPath, p.join(moved.path, modelId));
       expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');

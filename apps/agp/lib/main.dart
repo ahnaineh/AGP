@@ -61,6 +61,13 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       await controller.close();
       rethrow;
     }
+    for (final id in controller.deletedMeetings) {
+      try {
+        await capture?.deleteMeetingAudio(id);
+      } on Exception {
+        controller.reportMeetingCleanupPending();
+      }
+    }
     final speech = DesktopSpeechProfiles(
       controller.directory,
       cloud: speechCloud,
@@ -203,6 +210,13 @@ class _DesktopShellState extends State<DesktopShell>
     _headsUp =
         widget.headsUp ??
         DesktopHeadsUp(c.directory, connection: () => c.headsUpProvider);
+    for (final id in c.deletedMeetings) {
+      try {
+        _headsUp.deleteMeeting(id);
+      } on Exception {
+        c.reportMeetingCleanupPending();
+      }
+    }
     _headsUp.addListener(_refreshHeadsUpOverlay);
     c.addListener(_headsUp.providerChanged);
     if (widget.capture case final capture?) {
@@ -443,6 +457,7 @@ class _DesktopShellState extends State<DesktopShell>
                         controller: c,
                         profiles: _speech?.profiles,
                         capture: widget.capture,
+                        headsUpSetting: _headsUpSetting(),
                         leave: () => setState(() => _settingsOpen = false),
                       ),
                     ),
@@ -789,27 +804,28 @@ class _DesktopShellState extends State<DesktopShell>
                 child: DesktopCapturePanel(
                   controller: capture.controls,
                   host: capture,
-                  headsUpSetting: ListenableBuilder(
-                    listenable: Listenable.merge([_headsUp, c]),
-                    builder: (_, _) => SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Live heads-up'),
-                      subtitle: Text(
-                        c.headsUpProvider == null
-                            ? 'Connect a chat model to check finalized speaker turns.'
-                            : 'Sends finalized speaker turns to ${c.headsUpProvider!.modelId} during live transcription.',
-                      ),
-                      value: _headsUp.enabled,
-                      onChanged: (value) =>
-                          act(() async => _headsUp.setEnabled(value)),
-                    ),
-                  ),
+                  headsUpSetting: _headsUpSetting(),
                 ),
               ),
             ),
           ],
         ),
       ),
+    ),
+  );
+
+  Widget _headsUpSetting() => ListenableBuilder(
+    listenable: Listenable.merge([_headsUp, c]),
+    builder: (_, _) => SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Live heads-up'),
+      subtitle: Text(
+        c.headsUpProvider == null
+            ? 'Connect a chat model to check finalized speaker turns.'
+            : 'Sends finalized speaker turns to ${c.headsUpProvider!.modelId} during live transcription.',
+      ),
+      value: _headsUp.enabled,
+      onChanged: (value) => act(() async => _headsUp.setEnabled(value)),
     ),
   );
 
@@ -990,11 +1006,33 @@ class _DesktopShellState extends State<DesktopShell>
                                 ),
                                 label: const Text('Meeting account'),
                               ),
+                              ListenableBuilder(
+                                listenable: Listenable.merge([
+                                  widget.capture?.controls,
+                                  widget.capture,
+                                ]),
+                                builder: (context, _) => TextButton.icon(
+                                  onPressed:
+                                      c.deletingMeeting ||
+                                          c.changingProvider ||
+                                          widget.capture?.canConfigure == false
+                                      ? null
+                                      : () => _deleteMeeting(meeting),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 17,
+                                  ),
+                                  label: const Text('Delete meeting'),
+                                ),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 10),
                           _meetingAudio(meeting),
                         ],
+                        if (c.meetingDeletionError case final message?)
+                          Semantics(liveRegion: true, child: Text(message)),
+                        if (c.deletingMeeting) const LinearProgressIndicator(),
                         transcriptSearch,
                         const SizedBox(height: 18),
                         if (meetings.isEmpty) ...[
@@ -1200,6 +1238,50 @@ class _DesktopShellState extends State<DesktopShell>
     ],
   );
 
+  Future<void> _deleteMeeting(Meeting meeting) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Permanently delete meeting?'),
+        content: Text(
+          'Delete “${meetingDisplayTitle(context, meeting)}” and its saved audio, transcript revisions, notes, and derived meeting summaries. '
+          'Citations to these records will stop opening. Your chat and other meetings are kept. '
+          'Audio assigned to another meeting in the recording organizer stays there.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete meeting'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final capture = widget.capture;
+    if (capture != null && !capture.canConfigure) return;
+    _speech?.stopMeeting(meeting.id);
+    _transcription?.stopMeeting(meeting.id);
+    await act(() async {
+      await c.deleteMeeting(
+        meeting.id,
+        cleanUp: () async {
+          _headsUp.deleteMeeting(meeting.id);
+          if (_speech?.jobRecording == meeting.id) await _speech?.wait();
+          await capture?.deleteMeetingAudio(meeting.id);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        hits = null;
+        _evidence = null;
+      });
+    });
+  }
+
   Future<void> _editTranscript(SourceInput source) async {
     final result = await showDialog<({String text, String reason})>(
       context: context,
@@ -1223,7 +1305,8 @@ class _DesktopShellState extends State<DesktopShell>
         title: const Text('Delete transcript text?'),
         content: const Text(
           'This removes this text and its earlier revisions from the archive. '
-          'Citations to it will no longer open. Saved audio and notes stay available.',
+          'Citations to it will no longer open. Saved audio and notes stay available. '
+          'The meeting account will need repair if it used this text.',
         ),
         actions: [
           TextButton(

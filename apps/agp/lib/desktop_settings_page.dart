@@ -32,11 +32,13 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.controller,
     required this.profiles,
     required this.capture,
+    this.headsUpSetting,
     required this.leave,
   });
   final DesktopController controller;
   final DesktopSpeechProfiles? profiles;
   final DesktopCaptureHost? capture;
+  final Widget? headsUpSetting;
   final VoidCallback leave;
   @override
   State<DesktopSettingsPage> createState() => DesktopSettingsPageState();
@@ -121,7 +123,11 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             ExpansionTile(
               title: const Text('Recording controls'),
               children: [
-                DesktopCapturePanel(controller: host.controls, host: host),
+                DesktopCapturePanel(
+                  controller: host.controls,
+                  host: host,
+                  headsUpSetting: widget.headsUpSetting,
+                ),
               ],
             ),
           ExpansionTile(
