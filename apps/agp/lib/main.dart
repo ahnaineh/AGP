@@ -606,8 +606,8 @@ class _DesktopShellState extends State<DesktopShell>
     if (_speech?.jobRecording == id) return 'Transcribing';
     return switch (c.notes.transcriptionState(id)) {
       RecordingTranscription.complete => 'Transcript ready',
-      RecordingTranscription.running || RecordingTranscription.retry =>
-        'Transcription needs retry',
+      RecordingTranscription.running ||
+      RecordingTranscription.retry => 'Transcription needs retry',
       null => 'Recording saved',
     };
   }
@@ -1372,9 +1372,11 @@ class _DesktopShellState extends State<DesktopShell>
                 EvidenceExcerptView(preview),
                 if (preview.save != null) ...[
                   const SizedBox(height: 16),
-                  TextButton(
+                  const Text(assistantNoteExplanation),
+                  TextButton.icon(
                     onPressed: () => saveEvidenceNote(context, preview, () {}),
-                    child: const Text('Save answer at this passage'),
+                    icon: const Icon(Icons.note_add_outlined),
+                    label: const Text(saveAssistantNoteLabel),
                   ),
                 ],
               ],
@@ -1543,114 +1545,119 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             if (c.busy && c.turns.every((turn) => turn.status.isTerminal))
               const _TypingIndicator(),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Material(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
+            if (!c.busy && c.pendingOverview != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: c.providerBusy || c.configuration == null
+                      ? null
+                      : () => act(() => c.ask('Continue the overview')),
+                  child: const Text('Continue overview'),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 12, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(
-                            LogicalKeyboardKey.enter,
-                            control: true,
-                          ): _send,
-                        },
-                        child: TextField(
-                          controller: question,
-                          focusNode: _questionFocus,
-                          minLines: 1,
-                          maxLines: 4,
-                          maxLength: 4000,
-                          buildCounter:
-                              (
-                                context, {
-                                required currentLength,
-                                required isFocused,
-                                maxLength,
-                              }) => currentLength >= 3600
-                              ? Text('$currentLength/$maxLength')
-                              : null,
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: UnderlineInputBorder(
-                              borderSide: BorderSide(
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                            ),
-                            filled: false,
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              4,
-                              9,
-                              4,
-                              10,
-                            ),
-                            hintText: 'Ask a question or follow up',
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4, bottom: 8),
-                        child: Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            if (c.busy)
-                              TextButton.icon(
-                                onPressed: c.cancel,
-                                icon: const Icon(Icons.stop),
-                                label: const Text('Cancel'),
-                              ),
-                            if (!c.busy && c.pendingOverview != null)
-                              TextButton(
-                                onPressed:
-                                    c.providerBusy || c.configuration == null
-                                    ? null
-                                    : () => act(
-                                        () => c.ask('Continue the overview'),
-                                      ),
-                                child: const Text('Continue overview'),
-                              ),
-                            _modelMenu(),
-                            ListenableBuilder(
-                              listenable: question,
-                              builder: (context, _) {
-                                final canSend = c.canSend(question.text);
-                                return Tooltip(
-                                  message: 'Ctrl+Enter',
-                                  child: FilledButton.icon(
-                                    onPressed: canSend ? _send : null,
-                                    icon: const Icon(Icons.arrow_upward),
-                                    label: const Text('Send'),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+              ),
+            _composer(),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _composer() {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 18),
+      child: Material(
+        color: colors.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                    c.canStopAnswer ? c.cancel : _send,
+              },
+              child: TextField(
+                controller: question,
+                focusNode: _questionFocus,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 4000,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => currentLength >= 3600
+                    ? Text('$currentLength/$maxLength')
+                    : null,
+                decoration: InputDecoration(
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: colors.primary),
                   ),
+                  filled: false,
+                  contentPadding: const EdgeInsets.fromLTRB(18, 13, 18, 10),
+                  hintText: 'Ask about your meetings',
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            ColoredBox(
+              color: colors.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _modelMenu(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 104,
+                      height: 44,
+                      child: ListenableBuilder(
+                        listenable: question,
+                        builder: (context, _) {
+                          final stopping = c.canStopAnswer;
+                          return Tooltip(
+                            message: stopping
+                                ? 'Stop answer (Ctrl+Enter)'
+                                : 'Send (Ctrl+Enter)',
+                            child: FilledButton.icon(
+                              key: const ValueKey('composer-send-stop'),
+                              onPressed: stopping
+                                  ? c.cancel
+                                  : c.canSend(question.text)
+                                  ? _send
+                                  : null,
+                              icon: Icon(
+                                stopping ? Icons.stop : Icons.arrow_upward,
+                                size: 18,
+                              ),
+                              label: Text(stopping ? 'Stop' : 'Send'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _recordingActivity(_RecordingEvents group) {
     final newest = group.events.last;
@@ -1799,35 +1806,6 @@ class _DesktopShellState extends State<DesktopShell>
     },
   );
 
-  Future<void> _deleteChatTurn(SavedTurn turn) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete this chat turn?'),
-        content: const Text(
-          'This removes the question, its answer, and any personal memory '
-          'evidence from this turn. Entries supported by other turns are kept.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete turn'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      await act(() async {
-        await c.deleteTurn(turn.runId);
-        if (mounted) setState(() => _evidence = null);
-      });
-    }
-  }
-
   Widget _correctionLinks(List<NoteLink> links, {required bool showText}) {
     final items = links.map(c.notes.readNote).whereType<MeetingNote>().toList();
     return Column(
@@ -1891,239 +1869,280 @@ class _DesktopShellState extends State<DesktopShell>
   Widget _chatTurn(SavedTurn turn) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 30),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Align(
             alignment: Alignment.centerRight,
             child: FractionallySizedBox(
-              widthFactor: .82,
-              alignment: Alignment.centerRight,
+              widthFactor: .86,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: theme.colorScheme.secondaryContainer,
-                    borderRadius: const BorderRadius.all(Radius.circular(14)),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(18),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(4),
+                    ),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('You', style: theme.textTheme.labelMedium),
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          turn.question,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                      ],
                     ),
-                    child: SelectableText(turn.question),
                   ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 11),
-          if (turn.answer case final answer?) ...[
-            if (turn.presentation case final presentation?)
-              DesktopAnswerSurface(
-                key: ValueKey(turn.runId),
-                presentation: presentation,
-                sourceLabel: _presentationSourceLabel,
-                onOpenSource: (row) => act(
-                  () => SavedEvidence(
-                    controller: c,
-                    evidence: [row.source],
-                    act: act,
-                    present: _presentCitation,
-                    onSaveNote: (ref) =>
-                        _saveCitedNote(turn, answer['text'] as String, ref),
-                  ).open(context, row.source),
-                ),
-                onCopy: (row) => act(() async {
-                  final quote = await _reopenPresentationQuote(row);
-                  await Clipboard.setData(ClipboardData(text: quote));
-                }),
-                onFollowUp: (row) => act(() => _draftPresentationFollowUp(row)),
+          const SizedBox(height: 22),
+          Row(
+            children: [
+              Icon(
+                Icons.notes_rounded,
+                color: theme.colorScheme.primary,
+                size: 19,
               ),
-            SelectableText(
-              answer['text'] as String,
-              style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
-            ),
-            const SizedBox(height: 10),
-            if (turn.noteLinks.isNotEmpty)
-              _correctionLinks(
-                turn.noteLinks,
-                showText:
-                    answer['localNoteAction'] != true ||
-                    answer['showNoteText'] == true,
-              ),
-            if (answer['localNoteAction'] != true) ...[
-              if ((answer['evidence'] as List).isNotEmpty)
-                SavedEvidence(
-                  controller: c,
-                  evidence: [
-                    for (final value in answer['evidence'] as List)
-                      SourceRef.fromJson(value as Map<String, dynamic>),
-                  ],
-                  act: act,
-                  present: _presentCitation,
-                  onSaveNote: (ref) =>
-                      _saveCitedNote(turn, answer['text'] as String, ref),
-                ),
-              if (turn.noteCitations case final citations
-                  when citations.isNotEmpty)
-                SavedNoteEvidence(notes: c.notes, citations: citations),
-              if (widget.capture case final capture?)
-                _markAnswerNow(capture, turn, answer['text'] as String),
-              ExpansionTile(
-                key: PageStorageKey('answer-details-${turn.runId}'),
-                tilePadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Answer details'),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                childrenPadding: const EdgeInsets.only(bottom: 12),
-                children: [
-                  Text(
-                    '${answer['provider']} / ${answer['model']}'
-                    ' • ${answer['modelCalls']} model calls'
-                    ' • ${answer['toolCalls']}'
-                    '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const Text(
-                    'AGP checks citations when opened. The original evidence may have changed since this answer.',
-                  ),
-                ],
-              ),
+              const SizedBox(width: 8),
+              Text('Assistant', style: theme.textTheme.titleSmall),
+              const SizedBox(width: 12),
+              const Expanded(child: Divider()),
             ],
-          ] else ...[
-            if (c.notes.correctionFromTurn(turn.runId) case final recovered?)
-              _correctionLinks([recovered], showText: false),
-            if (turn.status.isTerminal)
-              Text(
-                switch (turn.status) {
-                  RunStatus.failed => turn.failureDescription,
-                  RunStatus.cancelled => 'Answer cancelled.',
-                  _ => 'The answer was interrupted.',
-                },
-                style: TextStyle(
-                  color: turn.status == RunStatus.failed
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(left: 11),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
-              )
-            else
-              _TypingIndicator(
-                cancelling: turn.status == RunStatus.cancelRequested,
               ),
-            if (turn.partialEvidence case final passages
-                when passages.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              const Text('Partial investigation evidence'),
-              const Text(
-                'The investigation ended before an answer was ready. You can still open the passages it reviewed.',
-              ),
-              SavedEvidence(
-                controller: c,
-                evidence: passages,
-                act: act,
-                present: _presentCitation,
-                interruptedRunId: turn.runId,
-              ),
-            ],
-          ],
-          if (c.canContinueInvestigation(turn.runId))
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton(
-                  onPressed: c.providerBusy || c.configuration == null
-                      ? null
-                      : () => act(() => c.continueInvestigation(turn.runId)),
-                  child: const Text('Continue investigation'),
-                ),
-                TextButton(
-                  onPressed: c.providerBusy
-                      ? null
-                      : () => act(() => c.discardInvestigation(turn.runId)),
-                  child: const Text('Discard progress'),
-                ),
-              ],
-            ),
-          if (turn.status.isTerminal)
-            Wrap(
-              spacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (turn.status != RunStatus.succeeded &&
-                    !c.canContinueInvestigation(turn.runId))
-                  TextButton(
-                    onPressed: c.busy
-                        ? null
-                        : () {
-                            if (question.text.trim().isEmpty) {
-                              question.text = turn.question;
-                              question.selection = TextSelection.collapsed(
-                                offset: question.text.length,
-                              );
-                              _questionFocus.requestFocus();
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Send or clear your draft first.',
+              child: Padding(
+                padding: const EdgeInsets.only(left: 15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (turn.answer case final answer?) ...[
+                      if (turn.presentation case final presentation?)
+                        DesktopAnswerSurface(
+                          key: ValueKey(turn.runId),
+                          presentation: presentation,
+                          sourceLabel: _presentationSourceLabel,
+                          onOpenSource: (row) => act(
+                            () => SavedEvidence(
+                              controller: c,
+                              evidence: [row.source],
+                              act: act,
+                              present: _presentCitation,
+                              onSaveNote: (ref) => _saveCitedNote(
+                                turn,
+                                answer['text'] as String,
+                                ref,
+                              ),
+                            ).open(context, row.source),
+                          ),
+                          onCopy: (row) => act(() async {
+                            final quote = await _reopenPresentationQuote(row);
+                            await Clipboard.setData(ClipboardData(text: quote));
+                          }),
+                          onFollowUp: (row) =>
+                              act(() => _draftPresentationFollowUp(row)),
+                        ),
+                      SelectableText(
+                        answer['text'] as String,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          height: 1.55,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (turn.noteLinks.isNotEmpty)
+                        _correctionLinks(
+                          turn.noteLinks,
+                          showText:
+                              answer['localNoteAction'] != true ||
+                              answer['showNoteText'] == true,
+                        ),
+                      if (answer['localNoteAction'] != true) ...[
+                        if ((answer['evidence'] as List).isNotEmpty)
+                          SavedEvidence(
+                            controller: c,
+                            evidence: [
+                              for (final value in answer['evidence'] as List)
+                                SourceRef.fromJson(
+                                  value as Map<String, dynamic>,
+                                ),
+                            ],
+                            act: act,
+                            present: _presentCitation,
+                            onSaveNote: (ref) => _saveCitedNote(
+                              turn,
+                              answer['text'] as String,
+                              ref,
+                            ),
+                          ),
+                        if (turn.noteCitations case final citations
+                            when citations.isNotEmpty)
+                          SavedNoteEvidence(
+                            notes: c.notes,
+                            citations: citations,
+                          ),
+                        if (widget.capture case final capture?)
+                          _markAnswerNow(
+                            capture,
+                            turn,
+                            answer['text'] as String,
+                          ),
+                        ExpansionTile(
+                          key: PageStorageKey('answer-details-${turn.runId}'),
+                          tilePadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text('Answer details'),
+                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                          childrenPadding: const EdgeInsets.only(bottom: 12),
+                          children: [
+                            Text(
+                              '${answer['provider']} / ${answer['model']}'
+                              ' • ${answer['modelCalls']} model calls'
+                              ' • ${answer['toolCalls']}'
+                              '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const Text(
+                              'AGP checks citations when opened. The original evidence may have changed since this answer.',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ] else ...[
+                      if (c.notes.correctionFromTurn(turn.runId)
+                          case final recovered?)
+                        _correctionLinks([recovered], showText: false),
+                      if (turn.status.isTerminal)
+                        Text(
+                          switch (turn.status) {
+                            RunStatus.failed => turn.failureDescription,
+                            RunStatus.cancelled => 'Answer cancelled.',
+                            _ => 'The answer was interrupted.',
+                          },
+                          style: TextStyle(
+                            color: turn.status == RunStatus.failed
+                                ? theme.colorScheme.error
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        )
+                      else
+                        _TypingIndicator(
+                          cancelling: turn.status == RunStatus.cancelRequested,
+                        ),
+                      if (turn.partialEvidence case final passages
+                          when passages.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        const Text('Partial investigation evidence'),
+                        const Text(
+                          'The investigation ended before an answer was ready. You can still open the passages it reviewed.',
+                        ),
+                        SavedEvidence(
+                          controller: c,
+                          evidence: passages,
+                          act: act,
+                          present: _presentCitation,
+                          interruptedRunId: turn.runId,
+                        ),
+                      ],
+                    ],
+                    if (c.canContinueInvestigation(turn.runId))
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: c.providerBusy || c.configuration == null
+                                ? null
+                                : () => act(
+                                    () => c.continueInvestigation(turn.runId),
+                                  ),
+                            child: const Text('Continue investigation'),
+                          ),
+                          TextButton(
+                            onPressed: c.providerBusy
+                                ? null
+                                : () => act(
+                                    () => c.discardInvestigation(turn.runId),
+                                  ),
+                            child: const Text('Discard progress'),
+                          ),
+                        ],
+                      ),
+                    if (turn.status.isTerminal)
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _QuietActions(
+                            child: PopupMenuButton<String>(
+                              tooltip: 'Message actions',
+                              icon: const Icon(Icons.more_horiz, size: 18),
+                              enabled: !c.providerBusy,
+                              onSelected: (action) {
+                                switch (action) {
+                                  case 'copy':
+                                    Clipboard.setData(
+                                      ClipboardData(
+                                        text:
+                                            turn.answer?['text'] as String? ??
+                                            turn.question,
+                                      ),
+                                    );
+                                  case 'bookmark':
+                                    act(
+                                      () => c.setTurnBookmarked(
+                                        turn.runId,
+                                        !turn.bookmarked,
+                                      ),
+                                    );
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'copy',
+                                  child: Text(
+                                    turn.answer == null
+                                        ? 'Copy question'
+                                        : 'Copy answer',
                                   ),
                                 ),
-                              );
-                            }
-                          },
-                    child: const Text('Use question again'),
-                  ),
-                _QuietActions(
-                  child: PopupMenuButton<String>(
-                    tooltip: 'Message actions',
-                    icon: const Icon(Icons.more_horiz, size: 18),
-                    enabled: !c.providerBusy,
-                    onSelected: (action) {
-                      switch (action) {
-                        case 'copy':
-                          Clipboard.setData(
-                            ClipboardData(
-                              text:
-                                  turn.answer?['text'] as String? ??
-                                  turn.question,
+                                if (turn.status == RunStatus.succeeded)
+                                  PopupMenuItem(
+                                    value: 'bookmark',
+                                    child: Text(
+                                      turn.bookmarked
+                                          ? 'Remove bookmark'
+                                          : 'Bookmark',
+                                    ),
+                                  ),
+                              ],
                             ),
-                          );
-                        case 'bookmark':
-                          act(
-                            () => c.setTurnBookmarked(
-                              turn.runId,
-                              !turn.bookmarked,
-                            ),
-                          );
-                        case 'delete':
-                          _deleteChatTurn(turn);
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'copy',
-                        child: Text(
-                          turn.answer == null ? 'Copy question' : 'Copy answer',
-                        ),
-                      ),
-                      if (turn.status == RunStatus.succeeded)
-                        PopupMenuItem(
-                          value: 'bookmark',
-                          child: Text(
-                            turn.bookmarked ? 'Remove bookmark' : 'Bookmark',
                           ),
-                        ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Text('Delete turn'),
+                        ],
                       ),
-                    ],
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
+          ),
         ],
       ),
     );

@@ -84,6 +84,11 @@ class EvidenceExcerptView extends StatelessWidget {
   }
 }
 
+const saveAssistantNoteLabel = 'Save as assistant note';
+const assistantNoteExplanation =
+    'Saves this answer as an assistant-authored note in the cited meeting, '
+    'linked to this transcript passage.';
+
 Future<void> showEvidenceDialog(
   BuildContext context,
   EvidencePreview preview,
@@ -93,14 +98,25 @@ Future<void> showEvidenceDialog(
     title: const Text('Transcript evidence'),
     content: SizedBox(
       width: 560,
-      child: SingleChildScrollView(child: EvidenceExcerptView(preview)),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            EvidenceExcerptView(preview),
+            if (preview.save != null) ...[
+              const SizedBox(height: 16),
+              const Text(assistantNoteExplanation),
+            ],
+          ],
+        ),
+      ),
     ),
     actions: [
       if (preview.save != null)
         TextButton(
           onPressed: () =>
               saveEvidenceNote(context, preview, () => Navigator.pop(context)),
-          child: const Text('Save answer at this passage'),
+          child: const Text(saveAssistantNoteLabel),
         ),
       TextButton(
         onPressed: () => Navigator.pop(context),

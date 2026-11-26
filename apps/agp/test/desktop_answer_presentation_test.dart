@@ -121,7 +121,7 @@ void main() {
       await desktop.setTurnBookmarked(turn.runId, false);
       expect(desktop.turns.single.bookmarked, isFalse);
       await desktop.setTurnBookmarked(turn.runId, true);
-      await desktop.deleteTurn(turn.runId);
+      await desktop.retireTurnForMaintenance(turn.runId);
       await desktop.close();
       desktop = await DesktopController.open(directory);
       expect(desktop.turns, isEmpty);

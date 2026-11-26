@@ -701,7 +701,7 @@ void main() {
     expect(controller.personalMemory.sources(id), hasLength(2));
 
     final archiveSequence = await controller.memory.sequence;
-    await controller.deleteTurn(firstTurn);
+    await controller.retireTurnForMaintenance(firstTurn);
     expect(controller.turns.single.runId, secondTurn);
     expect(controller.personalMemory.sources(id), hasLength(1));
     expect((await controller.chat.run(firstTurn)).isDeleted, isTrue);

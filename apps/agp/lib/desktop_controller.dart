@@ -1334,7 +1334,7 @@ class DesktopController extends ChangeNotifier {
     ),
   );
 
-  Future<void> deleteTurn(String runId) => _editTurn(
+  Future<void> retireTurnForMaintenance(String runId) => _editTurn(
     // The chat deletion is the durable tombstone. Refresh also reconciles
     // these databases on startup if the app stops between the two steps.
     () => chat.deleteTurn(_writer, branchId: branch, runId: runId),
@@ -2013,6 +2013,8 @@ class DesktopController extends ChangeNotifier {
       }
     }
   }
+
+  bool get canStopAnswer => busy && _cancellation != null;
 
   void cancel() {
     _cancellation?.cancel();
