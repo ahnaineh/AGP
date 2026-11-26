@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import ImageChops, ImageGrab
+
 from verify_desktop_capture import Fixture, NOTEBOOK, OVERLAY, Screen, assert_clean_exit, wait
 from verify_desktop_notes import Keyboard, seed_routes
 
@@ -60,8 +62,27 @@ def open_meetings():
 
 
 def select_kickoff():
-    screen.click_in('Design pilot kickoff', (0, 130, 285, 885))
+    screen.click_in('Design pilot kickoff', (0, 90, 285, 885))
     screen.see_in('Edit text', (290, 215, 1390, 885))
+
+
+def primary_button(bounds):
+    def locate():
+        channels = ImageGrab.grab(bbox=bounds).convert('RGB').split()
+        masks = [
+            channel.point(lambda value: 255 if abs(value - expected) <= 3 else 0)
+            for channel, expected in zip(channels, (0, 104, 91))
+        ]
+        box = ImageChops.multiply(ImageChops.multiply(*masks[:2]), masks[2]).getbbox()
+        if box and box[2] - box[0] > 60 and box[3] - box[1] > 22:
+            return bounds[0] + (box[0] + box[2]) // 2, bounds[1] + (box[1] + box[3]) // 2
+        return None
+
+    return wait(locate, 'primary action button')
+
+
+def click_primary(bounds):
+    screen.click_at(*primary_button(bounds))
 
 
 def open_latest_citation():
@@ -76,10 +97,10 @@ try:
     screen.screenshot('01-conversation')
     if not baseline:
         open_latest_citation()
-        screen.see('Transcript evidence')
-        screen.see('Save as assistant note')
+        screen.see_in('Transcript evidence', (1129, 53, 1438, 98))
+        screen.see_in('Save as assistant note', (1131, 278, 1438, 345))
         screen.screenshot('02-anchored-note')
-        screen.click('Save as assistant note')
+        screen.click_in('Save as assistant note', (1131, 278, 1438, 345))
         note = wait(
             lambda: rows('meeting-notes.sqlite',
                          'SELECT author, offset_ms, citation FROM notes WHERE meeting_id=?',
@@ -98,13 +119,11 @@ try:
                         'third transcript segment edit')
         screen.click_at(*location)
         screen.see('Edit transcript text')
-        x, y = screen.see('Transcript text')
-        screen.click_at(x + 50, y + 27)
         keys.type('The review will take forty minutes', replace=True)
         x, y = screen.see('Correction reason')
         screen.click_at(x + 35, y)
         keys.type('Correct the duration')
-        screen.click_filled((650, 450, 1090, 820))
+        click_primary((650, 450, 1090, 820))
         wait(lambda: rows('memory.sqlite', 'SELECT revision FROM source_heads WHERE id=?', (source,)) == [(2,)],
              'revision two written by UI')
         current = rows('memory.sqlite',
@@ -120,7 +139,7 @@ try:
                       'third transcript segment delete')
         screen.click_at(*delete)
         screen.see('Delete transcript text')
-        screen.click_filled((660, 450, 1090, 760))
+        click_primary((660, 450, 1090, 760))
         wait(lambda: rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)],
              'segment tombstone')
         assert rows('memory.sqlite', 'SELECT revision FROM source_versions WHERE source_id=?', (source,)) == []
@@ -135,7 +154,7 @@ try:
         screen.click('Delete meeting')
         screen.see('Permanently delete meeting')
         screen.screenshot('06-delete-meeting-scope')
-        screen.click_filled((650, 450, 1100, 805))
+        click_primary((650, 450, 1100, 805))
         wait(lambda: rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', ('pilot-kickoff',)) == [('null',)],
              'meeting tombstone')
         wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',)) == [],
@@ -157,7 +176,7 @@ try:
         screen.see('Open audio')
         screen.click('Delete meeting')
         screen.see('Permanently delete meeting')
-        screen.click_filled((650, 450, 1100, 805))
+        click_primary((650, 450, 1100, 805))
         wait(lambda: all(not wav.exists() for wav in wavs), 'recorded WAV deleted')
         assert rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', (capture_id,)) == [('null',)]
 
