@@ -63,3 +63,19 @@ A durable SQLite claim uses the caller's operation ID before any write. The clai
 ## Verification boundary
 
 The normal Flutter tests exercise the desktop settings and shared review widgets, real loopback OAuth callbacks, controlled HTTP provider responses, durable action claims, ZIP and pinned GitHub manifests, revocation, and exact source URLs. All fixtures use synthetic accounts, messages, events and URLs. The tests do not install a Slack or Google app, use real credentials, send invitations/messages, verify Workspace/Slack administrator policy, issue real revocations, or validate live links. Real-service acceptance still requires a permitted disposable workspace and Google calendar to verify consent, provider routing, read access, invitation delivery, exact links and revocation.
+
+## Screenshots
+
+These are Linux Flutter desktop widget captures from the controlled integration test. All account names, links, events and messages are synthetic.
+
+**Settings permissions and imported extension**
+
+![Integration settings with Calendar, Slack, and an installed extension with separate permission controls](screenshots/integration-settings.png)
+
+**Calendar event review**
+
+![Calendar review showing the account, event, time zone, attendee and Create and invite button](screenshots/calendar-action-review.png)
+
+**Slack message review**
+
+![Slack review showing the workspace account, exact channel ID, message and Post message button](screenshots/slack-action-review.png)
