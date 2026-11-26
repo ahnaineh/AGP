@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:agp_agent/agp_agent.dart' show AnswerPresentationRow;
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
@@ -10,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_answer_surface.dart';
 import 'desktop_settings_page.dart';
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
@@ -155,6 +157,8 @@ class DesktopShell extends StatefulWidget {
 class _DesktopShellState extends State<DesktopShell>
     with WidgetsBindingObserver {
   final question = TextEditingController();
+  final _questionFocus = FocusNode();
+  var _bookmarksOnly = false;
   final search = TextEditingController();
   final _chatScroll = ScrollController();
   bool _showMeetings = false;
@@ -268,6 +272,7 @@ class _DesktopShellState extends State<DesktopShell>
     _speech?.dispose();
     _transcription?.dispose();
     question.dispose();
+    _questionFocus.dispose();
     search.dispose();
     _chatScroll.dispose();
     super.dispose();
@@ -764,6 +769,7 @@ class _DesktopShellState extends State<DesktopShell>
     final text = question.text;
     if (!c.canSend(text)) return;
     question.clear();
+    if (_bookmarksOnly) setState(() => _bookmarksOnly = false);
     if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
     unawaited(
       act(
@@ -772,7 +778,13 @@ class _DesktopShellState extends State<DesktopShell>
     );
   }
 
-  Widget _chat() => Center(
+  Widget _chat() {
+    final bookmarks = c.turns.where((turn) => turn.bookmarked).toList();
+    final items = _bookmarksOnly ? bookmarks : c.timeline;
+    return _chatContent(items, bookmarks.length);
+  }
+
+  Widget _chatContent(List<Object> items, int bookmarkCount) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 780),
       child: Padding(
@@ -780,8 +792,27 @@ class _DesktopShellState extends State<DesktopShell>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (bookmarkCount > 0 || _bookmarksOnly)
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilterChip(
+                  selected: _bookmarksOnly,
+                  showCheckmark: false,
+                  avatar: Icon(
+                    _bookmarksOnly ? Icons.bookmark : Icons.bookmark_border,
+                    size: 17,
+                  ),
+                  label: Text('Bookmarks ($bookmarkCount)'),
+                  onSelected: (value) {
+                    if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
+                    setState(() => _bookmarksOnly = value);
+                  },
+                ),
+              ),
             Expanded(
-              child: c.timeline.isEmpty
+              child: _bookmarksOnly && items.isEmpty
+                  ? const Center(child: Text('No bookmarked answers'))
+                  : items.isEmpty
                   ? Align(
                       alignment: const Alignment(0, -.25),
                       child: SingleChildScrollView(
@@ -831,10 +862,9 @@ class _DesktopShellState extends State<DesktopShell>
                         reverse: true,
                         shrinkWrap: true,
                         padding: const EdgeInsets.only(top: 24, bottom: 8),
-                        itemCount: c.timeline.length,
+                        itemCount: items.length,
                         itemBuilder: (context, index) {
-                          final item =
-                              c.timeline[c.timeline.length - 1 - index];
+                          final item = items[items.length - 1 - index];
                           return switch (item) {
                             SavedTurn() => _chatTurn(item),
                             MeetingActivity() => _recordingActivity(item),
@@ -900,6 +930,7 @@ class _DesktopShellState extends State<DesktopShell>
                         },
                         child: TextField(
                           controller: question,
+                          focusNode: _questionFocus,
                           minLines: 2,
                           maxLines: 4,
                           maxLength: 4000,
@@ -1116,6 +1147,36 @@ class _DesktopShellState extends State<DesktopShell>
     );
   }
 
+  String _presentationSourceLabel(AnswerPresentationRow row) =>
+      c.meetings
+          .where((meeting) => meeting.id == row.meetingId)
+          .firstOrNull
+          ?.title ??
+      row.source.sourceId;
+
+  Future<String> _reopenPresentationQuote(AnswerPresentationRow row) async {
+    final saved = await readSavedExcerpt(c.memory, row.source);
+    if (!saved.excerpt.text.contains(row.quote)) {
+      throw StateError('The selected statement is unavailable.');
+    }
+    return row.quote;
+  }
+
+  Future<void> _draftPresentationFollowUp(AnswerPresentationRow row) async {
+    final quote = await _reopenPresentationQuote(row);
+    if (!mounted) return;
+    if (question.text.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Send or clear your draft first.')),
+      );
+      return;
+    }
+    question.text =
+        'What does the meeting record say about this excerpt?\n\n“$quote”';
+    question.selection = TextSelection.collapsed(offset: question.text.length);
+    _questionFocus.requestFocus();
+  }
+
   Widget _chatTurn(SavedTurn turn) {
     final theme = Theme.of(context);
     return Padding(
@@ -1151,6 +1212,26 @@ class _DesktopShellState extends State<DesktopShell>
           ),
           const SizedBox(height: 14),
           if (turn.answer case final answer?) ...[
+            if (turn.presentation case final presentation?)
+              DesktopAnswerSurface(
+                key: ValueKey(turn.runId),
+                presentation: presentation,
+                sourceLabel: _presentationSourceLabel,
+                onOpenSource: (row) => act(
+                  () => SavedEvidence(
+                    controller: c,
+                    evidence: [row.source],
+                    act: act,
+                    onSaveNote: (ref) =>
+                        _saveCitedNote(turn, answer['text'] as String, ref),
+                  ).open(context, row.source),
+                ),
+                onCopy: (row) => act(() async {
+                  final quote = await _reopenPresentationQuote(row);
+                  await Clipboard.setData(ClipboardData(text: quote));
+                }),
+                onFollowUp: (row) => act(() => _draftPresentationFollowUp(row)),
+              ),
             SelectableText(
               answer['text'] as String,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
@@ -1253,10 +1334,36 @@ class _DesktopShellState extends State<DesktopShell>
           if (turn.status.isTerminal)
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: c.providerBusy ? null : () => _deleteChatTurn(turn),
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('Delete turn'),
+              child: Wrap(
+                children: [
+                  if (turn.status == RunStatus.succeeded)
+                    TextButton.icon(
+                      onPressed: c.providerBusy
+                          ? null
+                          : () => act(
+                              () => c.setTurnBookmarked(
+                                turn.runId,
+                                !turn.bookmarked,
+                              ),
+                            ),
+                      icon: Icon(
+                        turn.bookmarked
+                            ? Icons.bookmark
+                            : Icons.bookmark_border,
+                        size: 17,
+                      ),
+                      label: Text(
+                        turn.bookmarked ? 'Remove bookmark' : 'Bookmark',
+                      ),
+                    ),
+                  TextButton.icon(
+                    onPressed: c.providerBusy
+                        ? null
+                        : () => _deleteChatTurn(turn),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Delete turn'),
+                  ),
+                ],
               ),
             ),
         ],

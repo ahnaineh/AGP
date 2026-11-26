@@ -304,6 +304,33 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
     );
   }
 
+  /// Bookmark a completed answer without changing its content or context.
+  Future<void> setTurnBookmarked(
+    WriterToken writer, {
+    required String branchId,
+    required String runId,
+    required bool bookmarked,
+  }) => _mutate(writer, () async {
+    final current = await run(runId);
+    if (current.branchId != branchId ||
+        current.isDeleted ||
+        current.status != RunStatus.succeeded) {
+      throw const ChatConflict('Only saved answers can be bookmarked');
+    }
+    final prior = await _rows(
+      "SELECT payload FROM events WHERE branch_id=? AND json_extract(payload,'\$.runId')=? "
+      "AND type='turnBookmarkChanged' ORDER BY sequence DESC LIMIT 1",
+      [branchId, runId],
+    );
+    final wasBookmarked =
+        prior.isNotEmpty &&
+        (jsonDecode(prior.single.read<String>('payload'))
+                as Map<String, Object?>)['bookmarked'] ==
+            true;
+    if (wasBookmarked == bookmarked) return;
+    await _append(writer, branchId, TurnBookmarkChanged(runId, bookmarked));
+  });
+
   /// Remove a terminal turn's request, text, event payloads and tool payloads.
   /// IDs and tool reconciliation state survive so deletion cannot permit replay.
   /// Repeating the deletion adds no events. Cancel/finalize active work first.

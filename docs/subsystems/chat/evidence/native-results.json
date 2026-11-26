@@ -1,0 +1,168 @@
+{
+  "turns": [
+    {
+      "question": "show a timeline of triage reviews",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": "timeline",
+      "requests": 4,
+      "send_to_complete_us": 3319052,
+      "send_to_next_frame_us": 3434167,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: The triage review is scheduled for 22 May 2031.\u201d\n\nOriginal excerpt: \u201cKai: The triage review is scheduled for 19 May 2031.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        },
+        {
+          "type": "source",
+          "id": "triage-transcript-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 81
+        }
+      ]
+    },
+    {
+      "question": "show a table of open tickets",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": "table",
+      "requests": 4,
+      "send_to_complete_us": 1360309,
+      "send_to_next_frame_us": 1389017,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: We have 12 open tickets.\u201d\n\nOriginal excerpt: \u201cKai: We have 8 open tickets.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        },
+        {
+          "type": "source",
+          "id": "triage-transcript-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 81
+        }
+      ]
+    },
+    {
+      "question": "chart the open tickets",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": "chart",
+      "requests": 4,
+      "send_to_complete_us": 1076675,
+      "send_to_next_frame_us": 1163946,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: We have 12 open tickets.\u201d\n\nOriginal excerpt: \u201cKai: We have 8 open tickets.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        },
+        {
+          "type": "source",
+          "id": "triage-transcript-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 81
+        }
+      ]
+    },
+    {
+      "question": "What does the meeting record say about this excerpt?\n\n\u201cJo: We have 12 open tickets.\u201d",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": null,
+      "requests": 4,
+      "send_to_complete_us": 1034054,
+      "send_to_next_frame_us": 1104671,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: We have 12 open tickets.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        }
+      ]
+    },
+    {
+      "question": "chart invalid open tickets",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": null,
+      "requests": 4,
+      "send_to_complete_us": 1133475,
+      "send_to_next_frame_us": 1197750,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: We have 12 open tickets.\u201d\n\nOriginal excerpt: \u201cKai: We have 8 open tickets.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        },
+        {
+          "type": "source",
+          "id": "triage-transcript-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 81
+        }
+      ]
+    },
+    {
+      "question": "show a table of open tickets",
+      "status": "succeeded",
+      "reason": "",
+      "presentation": "table",
+      "requests": 4,
+      "send_to_complete_us": 1192599,
+      "send_to_next_frame_us": 1276298,
+      "fixture_error": null,
+      "text": "Original excerpt: \u201cJo: We have 12 open tickets.\u201d\n\nOriginal excerpt: \u201cKai: We have 8 open tickets.\u201d",
+      "evidence": [
+        {
+          "type": "source",
+          "id": "triage-transcript-0",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 80
+        },
+        {
+          "type": "source",
+          "id": "triage-transcript-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 81
+        }
+      ]
+    }
+  ],
+  "assertions": [
+    "timeline is sorted on full dates copied from original transcript",
+    "filter and row selection are local",
+    "opened exact revision, copied exact excerpt",
+    "draft used explicit Desktop Send",
+    "invalid numeric value preserved text fallback",
+    "table and bookmark reopened with zero provider requests",
+    "bookmark removal updated the list"
+  ]
+}

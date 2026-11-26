@@ -38,8 +38,9 @@ _ArchiveClaimRelease _releaseArchiveClaims(
   Map<String, _TemporalStatement> statements,
   Map<String, EvidenceExcerpt> originals,
   Map<String, MeetingNoteEvidence> offeredNotes,
-  _QuestionClaimScope scope,
-) {
+  _QuestionClaimScope scope, {
+  _OnPresentationEvidence? onPresentationEvidence,
+}) {
   _keys(value, ['claims', 'gaps']);
   final claims = (value['claims'] as List<Object?>).map(_object).toList();
   final reports = claims.where((claim) => claim['kind'] == 'note_report');
@@ -50,6 +51,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
       statements,
       originals,
       scope,
+      onPresentationEvidence: onPresentationEvidence,
     );
     return (text: original.text, refs: original.refs, notes: []);
   }
@@ -96,6 +98,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
           statements,
           originals,
           scope,
+          onPresentationEvidence: onPresentationEvidence,
         );
   return (
     text: [
