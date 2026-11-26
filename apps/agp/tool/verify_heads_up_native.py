@@ -125,7 +125,7 @@ def run(binary, output, runtime):
         see_review("will send the agenda to")
         click_review("Edit title")
         see_review("Edit follow-up title")
-        screen.click_in("Send the agenda", (500, 320, 780, 380))
+        screen.click_at(620, 350)
         keyboard.type("send agenda to team", replace=True)
         keyboard.key("Return", 1)
         keyboard.key("Return", 0)

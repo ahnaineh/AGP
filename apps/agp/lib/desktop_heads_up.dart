@@ -78,6 +78,7 @@ class DesktopHeadsUp extends ChangeNotifier {
     final db = sqlite3.open(_path);
     try {
       db.execute('''
+        PRAGMA busy_timeout = 1000;
         CREATE TABLE IF NOT EXISTS options (id INTEGER PRIMARY KEY, enabled INTEGER);
         CREATE TABLE IF NOT EXISTS items (
           id TEXT PRIMARY KEY, meeting TEXT NOT NULL, payload TEXT NOT NULL,
@@ -249,8 +250,7 @@ class DesktopHeadsUp extends ChangeNotifier {
     final cancel = cancellation.token;
     _requestCancel = cancellation;
     RequestJournal? journal;
-    var outcome = 'provider_error';
-    var accepted = 0;
+    var outcome = 'storage_error';
     try {
       void verifyRoute() {
         if (!_closed &&
@@ -385,15 +385,16 @@ class DesktopHeadsUp extends ChangeNotifier {
         for (final value in raw) _parse(value, ordered, batch, known),
       ];
       _transaction(() {
+        var accepted = 0;
         for (final (existing, revision) in updates) {
           if (_apply(meeting, existing, revision)) accepted++;
         }
-        outcome = raw.isEmpty
+        final result = raw.isEmpty
             ? 'quiet'
             : accepted == 0
             ? 'duplicate'
             : 'published';
-        _metric(meeting, outcome, elapsed(), batch.length, accepted);
+        _metric(meeting, result, elapsed(), batch.length, accepted);
       });
       outcome = '';
       issue = null;
@@ -422,7 +423,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       if (!_closed) {
         if (outcome.isNotEmpty) {
           try {
-            _metric(meeting, outcome, elapsed(), batch.length, accepted);
+            _metric(meeting, outcome, elapsed(), batch.length, 0);
           } catch (_) {
             // The UI already reports the storage failure.
           }
