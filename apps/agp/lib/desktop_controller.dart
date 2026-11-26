@@ -35,6 +35,17 @@ class SavedTurn {
   SavedTurn(this.runId, this.question, {this.submissionSequence});
   final int? submissionSequence;
   final String runId, question;
+  AnswerPresentation? get presentation {
+    final saved = answer;
+    if (saved == null || !saved.containsKey('presentation')) return null;
+    return AnswerPresentation.restore(
+      saved['presentation'],
+      (saved['evidence'] as List<Object?>).map(
+        (ref) => SourceRef.fromJson(ref as Map<String, dynamic>),
+      ),
+    );
+  }
+
   List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
   List<NoteCitation> get noteCitations => _decodeNoteCitations(
     answer?['noteEvidence'],
@@ -42,6 +53,7 @@ class SavedTurn {
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
+  bool bookmarked = false;
   PartialInvestigationEvidence? _partialEvidence;
   List<SourceRef> get partialEvidence =>
       status == RunStatus.failed && reason == 'deadline'
@@ -198,7 +210,7 @@ class DesktopController extends ChangeNotifier {
   final DesktopPersonalMemory personalMemory;
   bool _personalMemoryEnabled = false;
   bool get personalMemoryEnabled => _personalMemoryEnabled;
-  Completer<void>? _turnDeletion;
+  Completer<void>? _turnChange;
   bool personalMemoryLearning = false;
   String? personalMemoryError;
   final RandomAccessFile _lock;
@@ -231,7 +243,7 @@ class DesktopController extends ChangeNotifier {
       changingProvider ||
       _noteSuggestions?.running == true ||
       backgroundSynthesisRunning ||
-      _turnDeletion != null;
+      _turnChange != null;
   int get backgroundSynthesisRevision => _backgroundSynthesisRevision;
   String? get backgroundSynthesisError => _backgroundSynthesisError;
   List<Meeting> meetings = [];
@@ -502,6 +514,8 @@ class DesktopController extends ChangeNotifier {
           byRun[runId]?.reason = reason;
         case final PartialInvestigationEvidence evidence:
           byRun[evidence.runId]?._partialEvidence = evidence;
+        case TurnBookmarkChanged(:final runId, :final bookmarked):
+          byRun[runId]?.bookmarked = bookmarked;
         case TurnDeleted(:final runId):
           items.remove(byRun.remove(runId));
         default:
@@ -1033,20 +1047,33 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteTurn(String runId) async {
+  Future<void> setTurnBookmarked(String runId, bool bookmarked) => _editTurn(
+    () => chat.setTurnBookmarked(
+      _writer,
+      branchId: branch,
+      runId: runId,
+      bookmarked: bookmarked,
+    ),
+  );
+
+  Future<void> deleteTurn(String runId) => _editTurn(
+    // The chat deletion is the durable tombstone. Refresh also reconciles
+    // these databases on startup if the app stops between the two steps.
+    () => chat.deleteTurn(_writer, branchId: branch, runId: runId),
+  );
+
+  Future<void> _editTurn(Future<void> Function() edit) async {
     if (_closing || providerBusy) {
       throw StateError('Wait for the current work to finish.');
     }
-    final deletion = _turnDeletion = Completer<void>();
+    final change = _turnChange = Completer<void>();
     notifyListeners();
     try {
-      // The chat deletion is the durable tombstone. Refresh also reconciles
-      // these databases on startup if the app stops between the two steps.
-      await chat.deleteTurn(_writer, branchId: branch, runId: runId);
+      await edit();
       await refresh(notify: false);
     } finally {
-      deletion.complete();
-      _turnDeletion = null;
+      change.complete();
+      _turnChange = null;
       if (!_closing) notifyListeners();
     }
   }
@@ -1489,6 +1516,7 @@ class DesktopController extends ChangeNotifier {
             },
             retainInterruptedEvidence: true,
             compactTemporalEvidence: true,
+            offerPresentation: true,
           );
       if (isCancelled()) {
         cancel();
@@ -1517,6 +1545,7 @@ class DesktopController extends ChangeNotifier {
         final encoded = jsonEncode({
           'version': 2,
           'text': answer.text,
+          'presentation': ?answer.presentation?.toJson(),
           'evidence': answer.evidence.map((e) => e.toJson()).toList(),
           if (noteCitations.isNotEmpty)
             'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
@@ -1696,7 +1725,7 @@ class DesktopController extends ChangeNotifier {
       await _syncRecordingTimeline();
     }
     await _profileChange?.future;
-    await _turnDeletion?.future;
+    await _turnChange?.future;
     await _backgroundDrain;
     await saving;
     _configuration = null;

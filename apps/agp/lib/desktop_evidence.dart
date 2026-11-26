@@ -51,7 +51,7 @@ class SavedEvidence extends StatelessWidget {
   final Future<void> Function(SourceRef)? onSaveNote;
   final Future<void> Function(Future<void> Function()) act;
 
-  Future<void> _open(BuildContext context, SourceRef ref) async {
+  Future<void> open(BuildContext context, SourceRef ref) async {
     final interrupted = interruptedRunId;
     final String text;
     final bool newerRevision;
@@ -139,7 +139,7 @@ class SavedEvidence extends StatelessWidget {
       '${ref.sourceId} / r${ref.revision}'
       '${ref.startUtf16 == null ? '' : ' / ${ref.startUtf16}–${ref.endUtf16}'}',
     ),
-    onPressed: () => act(() => _open(context, ref)),
+    onPressed: () => act(() => open(context, ref)),
   );
 }
 

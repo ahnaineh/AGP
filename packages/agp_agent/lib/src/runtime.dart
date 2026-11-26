@@ -14,6 +14,7 @@ import 'personal_memory.dart';
 part 'archive_scope.dart';
 part 'claim_scope.dart';
 part 'assistant.dart';
+part 'answer_presentation.dart';
 part 'investigation.dart';
 part 'investigation_work.dart';
 part 'meeting_overview.dart';

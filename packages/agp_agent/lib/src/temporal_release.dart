@@ -217,8 +217,9 @@ _ReleasedTemporal _releaseClaims(
   String question,
   Map<String, _TemporalStatement> offered,
   Map<String, EvidenceExcerpt> delivered,
-  _QuestionClaimScope scope,
-) {
+  _QuestionClaimScope scope, {
+  _OnPresentationEvidence? onPresentationEvidence,
+}) {
   _keys(value, ['claims', 'gaps']);
   final claims = value['claims'] as List<Object?>;
   final gaps = (value['gaps'] as List<Object?>).map(_parseClaimGap).toSet();
@@ -305,15 +306,18 @@ _ReleasedTemporal _releaseClaims(
       refs.addAll(statements.map((line) => line.source));
       continue;
     }
-    for (final line in statements) {
+    for (final (index, line) in statements.indexed) {
       final excerpt = delivered[_refKey(line.source)]!;
       if (status == null && !scope.supports(line, excerpt)) {
         if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
         continue;
       }
+      final qualification = paraphrase || onPresentationEvidence != null
+          ? _followingClaimQualification(line, excerpt)
+          : null;
       if (paraphrase) {
-        final qualification = _followingClaimQualification(line, excerpt);
-        if (qualification != null && !scope.allowsExpandedQuote(qualification)) {
+        if (qualification != null &&
+            !scope.allowsExpandedQuote(qualification)) {
           if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
           continue;
         }
@@ -323,6 +327,18 @@ _ReleasedTemporal _releaseClaims(
         lines.add(report ? 'Original excerpt: “${line.quote}”' : line.render());
       }
       refs.add(line.source);
+      final quote = qualification ?? line.quote;
+      if (onPresentationEvidence != null &&
+          scope.allowsExpandedQuote(quote) &&
+          excerpt.text.contains(quote)) {
+        onPresentationEvidence(ids[index] as String, (
+          source: line.source,
+          quote: quote,
+          meetingId: excerpt._meetingId,
+          qualified:
+              qualification != null || line.quote != offered[ids[index]]!.quote,
+        ));
+      }
     }
   }
   if (gaps.isNotEmpty) {
