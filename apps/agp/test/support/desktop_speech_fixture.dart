@@ -248,14 +248,16 @@ class SpeechFixture {
           send({'message': 'RecognitionStarted'});
         } else if (sm && json['message'] == 'EndOfStream') {
           _check(json['last_seq_no'] == messages, 'wrong final sequence');
-          if (scriptedFinals == null && !finalized && samples >= 48000)
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
+          }
           send({'message': 'EndOfTranscript'});
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else if (!sm && json['type'] == 'CloseStream') {
-          if (scriptedFinals == null && !finalized && samples >= 48000)
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
+          }
           send({'type': 'Metadata', 'duration': samples / 48000});
           await socket.close(WebSocketStatus.normalClosure);
           return;
