@@ -7,28 +7,51 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 String providerName(LiveProvider provider) => switch (provider) {
-  LiveProvider.openai => 'OpenAI',
-  LiveProvider.gemini => 'Gemini',
+  LiveProvider.openai => 'OpenAI · direct',
+  LiveProvider.gemini => 'Google Gemini · direct',
+  LiveProvider.anthropic => 'Anthropic · direct',
+  LiveProvider.openrouter => 'OpenRouter',
+  LiveProvider.local => 'Ollama · on this computer',
 };
 
 /// The credential in use belongs to this connection and is never serialized.
 class SessionProvider {
-  SessionProvider(this.provider, this.modelId, String key)
-    : credential = ProviderCredential(provider, key) {
-    if (!validModelId(modelId)) {
-      throw ArgumentError('Enter a valid provider model ID.');
-    }
-    if (key.contains('\u0000')) {
-      throw const AgentFailure('provider_credential');
+  SessionProvider(
+    LiveProvider provider,
+    String modelId,
+    String key, {
+    String? upstream,
+  }) : this.withCredential(
+         modelId,
+         ProviderCredential(provider, key),
+         upstream: upstream,
+       );
+
+  SessionProvider.withCredential(
+    this.modelId,
+    this.credential, {
+    this.upstream,
+  }) {
+    if (!validProviderModel(provider, modelId) ||
+        (provider == LiveProvider.openrouter
+            ? upstream == null || !validOpenRouterPin(upstream!)
+            : upstream != null)) {
+      throw const ProviderProfileException(
+        'Choose a valid model and, for OpenRouter, one upstream.',
+      );
     }
   }
 
   static bool validModelId(String model) =>
-      RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$').hasMatch(model);
+      validProviderModel(LiveProvider.openai, model);
 
-  final LiveProvider provider;
+  LiveProvider get provider => credential.provider;
   final String modelId;
+  final String? upstream;
   final ProviderCredential credential;
+
+  String get routeLabel =>
+      '${providerName(provider)} / $modelId${upstream == null ? "" : " via $upstream"}';
 
   @override
   String toString() => 'SessionProvider(redacted)';
@@ -58,6 +81,24 @@ class ProviderProfile {
     'keyringId': _keyId,
   };
 }
+
+enum ProviderRole {
+  chat('Chat'),
+  memory('Memory synthesis'),
+  transcription('Transcription'),
+  compaction('Chat compaction'),
+  headsUp('Heads-up');
+
+  const ProviderRole(this.label);
+  final String label;
+
+  bool get inheritsChat => this != chat && this != transcription;
+
+  bool supports(LiveProvider provider) =>
+      this != transcription || provider == LiveProvider.openrouter;
+}
+
+typedef ProviderRoute = ({String connectionId, String model, String? upstream});
 
 enum ProfileKeyChange { keep, remember, forget }
 
@@ -134,6 +175,8 @@ class ProviderProfiles {
   List<ProviderProfile> _profiles = const [];
   Set<String> _retiredKeys = const {};
   String? loadError;
+  Map<ProviderRole, ProviderRoute> _routes = const {};
+  ProviderRoute? route(ProviderRole role) => _routes[role];
 
   List<ProviderProfile> get profiles => _profiles;
   bool get cleanupPending => _retiredKeys.isNotEmpty;
@@ -142,11 +185,13 @@ class ProviderProfiles {
     try {
       if (!await _file.exists()) return;
       final decoded = jsonDecode(await _file.readAsString());
-      if (decoded case {
-        'version': 1,
-        'profiles': List<dynamic> rows,
-        'retiredKeyringIds': List<dynamic> retired,
-      }) {
+      if (decoded
+          case {
+            'version': final int version,
+            'profiles': List<dynamic> rows,
+            'retiredKeyringIds': List<dynamic> retired,
+          }
+          when version == 1 || version == 2) {
         final ids = <String>{};
         final slots = <String>{};
         final loaded = <ProviderProfile>[];
@@ -162,7 +207,11 @@ class ProviderProfiles {
               when _idPattern.hasMatch(id) &&
                   ids.add(id) &&
                   _validName(name) &&
-                  SessionProvider.validModelId(model) &&
+                  (version == 2 && model.isEmpty ||
+                      validProviderModel(
+                        LiveProvider.values.byName(provider),
+                        model,
+                      )) &&
                   (slot == null ||
                       (_idPattern.hasMatch(slot) && slots.add(slot)))) {
             loaded.add(
@@ -185,6 +234,21 @@ class ProviderProfiles {
             throw const FormatException();
           }
         }
+        final routes = <ProviderRole, ProviderRoute>{};
+        if (version == 2) {
+          for (final entry in (decoded['roles'] as Map).entries) {
+            final role = ProviderRole.values.byName(entry.key as String);
+            final row = entry.value as Map;
+            final route = (
+              connectionId: row['connection'] as String,
+              model: row['model'] as String,
+              upstream: row['upstream'] as String?,
+            );
+            _checkRoute(role, route, loaded);
+            routes[role] = route;
+          }
+        }
+        _routes = Map.unmodifiable(routes);
         _profiles = List.unmodifiable(loaded);
         _retiredKeys = Set.unmodifiable(retired.cast<String>());
         return;
@@ -208,7 +272,7 @@ class ProviderProfiles {
       name.length <= 80 &&
       !name.contains(RegExp(r'[\x00-\x1f\x7f]'));
 
-  ProviderProfile _find(String id) =>
+  ProviderProfile find(String id) =>
       _profiles.where((profile) => profile.id == id).firstOrNull ??
       (throw const ProviderProfileException(
         'This profile is no longer saved.',
@@ -222,14 +286,23 @@ class ProviderProfiles {
 
   Future<void> _persist(
     List<ProviderProfile> profiles,
-    Set<String> retiredKeys,
-  ) async {
+    Set<String> retiredKeys, {
+    Map<ProviderRole, ProviderRoute>? routes,
+  }) async {
     _ensureWritable();
     final temp = File('${_file.path}.tmp');
     try {
       await temp.writeAsString(
         jsonEncode({
-          'version': 1,
+          'version': 2,
+          'roles': {
+            for (final entry in (routes ?? _routes).entries)
+              entry.key.name: {
+                'connection': entry.value.connectionId,
+                'model': entry.value.model,
+                'upstream': entry.value.upstream,
+              },
+          },
           'profiles': profiles.map((profile) => profile._toJson()).toList(),
           'retiredKeyringIds': retiredKeys.toList(),
         }),
@@ -242,21 +315,56 @@ class ProviderProfiles {
       );
     }
     _profiles = List.unmodifiable(profiles);
+    if (routes != null) _routes = Map.unmodifiable(routes);
     _retiredKeys = Set.unmodifiable(retiredKeys);
   }
 
-  Future<SessionProvider> connect(String id, {String? sessionKey}) async {
-    final profile = _find(id);
+  Future<ProviderCredential> authorize(String id, {String? sessionKey}) async {
+    final profile = find(id);
     final slot = profile._keyId;
-    final key =
-        sessionKey ??
-        (slot == null
-            ? throw const ProviderProfileException('Enter a session-only key.')
-            : await _keyring.read(slot));
-    return SessionProvider(profile.provider, profile.modelId, key);
+    final key = profile.provider == LiveProvider.local
+        ? ''
+        : sessionKey ??
+              (slot == null
+                  ? throw const ProviderProfileException(
+                      'Enter a session-only key.',
+                    )
+                  : await _keyring.read(slot));
+    return ProviderCredential(profile.provider, key);
   }
 
-  Future<bool> save({
+  void _checkRoute(
+    ProviderRole role,
+    ProviderRoute route,
+    List<ProviderProfile> profiles,
+  ) {
+    final profile = profiles
+        .where((p) => p.id == route.connectionId)
+        .firstOrNull;
+    if (profile == null ||
+        !role.supports(profile.provider) ||
+        !validProviderModel(profile.provider, route.model) ||
+        (profile.provider == LiveProvider.openrouter
+            ? route.upstream == null || !validOpenRouterPin(route.upstream!)
+            : route.upstream != null)) {
+      throw const ProviderProfileException(
+        'Choose a connection and model that support this role.',
+      );
+    }
+  }
+
+  Future<void> assign(ProviderRole role, ProviderRoute? route) async {
+    final routes = {..._routes};
+    if (route == null) {
+      routes.remove(role);
+    } else {
+      _checkRoute(role, route, _profiles);
+      routes[role] = route;
+    }
+    await _persist(_profiles, _retiredKeys, routes: routes);
+  }
+
+  Future<({String id, bool retiredKey})> save({
     String? id,
     required String name,
     required LiveProvider provider,
@@ -265,13 +373,21 @@ class ProviderProfiles {
     required String key,
   }) async {
     _ensureWritable();
-    if (!_validName(name) || !SessionProvider.validModelId(model)) {
+    if (!_validName(name) ||
+        (model.isNotEmpty && !validProviderModel(provider, model))) {
       throw const ProviderProfileException(
         'Enter a profile name (up to 80 characters) and a valid model ID.',
       );
     }
-    final previous = id == null ? null : _find(id);
+    final previous = id == null ? null : find(id);
     final previousSlot = previous?._keyId;
+    if (previous != null &&
+        previous.provider != provider &&
+        _routes.values.any((route) => route.connectionId == id)) {
+      throw const ProviderProfileException(
+        'Remove this connection from its roles before changing its provider.',
+      );
+    }
     if (keyChange == ProfileKeyChange.keep &&
         previousSlot != null &&
         previous!.provider != provider) {
@@ -282,7 +398,10 @@ class ProviderProfiles {
 
     var slot = keyChange == ProfileKeyChange.keep ? previousSlot : null;
     if (keyChange == ProfileKeyChange.remember) {
-      SessionProvider(provider, model, key);
+      ProviderCredential(provider, key);
+      if (provider == LiveProvider.local) {
+        throw const ProviderProfileException('Ollama does not use an API key.');
+      }
       slot = _newId();
       // Record the new slot before writing it. A process exit or an uncertain
       // OS response leaves a cleanup reference and the previous profile intact.
@@ -316,15 +435,22 @@ class ProviderProfiles {
           if (previousSlot != null && previousSlot != slot) previousSlot,
         ]),
     );
-    return previousSlot != null && previousSlot != slot;
+    return (
+      id: updated.id,
+      retiredKey: previousSlot != null && previousSlot != slot,
+    );
   }
 
   Future<bool> delete(String id) async {
-    final profile = _find(id);
-    await _persist(_profiles.where((entry) => entry.id != id).toList(), {
-      ..._retiredKeys,
-      ?profile._keyId,
-    });
+    final profile = find(id);
+    await _persist(
+      _profiles.where((entry) => entry.id != id).toList(),
+      {..._retiredKeys, ?profile._keyId},
+      routes: {
+        for (final entry in _routes.entries)
+          if (entry.value.connectionId != id) entry.key: entry.value,
+      },
+    );
     return profile.remembersKey;
   }
 

@@ -5,7 +5,7 @@ import 'desktop_settings_form.dart';
 
 import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
-import 'desktop_provider_profiles.dart' show providerName;
+import 'desktop_provider_profiles.dart';
 
 Future<void> showPersonalMemorySettings(
   BuildContext context,
@@ -22,7 +22,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
-      final configuration = controller.configuration;
+      final configuration = controller.providerForRole(ProviderRole.memory);
       final enabled = controller.personalMemoryEnabled;
       final groups =
           <(PersonalMemoryScope, String), List<PersonalMemoryEntry>>{};
@@ -53,13 +53,14 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Learn and recall in this session'),
                 subtitle: Text(
-                  configuration == null
-                      ? 'Connect a chat provider to turn on personal memory.'
+                  configuration == null || controller.configuration == null
+                      ? 'Connect chat and memory providers to turn on personal memory.'
                       : 'Permission resets when you reconnect or restart AGP.',
                 ),
                 value: enabled,
                 onChanged:
                     configuration == null ||
+                        controller.configuration == null ||
                         controller.busy ||
                         controller.changingProvider
                     ? null
@@ -71,8 +72,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                   child: Text(
                     'AGP saves entries and chat quotes on this device. After a '
                     'successful answer, it can send your message and related '
-                    'entries to ${providerName(configuration.provider)} / '
-                    '${configuration.modelId} for one extra request. Relevant '
+                    'entries to ${configuration.routeLabel} for one extra request. Relevant '
                     'entries can also be sent with chat and investigation requests. '
                     'Provider charges may apply.',
                     style: theme.textTheme.bodySmall,

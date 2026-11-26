@@ -12,7 +12,7 @@ import 'package:http/testing.dart';
 import '../tool/fixtures/meeting_overview.dart';
 
 void main() {
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     for (final count in [13, 25]) {
       test(
         '${provider.name} overview progresses through $count meetings',

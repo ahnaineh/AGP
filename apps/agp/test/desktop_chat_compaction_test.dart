@@ -51,6 +51,7 @@ http.Response _response(LiveProvider provider, String text) => http.Response(
         },
       ],
     },
+    _ => throw ArgumentError.value(provider),
   }),
   200,
 );

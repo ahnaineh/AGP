@@ -51,7 +51,7 @@ void main() {
     expect(observed, steps.length);
   }
 
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     test('personal citation repair keeps the original context ($provider)', () async {
       controller.configure(SessionProvider(provider, model, secret));
       controller.setPersonalMemoryEnabled(true);
@@ -304,7 +304,7 @@ void main() {
     },
   );
 
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     test(
       '${provider.name} selected for learn, direct recall, and delegated scoped recall',
       () async {
@@ -880,10 +880,7 @@ void main() {
       );
       await tap(find.text('Accent color'));
       await tap(find.text('Evidence').first);
-      expect(
-        find.text('For Lumen I prefer copper accents.'),
-        findsOneWidget,
-      );
+      expect(find.text('For Lumen I prefer copper accents.'), findsOneWidget);
       await tap(find.text('Close').last);
       await tap(find.text('Keep this value').first);
       expect(

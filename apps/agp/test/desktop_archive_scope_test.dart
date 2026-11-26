@@ -17,7 +17,7 @@ const _decoy = 'Station 19 approved a tracking change.';
 const _broadQuery = 'Summarize all our meetings.';
 
 void main() {
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     group(provider.name, () {
       late Directory directory;
       late DesktopController controller;

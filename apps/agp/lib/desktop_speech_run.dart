@@ -5,8 +5,11 @@ import 'dart:math';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_openrouter.dart';
+import 'desktop_provider_profiles.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_transcription_engines.dart'
@@ -63,12 +66,14 @@ class DesktopSpeechRun extends ChangeNotifier {
     required this.save,
     required this.onSaved,
     this.onFinalizedTurns,
+    this.routerClient,
   }) {
     profiles.addListener(_profilesChanged);
   }
 
   final void Function(List<FinalizedSpeechTurn>)? onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
+  final http.Client? routerClient;
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
@@ -287,6 +292,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     String id,
     SpeechProfile profile, {
     String? key,
+    SessionProvider? approvedRouter,
     bool automatic = false,
   }) => _startJob(() async {
     if (_config?.mode == SpeechDispatch.live) {
@@ -294,8 +300,22 @@ class DesktopSpeechRun extends ChangeNotifier {
         'Stop the live transcription before starting a batch.',
       );
     }
-    final credential = automatic ? key : profiles.keyFor(profile);
-    if (profile.provider.cloud && credential == null) {
+    final routed = profile.provider == SpeechProvider.openrouter;
+    if (routed &&
+        (automatic ||
+            approvedRouter == null ||
+            !identical(approvedRouter, profiles.routerSession) ||
+            profile != profiles.profile(SpeechProvider.openrouter))) {
+      throw const SpeechFailure(
+        'Review the current OpenRouter route before sending audio.',
+      );
+    }
+    final credential = routed
+        ? null
+        : automatic
+        ? key
+        : profiles.keyFor(profile);
+    if (profile.provider.cloud && !routed && credential == null) {
       throw const SpeechFailure(
         'Validate a transcription API key before sending audio.',
       );
@@ -361,7 +381,25 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
         final audio = await _joinTrack(wav, group, root);
-        final words = profile.provider.cloud
+        if (routed && !identical(approvedRouter, profiles.routerSession)) {
+          throw const SpeechFailure(
+            'The OpenRouter route changed. Review it before trying again.',
+          );
+        }
+        final words = routed
+            ? await transcribeOpenRouter(
+                approvedRouter!,
+                wav,
+                client: routerClient,
+                beforeDispatch: () {
+                  if (!identical(approvedRouter, profiles.routerSession)) {
+                    throw const SpeechFailure(
+                      'The OpenRouter route changed. Review it before trying again.',
+                    );
+                  }
+                },
+              )
+            : profile.provider.cloud
             ? await profiles.cloud.batch(profile, credential!, wav)
             : await localSpeech(profiles.workspace, profile, wav: wav);
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
