@@ -202,31 +202,36 @@ class SpeechFixture {
           }
           if (!sm && scriptedFinals != null && messages % 12 == 0) {
             final script = scriptedFinals!();
-            if (emitted < script.length && samples >= 48000 * (emitted + 1)) {
-              final entry = script[emitted];
-              send({
-                'type': 'Results',
-                'is_final': true,
-                'channel': {
-                  'alternatives': [
-                    {
-                      'transcript': entry.text,
-                      'words': [
+            if (emitted >= script.length) continue;
+            // Unattributed words can occur inside an otherwise diarized result.
+            // Keep that case distinct from a provider that omits all labels.
+            final count = script[emitted].speaker < 0 ? 2 : 1;
+            final after = emitted + count;
+            if (after > script.length || samples < 48000 * after) continue;
+            final entries = script.sublist(emitted, after);
+            send({
+              'type': 'Results',
+              'is_final': true,
+              'channel': {
+                'alternatives': [
+                  {
+                    'transcript': entries.map((entry) => entry.text).join(' '),
+                    'words': [
+                      for (final (turn, entry) in entries.indexed)
                         for (final (i, token) in entry.text.split(' ').indexed)
                           {
                             'word': token,
                             'punctuated_word': token,
-                            'start': emitted + i * 0.05,
-                            'end': emitted + (i + 1) * 0.05,
+                            'start': emitted + turn + i * 0.05,
+                            'end': emitted + turn + (i + 1) * 0.05,
                             if (entry.speaker >= 0) 'speaker': entry.speaker,
                           },
-                      ],
-                    },
-                  ],
-                },
-              });
-              emitted++;
-            }
+                    ],
+                  },
+                ],
+              },
+            });
+            emitted = after;
           } else if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
             finalized = true;
@@ -248,12 +253,16 @@ class SpeechFixture {
           send({'message': 'RecognitionStarted'});
         } else if (sm && json['message'] == 'EndOfStream') {
           _check(json['last_seq_no'] == messages, 'wrong final sequence');
-          if (!finalized && samples >= 48000) words(true);
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
+            words(true);
+          }
           send({'message': 'EndOfTranscript'});
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else if (!sm && json['type'] == 'CloseStream') {
-          if (!finalized && samples >= 48000) words(true);
+          if (scriptedFinals == null && !finalized && samples >= 48000) {
+            words(true);
+          }
           send({'type': 'Metadata', 'duration': samples / 48000});
           await socket.close(WebSocketStatus.normalClosure);
           return;

@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 from verify_desktop_capture import (
     Fixture, NOTEBOOK, OVERLAY, Screen, TrayWatcher, assert_clean_exit, wait,
@@ -18,6 +19,9 @@ from verify_desktop_notes import Keyboard, seed_routes
 
 def run(binary, output, runtime):
     fixture = Fixture(runtime, output)
+    # Keep the isolated X11 replay off the LLVM software renderer. Its worker
+    # crashed intermittently during tray shutdown on this verification host.
+    fixture.env.setdefault("GALLIUM_DRIVER", "softpipe")
     data = output / "workspace-data"
     fixture.env.update({
         "XDG_DATA_HOME": str(data),
@@ -64,6 +68,7 @@ def run(binary, output, runtime):
 
     def click_review(label):
         screen.click_at(*see_review(label))
+        time.sleep(0.35)
 
     def focus(window):
         screen.x11.XRaiseWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
@@ -116,22 +121,30 @@ def run(binary, output, runtime):
         assert correction["id"] == proposal["id"]
         see_review("Venue moved to Monday")
         screen.screenshot("04-correction")
+        click_review("Venue moved to Monday")
         release(4)
         action = wait(lambda: current_kind("action"), "durable action")
         click_review("Send the agenda")
+        see_review("will send the agenda to")
         click_review("Edit title")
+        see_review("Edit follow-up title")
+        screen.click_at(620, 350)
         keyboard.type("send agenda to team", replace=True)
-        screen.click_filled((650, 300, 930, 580))
-        wait(lambda: any(item["edit"] == "send agenda to team" for item in items()), "saved user edit")
+        keyboard.key("Return", 1)
+        keyboard.key("Return", 0)
+        wait(lambda: any(item["id"] == action["id"] and item["edit"] == "send agenda to team"
+                         for item in items()), "saved user edit")
         release(5)
         conflict = wait(lambda: current_kind("conflict"), "durable conflict")
         assert conflict["id"] == proposal["id"]
         release(7)
         wait(lambda: rows("SELECT outcome FROM metrics WHERE outcome='quiet'"), "quiet chatter")
-        screen.close_dialog()
+        click_review("Close")
         tray.click("Stop capture")
         wait(lambda: not screen.window(OVERLAY), "capture stopped")
         wait(lambda: ready_archive(workspace), "archived live transcript")
+        screen.click_in("Meetings", (48, 160, 195, 218))
+        screen.see_in("1 meeting in library", (305, 125, 975, 255))
         tray.click("Quit AGP")
         assert_clean_exit(app)
 
@@ -145,14 +158,15 @@ def run(binary, output, runtime):
         see_review("Conflicting accounts")
         see_review("confirmation says Tuesday")
         screen.screenshot("05-reopened-conflict-and-action")
-        screen.close_dialog()
-        screen.click("Meeting heads-up")
+        click_review("Venue date needs confirmation")
         click_review("send agenda to team")
+        see_review("will send the agenda to")
         click_review("Dismiss")
         wait(lambda: any(item["id"] == action["id"] and item["dismissed"] for item in items()), "dismissal")
         click_review("Show dismissed")
         see_review("Dismissed")
         screen.screenshot("06-dismissed")
+        click_review("Close")
         tray.click("Quit AGP")
         assert_clean_exit(app)
         requests = [

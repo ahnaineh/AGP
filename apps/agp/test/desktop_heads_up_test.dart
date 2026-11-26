@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 import 'support/heads_up_fixture.dart';
 
@@ -229,6 +231,34 @@ void main() {
       expect(metrics.where((row) => row['outcome'] == 'quiet').length, 6);
     },
   );
+
+  test('does not count an update rolled back by a storage failure', () async {
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => chat,
+      client: MockClient((request) async => replyToHeadsUp(request)),
+    );
+    addTearDown(detector.dispose);
+    detector.setEnabled(true);
+    final db = sqlite3.open(p.join(workspace.path, 'heads-up-v1.sqlite'));
+    try {
+      db.execute('''
+        CREATE TRIGGER fail_published BEFORE INSERT ON metrics
+        WHEN NEW.outcome = 'published'
+        BEGIN
+          SELECT RAISE(ABORT, 'synthetic storage failure');
+        END;''');
+    } finally {
+      db.close();
+    }
+    final turn = _turn(0);
+    detector.acceptFinalizedTurns([turn]);
+    await detector.drain();
+    expect(detector.items(turn.meetingId), isEmpty);
+    final metric = detector.metrics(turn.meetingId).single;
+    expect(metric['outcome'], 'storage_error');
+    expect(metric['accepted'], 0);
+  });
 
   testWidgets(
     'calendar review passes the stable action ID and validated fields only after user confirmation',
