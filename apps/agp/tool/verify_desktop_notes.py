@@ -74,7 +74,7 @@ def seed_routes(fixture):
     core = next(item for item in graph if item["type"] == "PipeWire:Interface:Core")
     source = next(item for item in graph if
                   item.get("info", {}).get("props", {}).get("node.description") == "Synthetic Mic")
-    fixture.selection.parent.mkdir(parents=True)
+    fixture.selection.parent.mkdir(parents=True, exist_ok=True)
     fixture.selection.write_text(json.dumps({"version": 1, "routes": [{
         "kind": "microphone",
         "channels": 1,

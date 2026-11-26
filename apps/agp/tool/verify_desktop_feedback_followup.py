@@ -1,0 +1,179 @@
+"""Drive the extracted Linux package in X11 with a seeded synthetic workspace."""
+
+import ctypes as c
+import json
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+from verify_desktop_capture import Fixture, NOTEBOOK, OVERLAY, Screen, assert_clean_exit, wait
+from verify_desktop_notes import Keyboard, seed_routes
+
+
+binary, output, runtime = map(Path, sys.argv[1:4])
+baseline = '--baseline' in sys.argv[4:]
+fixture = Fixture(runtime, output)
+for name in ('data', 'config', 'cache', 'state'):
+    folder = output / name
+    folder.mkdir(exist_ok=True)
+    fixture.env[f'XDG_{name.upper()}_HOME'] = str(folder)
+fixture.media = output / 'data/org.agp.notebook/workspace-v1/media'
+workspace = fixture.media.parent
+fixture.selection = workspace / 'capture-routes-v1.json'
+screen = Screen(output)
+keys = Keyboard(screen)
+screen.x11.XMoveResizeWindow.argtypes = [
+    c.c_void_p, c.c_ulong, c.c_int, c.c_int, c.c_uint, c.c_uint,
+]
+screen.x11.XMoveWindow.argtypes = [c.c_void_p, c.c_ulong, c.c_int, c.c_int]
+source = 'asr/pilot-kickoff/microphone/initial/live/mono/2'
+
+
+def rows(filename, statement, bindings=()):
+    database = workspace / filename
+    if not database.exists():
+        return []
+    with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as db:
+        return db.execute(statement, bindings).fetchall()
+
+
+def launch(label):
+    app = fixture.spawn([str(binary)], label)
+    window = wait(lambda: screen.window(NOTEBOOK), NOTEBOOK, 45)
+    screen.x11.XMoveResizeWindow(screen.display, window, 0, 0, 1440, 900)
+    screen.x11.XFlush(screen.display)
+    keys.focus(window)
+    screen.see('Conversation')
+    screen.see('What did we agree on for the first review')
+    return app
+
+
+def close(app):
+    screen.close_notebook()
+    assert_clean_exit(app)
+
+
+def open_meetings():
+    screen.click_in('Meetings', (70, 0, 550, 95))
+    screen.see('Meetings library')
+
+
+def select_kickoff():
+    screen.click_in('Design pilot kickoff', (0, 130, 285, 885))
+    screen.see_in('Edit text', (290, 215, 1390, 885))
+
+
+def open_latest_citation():
+    choices = (370, 450, 1100, 760)
+    screen.click_in('Transcript passage 1', choices)
+
+
+try:
+    fixture.start_graph()
+    seed_routes(fixture)
+    app = launch('first-launch')
+    screen.screenshot('01-conversation')
+    if not baseline:
+        open_latest_citation()
+        screen.see('Transcript evidence')
+        screen.see('Save as assistant note')
+        screen.screenshot('02-anchored-note')
+        screen.click('Save as assistant note')
+        note = wait(
+            lambda: rows('meeting-notes.sqlite',
+                         'SELECT author, offset_ms, citation FROM notes WHERE meeting_id=?',
+                         ('pilot-kickoff',)),
+            'anchored assistant note',
+        )
+        assert len(note) == 1 and note[0][:2] == ('assistant', 43000), note
+        assert source in note[0][2], note
+
+        open_meetings()
+        select_kickoff()
+        screen.see_in('Microphone', (290, 215, 1390, 885))
+        screen.screenshot('03-segment-structure')
+        bounds = (290, 215, 1390, 885)
+        location = wait(lambda: screen.locate('Edit text', 2, bounds=bounds, scale=2),
+                        'third transcript segment edit')
+        screen.click_at(*location)
+        screen.see('Edit transcript text')
+        x, y = screen.see('Transcript text')
+        screen.click_at(x + 50, y + 27)
+        keys.type('The review will take forty minutes', replace=True)
+        x, y = screen.see('Correction reason')
+        screen.click_at(x + 35, y)
+        keys.type('Correct the duration')
+        screen.click_filled((650, 450, 1090, 820))
+        wait(lambda: rows('memory.sqlite', 'SELECT revision FROM source_heads WHERE id=?', (source,)) == [(2,)],
+             'revision two written by UI')
+        current = rows('memory.sqlite',
+                       'SELECT content, payload FROM source_versions WHERE source_id=? AND revision=2',
+                       (source,))
+        assert current[0][0] == 'The review will take forty minutes', current
+        metadata = json.loads(current[0][1])
+        assert metadata['speaker_label'] == 'Nora' and metadata['start_ms'] == 43000, metadata
+        screen.screenshot('04-transcript-revised')
+
+        # The edited row is selected. Delete the same segment via its visible control.
+        delete = wait(lambda: screen.locate('Delete text', 2, bounds=bounds, scale=2),
+                      'third transcript segment delete')
+        screen.click_at(*delete)
+        screen.see('Delete transcript text')
+        screen.click_filled((660, 450, 1090, 760))
+        wait(lambda: rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)],
+             'segment tombstone')
+        assert rows('memory.sqlite', 'SELECT revision FROM source_versions WHERE source_id=?', (source,)) == []
+        assert len(rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',))) == 1
+        screen.click_in('Chat', (60, 0, 260, 96))
+        open_latest_citation()
+        screen.see('Could not complete the action')
+        screen.screenshot('05-citation-unavailable')
+
+        open_meetings()
+        select_kickoff()
+        screen.click('Delete meeting')
+        screen.see('Permanently delete meeting')
+        screen.screenshot('06-delete-meeting-scope')
+        screen.click_filled((650, 450, 1100, 805))
+        wait(lambda: rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', ('pilot-kickoff',)) == [('null',)],
+             'meeting tombstone')
+        wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',)) == [],
+             'meeting note removal')
+
+        # Capture real WAV frames from the private synthetic microphone.
+        screen.click_at(1340, 24)
+        wait(lambda: screen.window(OVERLAY), 'recording overlay', 20)
+        wait(lambda: fixture.nodes('agp-capture-'), 'synthetic microphone capture')
+        capture_id = wait(
+            lambda: rows('meeting-notes.sqlite', 'SELECT id FROM captures WHERE ended_at IS NULL'),
+            'capture saved in Meetings',
+        )[0][0]
+        screen.click_at(1340, 24)
+        wait(lambda: fixture.catalog(), 'finalized WAV')
+        wavs = list(fixture.media.rglob('*.wav'))
+        assert wavs
+        screen.click_at(104, 788)
+        screen.see('Open audio')
+        screen.click('Delete meeting')
+        screen.see('Permanently delete meeting')
+        screen.click_filled((650, 450, 1100, 805))
+        wait(lambda: all(not wav.exists() for wav in wavs), 'recorded WAV deleted')
+        assert rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', (capture_id,)) == [('null',)]
+
+        screen.click_in('Settings', (110, 0, 550, 90))
+        screen.click_in('Integrations', (0, 95, 217, 670))
+        screen.see('Connected apps')
+        screen.see('Unavailable in this build')
+        screen.screenshot('07-integrations')
+        close(app)
+        app = launch('after-restart')
+        assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload='null'") == [(2,)]
+        assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload<>'null'") == [(7,)]
+        assert rows('chat.sqlite', 'SELECT count(*) FROM runs WHERE deleted=0') == [(3,)]
+        assert all(not wav.exists() for wav in wavs)
+        screen.screenshot('08-after-restart')
+        print('Verified the anchored note, timed segment edit and deletion, unavailable citation, meeting/WAV deletion, and chat preservation after restart.')
+    close(app)
+finally:
+    fixture.close()

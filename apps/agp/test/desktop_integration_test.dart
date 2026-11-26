@@ -152,7 +152,12 @@ void main() {
       speakerLabel: 'Speaker 1',
       attribution: 'provider_attributed',
     );
-    final ref = SourceRef(sourceId: source.sourceId, revision: 1);
+    final ref = SourceRef(
+      sourceId: source.sourceId,
+      revision: 1,
+      startUtf16: 0,
+      endUtf16: source.content.length,
+    );
     await tester.runAsync(() async {
       await c.seedSynthetic();
       await c.memory.ingestMeetingSource(meeting, source);
@@ -171,7 +176,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Speaker 1'), findsOneWidget);
     expect(find.text('4.0–7.2 s'), findsOneWidget);
-    await tester.tap(find.text('Edit text'));
+    await tester.runAsync(() => tester.tap(find.text('Edit text')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Transcript text'),
@@ -200,7 +205,7 @@ void main() {
     expect(c.selectedSource!.input.startMs, source.startMs);
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
-    await tester.tap(find.text('Delete text'));
+    await tester.runAsync(() => tester.tap(find.text('Delete text')));
     await tester.pumpAndSettle();
     await commit(
       find.widgetWithText(FilledButton, 'Delete text'),
@@ -210,7 +215,7 @@ void main() {
       await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
       expect(c.notes.list(meeting.id), hasLength(1));
     });
-    await tester.tap(find.text('Delete meeting'));
+    await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
     await tester.pumpAndSettle();
     await commit(
       find.widgetWithText(FilledButton, 'Delete meeting'),
@@ -246,15 +251,16 @@ void main() {
       await tester.pumpWidget(AgpApp(controller: c));
       final slot = find.byKey(const ValueKey('composer-send-stop'));
       final sendRect = tester.getRect(slot);
-      final entered = Completer<void>();
-      final response = Completer<http.Response>();
-      final client = MockClient((_) {
-        entered.complete();
-        return response.future;
-      });
-      addTearDown(client.close);
+      late Completer<http.Response> response;
       late Future<void> pending;
       await tester.runAsync(() async {
+        final entered = Completer<void>();
+        response = Completer<http.Response>();
+        final client = MockClient((_) {
+          entered.complete();
+          return response.future;
+        });
+        addTearDown(client.close);
         pending = c.ask('A question to stop', client: client);
         await entered.future.timeout(const Duration(seconds: 5));
       });
