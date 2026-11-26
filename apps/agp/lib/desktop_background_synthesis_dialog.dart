@@ -29,6 +29,8 @@ class SynthesisSettingsPanel extends StatelessWidget {
       final status = enabled
           ? (running
                 ? 'Running'
+                : controller.backgroundSynthesisPaused
+                ? 'On · paused after an error'
                 : controller.backgroundSynthesisWaiting
                 ? 'On · waiting for the authorized connection'
                 : 'On · waiting for eligible transcripts')
@@ -87,6 +89,13 @@ class SynthesisSettingsPanel extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Close'),
+            ),
+          if (controller.backgroundSynthesisPaused)
+            TextButton(
+              onPressed: controller.changingProvider
+                  ? null
+                  : controller.retryBackgroundSynthesis,
+              child: const Text('Resume authorized route'),
             ),
           if (enabled)
             FilledButton(

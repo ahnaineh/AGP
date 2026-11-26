@@ -64,7 +64,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     for (final id in controller.deletedMeetings) {
       try {
         await capture?.deleteMeetingAudio(id);
-      } on Exception {
+      } catch (_) {
         controller.reportMeetingCleanupPending();
       }
     }
@@ -213,7 +213,7 @@ class _DesktopShellState extends State<DesktopShell>
     for (final id in c.deletedMeetings) {
       try {
         _headsUp.deleteMeeting(id);
-      } on Exception {
+      } catch (_) {
         c.reportMeetingCleanupPending();
       }
     }

@@ -386,6 +386,7 @@ class DesktopController extends ChangeNotifier {
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
   _SynthesisAuthorization? _savedSynthesisAuthorization;
   http.Client? _backgroundClient;
+  bool _backgroundFailurePaused = false;
   File get _synthesisPreference =>
       File(p.join(directory.path, 'background-synthesis.json'));
   Future<void>? _backgroundDrain;
@@ -399,7 +400,10 @@ class DesktopController extends ChangeNotifier {
   bool get backgroundSynthesisEnabled =>
       _savedSynthesisAuthorization != null || _backgroundConsent != null;
   bool get backgroundSynthesisWaiting =>
-      _savedSynthesisAuthorization != null && _backgroundConsent == null;
+      _savedSynthesisAuthorization != null &&
+      _backgroundConsent == null &&
+      !_backgroundFailurePaused;
+  bool get backgroundSynthesisPaused => _backgroundFailurePaused;
   bool get backgroundSynthesisRunning => _backgroundCancellation != null;
   bool get providerBusy =>
       busy ||
@@ -952,6 +956,7 @@ class DesktopController extends ChangeNotifier {
       _clearBackgroundSynthesisAuthorization();
       return;
     }
+    if (_backgroundFailurePaused) return;
     final config = _resolveRoute(saved.route);
     if (config == null ||
         (saved.inherited && !identical(config, configuration)) ||
@@ -967,6 +972,7 @@ class DesktopController extends ChangeNotifier {
     _stopBackgroundSynthesis();
     _savedSynthesisAuthorization = null;
     _backgroundClient = null;
+    _backgroundFailurePaused = false;
     if (_synthesisPreference.existsSync()) _synthesisPreference.deleteSync();
   }
 
@@ -1019,6 +1025,25 @@ class DesktopController extends ChangeNotifier {
   void pauseBackgroundSynthesis() {
     _clearBackgroundSynthesisAuthorization();
     if (!_closing) notifyListeners();
+  }
+
+  void retryBackgroundSynthesis() {
+    if (!_backgroundFailurePaused || _closing || changingProvider) return;
+    _backgroundFailurePaused = false;
+    _backgroundSynthesisError = null;
+    _syncBackgroundSynthesis();
+    _scheduleBackgroundSynthesis();
+    notifyListeners();
+  }
+
+  void _pauseAfterSynthesisFailure(String message) {
+    if (_savedSynthesisAuthorization == null) {
+      _clearBackgroundSynthesisAuthorization();
+    } else {
+      _backgroundFailurePaused = true;
+      _stopBackgroundSynthesis();
+    }
+    _backgroundSynthesisError = message;
   }
 
   void _stopBackgroundSynthesis() {
@@ -1079,8 +1104,9 @@ class DesktopController extends ChangeNotifier {
             reason == 'execution_timeout' ||
             reason.startsWith('provider_') ||
             reason.startsWith('journal_')) {
-          _clearBackgroundSynthesisAuthorization();
-          _backgroundSynthesisError = 'A synthesis request failed. Check the meeting’s job history and provider settings before enabling again.';
+          _pauseAfterSynthesisFailure(
+            'A synthesis request failed. Check the meeting’s job history and provider settings before retrying.',
+          );
         } else if (outcome.status == 'idle') {
           final delay = await memory.timeUntilSynthesisLeaseExpiry();
           if (delay != null && !cancellation.token.isCancelled) {
@@ -1091,8 +1117,9 @@ class DesktopController extends ChangeNotifier {
         }
       } catch (_) {
         if (!cancellation.token.isCancelled) {
-          _clearBackgroundSynthesisAuthorization();
-          _backgroundSynthesisError = 'Background synthesis paused. Check local storage and provider settings.';
+          _pauseAfterSynthesisFailure(
+            'Background synthesis paused. Check local storage and provider settings.',
+          );
         }
       } finally {
         _backgroundCancellation = null;

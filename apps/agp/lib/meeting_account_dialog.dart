@@ -203,11 +203,26 @@ class _MeetingAccountDialogState extends State<_MeetingAccountDialog> {
     children: [
       if (snapshot == null)
         const Text('No meeting account yet.')
-      else if (snapshot.page case final page?) ...[
+      else if (snapshot.health != EvidenceHealth.supported) ...[
         Text(
-          'Account revision ${snapshot.revision} · '
-          '${snapshot.health == EvidenceHealth.supported ? 'Evidence linked' : 'Needs review after evidence changed'}',
+          snapshot.health == EvidenceHealth.sourceRemoved
+              ? 'The account was removed because its source was deleted.'
+              : 'This account is stale because its transcript changed.',
         ),
+        if (widget.controller.sources.isEmpty)
+          const Text(
+            'Add a finalized transcript before rebuilding this account.',
+          )
+        else
+          Text(
+            widget.controller.backgroundSynthesisEnabled &&
+                    !widget.controller.backgroundSynthesisWaiting &&
+                    !widget.controller.backgroundSynthesisPaused
+                ? 'Background synthesis can rebuild it from the current transcript.'
+                : 'Select Synthesize once to repair it from the current transcript.',
+          ),
+      ] else if (snapshot.page case final page?) ...[
+        Text('Account revision ${snapshot.revision} · Evidence linked'),
         for (final block in page.blocks) ...[
           const SizedBox(height: 12),
           Text(block.heading, style: Theme.of(context).textTheme.titleSmall),
