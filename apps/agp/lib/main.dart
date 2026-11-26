@@ -1686,7 +1686,7 @@ class _DesktopShellState extends State<DesktopShell>
                   ),
                   filled: false,
                   contentPadding: const EdgeInsets.fromLTRB(18, 13, 18, 10),
-                  hintText: 'Ask about your meetings',
+                  hintText: 'Ask a question or follow up',
                 ),
               ),
             ),
