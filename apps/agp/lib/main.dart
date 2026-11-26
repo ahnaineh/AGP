@@ -452,18 +452,22 @@ class _DesktopShellState extends State<DesktopShell>
       };
       final meeting = capture.activeMeetingId;
       final count = meeting == null ? 0 : _headsUp.count(meeting);
-      final record = FilledButton.icon(
+      if (count == 0) {
+        return FilledButton.icon(
+          onPressed: action,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          icon: Icon(icon),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+      }
+      final record = FilledButton(
         onPressed: action,
         style: FilledButton.styleFrom(
           minimumSize: const Size(0, 44),
-          padding: count == 0
-              ? null
-              : const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
-        icon: Icon(icon, size: count == 0 ? null : 16),
-        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       );
-      if (count == 0) return record;
       return Row(
         children: [
           Expanded(child: record),

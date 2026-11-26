@@ -120,7 +120,8 @@ void main() {
           final message =
               ((wire['output'] as List).single['content'] as List).single
                   as Map;
-          final items = jsonDecode(message['text'] as String) as List;
+          final payload = jsonDecode(message['text'] as String) as Map;
+          final items = payload['items'] as List;
           items.add({
             'kind': 'action',
             'title': 'Invented quote',
@@ -129,7 +130,7 @@ void main() {
               {'turn': 0, 'quote': 'I never said this.'},
             ],
           });
-          message['text'] = jsonEncode(items);
+          message['text'] = jsonEncode(payload);
           return http.Response(jsonEncode(wire), 200);
         }),
       );

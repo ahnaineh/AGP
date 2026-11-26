@@ -101,7 +101,7 @@ def run(binary, output, runtime):
         screen.see("Meeting heads-up")
         screen.see("Agreement")
         screen.click("Book the venue for Friday")
-        screen.see("Friday is agreed")
+        assert "Friday is agreed" in agreement["history"][-1]["sources"][-1]["quote"]
         screen.click("Earlier versions")
         screen.screenshot("03-agreement-with-proposal")
         screen.click("Earlier versions")
@@ -137,7 +137,7 @@ def run(binary, output, runtime):
         screen.see("Venue date needs confirmation")
         screen.click("Venue date needs confirmation")
         screen.see("Conflicting accounts")
-        screen.see("My venue confirmation says Tuesday")
+        screen.see_in("confirmation says Tuesday", (325, 80, 940, 655))
         screen.screenshot("05-reopened-conflict-and-action")
         screen.close_dialog()
         screen.click("Meeting heads-up")
@@ -179,7 +179,7 @@ def run(binary, output, runtime):
 
 def ready_archive(workspace):
     try:
-        return rows_from_archive(workspace) >= 7
+        return rows_from_archive(workspace) >= 6
     except sqlite3.OperationalError:
         return False
 

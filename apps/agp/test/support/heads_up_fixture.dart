@@ -17,12 +17,17 @@ const headsUpScript = [
 
 /// Scripted OpenAI Responses wire payloads. Exact assertions guard the adapter
 /// boundary and deliberately fail when an interim or unattributed span leaks.
-http.Response replyToHeadsUp(http.Request request, {void Function(Map)? seen}) {
+http.Response replyToHeadsUp(
+  http.Request request, {
+  void Function(Map<String, dynamic>)? seen,
+}) {
   final wire = jsonDecode(request.body) as Map;
-  final input =
-      jsonDecode((wire['input'] as List).last['content'] as String) as Map;
+  final input = jsonDecode(
+    (wire['input'] as List).last['content'] as String,
+  ) as Map<String, dynamic>;
   if (wire['model'] != 'gpt-6.1-terra' ||
       wire['store'] != false ||
+      wire['text']['format']['type'] != 'json_schema' ||
       wire['reasoning']['effort'] != 'low' ||
       request.url.toString() != 'https://api.openai.com/v1/responses') {
     throw StateError('Unexpected detector provider configuration.');
@@ -71,7 +76,10 @@ http.Response replyToHeadsUp(http.Request request, {void Function(Map)? seen}) {
           'role': 'assistant',
           'status': 'completed',
           'content': [
-            {'type': 'output_text', 'text': jsonEncode(updates)},
+            {
+              'type': 'output_text',
+              'text': jsonEncode({'items': updates}),
+            },
           ],
         },
       ],
