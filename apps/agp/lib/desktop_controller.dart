@@ -36,9 +36,8 @@ class SavedTurn {
   final int? submissionSequence;
   final String runId, question;
   List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
-  List<NoteCitation> get noteCitations => _decodeNoteCitations(
-    answer?['noteEvidence'],
-  );
+  List<NoteCitation> get noteCitations =>
+      _decodeNoteCitations(answer?['noteEvidence']);
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
@@ -215,6 +214,87 @@ class DesktopController extends ChangeNotifier {
   SessionProvider? _configuration;
   SessionProvider? get configuration => _configuration;
 
+  final _connectionCredentials = <String, ProviderCredential>{};
+
+  ProviderRoute? providerRoute(ProviderRole role) =>
+      _providerProfiles.route(role);
+  bool connectionAuthorized(String id) =>
+      _connectionCredentials.containsKey(id);
+  ProviderCredential? connectionCredential(String id) =>
+      _connectionCredentials[id];
+
+  /// Resolves only explicitly authorized sessions. An assigned but
+  /// disconnected route stays unavailable until that connection is unlocked.
+  SessionProvider? providerForRole(ProviderRole role) {
+    if (role == ProviderRole.chat) return configuration;
+    final route = providerRoute(role);
+    return route == null
+        ? (role.inheritsChat ? configuration : null)
+        : _resolveRoute(route);
+  }
+
+  SessionProvider? _resolveRoute(ProviderRoute route) {
+    final credential = _connectionCredentials[route.connectionId];
+    return credential == null
+        ? null
+        : SessionProvider.withCredential(
+            route.model,
+            credential,
+            upstream: route.upstream,
+          );
+  }
+
+  Future<void> authorizeConnection(String id, {String? sessionKey}) =>
+      _changeProviderProfile(() async {
+        final credential = await _providerProfiles.authorize(
+          id,
+          sessionKey: sessionKey,
+        );
+        if (!_closing) {
+          _connectionCredentials[id] = credential;
+          _connectionUpdated(id);
+        }
+      });
+
+  Future<void> disconnectConnection(String id) =>
+      _changeProviderProfile(() async {
+        _connectionCredentials.remove(id);
+        _connectionUpdated(id);
+      });
+
+  Future<void> assignProviderRole(ProviderRole role, ProviderRoute? route) =>
+      _changeProviderProfile(() async {
+        if (providerRoute(role) == route) return;
+        await _providerProfiles.assign(role, route);
+        if (role == ProviderRole.chat) {
+          _setConnection(
+            route == null ? null : _resolveRoute(route),
+            profileId: route?.connectionId,
+          );
+        } else if (role == ProviderRole.memory) {
+          _resetMemoryConsent();
+        }
+      });
+
+  void _connectionUpdated(String id) {
+    final route = providerRoute(ProviderRole.chat);
+    if (route?.connectionId == id) {
+      _setConnection(_resolveRoute(route!), profileId: id);
+    } else if (_connectedProfileId == id) {
+      _setConnection(null);
+    }
+    if (providerRoute(ProviderRole.memory)?.connectionId == id) {
+      _resetMemoryConsent();
+    }
+  }
+
+  void _resetMemoryConsent() {
+    _stopBackgroundSynthesis();
+    _personalMemoryEnabled = false;
+    personalMemoryError = null;
+    _backgroundSynthesisError = null;
+  }
+
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
   Future<void>? _backgroundDrain;
   CancellationController? _backgroundCancellation;
@@ -243,7 +323,9 @@ class DesktopController extends ChangeNotifier {
   DesktopNoteSuggestions? _noteSuggestions;
   DesktopNoteSuggestions get noteSuggestions => _noteSuggestions ??=
       DesktopNoteSuggestions(
-        notes, memory, directory,
+        notes,
+        memory,
+        directory,
         connection: () => configuration,
         canStart: () => !_closing && !providerBusy,
         newId: newId,
@@ -489,7 +571,9 @@ class DesktopController extends ChangeNotifier {
         case UserSubmitted(:final runId, :final submissionId, :final text):
           liveSubmissions[submissionId] = text;
           final turn = SavedTurn(
-            runId, text, submissionSequence: event.sequence,
+            runId,
+            text,
+            submissionSequence: event.sequence,
           );
           byRun[runId] = turn;
           items.add(turn);
@@ -532,12 +616,14 @@ class DesktopController extends ChangeNotifier {
       if (_closing) return;
       if (providerBusy) {
         _investigationExpiry = Timer(
-          const Duration(seconds: 1), expireInvestigations,
+          const Duration(seconds: 1),
+          expireInvestigations,
         );
       } else {
         unawaited(refresh());
       }
     }
+
     if (!_closing && _pendingInvestigations.isNotEmpty) {
       final next = _pendingInvestigations.values
           .map((entry) => entry.expiresAt)
@@ -568,11 +654,23 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> connectProviderProfile(String id, {String? sessionKey}) =>
       _changeProviderProfile(() async {
-        final connection = await _providerProfiles.connect(
+        final credential = await _providerProfiles.authorize(
           id,
           sessionKey: sessionKey,
         );
-        if (!_closing) _setConnection(connection, profileId: id);
+        final profile = _providerProfiles.find(id);
+        final saved = providerRoute(ProviderRole.chat);
+        final connection = saved?.connectionId == id
+            ? SessionProvider.withCredential(
+                saved!.model,
+                credential,
+                upstream: saved.upstream,
+              )
+            : SessionProvider.withCredential(profile.modelId, credential);
+        if (!_closing) {
+          _connectionCredentials[id] = credential;
+          _setConnection(connection, profileId: id);
+        }
       });
 
   Future<void> saveProviderProfile({
@@ -582,8 +680,12 @@ class DesktopController extends ChangeNotifier {
     required String model,
     required ProfileKeyChange keyChange,
     required String key,
+    bool authorizeForSession = false,
   }) => _changeProviderProfile(() async {
-    final retiredKey = await _providerProfiles.save(
+    final credential = authorizeForSession
+        ? ProviderCredential(provider, key)
+        : null;
+    final saved = await _providerProfiles.save(
       id: id,
       name: name,
       provider: provider,
@@ -591,14 +693,27 @@ class DesktopController extends ChangeNotifier {
       keyChange: keyChange,
       key: key,
     );
-    if (id != null && id == _connectedProfileId) _setConnection(null);
-    if (retiredKey) await _cleanProviderKeyring();
+    if (credential != null && !_closing) {
+      _connectionCredentials[saved.id] = credential;
+    } else if (id != null) {
+      _connectionCredentials.remove(id);
+    }
+    if (id != null || credential != null) _connectionUpdated(saved.id);
+    if (saved.retiredKey) await _cleanProviderKeyring();
   });
 
   Future<void> deleteProviderProfile(String id) =>
       _changeProviderProfile(() async {
+        if (ProviderRole.values.any(
+          (role) => providerRoute(role)?.connectionId == id,
+        )) {
+          throw const ProviderProfileException(
+            'Remove this connection from its roles before deleting it.',
+          );
+        }
         final retiredKey = await _providerProfiles.delete(id);
-        if (id == _connectedProfileId) _setConnection(null);
+        _connectionCredentials.remove(id);
+        _connectionUpdated(id);
         if (retiredKey) await _cleanProviderKeyring();
       });
 
@@ -636,7 +751,7 @@ class DesktopController extends ChangeNotifier {
   /// Consent is tied to this connected session, including its provider/model.
   /// Enabling it also makes existing eligible queue entries available.
   void enableBackgroundSynthesis({http.Client? client}) {
-    final config = configuration;
+    final config = providerForRole(ProviderRole.memory);
     if (_closing || changingProvider || config == null) {
       throw StateError('Connect a provider first.');
     }
@@ -954,7 +1069,7 @@ class DesktopController extends ChangeNotifier {
     http.Client? client,
     bool windowed = false,
   }) async {
-    final config = configuration;
+    final config = providerForRole(ProviderRole.memory);
     if (_closing ||
         providerBusy ||
         config == null ||
@@ -1000,6 +1115,7 @@ class DesktopController extends ChangeNotifier {
       provider: config.provider,
       modelId: config.modelId,
       credential: config.credential,
+      upstream: config.upstream,
       journalPath: (promptVersion) =>
           p.join(directory.path, 'synthesis-$promptVersion-${newId()}.jsonl'),
       cancel: cancellation,
@@ -1010,8 +1126,13 @@ class DesktopController extends ChangeNotifier {
   }
 
   void setPersonalMemoryEnabled(bool enabled) {
-    if (_closing || busy || changingProvider || configuration == null) {
-      throw StateError('Connect an idle chat provider first.');
+    if (_closing ||
+        busy ||
+        changingProvider ||
+        (enabled &&
+            (configuration == null ||
+                providerForRole(ProviderRole.memory) == null))) {
+      throw StateError('Connect chat and memory providers first.');
     }
     _personalMemoryEnabled = enabled;
     personalMemoryError = null;
@@ -1077,6 +1198,7 @@ class DesktopController extends ChangeNotifier {
         provider: config.provider,
         credential: config.credential,
         modelName: config.modelId,
+        upstream: config.upstream,
         journal: journal,
         client: client,
         limits: const ProviderLimits(
@@ -1277,7 +1399,7 @@ class DesktopController extends ChangeNotifier {
     final usePersonalMemory =
         personalMemoryEnabled && isPersonalMemorySource(question);
     final ai = Genkit(isDevEnv: false, promptDir: null);
-    RequestJournal? journal;
+    RequestJournal? journal, compactionJournal;
     var started = false;
     var published = false;
     DesktopInvestigationContinuation? progress;
@@ -1337,37 +1459,66 @@ class DesktopController extends ChangeNotifier {
       }
 
       final deadline = DateTime.now().add(investigationTimeout);
+      Future<void> checkDispatch() async {
+        await beforeProviderDispatch?.call();
+        try {
+          await memory.observeRun(
+            () async => null,
+            expectedSequence: archive.sequence,
+            expectedPolicy: archive.policyVersion,
+          );
+          if (answerContext case final context?) {
+            await context.ensureCurrent(isCancelled: isCancelled);
+          } else {
+            await checkCompactionDispatch!();
+          }
+          checkPersonalMemory();
+          noteEvidence.checkCurrent();
+        } catch (e) {
+          final code = _askContextFailure(e);
+          if (code != null) throw AgentFailure(code);
+          rethrow;
+        }
+      }
+
+      final hasCompactionOverride =
+          providerRoute(ProviderRole.compaction) != null;
+      final compactionProvider = hasCompactionOverride
+          ? providerForRole(ProviderRole.compaction)
+          : null;
       final registration = LiveModelRegistration(
         ai: ai,
         provider: config.provider,
         credential: config.credential,
         modelName: config.modelId,
+        upstream: config.upstream,
         journal: journal,
         client: client,
-        limits: const ProviderLimits(maxRequests: 21),
+        limits: ProviderLimits(
+          maxRequests: compactionProvider == null ? 21 : 20,
+        ),
         deadline: deadline,
-        beforeDispatch: () async {
-          await beforeProviderDispatch?.call();
-          try {
-            await memory.observeRun(
-              () async => null,
-              expectedSequence: archive.sequence,
-              expectedPolicy: archive.policyVersion,
-            );
-            if (answerContext case final context?) {
-              await context.ensureCurrent(isCancelled: isCancelled);
-            } else {
-              await checkCompactionDispatch!();
-            }
-            checkPersonalMemory();
-            noteEvidence.checkCurrent();
-          } catch (e) {
-            final code = _askContextFailure(e);
-            if (code != null) throw AgentFailure(code);
-            rethrow;
-          }
-        },
+        beforeDispatch: checkDispatch,
       );
+      final compactionRegistration = !hasCompactionOverride
+          ? registration
+          : compactionProvider == null
+          ? null
+          : LiveModelRegistration(
+              ai: ai,
+              provider: compactionProvider.provider,
+              credential: compactionProvider.credential,
+              modelName: compactionProvider.modelId,
+              upstream: compactionProvider.upstream,
+              registrationSuffix: 'compaction',
+              journal: compactionJournal = RequestJournal.create(
+                p.join(directory.path, 'compaction-$id.jsonl'),
+              ),
+              client: client,
+              limits: const ProviderLimits(maxRequests: 1),
+              deadline: deadline,
+              beforeDispatch: checkDispatch,
+            );
       final context = answerContext =
           await ChatContextAssembler(
             chat,
@@ -1387,39 +1538,46 @@ class DesktopController extends ChangeNotifier {
               maxHistoryTurns: 16,
               maxEvidenceChecks: 64,
             ),
-            compaction: ChatCompaction(
-              maxInputBytes: registration.continuationInputBytes,
-              maxSummaryBytes: min(2800, registration.chatContextBytes ~/ 3),
-              withPublicationFence: (commit) => memory.withRunPublicationFence(
-                commit,
-                expectedSequence: archive.sequence,
-                expectedPolicy: archive.policyVersion,
-              ),
-              summarize: (input, ensureCurrent) async {
-                checkCompactionDispatch = ensureCurrent;
-                try {
-                  return await registration.summarizeChatContinuation(
-                    input,
-                    cancel: cancellation.token,
-                  );
-                } on AgentFailure catch (error) {
-                  if ({
-                    'provider_status',
-                    'provider_unsupported_part',
-                    'provider_missing_continuation',
-                    'provider_protocol_or_transport',
-                    'provider_http',
-                    'provider_timeout',
-                    'provider_input_budget',
-                  }.contains(error.code)) {
-                    return null;
-                  }
-                  rethrow;
-                } finally {
-                  checkCompactionDispatch = null;
-                }
-              },
-            ),
+            compaction: compactionRegistration == null
+                ? null
+                : ChatCompaction(
+                    maxInputBytes: registration.continuationInputBytes,
+                    maxSummaryBytes: min(
+                      2800,
+                      registration.chatContextBytes ~/ 3,
+                    ),
+                    withPublicationFence: (commit) =>
+                        memory.withRunPublicationFence(
+                          commit,
+                          expectedSequence: archive.sequence,
+                          expectedPolicy: archive.policyVersion,
+                        ),
+                    summarize: (input, ensureCurrent) async {
+                      checkCompactionDispatch = ensureCurrent;
+                      try {
+                        return await compactionRegistration
+                            .summarizeChatContinuation(
+                              input,
+                              cancel: cancellation.token,
+                            );
+                      } on AgentFailure catch (error) {
+                        if ({
+                          'provider_status',
+                          'provider_unsupported_part',
+                          'provider_missing_continuation',
+                          'provider_protocol_or_transport',
+                          'provider_http',
+                          'provider_timeout',
+                          'provider_input_budget',
+                        }.contains(error.code)) {
+                          return null;
+                        }
+                        rethrow;
+                      } finally {
+                        checkCompactionDispatch = null;
+                      }
+                    },
+                  ),
           );
       var recalledPersonalMemory = false;
       List<Map<String, Object?>> searchPersonalMemory(String query) {
@@ -1459,7 +1617,9 @@ class DesktopController extends ChangeNotifier {
             allowUpdates: false,
             allowedLocalities: {
               ModelLocality.remote,
-              if (hybridRetrieval != null) ModelLocality.sameMachine,
+              if (hybridRetrieval != null ||
+                  config.provider == LiveProvider.local)
+                ModelLocality.sameMachine,
             },
             budget: RequestBudget(
               maxModelCalls: 20,
@@ -1561,7 +1721,7 @@ class DesktopController extends ChangeNotifier {
         if (usePersonalMemory && continuation == null) {
           await _learnPersonalMemory(
             ai: ai,
-            config: config,
+            config: providerForRole(ProviderRole.memory)!,
             source: context.current,
             recordedAt: submittedAt,
             cancel: cancellation.token,
@@ -1635,6 +1795,7 @@ class DesktopController extends ChangeNotifier {
     } finally {
       final interruptedAt = investigationClock();
       try {
+        compactionJournal?.close();
         journal?.close();
         await ai.shutdown();
         await _cancelWrite;
@@ -1700,6 +1861,7 @@ class DesktopController extends ChangeNotifier {
     await _backgroundDrain;
     await saving;
     _configuration = null;
+    _connectionCredentials.clear();
     try {
       await embeddings.close();
     } finally {

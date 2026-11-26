@@ -182,6 +182,7 @@ class _DesktopShellState extends State<DesktopShell>
         onWindowSaved: c.recordSavedTranscriptWindow,
       );
       final profiles = widget.speech ?? DesktopSpeechProfiles(c.directory);
+      profiles.bindConnections(c);
       capture.speech = _speech = DesktopSpeechRun(
         profiles: profiles,
         memory: c.memory,
@@ -233,6 +234,7 @@ class _DesktopShellState extends State<DesktopShell>
     widget.capture?.onSubmitNote = null;
     widget.capture?.noteSuggestionStatus = null;
     widget.capture?.speech = null;
+    _speech?.profiles.bindConnections(null);
     _speech?.dispose();
     _transcription?.dispose();
     question.dispose();

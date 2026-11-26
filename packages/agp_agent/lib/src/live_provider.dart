@@ -6,20 +6,64 @@ import 'dart:math';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'runtime.dart';
 
-enum LiveProvider { openai, gemini }
+part 'text_adapters.dart';
+
+enum LiveProvider { openai, gemini, anthropic, openrouter, local }
+
+bool validProviderModel(LiveProvider provider, String model) {
+  if (provider == LiveProvider.openrouter) {
+    return RegExp(
+          r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?::free)?$',
+        ).hasMatch(model) &&
+        !model.toLowerCase().startsWith('openrouter/');
+  }
+  return (provider == LiveProvider.local
+          ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$')
+          : RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'))
+      .hasMatch(model);
+}
+
+bool validOpenRouterPin(String pin) =>
+    RegExp(r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$')
+        .hasMatch(pin);
+
+Map<String, Object> openRouterRouting(String pin) {
+  if (!validOpenRouterPin(pin)) {
+    throw const AgentFailure('provider_configuration');
+  }
+  return {
+    'only': [pin],
+    'allow_fallbacks': false,
+    'require_parameters': true,
+  };
+}
 
 /// Explicit host-supplied credential. Never reads environment or key files.
 class ProviderCredential {
   ProviderCredential(this.provider, String value) : _value = value {
-    if (value.trim().isEmpty || value.contains(RegExp(r'[\r\n]'))) {
+    if ((provider != LiveProvider.local && value.trim().isEmpty) ||
+        value.contains(RegExp(r'[\x00-\x20\x7f]')) ||
+        (provider == LiveProvider.local && value.isNotEmpty)) {
       throw const AgentFailure('provider_credential');
     }
   }
   final LiveProvider provider;
   final String _value;
+
+  /// Scoped to OpenRouter endpoints owned by this application.
+  void authorizeOpenRouter(http.BaseRequest request) {
+    if (provider != LiveProvider.openrouter ||
+        request.url.origin != 'https://openrouter.ai') {
+      throw const AgentFailure('provider_configuration');
+    }
+    request.headers['authorization'] = 'Bearer $_value';
+    request.followRedirects = false;
+  }
+
   @override
   String toString() => 'ProviderCredential(redacted)';
 }
@@ -79,6 +123,8 @@ class LiveModelRegistration {
     required this.journal,
     required String modelName,
     Uri? endpoint,
+    this.upstream,
+    String? registrationSuffix,
     this.limits = const ProviderLimits(),
     http.Client? client,
     this.beforeDispatch,
@@ -87,15 +133,21 @@ class LiveModelRegistration {
   }) : _credential = credential,
        _client = client {
     modelId = modelName;
-    // Explicit IDs are data, never endpoints or paths. No model discovery.
-    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$').hasMatch(modelId)) {
+    if (!validProviderModel(provider, modelId) ||
+        (provider == LiveProvider.openrouter
+            ? upstream == null || !validOpenRouterPin(upstream!)
+            : upstream != null)) {
       throw const AgentFailure('provider_configuration');
     }
-    _endpoint = Uri.parse(
-      provider == LiveProvider.openai
-          ? 'https://api.openai.com/v1/responses'
-          : 'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent',
-    );
+    _endpoint = Uri.parse(switch (provider) {
+      LiveProvider.openai => 'https://api.openai.com/v1/responses',
+      LiveProvider.gemini =>
+        'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent',
+      LiveProvider.openrouter =>
+        'https://openrouter.ai/api/v1/chat/completions',
+      LiveProvider.anthropic => 'https://api.anthropic.com/v1/messages',
+      LiveProvider.local => 'http://127.0.0.1:11434/v1/chat/completions',
+    });
     if (credential.provider != provider ||
         (endpoint != null && endpoint != _endpoint)) {
       throw const AgentFailure('provider_configuration');
@@ -110,20 +162,27 @@ class LiveModelRegistration {
       throw const AgentFailure('provider_limits');
     }
     model = ai.defineModel(
-      name: 'agp_live/${provider.name}/$modelId',
+      name: ['agp_live', provider.name, modelId, ?registrationSuffix].join('/'),
       fn: (request, ctx) => generate(request, cancel: ctx.cancel),
     );
     capabilities = ModelCapabilities(
       modelName: model.name,
-      locality: ModelLocality.remote,
+      locality: provider == LiveProvider.local
+          ? ModelLocality.sameMachine
+          : ModelLocality.remote,
       toolCalling: true,
       maxContextCharacters: 32000,
       transportCancellation: client == null,
-      constrainedJson: provider == LiveProvider.openai,
-      requiredToolChoice: provider == LiveProvider.openai,
+      constrainedJson:
+          provider == LiveProvider.openai ||
+          provider == LiveProvider.openrouter,
+      requiredToolChoice:
+          provider == LiveProvider.openai ||
+          provider == LiveProvider.openrouter,
     );
   }
   final LiveProvider provider;
+  final String? upstream;
   final ProviderCredential _credential;
   final RequestJournal journal;
   final ProviderLimits limits;
@@ -244,11 +303,12 @@ class LiveModelRegistration {
     late final List<int> bytes;
     try {
       bytes = utf8.encode(
-        jsonEncode(
-          provider == LiveProvider.openai
-              ? _openaiBody(request)
-              : _geminiBody(request),
-        ),
+        jsonEncode(switch (provider) {
+          LiveProvider.openai => _openaiBody(request),
+          LiveProvider.gemini => _geminiBody(request),
+          LiveProvider.anthropic => _anthropicBody(request),
+          LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
+        }),
       );
     } on AgentFailure {
       rethrow;
@@ -282,6 +342,7 @@ class LiveModelRegistration {
       'attempt': attempt,
       'provider': provider.name,
       'model': modelId,
+      'upstream': ?upstream,
       'reservation_input_usd_per_million': 2.5,
       'reservation_output_usd_per_million': 7.5,
       'rate_basis': 'unverified_bookkeeping_estimate_not_billing',
@@ -328,17 +389,29 @@ class LiveModelRegistration {
     final unlink = cancel?.onCancel(() => stop('cancelled'));
     Timer? timer;
     try {
-      final client = _client ?? (ownedClient = http.Client());
+      final client =
+          _client ??
+          (ownedClient = provider == LiveProvider.local
+              ? IOClient(HttpClient()..findProxy = (_) => 'DIRECT')
+              : http.Client());
       final wire =
           http.AbortableRequest('POST', _endpoint, abortTrigger: aborted.future)
             ..followRedirects = false
             ..headers['content-type'] = 'application/json'
-            ..headers[provider == LiveProvider.openai
-                ? 'authorization'
-                : 'x-goog-api-key'] = provider == LiveProvider.openai
-                ? 'Bearer ${_credential._value}'
-                : _credential._value
             ..bodyBytes = bytes;
+      switch (provider) {
+        case LiveProvider.openai:
+          wire.headers['authorization'] = 'Bearer ${_credential._value}';
+        case LiveProvider.openrouter:
+          _credential.authorizeOpenRouter(wire);
+        case LiveProvider.gemini:
+          wire.headers['x-goog-api-key'] = _credential._value;
+        case LiveProvider.anthropic:
+          wire.headers['x-api-key'] = _credential._value;
+          wire.headers['anthropic-version'] = '2023-06-01';
+        case LiveProvider.local:
+          break;
+      }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
       final timeLeft = remaining();
       if (timeLeft != null && timeLeft <= Duration.zero) {
@@ -394,9 +467,12 @@ class LiveModelRegistration {
           'usage': observedUsage.toJson(),
         });
       }
-      final result = provider == LiveProvider.openai
-          ? _openaiResponse(data)
-          : _geminiResponse(data);
+      final result = switch (provider) {
+        LiveProvider.openai => _openaiResponse(data),
+        LiveProvider.gemini => _geminiResponse(data),
+        LiveProvider.anthropic => _anthropicResponse(data),
+        LiveProvider.openrouter || LiveProvider.local => _chatResponse(data),
+      };
       if (result.message != null) {
         _issuedContinuations.add(jsonEncode(result.message!.toJson()));
       }
@@ -444,10 +520,17 @@ class LiveModelRegistration {
   // Capture normalized observed usage even if output validation subsequently
   // fails. Never write arbitrary provider keys or values to the journal.
   GenerationUsage? _observedUsage(Map<String, dynamic> d) {
-    final raw = d[provider == LiveProvider.openai ? 'usage' : 'usageMetadata'];
+    final raw = d[provider == LiveProvider.gemini ? 'usageMetadata' : 'usage'];
     if (raw == null) return null;
     if (raw is! Map) throw const AgentFailure('provider_usage');
-    if (provider == LiveProvider.openai) {
+    if (provider == LiveProvider.openrouter || provider == LiveProvider.local) {
+      return GenerationUsage(
+        inputTokens: _count(raw['prompt_tokens']),
+        outputTokens: _count(raw['completion_tokens']),
+        totalTokens: _count(raw['total_tokens']),
+      );
+    }
+    if (provider == LiveProvider.openai || provider == LiveProvider.anthropic) {
       return GenerationUsage(
         inputTokens: _count(raw['input_tokens']),
         outputTokens: _count(raw['output_tokens']),
@@ -499,9 +582,8 @@ class LiveModelRegistration {
   bool _responseModelMatches(Object? actual) =>
       actual is String &&
       (actual == modelId ||
-          RegExp(
-            '^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$',
-          ).hasMatch(actual));
+          RegExp('^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$')
+              .hasMatch(actual));
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];

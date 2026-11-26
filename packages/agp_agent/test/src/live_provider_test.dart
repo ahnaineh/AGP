@@ -795,7 +795,7 @@ void main() {
     },
   );
 
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     for (final mode in ['search', 'update', 'assistant']) {
       test(
         'offline runner ${provider.name} $mode through real Genkit main and child loops',

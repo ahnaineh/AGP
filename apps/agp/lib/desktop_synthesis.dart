@@ -16,6 +16,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   required LiveProvider provider,
   required String modelId,
   required ProviderCredential credential,
+  String? upstream,
   required String Function(String promptVersion) journalPath,
   required CancellationToken cancel,
   http.Client? client,
@@ -44,6 +45,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
         provider: provider,
         credential: credential,
         modelName: modelId,
+        upstream: upstream,
         journal: ledger,
         client: client,
         limits: desktopSynthesisLimits,
@@ -76,7 +78,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
       longSynthesis: windowed || background
           ? LongSynthesis(
               executorId:
-                  '${MeetingSynthesisExecutor.windowCheckpointVersion}:${provider.name}:$modelId',
+                  '${MeetingSynthesisExecutor.windowCheckpointVersion}:${provider.name}:$modelId${upstream == null ? "" : ":$upstream"}',
               maxRequests: 1,
               executeWindow: (window) => execute(
                 MeetingSynthesisExecutor.windowPromptVersion,

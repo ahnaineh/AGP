@@ -67,7 +67,7 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  for (final provider in LiveProvider.values) {
+  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     test(
       'offline ${provider.name}: desktop follow-up after reopen retrieves fresh citations',
       () async {
@@ -1134,34 +1134,65 @@ void main() {
     await tester.tap(find.text('Connect provider'));
     await tester.pumpAndSettle();
     expect(find.textContaining('may share recent chat'), findsOneWidget);
-    await tester.tap(find.text('Session only'));
+    await tester.tap(find.text('Add connection'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(DropdownButtonFormField<LiveProvider>, 'Service'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI · direct').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Connection name'),
+      'Synthetic account',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'API key'),
+      'OFFLINE-ONLY-SECRET',
+    );
+    final save = find.text('Save connection');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    for (
+      var attempt = 0;
+      (c.changingProvider || c.providerProfiles.isEmpty) && attempt < 200;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    final connection = find.widgetWithText(
+      DropdownButtonFormField<String>,
+      'Connection',
+    );
+    await tester.ensureVisible(connection);
+    await tester.tap(connection);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Synthetic account · OpenAI · direct').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Model ID'),
       'offline-openai',
     );
-    await tester.tap(find.text('Connect'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a valid API key.'), findsOneWidget);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'API key (session only)'),
-      'OFFLINE-ONLY-SECRET',
-    );
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.text('Save routing'));
+    for (var attempt = 0; c.changingProvider && attempt < 200; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
     expect(c.configuration!.modelId, 'offline-openai');
     expect(c.turns, isEmpty);
     expect(c.backgroundSynthesisEnabled, isFalse);
-    await tester.tap(find.text('Review background synthesis'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enable for this session'), findsOneWidget);
     await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chat provider'));
+    await tester.tap(find.text('Connections'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
@@ -1356,19 +1387,20 @@ void main() {
       }
 
       await tap('Settings');
+      await tap('Connections');
       await tap('Edit');
       expect(find.byType(AlertDialog), findsNothing);
-      final field = find.widgetWithText(TextField, 'Model ID');
-      await tester.enterText(field, 'draft-model');
+      final field = find.widgetWithText(TextField, 'Connection name');
+      await tester.enterText(field, 'Draft office');
       await tap('Advanced');
       expect(find.text('Local embeddings'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 640);
       await tester.pumpAndSettle();
-      await tap('Chat provider');
-      expect(find.text('draft-model'), findsOneWidget);
+      await tap('Connections');
+      expect(find.text('Draft office'), findsOneWidget);
       await tap('Meetings');
       await tap('Settings');
-      expect(find.text('draft-model'), findsOneWidget);
+      expect(find.text('Draft office'), findsOneWidget);
       await tap('Cancel');
       expect(find.text('Office'), findsOneWidget);
       expect(c.providerProfiles.single.modelId, 'saved-model');
@@ -1448,12 +1480,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Workspace settings'), findsOneWidget);
-      final name = find.widgetWithText(TextField, 'Profile name');
+      await tester.tap(find.text('Connections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add connection'));
+      await tester.pumpAndSettle();
+      final name = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(name, 'Work draft');
       await tester.tap(find.text('Memory & notes'));
       await tester.pumpAndSettle();
       expect(find.text('Learn and recall in this session'), findsOneWidget);
-      await tester.tap(find.text('Chat provider'));
+      await tester.tap(find.text('Connections'));
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);
       await tester.tap(name);

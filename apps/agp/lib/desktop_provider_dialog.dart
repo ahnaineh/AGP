@@ -1,562 +1,679 @@
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
 
-import 'desktop_settings_form.dart';
-
-import 'desktop_background_synthesis_dialog.dart';
 import 'desktop_controller.dart';
+import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_settings_form.dart';
 
 Future<void> providerDialog(
   BuildContext context,
   DesktopController controller,
 ) => showDialog<void>(
   context: context,
-  builder: (_) => ChatSettingsPanel(controller: controller),
+  builder: (_) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) => SettingsForm(
+      scrollable: true,
+      title: const Text('Chat provider'),
+      content: SizedBox(
+        width: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ProviderRolePanel(controller, ProviderRole.chat),
+            const Divider(height: 32),
+            ConnectionsPanel(controller),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  ),
 );
 
-class ChatSettingsPanel extends StatefulWidget {
-  const ChatSettingsPanel({super.key, required this.controller});
+String _providerError(Object error) => switch (error) {
+  ProviderProfileException(:final message) => message,
+  AgentFailure() => 'Check the API key and model settings.',
+  _ =>
+    'Could not update provider settings. Check your workspace and connection.',
+};
+
+class ConnectionsPanel extends StatefulWidget {
+  const ConnectionsPanel(this.controller, {super.key});
   final DesktopController controller;
 
   @override
-  State<ChatSettingsPanel> createState() => _ChatSettingsPanelState();
+  State<ConnectionsPanel> createState() => _ConnectionsPanelState();
 }
 
-class _ChatSettingsPanelState extends State<ChatSettingsPanel> {
-  DesktopController get controller => widget.controller;
-  String? error;
-  bool sessionForm = false;
+class _ConnectionsPanelState extends State<ConnectionsPanel> {
+  String? _error;
+  String? _editing;
+  bool _adding = false;
 
-  Future<void> _run(Future<void> Function() operation) async {
-    setState(() => error = null);
-    final message = await _providerAction(operation);
-    if (mounted && message != null) setState(() => error = message);
+  DesktopController get c => widget.controller;
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _error = null);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) setState(() => _error = _providerError(error));
+    }
   }
 
-  Future<void> _edit({
-    ProviderProfile? profile,
-    bool sessionOnly = false,
-  }) async {
-    setState(() => error = null);
-    await openSettingsDetail<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ProviderEditor(
-        controller: controller,
-        profile: profile,
-        sessionOnly: sessionOnly,
-      ),
-    );
-  }
+  void _close() => setState(() {
+    _editing = null;
+    _adding = false;
+  });
 
-  Future<void> _delete(ProviderProfile profile) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete provider profile?'),
-        content: Text(
-          profile.remembersKey
-              ? '“${profile.name}” will be removed from AGP and its key will be removed from the system keyring. If the keyring is locked or unavailable, you can retry cleanup here.'
-              : '“${profile.name}” will be removed from AGP.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !c.busy && !c.changingProvider;
+    final writable = enabled && c.providerProfilesError == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Connections', style: Theme.of(context).textTheme.titleLarge),
+        const Text('Add a key once, then choose a model for each role.'),
+        const SizedBox(height: 12),
+        if (_error case final message?) _Notice(message),
+        if (c.providerProfilesError case final message?) _Notice(message),
+        for (final profile in c.providerProfiles)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    profile.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(providerName(profile.provider)),
+                  Text(
+                    c.connectionAuthorized(profile.id)
+                        ? (profile.provider == LiveProvider.local
+                              ? 'Enabled for this session'
+                              : 'Key available for this session')
+                        : profile.remembersKey
+                        ? 'Key in system keyring'
+                        : 'Disconnected',
+                  ),
+                  if (_editing == profile.id)
+                    _ConnectionEditor(c, profile: profile, close: _close)
+                  else
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        ConnectionAuth(c, profile),
+                        TextButton(
+                          onPressed: !writable
+                              ? null
+                              : () => setState(() {
+                                  _adding = false;
+                                  _editing = profile.id;
+                                }),
+                          child: const Text('Edit'),
+                        ),
+                        TextButton(
+                          onPressed: !writable
+                              ? null
+                              : () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: const Text('Remove connection?'),
+                                      content: Text(profile.name),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, true),
+                                          child: const Text('Remove'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (mounted && confirmed == true) {
+                                    await _run(
+                                      () => c.deleteProviderProfile(profile.id),
+                                    );
+                                  }
+                                },
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete profile'),
+        if (_adding)
+          _ConnectionEditor(c, close: _close)
+        else
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: !writable
+                  ? null
+                  : () => setState(() {
+                      _editing = null;
+                      _adding = true;
+                    }),
+              icon: const Icon(Icons.add),
+              label: const Text('Add connection'),
+            ),
+          ),
+        if (c.providerKeyringCleanupPending) ...[
+          _Notice(
+            c.providerKeyringCleanupError ??
+                'A retired key is pending removal from the system keyring.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: enabled
+                  ? () => _run(c.retryProviderKeyringCleanup)
+                  : null,
+              child: const Text('Retry keyring cleanup'),
+            ),
           ),
         ],
-      ),
+      ],
     );
-    if (mounted && confirmed == true) {
-      await _run(() => controller.deleteProviderProfile(profile.id));
+  }
+}
+
+class _ConnectionEditor extends StatefulWidget {
+  const _ConnectionEditor(this.c, {this.profile, required this.close});
+  final DesktopController c;
+  final ProviderProfile? profile;
+  final VoidCallback close;
+
+  @override
+  State<_ConnectionEditor> createState() => _ConnectionEditorState();
+}
+
+class _ConnectionEditorState extends State<_ConnectionEditor> {
+  late final _name = TextEditingController(text: widget.profile?.name);
+  final _key = TextEditingController();
+  late LiveProvider _provider =
+      widget.profile?.provider ?? LiveProvider.openrouter;
+  late bool _remember = widget.profile?.remembersKey ?? false;
+  bool _working = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final c = widget.c;
+      final prior = widget.profile;
+      final key = _key.text.trim();
+      if (_remember && key.isEmpty && prior?.remembersKey != true) {
+        throw const ProviderProfileException('Enter the API key to remember.');
+      }
+      final newName = _name.text.trim();
+      await c.saveProviderProfile(
+        id: prior?.id,
+        name: newName,
+        provider: _provider,
+        model: prior?.modelId ?? '',
+        keyChange: _remember
+            ? (key.isEmpty ? ProfileKeyChange.keep : ProfileKeyChange.remember)
+            : ProfileKeyChange.forget,
+        key: key,
+        authorizeForSession: key.isNotEmpty || _provider == LiveProvider.local,
+      );
+      if (mounted) widget.close();
+    } catch (error) {
+      if (mounted) setState(() => _error = _providerError(error));
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) {
-      final working = controller.changingProvider;
-      final canChange = !working && !controller.busy;
-      final canSave = canChange && controller.providerProfilesError == null;
-      final connection = controller.configuration;
-      final firstProfile =
-          SettingsSurface.contains(context) &&
-          connection == null &&
-          controller.providerProfiles.isEmpty &&
-          controller.providerProfilesError == null &&
-          !controller.providerKeyringCleanupPending;
-      return PopScope(
-        canPop: !working,
-        child: SettingsForm(
-          scrollable: true,
-          title: const Text('Chat provider'),
-          content: SizedBox(
-            width: 540,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  connection == null
-                      ? 'Disconnected'
-                      : 'Connected · ${providerName(connection.provider)} / ${connection.modelId}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Sending a question may share recent chat and relevant meeting evidence with the connected provider and incur charges.',
-                ),
-                if (connection != null && !SettingsSurface.contains(context))
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: canChange
-                          ? () => showBackgroundSynthesisSettings(
-                              context,
-                              controller,
-                            )
-                          : null,
-                      child: const Text('Review background synthesis'),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                if (working) const LinearProgressIndicator(),
-                if (error case final message?) _ProviderNotice(message),
-                if (controller.providerProfilesError case final message?)
-                  _ProviderNotice(message),
-                if (controller.providerKeyringCleanupPending) ...[
-                  _ProviderNotice(
-                    'Keyring cleanup pending. Retired keys are disconnected. '
-                    '${controller.providerKeyringCleanupError ?? 'Retry to remove them from your system keyring.'}',
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: canChange
-                          ? () => _run(controller.retryProviderKeyringCleanup)
-                          : null,
-                      child: const Text('Retry keyring cleanup'),
-                    ),
-                  ),
-                ],
-                if (firstProfile) ...[
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final session in [false, true])
-                        ChoiceChip(
-                          label: Text(
-                            session ? 'Session only' : 'Save a profile',
-                          ),
-                          selected: sessionForm == session,
-                          showCheckmark: false,
-                          onSelected: canChange
-                              ? (_) => setState(() => sessionForm = session)
-                              : null,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  _ProviderEditor(
-                    key: ValueKey(sessionForm),
-                    controller: controller,
-                    profile: null,
-                    sessionOnly: sessionForm,
-                    embedded: true,
-                  ),
-                ],
-                if (!firstProfile &&
-                    controller.providerProfiles.isEmpty &&
-                    controller.providerProfilesError == null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('No saved profiles.'),
-                  ),
-                for (final profile in controller.providerProfiles)
-                  Card(
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            profile.id == controller.connectedProfileId
-                                ? '${profile.name} · Connected'
-                                : profile.name,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          Text(
-                            '${providerName(profile.provider)} / ${profile.modelId}',
-                          ),
-                          Text(
-                            profile.remembersKey
-                                ? 'Key in system keyring'
-                                : 'Session key required',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          Wrap(
-                            spacing: 4,
-                            children: [
-                              if (profile.remembersKey)
-                                TextButton(
-                                  onPressed: canChange
-                                      ? () => _run(
-                                          () =>
-                                              controller.connectProviderProfile(
-                                                profile.id,
-                                              ),
-                                        )
-                                      : null,
-                                  child: const Text('Connect'),
-                                ),
-                              TextButton(
-                                onPressed: canChange
-                                    ? () => _edit(
-                                        profile: profile,
-                                        sessionOnly: true,
-                                      )
-                                    : null,
-                                child: Text(
-                                  profile.remembersKey
-                                      ? 'Use session key'
-                                      : 'Connect with session key',
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: canSave
-                                    ? () => _edit(profile: profile)
-                                    : null,
-                                child: const Text('Edit'),
-                              ),
-                              TextButton(
-                                onPressed: canSave
-                                    ? () => _delete(profile)
-                                    : null,
-                                child: const Text('Delete'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<LiveProvider>(
+          initialValue: _provider,
+          decoration: const InputDecoration(labelText: 'Service'),
+          isExpanded: true,
+          items: [
+            for (final value in LiveProvider.values)
+              DropdownMenuItem(value: value, child: Text(providerName(value))),
+          ],
+          onChanged: _working || widget.profile != null
+              ? null
+              : (value) {
+                  setState(() {
+                    _provider = value!;
+                    _key.clear();
+                    _remember = false;
+                  });
+                },
+        ),
+        TextField(
+          controller: _name,
+          enabled: !_working,
+          decoration: const InputDecoration(labelText: 'Connection name'),
+        ),
+        if (_provider == LiveProvider.local)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Uses a tool-capable Ollama model at 127.0.0.1:11434.'),
+          )
+        else ...[
+          _KeyField(_key, enabled: !_working),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _remember,
+            onChanged: _working
+                ? null
+                : (value) => setState(() => _remember = value!),
+            title: const Text('Remember in the system keyring'),
           ),
-          actions: [
-            if (connection != null)
-              TextButton(
-                onPressed: canChange
-                    ? () {
-                        setState(() => error = null);
-                        controller.configure(null);
-                      }
-                    : null,
-                child: const Text('Disconnect'),
-              ),
-            if (!firstProfile)
-              TextButton(
-                onPressed: canChange ? () => _edit(sessionOnly: true) : null,
-                child: const Text('Session only'),
-              ),
-            if (!firstProfile)
-              FilledButton.tonal(
-                onPressed: canSave ? () => _edit() : null,
-                child: const Text('Add profile'),
-              ),
-            if (!SettingsSurface.contains(context))
-              FilledButton(
-                onPressed: working ? null : () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
+        ],
+        if (_error case final error?) _Notice(error),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton(
+              onPressed: _working ? null : _save,
+              child: const Text('Save connection'),
+            ),
+            TextButton(
+              onPressed: _working ? null : widget.close,
+              child: const Text('Cancel'),
+            ),
           ],
         ),
-      );
-    },
+      ],
+    ),
   );
 }
 
-class _ProviderEditor extends StatefulWidget {
-  const _ProviderEditor({
-    super.key,
-    this.embedded = false,
-    required this.controller,
-    required this.profile,
-    required this.sessionOnly,
-  });
-
-  final DesktopController controller;
-  final ProviderProfile? profile;
-  final bool sessionOnly;
-  final bool embedded;
+class ConnectionAuth extends StatefulWidget {
+  const ConnectionAuth(this.c, this.profile, {super.key});
+  final DesktopController c;
+  final ProviderProfile profile;
 
   @override
-  State<_ProviderEditor> createState() => _ProviderEditorState();
+  State<ConnectionAuth> createState() => _ConnectionAuthState();
 }
 
-class _ProviderEditorState extends State<_ProviderEditor> {
-  ProviderProfile? get profile => widget.profile;
-  bool get sessionOnly => widget.sessionOnly;
-  bool get hasSavedKey => profile?.remembersKey ?? false;
-  late final name = TextEditingController(text: profile?.name);
-  late final model = TextEditingController(text: profile?.modelId);
-  final keyField = TextEditingController();
-  late LiveProvider provider = profile?.provider ?? LiveProvider.openai;
-  ProfileKeyChange? keyChange = ProfileKeyChange.keep;
-  bool _saving = false;
-  bool get working =>
-      _saving || widget.controller.changingProvider || widget.controller.busy;
-  String? error;
+class _ConnectionAuthState extends State<ConnectionAuth> {
+  final _key = TextEditingController();
+  String? _error;
+  bool _open = false;
 
   @override
   void dispose() {
-    keyField.clear();
-    keyField.dispose();
-    name.dispose();
-    model.dispose();
+    _key.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    setState(() {
-      _saving = true;
-      error = null;
-    });
-    final message = await _providerAction(() async {
-      final controller = widget.controller;
-      final key = keyField.text;
-      if (sessionOnly) {
-        if (profile case final saved?) {
-          await controller.connectProviderProfile(saved.id, sessionKey: key);
-        } else {
-          controller.configure(
-            SessionProvider(provider, model.text.trim(), key),
-          );
-        }
-      } else {
-        await controller.saveProviderProfile(
-          id: profile?.id,
-          name: name.text.trim(),
-          provider: provider,
-          model: model.text.trim(),
-          keyChange: keyChange!,
-          key: key,
-        );
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _error = null);
+    try {
+      await action();
+      if (mounted) {
+        setState(() {
+          _open = false;
+          _key.clear();
+        });
       }
-    });
-    if (!mounted) return;
-    if (message == null) {
-      keyField.clear();
-      if (!widget.embedded) Navigator.pop(context);
-      if (widget.embedded) setState(() => _saving = false);
-    } else {
-      setState(() {
-        _saving = false;
-        error = message;
-      });
+    } catch (error) {
+      if (mounted) setState(() => _error = _providerError(error));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canKeep = provider == profile?.provider;
-    return PopScope(
-      canPop: !working,
-      child: SettingsForm(
-        showPageTitle: !widget.embedded,
-        scrollable: true,
-        title: Text(
-          sessionOnly
-              ? 'Connect for this session'
-              : profile == null
-              ? 'Add provider profile'
-              : 'Edit provider profile',
+    final id = widget.profile.id;
+    final c = widget.c;
+    final ready = c.connectionAuthorized(id);
+    final enabled = !c.changingProvider && !c.busy;
+    final keyring = widget.profile.remembersKey;
+    final local = widget.profile.provider == LiveProvider.local;
+    if (ready) {
+      return TextButton(
+        onPressed: enabled
+            ? () => _run(() => c.disconnectConnection(id))
+            : null,
+        child: const Text('Disconnect'),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            if (keyring || local)
+              OutlinedButton(
+                onPressed: enabled
+                    ? () => _run(() => c.authorizeConnection(id))
+                    : null,
+                child: Text(local ? 'Connect Ollama' : 'Use keyring'),
+              ),
+            if (!local && !_open)
+              TextButton(
+                onPressed: enabled ? () => setState(() => _open = true) : null,
+                child: const Text('Enter session key'),
+              ),
+          ],
         ),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!sessionOnly) ...[
-                TextField(
-                  controller: name,
-                  enabled: !working,
-                  decoration: const InputDecoration(labelText: 'Profile name'),
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (sessionOnly && profile != null)
-                Text(
-                  '${profile!.name} · ${providerName(provider)} / ${model.text}',
-                )
-              else ...[
-                DropdownButtonFormField<LiveProvider>(
-                  decoration: const InputDecoration(labelText: 'Provider'),
-                  initialValue: provider,
-                  items: [
-                    for (final value in LiveProvider.values)
-                      DropdownMenuItem(
-                        value: value,
-                        child: Text(providerName(value)),
-                      ),
-                  ],
-                  onChanged: working
-                      ? null
-                      : (value) => setState(() {
-                          provider = value!;
-                          if (hasSavedKey &&
-                              provider != profile?.provider &&
-                              keyChange == ProfileKeyChange.keep) {
-                            keyChange = null;
-                          } else if (value == profile?.provider &&
-                              keyChange == null) {
-                            keyChange = ProfileKeyChange.keep;
-                          }
-                        }),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: model,
-                  enabled: !working,
-                  decoration: const InputDecoration(
-                    labelText: 'Model ID',
-                    helperText: 'Use a model that supports tool calling.',
-                  ),
-                ),
-              ],
-              if (!sessionOnly && hasSavedKey) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<ProfileKeyChange>(
-                  key: ValueKey(canKeep),
-                  decoration: const InputDecoration(
-                    labelText: 'Keyring key',
-                    hintText: 'Replace or forget the previous key',
-                  ),
-                  initialValue: keyChange,
-                  items: [
-                    if (canKeep)
-                      const DropdownMenuItem(
-                        value: ProfileKeyChange.keep,
-                        child: Text('Keep remembered key'),
-                      ),
-                    const DropdownMenuItem(
-                      value: ProfileKeyChange.remember,
-                      child: Text('Replace remembered key'),
-                    ),
-                    const DropdownMenuItem(
-                      value: ProfileKeyChange.forget,
-                      child: Text('Forget remembered key'),
-                    ),
-                  ],
-                  onChanged: working
-                      ? null
-                      : (value) => setState(() {
-                          keyChange = value!;
-                          if (keyChange != ProfileKeyChange.remember) {
-                            keyField.clear();
-                          }
-                        }),
-                ),
-              ] else if (!sessionOnly)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Remember API key in system keyring'),
-                  value: keyChange == ProfileKeyChange.remember,
-                  onChanged: working
-                      ? null
-                      : (value) => setState(() {
-                          keyChange = value == true
-                              ? ProfileKeyChange.remember
-                              : ProfileKeyChange.keep;
-                          if (value != true) keyField.clear();
-                        }),
-                ),
-              if (sessionOnly || keyChange == ProfileKeyChange.remember) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: keyField,
-                  enabled: !working,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  smartDashesType: SmartDashesType.disabled,
-                  smartQuotesType: SmartQuotesType.disabled,
-                  decoration: InputDecoration(
-                    labelText: sessionOnly
-                        ? 'API key (session only)'
-                        : 'API key',
-                  ),
-                ),
-              ],
-              if (!sessionOnly &&
-                  profile?.id == widget.controller.connectedProfileId &&
-                  profile != null) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Saving changes disconnects this profile and pauses background synthesis.',
-                ),
-              ],
-              if (working)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: LinearProgressIndicator(),
-                ),
-              if (error case final message?) _ProviderNotice(message),
-            ],
-          ),
-        ),
-        actions: [
-          if (!widget.embedded)
-            TextButton(
-              onPressed: working ? null : () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-          FilledButton(
-            onPressed: working || keyChange == null ? null : _submit,
-            child: Text(sessionOnly ? 'Connect' : 'Save profile'),
+        if (_open) ...[
+          SizedBox(width: 280, child: _KeyField(_key, enabled: enabled)),
+          TextButton(
+            onPressed: enabled
+                ? () => _run(
+                    () =>
+                        c.authorizeConnection(id, sessionKey: _key.text.trim()),
+                  )
+                : null,
+            child: const Text('Connect for this session'),
           ),
         ],
-      ),
+        if (_error case final message?) _Notice(message),
+      ],
     );
   }
 }
 
-Future<String?> _providerAction(Future<void> Function() operation) async {
-  try {
-    await operation();
-    return null;
-  } on ProviderProfileException catch (error) {
-    return error.message;
-  } on ArgumentError {
-    return 'Enter a valid model ID.';
-  } on AgentFailure {
-    return 'Enter a valid API key.';
+class _KeyField extends StatelessWidget {
+  const _KeyField(this.controller, {required this.enabled});
+  final TextEditingController controller;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    enabled: enabled,
+    obscureText: true,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: const InputDecoration(labelText: 'API key'),
+  );
+}
+
+class ProviderRolePanel extends StatefulWidget {
+  const ProviderRolePanel(this.c, this.role, {super.key, this.catalogClient});
+  final DesktopController c;
+  final ProviderRole role;
+  final OpenRouterCatalog Function(ProviderCredential)? catalogClient;
+
+  @override
+  State<ProviderRolePanel> createState() => _ProviderRolePanelState();
+}
+
+class _ProviderRolePanelState extends State<ProviderRolePanel> {
+  late String? _id = saved?.connectionId;
+  late String? _pin = saved?.upstream;
+  late final _model = TextEditingController(text: saved?.model);
+  final _query = TextEditingController();
+  List<RouterModel>? _models;
+  List<RouterUpstream>? _upstreams;
+  String? _error;
+  bool _loading = false;
+
+  DesktopController get c => widget.c;
+  ProviderRole get role => widget.role;
+  ProviderRoute? get saved => c.providerRoute(role);
+  ProviderProfile? get _profile =>
+      c.providerProfiles.where((p) => p.id == _id).firstOrNull;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  void _select(String? id) => setState(() {
+    _id = id;
+    _pin = id == saved?.connectionId ? saved?.upstream : null;
+    _model.text = id == saved?.connectionId
+        ? saved?.model ?? ''
+        : _profile?.modelId ?? '';
+    _query.clear();
+    _models = null;
+    _upstreams = null;
+    _error = null;
+  });
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) _error = _providerError(error);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  OpenRouterCatalog _catalog() {
+    final credential = c.connectionCredential(_id!);
+    if (credential == null) {
+      throw const ProviderProfileException(
+        'Unlock this connection to discover models.',
+      );
+    }
+    return widget.catalogClient?.call(credential) ??
+        OpenRouterCatalog(credential);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final assigned = saved;
+    final profile = _profile;
+    final effective = c.providerForRole(role);
+    final router = profile?.provider == LiveProvider.openrouter;
+    final enabled = !_loading && !c.changingProvider && !c.busy;
+    final available = c.providerProfiles
+        .where((p) => role.supports(p.provider))
+        .toList();
+    final needle = _query.text.trim().toLowerCase();
+    final results = _models
+        ?.where((m) => '${m.name} ${m.id}'.toLowerCase().contains(needle))
+        .toList();
+    final useDefault = switch (role) {
+      ProviderRole.chat => 'No chat provider',
+      ProviderRole.transcription => 'Direct speech or local engine',
+      _ => 'Inherit chat',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(role.label, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          effective != null
+              ? '${assigned == null && role.inheritsChat ? "Inherits chat · " : ""}${effective.routeLabel}'
+              : (assigned != null
+                    ? 'Saved route · connection needs a key'
+                    : useDefault),
+        ),
+        if (role == ProviderRole.chat)
+          const Text(
+            'Sending a question may share recent chat and relevant meeting evidence with this route.',
+          ),
+        if (role == ProviderRole.compaction)
+          const Text(
+            'An override receives conversation context when AGP condenses a long chat.',
+          ),
+        if (role == ProviderRole.transcription)
+          const Text(
+            'OpenRouter processes saved audio after you confirm each batch.',
+          ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          key: ValueKey((role, profile?.id)),
+          initialValue: profile?.id ?? '',
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Connection'),
+          items: [
+            DropdownMenuItem(value: '', child: Text(useDefault)),
+            for (final item in available)
+              DropdownMenuItem(
+                value: item.id,
+                child: Text('${item.name} · ${providerName(item.provider)}'),
+              ),
+          ],
+          onChanged: enabled ? (id) => _select(id == '' ? null : id) : null,
+        ),
+        if (profile != null && !c.connectionAuthorized(profile.id))
+          ConnectionAuth(c, profile, key: ValueKey(profile.id)),
+        if (profile != null && !router)
+          TextField(
+            controller: _model,
+            enabled: enabled,
+            decoration: const InputDecoration(labelText: 'Model ID'),
+          ),
+        if (router) ...[
+          const SizedBox(height: 8),
+          if (_model.text.isNotEmpty)
+            Text('${_model.text}${_pin == null ? "" : " · $_pin"}'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: enabled && c.connectionAuthorized(profile!.id)
+                  ? () => _run(() async {
+                      final models = await _catalog().models(role);
+                      if (mounted) _models = models;
+                    })
+                  : null,
+              child: const Text('Discover OpenRouter models'),
+            ),
+          ),
+          if (results != null) ...[
+            TextField(
+              controller: _query,
+              enabled: enabled,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Search model name or ID',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+            if (results.isEmpty) const Text('No matching models.'),
+            for (final model in results.take(8))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(model.name),
+                subtitle: Text(model.id),
+                onTap: !enabled
+                    ? null
+                    : () => _run(() async {
+                        _model.text = model.id;
+                        _pin = null;
+                        _upstreams = null;
+                        final options = await _catalog().upstreams(
+                          role,
+                          model.id,
+                        );
+                        if (mounted) _upstreams = options;
+                      }),
+              ),
+            if (results.length > 8) const Text('Search to narrow the results.'),
+          ],
+          if (_upstreams case final upstreams?)
+            if (upstreams.isEmpty)
+              const Text(
+                'No upstream offers the required capability for this model.',
+              )
+            else
+              DropdownButtonFormField<String>(
+                key: ValueKey(_model.text),
+                initialValue: _pin,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Pinned upstream'),
+                items: [
+                  for (final item in upstreams)
+                    DropdownMenuItem(
+                      value: item.slug,
+                      child: Text('${item.name} · ${item.slug}'),
+                    ),
+                ],
+                onChanged: enabled ? (pin) => setState(() => _pin = pin) : null,
+              ),
+        ],
+        if (_loading) const LinearProgressIndicator(),
+        if (_error case final message?) _Notice(message),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed:
+                enabled &&
+                    (profile != null ||
+                        assigned != null ||
+                        role == ProviderRole.chat && effective != null) &&
+                    (!router || _pin != null)
+                ? () => _run(() async {
+                    final route = profile == null
+                        ? null
+                        : (
+                            connectionId: profile.id,
+                            model: _model.text.trim(),
+                            upstream: _pin,
+                          );
+                    await c.assignProviderRole(role, route);
+                    if (role == ProviderRole.chat &&
+                        route == null &&
+                        c.configuration != null) {
+                      c.configure(null);
+                    }
+                  })
+                : null,
+            child: const Text('Save routing'),
+          ),
+        ),
+      ],
+    );
   }
 }
 
-class _ProviderNotice extends StatelessWidget {
-  const _ProviderNotice(this.message);
+class _Notice extends StatelessWidget {
+  const _Notice(this.message);
   final String message;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Semantics(
-      liveRegion: true,
-      child: Text(
-        message,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      ),
+    child: Text(
+      message,
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
     ),
   );
 }
