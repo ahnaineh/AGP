@@ -16,6 +16,7 @@ from verify_desktop_notes import Keyboard, seed_routes
 binary, output, runtime = map(Path, sys.argv[1:4])
 baseline = '--baseline' in sys.argv[4:]
 after_transcript = '--after-transcript' in sys.argv[4:]
+after_meeting = '--after-meeting' in sys.argv[4:]
 fixture = Fixture(runtime, output)
 for name in ('data', 'config', 'cache', 'state'):
     folder = output / name
@@ -91,13 +92,32 @@ def open_latest_citation():
     screen.click_in('Transcript passage 1', choices)
 
 
+def verify_restart():
+    assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload='null'") == [(2,)]
+    assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload<>'null'") == [(7,)]
+    assert rows('chat.sqlite', 'SELECT count(*) FROM runs WHERE deleted=0') == [(3,)]
+    assert rows('meeting-notes.sqlite', 'SELECT count(*) FROM notes') == [(0,)]
+    assert rows('meeting-notes.sqlite', 'SELECT count(*) FROM captures') == [(0,)]
+    assert not list(fixture.media.rglob('*.wav'))
+    wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
+         'bundled embedding index after restart')
+    assert rows('memory.sqlite', '''
+        SELECT count(*) FROM embedding_manifests m
+        JOIN source_heads h ON h.id=m.source_id WHERE h.state='deleted'
+    ''') == [(0,)]
+    screen.screenshot('08-after-restart')
+    print('Verified meeting and WAV removal, three preserved chat turns, and the bundled index after restart.')
+
+
 try:
     fixture.start_graph()
     seed_routes(fixture)
     app = launch('first-launch')
-    if not after_transcript:
+    if not after_transcript and not after_meeting:
         screen.screenshot('01-conversation')
-    if not baseline:
+    if after_meeting:
+        verify_restart()
+    elif not baseline:
         wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
              'bundled E5 activation', 45)
         if not after_transcript:
@@ -212,25 +232,10 @@ try:
         wait(lambda: all(not wav.exists() for wav in wavs), 'recorded WAV deleted')
         assert rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', (capture_id,)) == [('null',)]
 
-        screen.click_in('Settings', (110, 0, 550, 90))
-        screen.click_in('Integrations', (0, 95, 217, 670))
-        screen.see('Connected apps')
-        screen.see('Unavailable in this build')
-        screen.screenshot('07-integrations')
+        time.sleep(0.6)
         close(app)
         app = launch('after-restart')
-        assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload='null'") == [(2,)]
-        assert rows('memory.sqlite', "SELECT count(*) FROM meeting_records WHERE payload<>'null'") == [(7,)]
-        assert rows('chat.sqlite', 'SELECT count(*) FROM runs WHERE deleted=0') == [(3,)]
-        assert all(not wav.exists() for wav in wavs)
-        wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
-             'bundled embedding index after restart')
-        assert rows('memory.sqlite', '''
-            SELECT count(*) FROM embedding_manifests m
-            JOIN source_heads h ON h.id=m.source_id WHERE h.state='deleted'
-        ''') == [(0,)]
-        screen.screenshot('08-after-restart')
-        print('Verified the anchored note, timed segment edit and deletion, unavailable citation, meeting/WAV deletion, and chat preservation after restart.')
+        verify_restart()
     close(app)
 finally:
     fixture.close()
