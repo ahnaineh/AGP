@@ -1,0 +1,325 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+
+import 'models.dart';
+import 'transport.dart';
+
+String randomIntegrationId() {
+  final random = Random.secure();
+  return base64Url
+      .encode(List.generate(32, (_) => random.nextInt(256)))
+      .replaceAll('=', '');
+}
+
+class IntegrationOAuth {
+  IntegrationOAuth(this.transport);
+  final IntegrationTransport transport;
+
+  static const slackRedirect = 'http://localhost:42813/agp/oauth';
+  static const _calendarRead =
+      'https://www.googleapis.com/auth/calendar.events.owned.readonly';
+  static const _calendarWrite =
+      'https://www.googleapis.com/auth/calendar.events.owned';
+
+  Future<ProviderSession> authorize({
+    required IntegrationProvider provider,
+    required String clientId,
+    required String clientSecret,
+    required bool read,
+    required bool write,
+    required OpenIntegrationUrl open,
+  }) async {
+    final calendar = provider == IntegrationProvider.calendar;
+    if (!validText(clientId, 300) ||
+        (!read && !write) ||
+        (calendar && !validText(clientSecret, 300))) {
+      throw const IntegrationFailure(
+        'Enter the OAuth client details and select at least one permission.',
+      );
+    }
+    final state = randomIntegrationId();
+    final verifier = randomIntegrationId();
+    final challenge = base64Url
+        .encode(sha256.convert(ascii.encode(verifier)).bytes)
+        .replaceAll('=', '');
+    final HttpServer server;
+    try {
+      server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        calendar ? 0 : 42813,
+      );
+    } on SocketException {
+      throw const IntegrationFailure(
+        'The local OAuth callback port is unavailable.',
+      );
+    }
+    final redirect = calendar
+        ? 'http://127.0.0.1:${server.port}/agp/oauth'
+        : slackRedirect;
+    final callback = Completer<String?>();
+    final listener = server.listen((request) {
+      final query = request.uri.queryParametersAll;
+      final states = query['state'];
+      final codes = query['code'];
+      final matches =
+          request.method == 'GET' &&
+          request.uri.path == '/agp/oauth' &&
+          states != null &&
+          states.length == 1 &&
+          states.single == state;
+      request.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      request.response.headers.set('Referrer-Policy', 'no-referrer');
+      if (!matches || callback.isCompleted) {
+        request.response.statusCode = HttpStatus.badRequest;
+        unawaited(request.response.close());
+        return;
+      }
+      final code = query.containsKey('error') || codes?.length != 1
+          ? null
+          : codes!.single;
+      request.response.write('Return to AGP to finish connecting.');
+      unawaited(request.response.close());
+      callback.complete(code);
+    });
+    try {
+      await open(
+        Uri.https(
+          calendar ? 'accounts.google.com' : 'slack.com',
+          calendar ? '/o/oauth2/v2/auth' : '/oauth/v2/authorize',
+          {
+            'client_id': clientId,
+            'redirect_uri': redirect,
+            'state': state,
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
+            'response_type': 'code',
+            if (calendar) ...{
+              'scope': 'openid email ${write ? _calendarWrite : _calendarRead}',
+              'access_type': 'offline',
+              'prompt': 'consent',
+            } else ...{
+              'scope': '',
+              'user_scope': [
+                if (read) ...['channels:history', 'groups:history'],
+                if (write) 'chat:write',
+              ].join(','),
+            },
+          },
+        ),
+      ).timeout(const Duration(seconds: 20));
+      final code = await callback.future.timeout(const Duration(minutes: 2));
+      if (code == null || code.isEmpty) {
+        throw const IntegrationFailure(
+          'Authorization was declined in the browser.',
+        );
+      }
+      final session = ProviderSession(
+        transport: transport,
+        provider: provider,
+        clientId: clientId,
+        clientSecret: calendar ? clientSecret : '',
+      );
+      await session.exchange({
+        'grant_type': 'authorization_code',
+        'code': code,
+        'redirect_uri': redirect,
+        'code_verifier': verifier,
+      }, initial: true);
+      await session.identify();
+      session.permissions = Set.unmodifiable({
+        for (final operation in IntegrationOperation.values)
+          if (operation.provider == provider &&
+              (operation.writes ? write : read) &&
+              session.covers(operation))
+            operation,
+      });
+      if (session.permissions.isEmpty) {
+        throw const IntegrationFailure(
+          'The provider did not grant the selected permissions.',
+        );
+      }
+      return session;
+    } on TimeoutException {
+      throw const IntegrationFailure(
+        'Authorization timed out. Start again from Settings.',
+      );
+    } finally {
+      await listener.cancel();
+      await server.close(force: true);
+    }
+  }
+
+  static bool covers(IntegrationOperation op, Set<String> scopes) =>
+      switch (op) {
+        IntegrationOperation.calendarRead =>
+          scopes.contains(_calendarRead) || scopes.contains(_calendarWrite),
+        IntegrationOperation.calendarCreate => scopes.contains(_calendarWrite),
+        IntegrationOperation.slackRead =>
+          scopes.contains('channels:history') ||
+              scopes.contains('groups:history'),
+        IntegrationOperation.slackPost => scopes.contains('chat:write'),
+      };
+}
+
+class ProviderSession {
+  ProviderSession({
+    required this.transport,
+    required this.provider,
+    required this.clientId,
+    required this.clientSecret,
+  });
+
+  final IntegrationTransport transport;
+  final IntegrationProvider provider;
+  final String clientId;
+  final String clientSecret;
+  late String principal;
+  late String label;
+  late Set<IntegrationOperation> permissions;
+  final Set<String> _slackAccessTokens = {};
+  Set<String> _scopes = {};
+  String _access = '';
+  String? _refresh;
+  DateTime? _expiry;
+  Future<void>? _refreshing;
+  bool _revoked = false;
+
+  bool get _calendar => provider == IntegrationProvider.calendar;
+  bool covers(IntegrationOperation op) => IntegrationOAuth.covers(op, _scopes);
+
+  Future<void> exchange(
+    Map<String, String> form, {
+    bool initial = false,
+  }) async {
+    var result = await transport.jsonRequest(
+      'POST',
+      _calendar
+          ? Uri.https('oauth2.googleapis.com', '/token')
+          : Uri.https('slack.com', '/api/oauth.v2.access'),
+      form: {
+        ...form,
+        'client_id': clientId,
+        if (_calendar) 'client_secret': clientSecret,
+      },
+      slack: !_calendar,
+    );
+    if (!_calendar) {
+      if (initial && result['is_enterprise_install'] == true) {
+        throw const IntegrationFailure('Connect Slack to a single workspace.');
+      }
+      if (result['authed_user'] case final Map<String, Object?> user) {
+        result = user;
+      }
+      if (result['token_type'] != 'user') {
+        throw const IntegrationFailure('Slack did not grant a user token.');
+      }
+    }
+    final token = requiredString(result, 'access_token');
+    if (!_calendar) _slackAccessTokens.add(token);
+    _access = token;
+    if (result['refresh_token'] case final String value when value.isNotEmpty) {
+      _refresh = value;
+    }
+    if (result['scope'] case final String scopes) {
+      _scopes = scopes.split(RegExp(r'[, ]+')).toSet();
+    }
+    _expiry = switch (result['expires_in']) {
+      final int seconds when seconds >= 0 => DateTime.now().add(
+        Duration(seconds: seconds),
+      ),
+      _ => null,
+    };
+  }
+
+  Future<void> identify() async {
+    if (_calendar) {
+      final result = await transport.jsonRequest(
+        'GET',
+        Uri.https('openidconnect.googleapis.com', '/v1/userinfo'),
+        token: _access,
+      );
+      principal = requiredString(result, 'sub');
+      label = requiredString(result, 'email');
+    } else {
+      final result = await transport.jsonRequest(
+        'POST',
+        Uri.https('slack.com', '/api/auth.test'),
+        token: _access,
+        slack: true,
+      );
+      principal =
+          '${requiredString(result, 'team_id')}/${requiredString(result, 'user_id')}';
+      label =
+          "${requiredString(result, 'user')} at ${requiredString(result, 'team')} ($principal)";
+    }
+  }
+
+  Future<String> token(IntegrationOperation operation) async {
+    if (_revoked || !permissions.contains(operation)) {
+      throw const IntegrationFailure('The integration permission is inactive.');
+    }
+    final expiry = _expiry;
+    if (expiry != null &&
+        expiry.isBefore(DateTime.now().add(const Duration(minutes: 1)))) {
+      final refresh = _refresh;
+      if (refresh == null) {
+        throw const IntegrationFailure(
+          'Authorization expired. Reconnect from Settings.',
+        );
+      }
+      await (_refreshing ??= exchange({
+        'grant_type': 'refresh_token',
+        'refresh_token': refresh,
+      }).whenComplete(() => _refreshing = null));
+    }
+    if (_revoked || !covers(operation)) {
+      throw const IntegrationFailure(
+        'The provider permission is no longer available.',
+      );
+    }
+    return _access;
+  }
+
+  Future<bool> revoke() async {
+    _revoked = true;
+    try {
+      await _refreshing;
+    } on IntegrationFailure {
+      // Attempt revocation with the last credentials available.
+    }
+    final access = _access;
+    final refresh = _refresh;
+    final slackTokens = _slackAccessTokens.toList().reversed;
+    _access = '';
+    _refresh = null;
+    _slackAccessTokens.clear();
+    if (_calendar) {
+      final response = await transport.request(
+        'POST',
+        Uri.https('oauth2.googleapis.com', '/revoke'),
+        form: {'token': refresh ?? access},
+      );
+      return response.status == 200;
+    }
+    var accepted = true;
+    // Slack limits rotations to two active access tokens at a time.
+    for (final token in slackTokens.take(2)) {
+      try {
+        final result = await transport.jsonRequest(
+          'POST',
+          Uri.https('slack.com', '/api/auth.revoke'),
+          token: token,
+          slack: true,
+        );
+        accepted &= result['revoked'] == true;
+      } on IntegrationFailure {
+        accepted = false;
+      }
+    }
+    return accepted;
+  }
+}

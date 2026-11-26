@@ -5,6 +5,7 @@ import 'desktop_capture_host.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_embedding_dialog.dart';
+import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_personal_memory_dialog.dart';
 import 'desktop_provider_dialog.dart';
@@ -16,6 +17,7 @@ enum _Section {
   chat('Chat provider'),
   speech('Transcription'),
   memory('Memory & notes'),
+  integrations('Integrations'),
   advanced('Advanced');
 
   const _Section(this.label);
@@ -77,6 +79,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           PersonalMemorySettingsPanel(c),
         ],
       ),
+      _Section.integrations => DesktopIntegrationSettings(c.integrations),
       _Section.advanced => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

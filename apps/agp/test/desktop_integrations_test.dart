@@ -1,0 +1,752 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_integration_review.dart';
+import 'package:agp/desktop_integrations.dart';
+import 'package:agp/main.dart';
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+const _channel = 'C0123456789';
+const _timestamp = '1785492000.123456';
+const _slackLink =
+    'https://synthetic.slack.com/archives/$_channel/p1785492000123456';
+const _calendarScope = 'https://www.googleapis.com/auth/calendar.events.owned';
+const _calRead = (
+  operation: IntegrationOperation.calendarRead,
+  target: 'primary',
+);
+const _calWrite = (
+  operation: IntegrationOperation.calendarCreate,
+  target: 'primary',
+);
+const _slackRead = (
+  operation: IntegrationOperation.slackRead,
+  target: _channel,
+);
+const _slackWrite = (
+  operation: IntegrationOperation.slackPost,
+  target: _channel,
+);
+const _extensionId = 'meeting-followups';
+const _pin =
+    'https://github.com/synthetic/agp-example/tree/0123456789abcdef0123456789abcdef01234567';
+const _manifest = '''
+{
+  "version": 1,
+  "id": "meeting-followups",
+  "name": "Meeting follow-ups",
+  "permissions": [
+    {"operation": "slackRead", "target": "C0123456789"},
+    {"operation": "calendarCreate", "target": "primary"}
+  ]
+}
+''';
+
+class _RealLoopback extends HttpOverrides {}
+
+class _Fixture {
+  late final http.Client client = MockClient(_handle);
+  final requests = <http.Request>[];
+  final opened = <Uri>[];
+  final savedEvents = <String, Map<String, Object?>>{};
+  final codes = <String, Uri>{};
+  final slackReadStarted = Completer<void>();
+  Completer<void>? holdSlackRead;
+  final slackPostStarted = Completer<void>();
+  Completer<void>? holdSlackPost;
+  bool dropCalendarResponse = false;
+  bool dropSlackResponse = false;
+  bool failSlackLink = false;
+  bool failSlackRevocation = false;
+  bool expireCalendar = false;
+  int calendarWrites = 0;
+  int slackWrites = 0;
+
+  DesktopIntegrations host(Directory directory) =>
+      DesktopIntegrations(directory, client: client, openUrl: _open);
+
+  Future<void> _open(Uri uri) async {
+    opened.add(uri);
+    final query = uri.queryParameters;
+    if (!query.containsKey('state')) return;
+    final callback = Uri.parse(query['redirect_uri']!);
+    final code = uri.host == 'slack.com'
+        ? 'synthetic-slack-code'
+        : 'synthetic-calendar-code';
+    codes[code] = uri;
+    expectSync(query['code_challenge_method'], 'S256');
+    expectSync(query['code_challenge'], hasLength(43));
+    expectSync(callback.host, anyOf('127.0.0.1', 'localhost'));
+    await HttpOverrides.runWithHttpOverrides(() async {
+      final browser = HttpClient()..findProxy = (_) => 'DIRECT';
+      try {
+        final local = callback.replace(host: '127.0.0.1');
+        final invalid = await browser.getUrl(
+          local.replace(
+            queryParameters: {'code': 'ignored', 'state': 'wrong-state'},
+          ),
+        );
+        final invalidResponse = await invalid.close();
+        expectSync(invalidResponse.statusCode, 400);
+        await invalidResponse.drain<void>();
+        final valid = await browser.getUrl(
+          local.replace(
+            queryParameters: {'code': code, 'state': query['state']!},
+          ),
+        );
+        final response = await valid.close();
+        expectSync(response.statusCode, 200);
+        await response.drain<void>();
+      } finally {
+        browser.close(force: true);
+      }
+    }, _RealLoopback());
+  }
+
+  Future<http.Response> _handle(http.Request request) async {
+    requests.add(request);
+    expectSync(request.followRedirects, isFalse);
+    final target = '${request.url.host}${request.url.path}';
+    switch (target) {
+      case 'oauth2.googleapis.com/token':
+      case 'slack.com/api/oauth.v2.access':
+        final form = request.bodyFields;
+        final google = target.startsWith('oauth2.');
+        if (form['grant_type'] == 'authorization_code') {
+          final authorization = codes[form['code']]!.queryParameters;
+          final challenge = base64Url
+              .encode(
+                sha256.convert(ascii.encode(form['code_verifier']!)).bytes,
+              )
+              .replaceAll('=', '');
+          expectSync(challenge, authorization['code_challenge']);
+          expectSync(form['redirect_uri'], authorization['redirect_uri']);
+          expectSync(form['client_id'], 'synthetic-app');
+          expectSync(
+            form['client_secret'],
+            google ? 'synthetic-desktop-secret' : null,
+          );
+        } else {
+          expectSync(google, isTrue);
+          expectSync(form['refresh_token'], 'synthetic-calendar-refresh');
+        }
+        if (!google) {
+          return _json({
+            'ok': true,
+            'authed_user': {
+              'access_token': 'synthetic-slack-token',
+              'token_type': 'user',
+              'scope': 'channels:history,groups:history,chat:write',
+              'expires_in': 3600,
+            },
+          });
+        }
+        return _json({
+          'access_token': 'synthetic-calendar-token',
+          'refresh_token': 'synthetic-calendar-refresh',
+          'scope': 'openid email $_calendarScope',
+          'expires_in':
+              expireCalendar && form['grant_type'] == 'authorization_code'
+              ? 0
+              : 3600,
+        });
+      case 'openidconnect.googleapis.com/v1/userinfo':
+        return _json({
+          'sub': 'synthetic-user-123',
+          'email': 'alex@example.test',
+        });
+      case 'slack.com/api/auth.test':
+        expectSync(
+          request.headers['authorization'],
+          'Bearer synthetic-slack-token',
+        );
+        return _json({
+          'ok': true,
+          'team_id': 'T0123456789',
+          'user_id': 'U0123456789',
+          'team': 'Synthetic Studio',
+          'user': 'alex',
+        });
+      case 'slack.com/api/auth.revoke':
+        return _json({
+          'ok': !failSlackRevocation,
+          'revoked': !failSlackRevocation,
+        });
+      case 'oauth2.googleapis.com/revoke':
+        expectSync(request.bodyFields['token'], 'synthetic-calendar-refresh');
+        return http.Response('', 200);
+      case 'www.googleapis.com/calendar/v3/calendars/primary/events':
+        expectSync(
+          request.headers['authorization'],
+          'Bearer synthetic-calendar-token',
+        );
+        if (request.method == 'GET') {
+          expectSync(request.url.queryParameters['singleEvents'], 'true');
+          return _json({
+            'items': [
+              {
+                'id': 'example123',
+                'summary': 'Synthetic planning session',
+                'htmlLink':
+                    'https://calendar.google.com/calendar/event?eid=synthetic',
+                'start': {'dateTime': '2026-12-02T12:00:00Z'},
+              },
+              {
+                'id': 'unsafe-link',
+                'htmlLink': 'https://example.test/calendar/event?eid=synthetic',
+              },
+            ],
+          });
+        }
+        calendarWrites++;
+        expectSync(request.url.queryParameters['sendUpdates'], 'all');
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        expectSync(body['attendees'], [
+          {'email': 'sam@example.test'},
+        ]);
+        expectSync(body['start'], {
+          'dateTime': '2026-12-02T14:00:00+02:00',
+          'timeZone': 'Asia/Beirut',
+        });
+        final id = body['id']! as String;
+        expectSync(id, startsWith('agp'));
+        savedEvents[id] = {
+          ...body,
+          'htmlLink': 'https://calendar.google.com/calendar/event?eid=$id',
+        };
+        if (dropCalendarResponse) {
+          throw http.ClientException('synthetic lost response');
+        }
+        return _json(savedEvents[id]!);
+      case 'slack.com/api/conversations.history':
+        expectSync(request.url.queryParameters['channel'], _channel);
+        if (!slackReadStarted.isCompleted) slackReadStarted.complete();
+        if (holdSlackRead case final hold?) await hold.future;
+        return _json({
+          'ok': true,
+          'messages': [
+            {'ts': _timestamp, 'text': 'Synthetic release notes'},
+          ],
+        });
+      case 'slack.com/api/chat.getPermalink':
+        expectSync(request.url.queryParameters, {
+          'channel': _channel,
+          'message_ts': _timestamp,
+        });
+        return _json({'ok': !failSlackLink, 'permalink': _slackLink});
+      case 'slack.com/api/chat.postMessage':
+        slackWrites++;
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        expectSync(body['channel'], _channel);
+        expectSync(body['mrkdwn'], false);
+        expectSync(body['text'], 'Synthetic update &lt;!channel&gt;');
+        if (!slackPostStarted.isCompleted) slackPostStarted.complete();
+        if (holdSlackPost case final hold?) await hold.future;
+        if (dropSlackResponse) {
+          throw http.ClientException('synthetic lost response');
+        }
+        return _json({'ok': true, 'channel': _channel, 'ts': _timestamp});
+      case 'raw.githubusercontent.com/synthetic/agp-example/0123456789abcdef0123456789abcdef01234567/agp-extension.json':
+        expectSync(request.headers['authorization'], isNull);
+        return http.Response(_manifest, 200);
+      default:
+        if (request.url.path.startsWith(
+          '/calendar/v3/calendars/primary/events/',
+        )) {
+          expectSync(request.method, 'GET');
+          final id = request.url.pathSegments.last;
+          final result = savedEvents[id];
+          return result == null ? http.Response('', 404) : _json(result);
+        }
+        fail('Unexpected provider request to $target');
+    }
+  }
+}
+
+http.Response _json(Map<String, Object?> json) => http.Response(
+  jsonEncode(json),
+  200,
+  headers: {'content-type': 'application/json'},
+);
+
+Future<void> _connect(
+  DesktopIntegrations host,
+  IntegrationProvider provider, {
+  bool read = true,
+  bool write = true,
+}) => host.connect(
+  provider: provider,
+  clientId: 'synthetic-app',
+  clientSecret: 'synthetic-desktop-secret',
+  read: read,
+  write: write,
+);
+
+CalendarEventAction _event([String title = 'Partner launch follow-up']) =>
+    CalendarEventAction(
+      title: title,
+      start: '2026-12-02T14:00:00+02:00',
+      end: '2026-12-02T14:30:00+02:00',
+      timezone: 'Asia/Beirut',
+      attendees: ['sam@example.test'],
+    );
+
+SlackMessageAction _message() =>
+    SlackMessageAction(target: _channel, text: 'Synthetic update <!channel>');
+Future<List<IntegrationSource>> _readCalendar(DesktopIntegrations host) =>
+    host.readCalendar(
+      from: DateTime.utc(2026, 12),
+      until: DateTime.utc(2026, 12, 14),
+    );
+
+void main() {
+  late Directory directory;
+  late _Fixture fixture;
+  late DesktopIntegrations host;
+
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('agp-integrations-');
+    fixture = _Fixture();
+    host = fixture.host(directory);
+  });
+  tearDown(() async {
+    host.dispose();
+    fixture.client.close();
+    await directory.delete(recursive: true);
+  });
+
+  test(
+    'Calendar drafts reject invalid dates and normalize minute-only input',
+    () {
+      CalendarEventAction action(String start) => CalendarEventAction(
+        title: 'Synthetic event',
+        start: start,
+        end: '2026-12-02T15:00+02:00',
+        timezone: 'Asia/Beirut',
+      );
+      expect(
+        () => action('2026-11-31T14:00+02:00'),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      expect(
+        () => action('2026-12-02T14:00'),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      expect(action('2026-12-02T14:00+02:00').toJson()['start'], {
+        'dateTime': '2026-12-02T14:00:00+02:00',
+        'timeZone': 'Asia/Beirut',
+      });
+    },
+  );
+
+  test('Calendar OAuth, refresh, exact read, reviewed concurrent write and durable receipt', () async {
+    fixture.expireCalendar = true;
+    await _connect(host, IntegrationProvider.calendar);
+    await expectLater(_readCalendar(host), throwsA(isA<IntegrationFailure>()));
+    host.grant(_calRead);
+    host.grant(_calWrite);
+    final sources = await _readCalendar(host);
+    expect(
+      sources.single.url.toString(),
+      'https://calendar.google.com/calendar/event?eid=synthetic',
+    );
+    expect(
+      fixture.requests.where((request) => request.url.path == '/token'),
+      hasLength(2),
+    );
+    final draft = host.draft(
+      operationId: 'heads-up/item-001',
+      action: _event(),
+    );
+    expect(fixture.calendarWrites, 0);
+    final approval = host.approve(draft);
+    final receipts = await Future.wait([
+      host.execute(approval),
+      host.execute(approval),
+    ]);
+    expect(fixture.calendarWrites, 1);
+    expect(receipts.first.outcome, IntegrationOutcome.sent);
+    expect(receipts.first.sourceUrl, receipts.last.sourceUrl);
+    expect(
+      receipts.first.sourceUrl?.queryParameters['eid'],
+      receipts.first.remoteId,
+    );
+
+    final reopened = fixture.host(directory);
+    addTearDown(reopened.dispose);
+    expect(reopened.connectedAccount(IntegrationProvider.calendar), isNull);
+    await _connect(reopened, IntegrationProvider.calendar);
+    reopened.grant(_calWrite);
+    final repeat = reopened.draft(
+      operationId: draft.operationId,
+      action: _event(),
+    );
+    expect(
+      (await reopened.execute(reopened.approve(repeat))).sourceUrl,
+      receipts.first.sourceUrl,
+    );
+    final changed = reopened.draft(
+      operationId: draft.operationId,
+      action: _event('Changed payload'),
+    );
+    await expectLater(
+      reopened.execute(reopened.approve(changed)),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    expect(fixture.calendarWrites, 1);
+    final journal = await File('${directory.path}/integrations-v1.sqlite3')
+        .readAsBytes();
+    expect(latin1.decode(journal), isNot(contains('synthetic-calendar-token')));
+    expect(latin1.decode(journal), isNot(contains('sam@example.test')));
+  });
+
+  test(
+    'Calendar reconciles a lost create response by exact marked ID',
+    () async {
+      fixture.dropCalendarResponse = true;
+      await _connect(host, IntegrationProvider.calendar, read: false);
+      expect(host.permissions(IntegrationProvider.calendar), {
+        IntegrationOperation.calendarCreate,
+      });
+      host.grant(_calWrite);
+      final approval = host.approve(
+        host.draft(operationId: 'heads-up/lost', action: _event()),
+      );
+      expect(
+        (await host.execute(approval)).outcome,
+        IntegrationOutcome.uncertain,
+      );
+      final receipt = await host.execute(approval);
+      expect(receipt.outcome, IntegrationOutcome.sent);
+      expect(receipt.sourceUrl?.queryParameters['eid'], receipt.remoteId);
+      expect(fixture.calendarWrites, 1);
+      expect(await host.disconnect(IntegrationProvider.calendar), isTrue);
+      await expectLater(
+        host.execute(approval),
+        throwsA(isA<IntegrationFailure>()),
+      );
+    },
+  );
+
+  test(
+    'Slack exact read, link retry, unknown delivery, and local revocation',
+    () async {
+      await _connect(host, IntegrationProvider.slack);
+      expect(
+        fixture.opened.single.queryParameters['user_scope'],
+        'channels:history,groups:history,chat:write',
+      );
+      host.grant(_slackRead);
+      host.grant(_slackWrite);
+      await expectLater(
+        host.readSlack(channel: 'C0987654321'),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      final reads = await host.readSlack(channel: _channel);
+      expect(reads.single.id, '$_channel/$_timestamp');
+      expect(reads.single.url.toString(), _slackLink);
+
+      fixture.failSlackLink = true;
+      final approved = host.approve(
+        host.draft(operationId: 'chat/first', action: _message()),
+      );
+      final sent = await host.execute(approved);
+      expect(sent.outcome, IntegrationOutcome.sent);
+      expect(sent.remoteId, _timestamp);
+      expect(sent.sourceUrl, isNull);
+      fixture.failSlackLink = false;
+      expect((await host.execute(approved)).sourceUrl.toString(), _slackLink);
+
+      fixture.dropSlackResponse = true;
+      final ambiguous = host.approve(
+        host.draft(operationId: 'chat/second', action: _message()),
+      );
+      expect(
+        (await host.execute(ambiguous)).outcome,
+        IntegrationOutcome.uncertain,
+      );
+      expect(
+        (await host.execute(ambiguous)).outcome,
+        IntegrationOutcome.uncertain,
+      );
+      expect(fixture.slackWrites, 2);
+
+      host.revoke(_slackWrite);
+      host.grant(_slackWrite);
+      await expectLater(
+        host.execute(approved),
+        throwsA(isA<IntegrationFailure>()),
+      );
+      fixture.failSlackRevocation = true;
+      expect(await host.disconnect(IntegrationProvider.slack), isFalse);
+      expect(host.grants(), isEmpty);
+      await expectLater(
+        host.readSlack(channel: _channel),
+        throwsA(isA<IntegrationFailure>()),
+      );
+    },
+  );
+
+  test(
+    'Revocation during a Slack read suppresses evidence and follow-up requests',
+    () async {
+      await _connect(host, IntegrationProvider.slack);
+      host.grant(_slackRead);
+      fixture.holdSlackRead = Completer<void>();
+      final result = host.readSlack(channel: _channel);
+      final checked = expectLater(result, throwsA(isA<IntegrationFailure>()));
+      await fixture.slackReadStarted.future;
+      host.revoke(_slackRead);
+      fixture.holdSlackRead!.complete();
+      await checked;
+      expect(
+        fixture.requests.where(
+          (request) => request.url.path.endsWith('chat.getPermalink'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('ZIP and pinned GitHub import require separate exact grants and persist only the manifest', () async {
+    final zip = File('${directory.path}/followups.zip')
+      ..writeAsBytesSync(
+        ZipEncoder().encode(
+          Archive()..add(ArchiveFile.string('agp-extension.json', _manifest)),
+        ),
+      );
+    final local = await host.inspectZip(zip);
+    final remote = await host.inspectGitHub(Uri.parse(_pin));
+    expect(local.digest, remote.digest);
+    expect(remote.origin, _pin);
+    expect(remote.requests, [_slackRead, _calWrite]);
+    await expectLater(
+      host.inspectGitHub(
+        Uri.parse('https://github.com/synthetic/agp-example/tree/main'),
+      ),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    final extraZip = File('${directory.path}/extra.zip')
+      ..writeAsBytesSync(
+        ZipEncoder().encode(
+          Archive()
+            ..add(ArchiveFile.string('agp-extension.json', _manifest))
+            ..add(ArchiveFile.string('../other', 'synthetic')),
+        ),
+      );
+    await expectLater(
+      host.inspectZip(extraZip),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    host.install(remote);
+    await _connect(host, IntegrationProvider.slack);
+    expect(
+      () => host.grant(_slackRead, extensionId: _extensionId),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    host.grant(_slackRead);
+    host.grant(_slackWrite);
+    await expectLater(
+      host.readSlack(channel: _channel, extensionId: _extensionId),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    expect(
+      () => host.grant(_slackWrite, extensionId: _extensionId),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    host.grant(_slackRead, extensionId: _extensionId);
+    final adapter = host.adapter(extensionId: _extensionId);
+    expect(
+      (await adapter.readSlack(channel: _channel)).single.url.toString(),
+      _slackLink,
+    );
+
+    final reopened = fixture.host(directory);
+    addTearDown(reopened.dispose);
+    expect(reopened.installedExtensions.single.digest, remote.digest);
+    expect(reopened.grants(extensionId: _extensionId), isEmpty);
+    host.removeExtension(_extensionId);
+    expect(host.installedExtensions, isEmpty);
+    await expectLater(
+      host.readSlack(channel: _channel, extensionId: _extensionId),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    expect(
+      (await host.readSlack(channel: _channel)).single.url.toString(),
+      _slackLink,
+    );
+  });
+
+  test('Revoking an in-flight Slack write preserves outcome and withholds the link', () async {
+    await _connect(host, IntegrationProvider.slack);
+    host.grant(_slackWrite);
+    fixture.holdSlackPost = Completer<void>();
+    final approval = host.approve(
+      host.draft(operationId: 'chat/in-flight', action: _message()),
+    );
+    final pending = host.execute(approval);
+    await fixture.slackPostStarted.future;
+    host.revoke(_slackWrite);
+    fixture.holdSlackPost!.complete();
+    final receipt = await pending;
+    expect(receipt.outcome, IntegrationOutcome.sent);
+    expect(receipt.remoteId, isNull);
+    expect(
+      fixture.requests.where(
+        (request) => request.url.path.endsWith('chat.getPermalink'),
+      ),
+      isEmpty,
+    );
+    await expectLater(
+      host.execute(approval),
+      throwsA(isA<IntegrationFailure>()),
+    );
+    expect(fixture.slackWrites, 1);
+  });
+
+  testWidgets(
+    'Workspace integration settings and shared explicit review render and work',
+    (tester) async {
+      tester.view.physicalSize = const Size(1150, 1020);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = (await tester.runAsync(() async {
+        // The controller owns its supplied service. Keep test teardown's service separate.
+        final uiHost = fixture.host(directory);
+        await _connect(uiHost, IntegrationProvider.calendar);
+        await _connect(uiHost, IntegrationProvider.slack);
+        uiHost.grant(_slackRead);
+        uiHost.install(await uiHost.inspectGitHub(Uri.parse(_pin)));
+        return DesktopController.open(directory, integrations: uiHost);
+      }))!;
+      addTearDown(controller.close);
+      await _loadScreenshotFonts(tester);
+      final screenshot = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screenshot,
+          child: AgpApp(controller: controller),
+        ),
+      );
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Integrations'));
+      await tester.pumpAndSettle();
+      expect(find.text('alex@example.test'), findsOneWidget);
+      expect(find.text('Meeting follow-ups'), findsOneWidget);
+      expect(controller.integrations.allows(_calWrite), isFalse);
+      final eventRow = find.ancestor(
+        of: find.text('Create events'),
+        matching: find.byType(ListTile),
+      );
+      await tester.tap(
+        find.descendant(of: eventRow, matching: find.text('Allow')),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.integrations.allows(_calWrite), isTrue);
+      await _screenshot(tester, screenshot, 'integration-settings');
+
+      final context = tester.element(find.text('Connected apps'));
+      final cancelled = reviewAndExecuteIntegrationAction(
+        context,
+        controller.integrations,
+        operationId: 'heads-up/widget',
+        action: _event(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Review calendar event'), findsOneWidget);
+      expect(find.textContaining('sam@example.test'), findsOneWidget);
+      expect(fixture.calendarWrites, 0);
+      await _screenshot(tester, screenshot, 'calendar-action-review');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await cancelled, isNull);
+      expect(fixture.calendarWrites, 0);
+
+      final sent = reviewAndExecuteIntegrationAction(
+        context,
+        controller.integrations,
+        operationId: 'heads-up/widget',
+        action: _event(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create and invite'));
+      await tester.pumpAndSettle();
+      expect((await sent)?.outcome, IntegrationOutcome.sent);
+      expect(fixture.calendarWrites, 1);
+
+      controller.integrations.grant(_slackWrite);
+      await tester.pumpAndSettle();
+      final posted = reviewAndExecuteIntegrationAction(
+        context,
+        controller.integrations,
+        operationId: 'chat/widget',
+        action: _message(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Review Slack message'), findsOneWidget);
+      expect(find.text(_channel), findsOneWidget);
+      expect(find.text('Synthetic update <!channel>'), findsOneWidget);
+      expect(fixture.slackWrites, 0);
+      await _screenshot(tester, screenshot, 'slack-action-review');
+      await tester.tap(find.text('Post message'));
+      await tester.pumpAndSettle();
+      expect((await posted)?.sourceUrl.toString(), _slackLink);
+      expect(fixture.slackWrites, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.close);
+    },
+  );
+}
+
+Future<void> _screenshot(
+  WidgetTester tester,
+  GlobalKey boundaryKey,
+  String name,
+) async {
+  final output = Platform.environment['AGP_INTEGRATION_SCREENSHOTS'];
+  if (output == null) return;
+  await tester.runAsync(() async {
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    final image = await boundary.toImage();
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    await File('$output/$name.png').writeAsBytes(bytes.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+Future<void> _loadScreenshotFonts(WidgetTester tester) async {
+  final icons = Platform.environment['AGP_INTEGRATION_ICONS'];
+  if (icons == null) return;
+  await tester.runAsync(() async {
+    const fontDir = '/usr/share/fonts/truetype/dejavu';
+    for (final (family, paths) in [
+      (
+        'DejaVu Sans',
+        ['$fontDir/DejaVuSans.ttf', '$fontDir/DejaVuSans-Bold.ttf'],
+      ),
+      ('DejaVu Serif', ['$fontDir/DejaVuSerif.ttf']),
+      ('MaterialIcons', [icons]),
+    ]) {
+      final loader = FontLoader(family);
+      for (final path in paths) {
+        loader.addFont(File(path).readAsBytes().then(ByteData.sublistView));
+      }
+      await loader.load();
+    }
+  });
+}

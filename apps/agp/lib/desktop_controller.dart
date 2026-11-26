@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_embeddings.dart';
+import 'desktop_integrations.dart';
 import 'desktop_investigation_continuation.dart';
 import 'desktop_note_corrections.dart';
 import 'desktop_note_evidence.dart';
@@ -179,8 +180,10 @@ class DesktopController extends ChangeNotifier {
     this._openEmbeddingWorker,
     this._providerProfiles,
     this.personalMemory,
+    this.integrations,
   );
   final Directory directory;
+  final DesktopIntegrations integrations;
   final MemoryStore memory;
   final Future<DesktopEmbeddingWorker> Function(Directory)?
   _openEmbeddingWorker;
@@ -376,6 +379,7 @@ class DesktopController extends ChangeNotifier {
     Directory directory, {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
     ProviderKeyring providerKeyring = const LinuxProviderKeyring(),
+    DesktopIntegrations? integrations,
   }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
@@ -412,6 +416,7 @@ class DesktopController extends ChangeNotifier {
       openEmbeddingWorker,
       ProviderProfiles(directory, providerKeyring),
       personalMemory,
+      integrations ?? DesktopIntegrations(directory),
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -1682,6 +1687,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    integrations.dispose();
     _investigationExpiry?.cancel();
     _stopBackgroundSynthesis();
     cancel();

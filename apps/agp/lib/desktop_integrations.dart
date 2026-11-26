@@ -1,0 +1,472 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'integrations/adapters.dart';
+import 'integrations/extensions.dart';
+import 'integrations/journal.dart';
+import 'integrations/models.dart';
+import 'integrations/oauth.dart';
+import 'integrations/transport.dart';
+
+export 'integrations/extensions.dart' show IntegrationExtension;
+export 'integrations/models.dart'
+    show
+        CalendarEventAction,
+        IntegrationAction,
+        IntegrationDestination,
+        IntegrationFailure,
+        IntegrationOperation,
+        IntegrationOutcome,
+        IntegrationProvider,
+        IntegrationReceipt,
+        IntegrationSource,
+        SlackMessageAction;
+export 'integrations/transport.dart'
+    show OpenIntegrationUrl, openIntegrationUrl;
+
+class IntegrationDraft {
+  IntegrationDraft._(this._grant, this.operationId, this.action);
+
+  final _Grant _grant;
+  final String operationId;
+  final IntegrationAction action;
+  String get account => _grant.session.label;
+  String? get extensionId => _grant.extensionId;
+}
+
+class IntegrationApproval {
+  IntegrationApproval._(this._draft);
+  final IntegrationDraft _draft;
+}
+
+typedef _GrantKey = ({IntegrationDestination destination, String? extensionId});
+
+class _Grant {
+  _Grant(this.session, this.destination, this.extensionId);
+  final ProviderSession session;
+  final IntegrationDestination destination;
+  final String? extensionId;
+}
+
+/// The read/draft surface for an assigned extension. It carries the trusted
+/// extension ID so a caller cannot substitute the workspace or another grant.
+final class IntegrationAdapter {
+  IntegrationAdapter._(this._host, this._extensionId);
+
+  final DesktopIntegrations _host;
+  final String? _extensionId;
+
+  Future<List<IntegrationSource>> readCalendar({
+    required DateTime from,
+    required DateTime until,
+    int limit = 10,
+  }) => _host.readCalendar(
+    from: from,
+    until: until,
+    limit: limit,
+    extensionId: _extensionId,
+  );
+
+  Future<List<IntegrationSource>> readSlack({
+    required String channel,
+    int limit = 5,
+  }) => _host.readSlack(
+    channel: channel,
+    limit: limit,
+    extensionId: _extensionId,
+  );
+
+  IntegrationDraft draft({
+    required String operationId,
+    required IntegrationAction action,
+  }) => _host.draft(
+    operationId: operationId,
+    action: action,
+    extensionId: _extensionId,
+  );
+}
+
+/// One host instance per desktop workspace. Route trusted UI and adapters through
+/// the same instance. The supplied client, if any, remains caller-owned.
+class DesktopIntegrations extends ChangeNotifier {
+  DesktopIntegrations(
+    Directory workspace, {
+    http.Client? client,
+    this.openUrl = openIntegrationUrl,
+  }) : _ownedClient = client == null ? http.Client() : null,
+       _journal = IntegrationJournal(workspace) {
+    final transport = IntegrationTransport(client ?? _ownedClient!);
+    _oauth = IntegrationOAuth(transport);
+    _adapters = ProviderAdapters(transport);
+    _importer = ExtensionImporter(transport);
+  }
+
+  static const slackRedirect = IntegrationOAuth.slackRedirect;
+  final OpenIntegrationUrl openUrl;
+  final http.Client? _ownedClient;
+  final IntegrationJournal _journal;
+  late final IntegrationOAuth _oauth;
+  late final ProviderAdapters _adapters;
+  late final ExtensionImporter _importer;
+  final _sessions = <IntegrationProvider, ProviderSession>{};
+  final _connecting = <IntegrationProvider>{};
+  final _revoking = <IntegrationProvider>{};
+  final _grants = <_GrantKey, _Grant>{};
+  final _inFlight = <String, Future<IntegrationReceipt>>{};
+  bool _closed = false;
+
+  /// Pass this view to upstream features as their assigned read/draft surface.
+  IntegrationAdapter adapter({String? extensionId}) {
+    _assertOpen();
+    return IntegrationAdapter._(this, extensionId);
+  }
+
+  String? connectedAccount(IntegrationProvider provider) =>
+      _sessions[provider]?.label;
+
+  Set<IntegrationOperation> permissions(IntegrationProvider provider) =>
+      _sessions[provider]?.permissions ?? const {};
+
+  List<IntegrationDestination> grants({String? extensionId}) => [
+    for (final key in _grants.keys)
+      if (key.extensionId == extensionId) key.destination,
+  ];
+
+  bool allows(IntegrationDestination destination, {String? extensionId}) =>
+      _grants.containsKey((destination: destination, extensionId: extensionId));
+
+  Future<void> connect({
+    required IntegrationProvider provider,
+    required String clientId,
+    String clientSecret = '',
+    required bool read,
+    required bool write,
+  }) async {
+    _assertOpen();
+    if (_sessions.containsKey(provider) ||
+        _revoking.contains(provider) ||
+        !_connecting.add(provider)) {
+      throw const IntegrationFailure(
+        'Finish or disconnect the current connection first.',
+      );
+    }
+    try {
+      final session = await _oauth.authorize(
+        provider: provider,
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+        read: read,
+        write: write,
+        open: openUrl,
+      );
+      if (_closed) {
+        await session.revoke();
+        return;
+      }
+      _sessions[provider] = session;
+      notifyListeners();
+    } finally {
+      _connecting.remove(provider);
+    }
+  }
+
+  /// Removes local credentials and grants before attempting provider revocation.
+  /// True means the provider confirmed its token revocation request.
+  Future<bool> disconnect(IntegrationProvider provider) async {
+    final session = _sessions.remove(provider);
+    if (session == null) return false;
+    _revoking.add(provider);
+    _grants.removeWhere((_, grant) => identical(grant.session, session));
+    notifyListeners();
+    try {
+      return await session.revoke();
+    } on IntegrationFailure {
+      return false;
+    } finally {
+      _revoking.remove(provider);
+    }
+  }
+
+  /// Consent boundary for the trusted settings UI.
+  void grant(IntegrationDestination destination, {String? extensionId}) {
+    _assertOpen();
+    final session = _sessions[destination.operation.provider];
+    if (session == null ||
+        !session.permissions.contains(destination.operation) ||
+        !destination.operation.accepts(destination.target)) {
+      throw const IntegrationFailure(
+        'Connect the provider with this permission and choose an exact destination.',
+      );
+    }
+    if (extensionId != null &&
+        (!allows(destination) ||
+            !installedExtensions.any(
+              (item) =>
+                  item.id == extensionId && item.requests.contains(destination),
+            ))) {
+      throw const IntegrationFailure(
+        'The extension must request a destination already allowed by the workspace.',
+      );
+    }
+    final key = (destination: destination, extensionId: extensionId);
+    _grants.putIfAbsent(key, () => _Grant(session, destination, extensionId));
+    notifyListeners();
+  }
+
+  void revoke(IntegrationDestination destination, {String? extensionId}) {
+    _assertOpen();
+    _grants.removeWhere(
+      (key, _) =>
+          key.destination == destination &&
+          (extensionId == null || key.extensionId == extensionId),
+    );
+    notifyListeners();
+  }
+
+  List<IntegrationExtension> get installedExtensions => _journal.extensions();
+  Future<IntegrationExtension> inspectZip(File file) => _importer.fromZip(file);
+  Future<IntegrationExtension> inspectGitHub(Uri pinnedRepo) =>
+      _importer.fromGitHub(pinnedRepo);
+
+  /// Install a previously inspected manifest. An installation grants no access.
+  void install(IntegrationExtension extension) {
+    _assertOpen();
+    if (installedExtensions.any((item) => item.id == extension.id)) {
+      throw const IntegrationFailure(
+        'Remove the installed extension before importing that ID again.',
+      );
+    }
+    _journal.install(extension);
+    notifyListeners();
+  }
+
+  void removeExtension(String id) {
+    _assertOpen();
+    _journal.remove(id);
+    _grants.removeWhere((key, _) => key.extensionId == id);
+    notifyListeners();
+  }
+
+  Future<List<IntegrationSource>> readCalendar({
+    required DateTime from,
+    required DateTime until,
+    int limit = 10,
+    String? extensionId,
+  }) async {
+    if (!until.isAfter(from) ||
+        until.difference(from) > const Duration(days: 90)) {
+      throw const IntegrationFailure('Choose a Calendar range up to 90 days.');
+    }
+    const destination = (
+      operation: IntegrationOperation.calendarRead,
+      target: 'primary',
+    );
+    final grant = _resolve(destination, extensionId);
+    final token = await grant.session.token(destination.operation);
+    _check(grant);
+    final results = await _adapters.readCalendar(
+      token,
+      from,
+      until,
+      limit.clamp(1, 25),
+    );
+    _check(grant);
+    return results;
+  }
+
+  Future<List<IntegrationSource>> readSlack({
+    required String channel,
+    int limit = 5,
+    String? extensionId,
+  }) async {
+    final destination = (
+      operation: IntegrationOperation.slackRead,
+      target: channel,
+    );
+    final grant = _resolve(destination, extensionId);
+    final token = await grant.session.token(destination.operation);
+    _check(grant);
+    final results = await _adapters.readSlack(
+      token,
+      channel,
+      limit.clamp(1, 10),
+      () => _check(grant),
+    );
+    _check(grant);
+    return results;
+  }
+
+  IntegrationDraft draft({
+    required String operationId,
+    required IntegrationAction action,
+    String? extensionId,
+  }) {
+    if (!RegExp(r'^[A-Za-z0-9._:/-]{1,256}$').hasMatch(operationId)) {
+      throw const IntegrationFailure(
+        'This action needs a stable operation ID.',
+      );
+    }
+    return IntegrationDraft._(
+      _resolve((
+        operation: action.operation,
+        target: action.target,
+      ), extensionId),
+      operationId,
+      action,
+    );
+  }
+
+  /// Trusted UI only. Call after explicit confirmation of this exact draft.
+  IntegrationApproval approve(IntegrationDraft draft) {
+    _check(draft._grant);
+    return IntegrationApproval._(draft);
+  }
+
+  Future<IntegrationReceipt> execute(IntegrationApproval approval) async {
+    final draft = approval._draft;
+    _check(draft._grant);
+    final key = _hash(draft.operationId);
+    final fingerprint = _hash(
+      jsonEncode([
+        draft.action.operation.name,
+        draft.action.target,
+        draft.action.toJson(),
+        draft._grant.session.principal,
+        draft.extensionId,
+      ]),
+    );
+    // Include the reviewed payload so conflicting uses of the same key never
+    // share another action's receipt.
+    final pendingKey = '$key/$fingerprint';
+    final pending = _inFlight.putIfAbsent(
+      pendingKey,
+      () => _execute(draft, key, fingerprint),
+    );
+    try {
+      final result = await pending;
+      return _isActive(draft._grant)
+          ? result
+          : IntegrationReceipt(outcome: result.outcome);
+    } finally {
+      if (identical(_inFlight[pendingKey], pending)) {
+        _inFlight.remove(pendingKey);
+      }
+    }
+  }
+
+  Future<IntegrationReceipt> _execute(
+    IntegrationDraft draft,
+    String key,
+    String fingerprint,
+  ) async {
+    final action = draft.action;
+    final grant = draft._grant;
+    final session = grant.session;
+    final token = await session.token(action.operation);
+    _check(grant);
+    final eventId = 'agp${_hash('$key/$fingerprint')}';
+    final first = _journal.claim(key, fingerprint);
+    RemoteAction? remote;
+    if (!first) {
+      final entry = _journal.entry(key);
+      if (entry['fingerprint'] != fingerprint) {
+        throw const IntegrationFailure(
+          'This action ID already belongs to a different approved request.',
+        );
+      }
+      if (entry['remote_id'] case final String id) {
+        remote = (
+          id: id,
+          url: providerLink(action.operation.provider, entry['source_url']),
+        );
+      }
+    }
+    if (remote == null) {
+      try {
+        if (first) {
+          remote = await _adapters.send(token, action, eventId);
+        } else if (action is CalendarEventAction) {
+          remote = await _adapters.recoverCalendar(token, eventId);
+        }
+      } on IntegrationFailure {
+        // The provider may have applied the write before reporting failure.
+        // The durable claim prevents another dispatch after an uncertain result.
+      }
+      if (_closed || remote == null) {
+        return const IntegrationReceipt(outcome: IntegrationOutcome.uncertain);
+      }
+      _journal.record(key, remote.id, remote.url);
+    }
+    if (!_isActive(grant)) {
+      return const IntegrationReceipt(outcome: IntegrationOutcome.sent);
+    }
+    if (remote.url == null && action is SlackMessageAction) {
+      Uri? url;
+      try {
+        url = await _adapters.slackLink(token, action.target, remote.id);
+      } on IntegrationFailure {
+        // An acknowledged message remains sent even if link lookup fails.
+      }
+      if (url != null && _isActive(grant)) {
+        _journal.record(key, remote.id, url);
+        remote = (id: remote.id, url: url);
+      }
+    }
+    return IntegrationReceipt(
+      outcome: IntegrationOutcome.sent,
+      remoteId: remote.id,
+      sourceUrl: remote.url,
+    );
+  }
+
+  static String _hash(String value) =>
+      sha256.convert(utf8.encode(value)).toString();
+
+  _Grant _resolve(IntegrationDestination destination, String? extensionId) {
+    _assertOpen();
+    final grant = _grants[(destination: destination, extensionId: extensionId)];
+    if (grant != null) return grant;
+    throw IntegrationFailure(
+      'Allow ${destination.operation.label.toLowerCase()} for ${destination.target} in Settings → Integrations.',
+    );
+  }
+
+  void _check(_Grant grant) {
+    _assertOpen();
+    if (!_isActive(grant)) {
+      throw const IntegrationFailure(
+        'The permission changed. Open a new review after authorizing this destination.',
+      );
+    }
+  }
+
+  bool _isActive(_Grant grant) =>
+      !_closed &&
+      identical(
+        _grants[(
+          destination: grant.destination,
+          extensionId: grant.extensionId,
+        )],
+        grant,
+      );
+
+  void _assertOpen() {
+    if (_closed) {
+      throw const IntegrationFailure('The integration workspace is closed.');
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _grants.clear();
+    _sessions.clear();
+    _ownedClient?.close();
+    _journal.close();
+    super.dispose();
+  }
+}

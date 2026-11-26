@@ -25,6 +25,7 @@ dependencies:
     path: ../../packages/agp_media
   agp_chat:
     path: ../../packages/agp_chat
+  archive: ^4.3.0
   crypto: ^3.0.7
   genkit: 1.0.1
   http: ^1.6.0
