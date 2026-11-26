@@ -20,9 +20,13 @@ Connections holds the keys and reusable model choices. Chat, memory, and the oth
 | --- | --- |
 | Conversation and exact saved passage | [Conversation](feedback/01-conversation.png) · [Evidence inspector](feedback/02-evidence.png) |
 | Generated and imported text | [Generated transcript](feedback/03-transcript.png) · [Edit transcript](feedback/04-edit-transcript.png) · [Imported transcript](feedback/05-imported-transcript.png) |
+| Capture and transcription | [During recording](feedback/06-recording.png) · [Saved WAV and next action](feedback/07-saved-recording.png) · [Transcribe the selected recording](feedback/08-transcribe-recording.png) |
+| Connections and sign-in | [Connections](feedback/09-connections.png) · [Integrations](feedback/10-integrations.png) |
 
-The replay seeded eight synthetic meetings and three canned chat answers. The package used the ordinary production entrypoint. The screenshots show the X11 app with synthetic data.
+The replay seeded eight synthetic meetings and three canned chat answers. The package used the ordinary production entrypoint. The screenshots show the X11 app with synthetic data. A private PipeWire graph provided one synthetic microphone recording. Its archive ID matched during capture, after stop, and after restart. One WAV was available and the untouched recording showed no Whisper resume action.
 
 Flutter analyzer found zero issues. The scoped regression run passed 131 tests and skipped three. The tests exercised paged chat across navigation, original citation reopening, stale transcript deletion, capture identity across restart, and speech keyring migration. The Linux amd64 Debian package passed checksum verification and had all runtime libraries present on the test host.
 
 Google, Slack, and external model providers were covered by documented contracts and scripted transports. Provider registration, real-account consent, live inference, and Wayland acceptance remain outside this run.
+
+The package was built from `4c7c034723174bd8e7bf58b5773c6ed435e5f993` before the evidence-only commits. The file is 116,069,170 bytes. SHA-256 is `d9327a12d898d99cd82cfe20690193935ba5df7b565ec9dc890d950e81d5d86f`.
