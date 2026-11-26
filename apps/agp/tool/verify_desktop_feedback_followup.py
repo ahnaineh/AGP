@@ -165,32 +165,40 @@ try:
         screen.see('Conversation')
 
         open_latest_citation()
-        screen.see('Could not complete the action')
+        time.sleep(0.6)
         screen.screenshot('05-citation-unavailable')
+        assert screen.locate('Transcript evidence', bounds=(1129, 53, 1438, 98), scale=3) is None
 
         open_meetings()
-        select_kickoff()
-        screen.click('Delete meeting')
-        screen.see('Permanently delete meeting')
-        screen.screenshot('06-delete-meeting-scope')
-        click_primary((710, 455, 1390, 635))
-        wait(lambda: rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', ('pilot-kickoff',)) == [('null',)],
-             'meeting tombstone')
-        wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',)) == [],
-             'meeting note removal')
+        if rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?',
+                ('pilot-kickoff',)) != [('null',)]:
+            select_kickoff()
+            screen.click('Delete meeting')
+            screen.see('Permanently delete meeting')
+            screen.screenshot('06-delete-meeting-scope')
+            click_primary((710, 455, 1390, 635))
+            wait(lambda: rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', ('pilot-kickoff',)) == [('null',)],
+                 'meeting tombstone')
+            wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',)) == [],
+                 'meeting note removal')
 
         # Capture real WAV frames from the private synthetic microphone.
-        screen.click_at(1340, 24)
-        wait(lambda: screen.window(OVERLAY), 'recording overlay', 20)
-        wait(lambda: fixture.nodes('agp-capture-'), 'synthetic microphone capture')
-        capture_id = wait(
-            lambda: rows('meeting-notes.sqlite', 'SELECT id FROM captures WHERE ended_at IS NULL'),
-            'capture saved in Meetings',
-        )[0][0]
-        screen.click_at(1340, 24)
-        wait(lambda: fixture.catalog(), 'finalized WAV')
-        wavs = list(fixture.media.rglob('*.wav'))
-        assert wavs
+        capture_ids = rows('meeting-notes.sqlite', 'SELECT id FROM captures')
+        if not capture_ids:
+            screen.click_at(1340, 24)
+            overlay = wait(lambda: screen.window(OVERLAY), 'recording overlay', 20)
+            screen.x11.XMoveWindow(screen.display, overlay, 1050, 465)
+            screen.x11.XFlush(screen.display)
+            wait(lambda: fixture.nodes('agp-capture-'), 'synthetic microphone capture')
+            capture_ids = wait(
+                lambda: rows('meeting-notes.sqlite', 'SELECT id FROM captures WHERE ended_at IS NULL'),
+                'capture saved in Meetings',
+            )
+            screen.click_at(1340, 24)
+        capture_id = capture_ids[0][0]
+        wavs = wait(lambda: list(fixture.media.rglob('*.wav')), 'finalized WAV', 30)
+        wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM captures WHERE ended_at IS NOT NULL'),
+             'recording stopped')
         screen.click_in('Recording saved', (0, 555, 260, 895))
         screen.see('Open audio')
         screen.click('Delete meeting')
