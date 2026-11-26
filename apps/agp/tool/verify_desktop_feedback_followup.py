@@ -148,7 +148,7 @@ try:
                       'third transcript segment delete')
         screen.click_at(*delete)
         screen.see('Delete transcript text')
-        click_primary((660, 450, 1090, 760))
+        click_primary((710, 455, 1390, 635))
         wait(lambda: rows('memory.sqlite', 'SELECT state FROM source_heads WHERE id=?', (source,)) == [('deleted',)],
              'segment tombstone')
         assert rows('memory.sqlite', 'SELECT revision FROM source_versions WHERE source_id=?', (source,)) == []
@@ -163,7 +163,7 @@ try:
         screen.click('Delete meeting')
         screen.see('Permanently delete meeting')
         screen.screenshot('06-delete-meeting-scope')
-        click_primary((650, 450, 1100, 805))
+        click_primary((710, 455, 1390, 635))
         wait(lambda: rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', ('pilot-kickoff',)) == [('null',)],
              'meeting tombstone')
         wait(lambda: rows('meeting-notes.sqlite', 'SELECT id FROM notes WHERE meeting_id=?', ('pilot-kickoff',)) == [],
@@ -181,11 +181,11 @@ try:
         wait(lambda: fixture.catalog(), 'finalized WAV')
         wavs = list(fixture.media.rglob('*.wav'))
         assert wavs
-        screen.click_at(104, 788)
+        screen.click_in('Recording saved', (0, 555, 260, 895))
         screen.see('Open audio')
         screen.click('Delete meeting')
         screen.see('Permanently delete meeting')
-        click_primary((650, 450, 1100, 805))
+        click_primary((710, 455, 1390, 635))
         wait(lambda: all(not wav.exists() for wav in wavs), 'recorded WAV deleted')
         assert rows('memory.sqlite', 'SELECT payload FROM meeting_records WHERE id=?', (capture_id,)) == [('null',)]
 
