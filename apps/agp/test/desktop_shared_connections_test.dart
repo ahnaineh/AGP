@@ -179,7 +179,21 @@ void main() {
           synthesis++;
           expect(wire['tools'], isNull);
           expect(request.body, contains('synthetic-planning-transcript'));
-          return jsonResponse(chatReply(wire, '{"blocks":[]}'));
+          return jsonResponse(
+            chatReply(
+              wire,
+              jsonEncode({
+                'blocks': [
+                  {
+                    'id': 'booking',
+                    'heading': 'Telescope room',
+                    'body': 'Jon will book the telescope room by Tuesday.',
+                    'sources': [1],
+                  },
+                ],
+              }),
+            ),
+          );
         }
 
         expect(wire['model'], 'fixture/chat');
@@ -229,7 +243,11 @@ void main() {
       addTearDown(client.close);
       await c.seedSynthetic();
       await c.selectMeeting(c.meetings.single);
-      await c.synthesizeMeeting('synthetic-planning', client: client);
+      final outcome = await c.synthesizeMeeting(
+        'synthetic-planning',
+        client: client,
+      );
+      expect(outcome.status, 'committed', reason: outcome.reason);
       expect(synthesis, 1);
       for (var i = 0; i < 24 && (compactions == 0 || !toolContinued); i++) {
         await c.ask(
@@ -447,9 +465,21 @@ void main() {
     (tester) async {
       const frame = ValueKey('discovery-frame');
       final id = (await tester.runAsync(() => addRouter()))!;
-      final fake = MockClient(
-        (request) async => jsonResponse(
-          request.url.path.endsWith('/endpoints')
+      final fake = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.host, 'openrouter.ai');
+        expect(request.headers['authorization'], 'Bearer $key');
+        expect(request.followRedirects, isFalse);
+        expect(request.body, isEmpty);
+        final endpoints = request.url.path.endsWith('/endpoints');
+        expect(
+          request.url.toString(),
+          endpoints
+              ? 'https://openrouter.ai/api/v1/models/fixture/chat/endpoints'
+              : 'https://openrouter.ai/api/v1/models?output_modalities=text',
+        );
+        return jsonResponse(
+          endpoints
               ? {
                   'data': {
                     'endpoints': [
@@ -485,8 +515,8 @@ void main() {
                     },
                   ],
                 },
-        ),
-      );
+        );
+      });
       addTearDown(fake.close);
       tester.view.physicalSize = const Size(900, 680);
       tester.view.devicePixelRatio = 1;
