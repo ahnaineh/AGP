@@ -18,7 +18,7 @@ These screenshots show the real Flutter widgets driven by synthetic fixtures.
 
 ## Integration hooks
 
-- `DesktopController.providerRoute(role)` returns the saved assignment. `providerForRole(role)` resolves its session credential and model. The Heads-up owner can use `providerRoute(ProviderRole.headsUp) != null` to distinguish a configured override that needs authorization from chat inheritance. The Heads-up owner owns `headsUpProviderOverride`, calendar draft review, and `AgpApp.onCalendarDraft`.
+- `DesktopController.providerRoute(role)` returns the saved assignment. `providerForRole(role)` resolves its authorized session. The Heads-up detector uses a callable that reads `DesktopController.headsUpProvider`. The override stays unavailable until its own connection is authorized.
 - `SessionProvider` carries `provider`, `modelId`, `credential`, and `upstream`. Pass all four to `LiveModelRegistration`. OpenRouter validates the route and sends one model with `provider.only`, `allow_fallbacks: false`, and `require_parameters: true`.
 - `DesktopSpeechProfiles.bindConnections` projects the selected route into the saved-recording workflow. `DesktopSpeechRun.batch` accepts the OpenRouter route approved in the recording confirmation and compares it again before each upload.
 - `OpenRouterCatalog` and `DesktopSpeechRun.routerClient` are transport seams for synthetic fixtures.

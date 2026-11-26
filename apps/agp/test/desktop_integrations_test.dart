@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_heads_up_calendar.dart';
 import 'package:agp/desktop_integration_review.dart';
 import 'package:agp/desktop_integrations.dart';
 import 'package:agp/main.dart';
@@ -220,6 +221,10 @@ class _Fixture {
         ]);
         expectSync(body['start'], {
           'dateTime': '2026-12-02T14:00:00+02:00',
+          'timeZone': 'Asia/Beirut',
+        });
+        expectSync(body['end'], {
+          'dateTime': '2026-12-02T14:30:00+02:00',
           'timeZone': 'Asia/Beirut',
         });
         final id = body['id']! as String;
@@ -618,149 +623,217 @@ void main() {
     expect(fixture.slackWrites, 1);
   });
 
-  testWidgets('Heads-up opens Calendar approval through AgpApp and recovers after restart', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1150, 1020);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await _loadScreenshotFonts(tester);
-    const script = [
-      (text: 'I could book the venue for Friday in the morning.', speaker: 1),
-      (text: 'Yes, Friday is agreed. Please book the venue.', speaker: 2),
-      (
-        text: 'Correction, book the venue from 2026-12-02T14:00+02:00 to '
-            '2026-12-02T14:30+02:00 in Asia/Beirut. Please invite sam@example.test.',
-        speaker: 1,
-      ),
-      (text: 'I will send the agenda to everyone.', speaker: 2),
-    ];
-    const meeting = 'capture-1780000000000000-agp-integration';
-    late DesktopController controller;
-    late DesktopHeadsUp detector;
-    final model = MockClient((request) async => replyToHeadsUp(request, script: script));
-    addTearDown(model.close);
-    final screenshot = GlobalKey();
-    Future<void> open({bool replay = false}) async {
-      await tester.runAsync(() async {
-        final uiHost = fixture.host(directory);
-        controller = await DesktopController.open(directory, integrations: uiHost);
-        await _connect(uiHost, IntegrationProvider.calendar);
-        uiHost.grant(_calWrite);
-        controller.configure(SessionProvider(LiveProvider.openai, 'gpt-6.1-terra', 'SYNTHETIC'));
-        detector = DesktopHeadsUp(directory, connection: () => controller.headsUpProvider, client: model);
-        if (!replay) return;
-        detector.setEnabled(true);
-        for (final (index, source) in script.indexed) {
-          detector.acceptFinalizedTurns([(
-            meetingId: meeting,
-            track: 'microphone',
-            epoch: 'initial',
-            connection: 1,
-            speaker: 'Speaker ${source.speaker}',
-            startMs: index * 1000,
-            endMs: index * 1000 + 900,
-            text: source.text,
-          )]);
-          await detector.drain();
-        }
-      });
-      await tester.pumpWidget(RepaintBoundary(
-        key: screenshot,
-        child: AgpApp(controller: controller, headsUp: detector),
-      ));
-      await tester.pumpAndSettle();
-    }
-    Future<void> close() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      detector.dispose();
-      await tester.runAsync(controller.close);
-    }
-    Future<void> tap(String label) async {
-      final button = find.text(label).last;
-      await tester.ensureVisible(button);
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-    }
-
-    await open(replay: true);
-    await tap('Settings');
-    for (final (section, content) in [
-      ('Connections', 'Add connection'),
-      ('Transcription', 'Transcription requires a Linux recording workspace.'),
-      ('Memory & notes', 'Personal memory'),
-      ('Integrations', 'Connected apps'),
-      ('Advanced', 'Model overrides'),
-      ('Chat provider', 'Connect a provider'),
-    ]) {
-      await tap(section);
-      if (section == 'Chat provider') {
-        expect(find.text('Save routing'), findsOneWidget);
-      } else {
-        expect(find.text(content), findsWidgets);
+  testWidgets(
+    'Heads-up opens Calendar approval through AgpApp and recovers after restart',
+    (tester) async {
+      tester.view.physicalSize = const Size(1150, 1020);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _loadScreenshotFonts(tester);
+      const script = [
+        (
+          text: 'I could book the venue December 1, 2026 from 12:00 to 13:00 UTC.',
+          speaker: 1,
+        ),
+        (
+          text: 'Yes, the schedule is agreed. Please book the venue.',
+          speaker: 2,
+        ),
+        (
+          text:
+              'Correction, book the venue from 2026-12-02T14:00+02:00 to '
+              '2026-12-02T14:30+02:00 in Asia/Beirut. Please invite sam@example.test.',
+          speaker: 1,
+        ),
+        (text: 'I will send the agenda to everyone.', speaker: 2),
+      ];
+      const meeting = 'capture-1780000000000000-agp-integration';
+      late DesktopController controller;
+      late DesktopHeadsUp detector;
+      late VoidCallback disposeDetector;
+      final model = MockClient(
+        (request) async => replyToHeadsUp(request, script: script),
+      );
+      addTearDown(model.close);
+      final screenshot = GlobalKey();
+      Future<void> open({bool replay = false}) async {
+        await tester.runAsync(() async {
+          final uiHost = fixture.host(directory);
+          controller = await DesktopController.open(
+            directory,
+            integrations: uiHost,
+          );
+          addTearDown(controller.close);
+          await _connect(uiHost, IntegrationProvider.calendar);
+          uiHost.grant(_calWrite);
+          controller.configure(
+            SessionProvider(LiveProvider.openai, 'gpt-6.1-terra', 'SYNTHETIC'),
+          );
+          detector = DesktopHeadsUp(
+            directory,
+            connection: () => controller.headsUpProvider,
+            client: model,
+          );
+          final currentDetector = detector;
+          var disposed = false;
+          addTearDown(() {
+            if (!disposed) currentDetector.dispose();
+          });
+          disposeDetector = () {
+            disposed = true;
+            currentDetector.dispose();
+          };
+          if (!replay) return;
+          detector.setEnabled(true);
+          for (final (index, source) in script.indexed) {
+            detector.acceptFinalizedTurns([
+              (
+                meetingId: meeting,
+                track: 'microphone',
+                epoch: 'initial',
+                connection: 1,
+                speaker: 'Speaker ${source.speaker}',
+                startMs: index * 1000,
+                endMs: index * 1000 + 900,
+                text: source.text,
+              ),
+            ]);
+            await detector.drain();
+            if (index == 1) {
+              expect(
+                headsUpCalendarFields(detector.items(meeting).single).start,
+                '2026-12-01T12:00Z',
+              );
+            }
+          }
+        });
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: screenshot,
+            child: AgpApp(controller: controller, headsUp: detector),
+          ),
+        );
+        await tester.pumpAndSettle();
       }
-    }
-    await tap('Meetings');
-    await tap('Meeting heads-up');
-    await tap('Send the agenda');
-    await tap('Dismiss');
-    await tap('Venue moved to Monday');
-    expect(find.textContaining('Speaker 1 · Microphone'), findsOneWidget);
-    expect(find.textContaining('Correction, book the venue'), findsOneWidget);
-    await tap('Earlier versions');
-    expect(find.text('Agreement · Book the venue for Friday'), findsOneWidget);
-    expect(find.text('Proposal · Book the venue for Friday'), findsOneWidget);
-    await tap('Edit title');
-    await tester.enterText(find.byType(TextFormField), 'Partner launch follow-up');
-    await tap('Save title');
-    await tap('Calendar draft');
-    expect(find.text('2026-12-02T14:00+02:00'), findsOneWidget);
-    expect(find.text('2026-12-02T14:30+02:00'), findsOneWidget);
-    expect(find.text('Asia/Beirut'), findsOneWidget);
-    expect(find.text('sam@example.test'), findsOneWidget);
-    await _screenshot(tester, screenshot, '01-sourced-calendar-draft');
-    await tap('Open in calendar review');
-    expect(fixture.calendarWrites, 0);
-    await _screenshot(tester, screenshot, '02-calendar-authorization');
-    await tap('Cancel');
-    expect(fixture.calendarWrites, 0);
-    expect(find.text('Review calendar draft'), findsOneWidget);
-    await tap('Open in calendar review');
 
-    fixture.dropCalendarResponse = true;
-    await tap('Create and invite');
-    expect(fixture.calendarWrites, 1);
-    expect(find.textContaining('Calendar did not confirm'), findsOneWidget);
-    expect(fixture.savedEvents.values.single['summary'], 'Partner launch follow-up');
+      Future<void> close() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        disposeDetector();
+        await tester.runAsync(controller.close);
+      }
 
-    await tap('Open in calendar review');
-    await tap('Check event status');
-    expect(fixture.calendarWrites, 1);
-    expect(find.text('Calendar event confirmed'), findsOneWidget);
-    await tap('Open event');
-    expect(fixture.opened.last.host, 'calendar.google.com');
-    await _screenshot(tester, screenshot, '03-calendar-confirmed');
-    final firstItem = detector.items(meeting).singleWhere((item) => !item.dismissed);
-    await close();
+      Future<void> tap(String label) async {
+        final button = find.text(label).last;
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
 
-    await open();
-    await tap('Meetings');
-    await tap('Meeting heads-up');
-    expect(find.text('Send the agenda'), findsNothing);
-    await tap('Show dismissed');
-    expect(find.text('Send the agenda'), findsOneWidget);
-    final reopened = detector.items(meeting).singleWhere((item) => !item.dismissed);
-    expect(reopened.id, firstItem.id);
-    await tap('Partner launch follow-up');
-    await tap('Calendar draft');
-    await tap('Open in calendar review');
-    await tap('Check event status');
-    expect(fixture.calendarWrites, 1);
-    expect(find.text('Calendar event confirmed'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await close();
-  });
+      await open(replay: true);
+      await tap('Settings');
+      for (final (section, content) in [
+        ('Connections', 'Add connection'),
+        (
+          'Transcription',
+          'Transcription requires a Linux recording workspace.',
+        ),
+        ('Memory & notes', 'Personal memory'),
+        ('Integrations', 'Connected apps'),
+        ('Advanced', 'Model overrides'),
+        ('Chat provider', 'Connect a provider'),
+      ]) {
+        await tap(section);
+        if (section == 'Chat provider') {
+          expect(find.text('Save routing'), findsOneWidget);
+        } else {
+          expect(find.text(content), findsWidgets);
+        }
+      }
+      await tap('Meetings');
+      await tap('Meeting heads-up');
+      await tap('Send the agenda');
+      await tap('Dismiss');
+      await tap('Venue moved to Monday');
+      expect(find.textContaining('Speaker 1 · Microphone'), findsOneWidget);
+      expect(find.textContaining('Correction, book the venue'), findsOneWidget);
+      await tap('Earlier versions');
+      expect(
+        find.text('Agreement · Book the venue for Friday'),
+        findsOneWidget,
+      );
+      expect(find.text('Proposal · Book the venue for Friday'), findsOneWidget);
+      await tap('Edit title');
+      await tester.enterText(
+        find.byType(TextFormField),
+        'Partner launch follow-up',
+      );
+      await tap('Save title');
+      await tap('Calendar draft');
+      for (final value in [
+        '2026-12-02T14:00+02:00',
+        '2026-12-02T14:30+02:00',
+        'Asia/Beirut',
+        'sam@example.test',
+      ]) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is EditableText && widget.controller.text == value,
+          ),
+          findsOneWidget,
+        );
+      }
+      await _screenshot(tester, screenshot, '01-sourced-calendar-draft');
+      await tap('Open in calendar review');
+      expect(fixture.calendarWrites, 0);
+      await _screenshot(tester, screenshot, '02-calendar-authorization');
+      await tap('Cancel');
+      expect(fixture.calendarWrites, 0);
+      expect(find.text('Review calendar draft'), findsOneWidget);
+      await tap('Open in calendar review');
+
+      fixture.dropCalendarResponse = true;
+      await tap('Create and invite');
+      expect(fixture.calendarWrites, 1);
+      expect(find.textContaining('Calendar did not confirm'), findsOneWidget);
+      expect(
+        fixture.savedEvents.values.single['summary'],
+        'Partner launch follow-up',
+      );
+
+      await tap('Open in calendar review');
+      await tap('Check event status');
+      expect(fixture.calendarWrites, 1);
+      expect(find.text('Calendar event confirmed'), findsOneWidget);
+      await tap('Open event');
+      expect(fixture.opened.last.host, 'calendar.google.com');
+      await _screenshot(tester, screenshot, '03-calendar-confirmed');
+      final firstItem = detector
+          .items(meeting)
+          .singleWhere((item) => !item.dismissed);
+      await close();
+
+      await open();
+      await tap('Meetings');
+      await tap('Meeting heads-up');
+      expect(find.text('Send the agenda'), findsNothing);
+      await tap('Show dismissed');
+      expect(find.text('Send the agenda'), findsOneWidget);
+      final reopened = detector
+          .items(meeting)
+          .singleWhere((item) => !item.dismissed);
+      expect(reopened.id, firstItem.id);
+      await tap('Partner launch follow-up');
+      await tap('Calendar draft');
+      await tap('Open in calendar review');
+      await tap('Check event status');
+      expect(fixture.calendarWrites, 1);
+      expect(find.text('Calendar event confirmed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close();
+    },
+  );
 
   testWidgets(
     'Workspace integration settings and shared explicit review render and work',

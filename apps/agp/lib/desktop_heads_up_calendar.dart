@@ -24,14 +24,53 @@ final _explicitRange = RegExp(
       _zonePattern +
       r'))?(?=\s|[.,;!?]|$)',
 );
+const _months = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+const _spokenClock = r'(?:\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)';
 final _utcRange = RegExp(
-  r'\b(\d{4}-\d{2}-\d{2}),?\s+from\s+(' +
-      _clockPattern +
+  r'\b(\d{4}-\d{2}-\d{2}|(?:' +
+      _months.join('|') +
+      r')\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}),?\s+from\s+(' +
+      _spokenClock +
       r')\s+(?:to|until)\s+(' +
-      _clockPattern +
-      r')\s+UTC\b',
+      _spokenClock +
+      r')\s+UTC\b(?![+-])',
   caseSensitive: false,
 );
+final _spokenTime = RegExp(r'^(\d{1,2})(?::(\d{2}))?\s*([ap]m)?$');
+final _meridiem = RegExp(r'[ap]m$', caseSensitive: false);
+
+String _isoDate(String date) {
+  final words = date.toLowerCase().split(RegExp(r'[,\s]+'));
+  if (words.length == 1) return date;
+  final month = (_months.indexOf(words[0]) + 1).toString().padLeft(2, '0');
+  final day = words[1].replaceAll(RegExp('[a-z]+'), '').padLeft(2, '0');
+  return '${words[2]}-$month-$day';
+}
+
+String? _isoClock(String time) {
+  final match = _spokenTime.firstMatch(time.toLowerCase());
+  if (match == null) return null;
+  var hour = int.parse(match[1]!);
+  if (match[3] case final period?) {
+    if (hour < 1 || hour > 12) return null;
+    hour = hour % 12 + (period == 'pm' ? 12 : 0);
+  }
+  return "${hour.toString().padLeft(2, '0')}:${match[2] ?? '00'}";
+}
+
 final _email = RegExp(
   r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+",
 );
@@ -92,19 +131,31 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
       schedules.add((start: start, end: end, timezone: timezone));
     }
     for (final match in _utcRange.allMatches(quote)) {
-      schedules.add((
-        start: '${match[1]}T${match[2]}Z',
-        end: '${match[1]}T${match[3]}Z',
-        timezone: 'UTC',
-      ));
+      if (_meridiem.hasMatch(match[2]!) != _meridiem.hasMatch(match[3]!)) {
+        continue;
+      }
+      final date = _isoDate(match[1]!);
+      final start = _isoClock(match[2]!);
+      final end = _isoClock(match[3]!);
+      if (start != null && end != null) {
+        schedules.add((
+          start: '${date}T${start}Z',
+          end: '${date}T${end}Z',
+          timezone: 'UTC',
+        ));
+      }
     }
-    for (final match in _invitation.allMatches(quote)) {
+    for (final match in _invitation.allMatches(source.turn.text)) {
+      if (!quote.contains(match[0]!.trim())) continue;
       final clause = match[1]!.trim().replaceFirst(RegExp(r'\.$'), '');
-      final addresses = clause
-          .split(RegExp(r'\s*,\s*(?:and\s+)?|\s+and\s+', caseSensitive: false))
-          .toSet()
-          .toList()
-        ..sort();
+      final addresses =
+          clause
+              .split(
+                RegExp(r'\s*,\s*(?:and\s+)?|\s+and\s+', caseSensitive: false),
+              )
+              .toSet()
+              .toList()
+            ..sort();
       if (addresses.every(validHeadsUpEmail)) {
         inviteLists[addresses.join(',')] = addresses;
       } else {

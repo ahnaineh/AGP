@@ -19,13 +19,12 @@ Future<IntegrationReceipt?> reviewAndExecuteIntegrationAction(
   );
   final approval = await showDialog<IntegrationApproval>(
     context: context,
-    builder: (context) =>
-        _IntegrationReview(
-          draft: draft,
-          integrations: integrations,
-          checkCurrent: checkCurrent,
-          calendarRetry: integrations.isCalendarRetry(draft),
-        ),
+    builder: (context) => _IntegrationReview(
+      draft: draft,
+      integrations: integrations,
+      checkCurrent: checkCurrent,
+      calendarRetry: integrations.isCalendarRetry(draft),
+    ),
   );
   if (approval == null) return null;
   return integrations.execute(approval);
@@ -67,7 +66,9 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
             if (widget.calendarRetry)
               const Padding(
                 padding: EdgeInsets.only(bottom: 10),
-                child: Text('Check the event using the original approved details.'),
+                child: Text(
+                  'Check the event using the original approved details.',
+                ),
               ),
             if (draft.extensionId case final id?) _detail('Extension', id),
             if (calendar) ...[

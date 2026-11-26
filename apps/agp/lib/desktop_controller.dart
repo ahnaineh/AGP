@@ -244,8 +244,7 @@ class DesktopController extends ChangeNotifier {
       return configuration;
     }
     final credential = _connectionCredentials[route.connectionId];
-    if (_headsUpRoute != route ||
-        !identical(_headsUpCredential, credential)) {
+    if (_headsUpRoute != route || !identical(_headsUpCredential, credential)) {
       _headsUpRoute = route;
       _headsUpCredential = credential;
       _headsUpSession = _resolveRoute(route);
@@ -266,6 +265,7 @@ class DesktopController extends ChangeNotifier {
   /// disconnected route stays unavailable until that connection is unlocked.
   SessionProvider? providerForRole(ProviderRole role) {
     if (role == ProviderRole.chat) return configuration;
+    if (role == ProviderRole.headsUp) return headsUpProvider;
     final route = providerRoute(role);
     return route == null
         ? (role.inheritsChat ? configuration : null)

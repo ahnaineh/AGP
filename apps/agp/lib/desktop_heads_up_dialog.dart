@@ -124,9 +124,14 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                                     await widget.integrations!.openUrl(url);
                                   } catch (_) {
                                     if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Could not open the event.')),
-                                      );
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Could not open the event.',
+                                              ),
+                                            ),
+                                          );
                                     }
                                   }
                                 },
@@ -253,11 +258,12 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
               },
       ),
     );
-    if (mounted && receipt?.outcome == IntegrationOutcome.sent && handoff == null) {
+    if (mounted &&
+        receipt?.outcome == IntegrationOutcome.sent &&
+        handoff == null) {
       setState(() => _calendarReceipts[item.id] = receipt!);
     }
   }
-
 }
 
 String _recordingLabel(String id) {
@@ -386,7 +392,8 @@ class _CalendarDraftState extends State<_CalendarDraft> {
 
   Future<void> _send() async {
     if (_busy || !_form.currentState!.validate()) return;
-    if (!parseHeadsUpInstant(_end.trim())!.isAfter(parseHeadsUpInstant(_start.trim())!)) {
+    if (!parseHeadsUpInstant(_end.trim())!
+        .isAfter(parseHeadsUpInstant(_start.trim())!)) {
       setState(() => _error = 'End must be after start.');
       return;
     }
@@ -420,9 +427,7 @@ class _CalendarDraftState extends State<_CalendarDraft> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = error is IntegrationFailure
-              ? error.message
-              : 'Could not open calendar review. Check the item and calendar connection.';
+          _error = error is IntegrationFailure ? error.message : 'Could not open calendar review. Check the item and calendar connection.';
         });
       }
     }
@@ -470,7 +475,8 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                 maxLength: 1000,
                 decoration: const InputDecoration(
                   labelText: 'Attendee emails, separated by commas',
-                  helperText: 'Verify each address. Add missing invitees by email.',
+                  helperText:
+                      'Verify each address. Add missing invitees by email.',
                 ),
                 onChanged: (value) => _attendees = value,
                 validator: (_) => _emails.every(validHeadsUpEmail)
@@ -497,7 +503,11 @@ class _CalendarDraftState extends State<_CalendarDraft> {
     ),
   );
 
-  Widget _timeField(String label, String initial, ValueChanged<String> change) => TextFormField(
+  Widget _timeField(
+    String label,
+    String initial,
+    ValueChanged<String> change,
+  ) => TextFormField(
     initialValue: initial,
     enabled: !_busy,
     decoration: InputDecoration(

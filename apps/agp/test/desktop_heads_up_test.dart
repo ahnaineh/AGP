@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_heads_up_calendar.dart';
 import 'package:agp/desktop_heads_up_dialog.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +42,64 @@ void main() {
   );
   setUp(() => workspace = Directory.systemTemp.createTempSync('heads-up-'));
   tearDown(() => workspace.deleteSync(recursive: true));
+
+  test('Calendar fields use exact times and explicit invitation addresses', () {
+    HeadsUpCalendarFields extract(String text, {String? quote}) {
+      final source = _turn(0);
+      return headsUpCalendarFields((
+        id: 'item',
+        meetingId: source.meetingId,
+        editedTitle: null,
+        dismissed: false,
+        history: [
+          (
+            kind: HeadsUpKind.agreed,
+            title: 'Venue booking',
+            evidence: [
+              (
+                turn: (
+                  meetingId: source.meetingId,
+                  track: source.track,
+                  epoch: source.epoch,
+                  connection: source.connection,
+                  speaker: source.speaker,
+                  startMs: source.startMs,
+                  endMs: source.endMs,
+                  text: text,
+                ),
+                quote: quote ?? text,
+              ),
+            ],
+          ),
+        ],
+      ));
+    }
+
+    final full = extract(
+      'Book December 2, 2030 from 2 pm to 2:30 pm UTC. Invite sam@example.test.',
+    );
+    expect(full.start, '2030-12-02T14:00Z');
+    expect(full.end, '2030-12-02T14:30Z');
+    expect(full.timezone, 'UTC');
+    expect(full.attendees, ['sam@example.test']);
+    final ambiguous = extract(
+      'Book next Friday at two CST. Invite Sam and pat@example.test.',
+    );
+    expect(ambiguous.start, isEmpty);
+    expect(ambiguous.timezone, isEmpty);
+    expect(ambiguous.attendees, isEmpty);
+    expect(
+      extract(
+        'Do not invite sam@example.test.',
+        quote: 'invite sam@example.test',
+      ).attendees,
+      isEmpty,
+    );
+    expect(
+      extract('Book April 31, 2030 from 2 pm to 3 pm UTC.').start,
+      isEmpty,
+    );
+  });
 
   test('revisions keep their identity and user edits through later model results and reopen', () async {
     final detector = DesktopHeadsUp(
@@ -173,7 +232,7 @@ void main() {
     current = SessionProvider(
       LiveProvider.openai,
       'gpt-6.1-terra',
-      'other synthetic',
+      'other-synthetic',
     );
     finish.complete();
     await draining;

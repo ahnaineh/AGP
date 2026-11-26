@@ -3,6 +3,7 @@
 
 import ctypes as c
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -36,12 +37,16 @@ def run(binary, output, workspace):
     screen = CatalogScreen(output)
     process = None
     output.mkdir(parents=True, exist_ok=True)
+    # This replay runs on Xvfb. Avoid the Mesa llvmpipe LLVM shutdown race.
+    env = dict(os.environ)
+    env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+    env.setdefault("GALLIUM_DRIVER", "softpipe")
 
     def launch(name):
         log = output / f"{name}.log"
         with log.open("wb") as stream:
             process = subprocess.Popen(
-                [binary, workspace], stdout=stream, stderr=subprocess.STDOUT
+                [binary, workspace], stdout=stream, stderr=subprocess.STDOUT, env=env
             )
         screen.resize_notebook()
         return process, log
