@@ -44,8 +44,19 @@ Local desktop analysis reported no issues. The focused run passed 55 tests acros
 | Pinned component | Live provider with synthetic input |
 | --- | --- |
 | PR #24 `ee4bd90` | Four detections passed with native low reasoning. The proposal produced no visible item. Agreement, correction and conflict retained one stable item, with 7 of 7 exact timed speaker quotes after reopening. Finalized-turn ingestion to SQLite took a median of 6.464 s, with a 5.519–8.862 s range (n=4). |
-| PR #26 `d322f053` | Desktop Send completed in 11.529 s with four successful requests and a grounded 17/9 answer. Both revision-1 citations reopened. Terra returned the correct chart intent, and the host rejected the source sentence because its validator required the count clause at the start. PR26 omitted reasoning effort. The trial applied a test-only outgoing low setting. |
+| PR #26 `d322f053` | Desktop Send completed in 11.529 s with four successful requests and a grounded 17/9 answer. Both revision-1 citations reopened. Terra returned the correct chart intent. The host rejected it with overlapping numbered-speaker and meeting-context checks. PR26 omitted reasoning effort. The trial applied a test-only outgoing low setting. |
 
 The first PR26 Send attempt failed after the harness reused a closed HTTP client. The corrected run stayed within the same trial ceiling. Across both pinned trials, there were 10 admitted attempts, 9 HTTP 200 responses, $0.540771 reserved, and approximately $0.013158 estimated from observed usage.
 
-The combined branch accepts a bounded named-meeting lead-in such as “At this Saffron Lantern triage” before the exact count clause. The release still requires the literal value, metric, exact source revision, and unqualified original statement. The regression exercises Desktop Send, the 17/9 chart, exact citations, save/reopen, and fallback for an invented count. All five desktop presentation tests passed after this adjustment with scripted transport. A live rerun on the combined branch is pending.
+The combined chart validator reads the count assertion after any recognized named or numbered speaker label and bounded meeting lead-in. The saved evidence still uses the full, unchanged quote and its original revision and UTF-16 span. The numeric value and metric must match the literal count, and the source must belong to the released answer.
+
+The [recorded responses and transcript fixture](../../../apps/agp/test/fixtures/terra_chart_replay.json) reproduce the real Desktop Send through saved answer and reopen. The exact fixture reuses the recorded reply content and remaps only the per-run evidence handles. The count-only variants ask for an open-ticket chart and search for the remaining count phrase, so the evidence scope matches the altered transcripts.
+
+| Source variant | Before the fix | Repaired offline Send and reopen |
+| --- | --- | --- |
+| Named speaker, count only | Chart | 17/9 chart |
+| Numbered speaker, count only | Text fallback | 17/9 chart |
+| Named speaker, meeting phrase | Text fallback | 17/9 chart |
+| Numbered speaker, meeting phrase (exact frozen input) | Text fallback | 17/9 chart, exact revision-1 spans [0,66) and [0,65) |
+
+The replay emitted 24 mocked responses across six Sends. Four valid charts appeared and reopened. Both the wrong-count and unknown-source controls kept the grounded text and citations with no chart. All 12 cited passages reopened at their expected revision-1 spans. The recorded trial used a test-only low override for PR26. The repaired Send emitted no explicit reasoning effort in all 24 outgoing requests. PR24 uses low explicitly. This regression used no additional paid inference.

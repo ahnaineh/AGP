@@ -11,6 +11,13 @@ const _presentationInstructions =
     '"12 open tickets". Chart only comparable explicit counts, for example "We have 12 open tickets." '
     'Omit presentation if these requirements cannot be met. Always provide the full claims and gaps.';
 
+final _numberedChartSpeaker = RegExp(r'^Speaker [1-9][0-9]*: ');
+final _chartMeetingLead = RegExp(
+  r'^At (?:this |the |our )?(?:[A-Za-z][A-Za-z-]* ){0,6}'
+  r'(?:triage|meeting|review|standup),? ',
+  caseSensitive: false,
+);
+
 typedef _PresentationEvidence = ({
   SourceRef source,
   String quote,
@@ -227,12 +234,14 @@ final class AnswerPresentation {
         .hasMatch(value)) {
       return false;
     }
-    final clause = quote.substring(_speakerPrefix(quote)?.end ?? 0);
+    // Strip display context for validation while publishing the full source.
+    final speaker =
+        _speakerPrefix(quote) ?? _numberedChartSpeaker.matchAsPrefix(quote);
+    final start = speaker?.end ?? 0;
+    final meeting = _chartMeetingLead.matchAsPrefix(quote.substring(start));
+    final clause = quote.substring(start + (meeting?.end ?? 0));
     return RegExp(
-      // A named meeting can precede the complete count clause.
-      r'^(?:At (?:this |the |our )?(?:[A-Za-z][A-Za-z-]* ){0,6}'
-      r'(?:triage|meeting|review|standup),? )?'
-      '(?:(?:We (?:have|had|counted|recorded|logged)|There (?:are|were)) )?'
+      '^(?:(?:We (?:have|had|counted|recorded|logged)|There (?:are|were)) )?'
       '${RegExp.escape(value)} ${RegExp.escape(metric!)}[.!]?'
       r'$',
       caseSensitive: false,
