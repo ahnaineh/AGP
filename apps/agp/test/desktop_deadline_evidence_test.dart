@@ -299,7 +299,7 @@ void main() {
   testWidgets('deadline reopens exact partial originals in the desktop shell', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

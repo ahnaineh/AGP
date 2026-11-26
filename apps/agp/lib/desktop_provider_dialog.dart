@@ -307,6 +307,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                   });
                 },
         ),
+        const SizedBox(height: 8),
         TextField(
           controller: _name,
           enabled: !_working,
@@ -320,6 +321,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
             child: Text('Uses a tool-capable Ollama model at 127.0.0.1:11434.'),
           )
         else ...[
+          const SizedBox(height: 8),
           _KeyField(_key, enabled: !_working),
           if (!widget.recovery)
             CheckboxListTile(

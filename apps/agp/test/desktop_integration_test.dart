@@ -1258,7 +1258,7 @@ void main() {
   testWidgets(
     'saved span and legacy source citations open their original revision',
     (tester) async {
-      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -1435,10 +1435,6 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Meetings library'), findsOneWidget);
-      expect(
-        find.textContaining('SYNTHETIC EXPLORATION FIXTURE'),
-        findsWidgets,
-      );
       expect(composer, findsNothing);
       await tester.tap(find.text(c.meetings.single.title).first);
       await tester.pumpAndSettle();
@@ -1468,6 +1464,18 @@ void main() {
       }
       expect(c.selectedSource?.input.sourceId, 'synthetic-planning-transcript');
       expect(titleSearch, findsNothing);
+      final transcript = find.textContaining('SYNTHETIC EXPLORATION FIXTURE');
+      await tester.scrollUntilVisible(
+        transcript,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(transcript, findsWidgets);
       await tester.tap(find.text('Chat'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');

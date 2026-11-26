@@ -727,7 +727,7 @@ class _DesktopShellState extends State<DesktopShell>
                       inline: split,
                     );
               final detail = CustomScrollView(
-                key: PageStorageKey(('meeting-transcript', meeting?.id)),
+                key: ValueKey(('meeting-transcript', meeting?.id)),
                 slivers: [
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
@@ -813,7 +813,9 @@ class _DesktopShellState extends State<DesktopShell>
                             'Transcript',
                             style: theme.textTheme.titleMedium,
                           ),
-                        if (selected != null && !rows.any(isSelected))
+                        if (hits == null &&
+                            selected != null &&
+                            !rows.any(isSelected))
                           _transcriptExcerpt(selected),
                       ],
                     ),
