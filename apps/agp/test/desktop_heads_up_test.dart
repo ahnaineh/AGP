@@ -191,6 +191,45 @@ void main() {
     );
   });
 
+  test(
+    'bounds the pending queue and each request window during a burst',
+    () async {
+      final widths = <int>[];
+      final detector = DesktopHeadsUp(
+        workspace,
+        connection: () => chat,
+        client: MockClient(
+          (request) async => replyToHeadsUp(
+            request,
+            seen: (input) => widths.add((input['new_turns'] as List).length),
+          ),
+        ),
+      );
+      addTearDown(detector.dispose);
+      detector.setEnabled(true);
+      final neutral = _turn(6);
+      detector.acceptFinalizedTurns([
+        for (var i = 0; i < 30; i++)
+          (
+            meetingId: neutral.meetingId,
+            track: neutral.track,
+            epoch: neutral.epoch,
+            connection: neutral.connection,
+            speaker: neutral.speaker,
+            startMs: i * 1000,
+            endMs: i * 1000 + 300,
+            text: neutral.text,
+          ),
+      ]);
+      await detector.drain();
+      expect(widths, [4, 4, 4, 4, 4, 4]);
+      expect(detector.count(neutral.meetingId), 0);
+      final metrics = detector.metrics(neutral.meetingId);
+      expect(metrics.where((row) => row['outcome'] == 'overflow').length, 6);
+      expect(metrics.where((row) => row['outcome'] == 'quiet').length, 6);
+    },
+  );
+
   testWidgets(
     'calendar review passes the stable action ID and validated fields only after user confirmation',
     (tester) async {
