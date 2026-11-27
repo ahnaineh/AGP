@@ -88,8 +88,8 @@ def click_primary(bounds):
 
 
 def open_latest_citation():
-    choices = (370, 450, 1100, 760)
-    screen.click_in('Transcript passage 1', choices)
+    screen.click_in('Sources (2)', (330, 450, 1100, 805))
+    screen.click_in('Excerpt 1', (440, 640, 1000, 890))
 
 
 def verify_restart():

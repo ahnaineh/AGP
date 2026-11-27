@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:agp_agent/agp_agent.dart' show AnswerPresentationRow;
+import 'package:agp_agent/agp_agent.dart'
+    show AnswerPresentationRow, NoteCitation;
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -1949,7 +1950,77 @@ class _DesktopShellState extends State<DesktopShell>
     _questionFocus.requestFocus();
   }
 
+  Widget _replyFooter(SavedTurn turn, Map<String, dynamic>? answer) {
+    final text = answer?['text'] as String?;
+    final evidence = [
+      for (final value in answer?['evidence'] as List? ?? const [])
+        SourceRef.fromJson(value as Map<String, dynamic>),
+    ];
+    final notes = turn.noteCitations;
+    final count = evidence.length + notes.length;
+    final busy = c.providerBusy;
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        IconButton(
+          tooltip: text == null ? 'Copy question' : 'Copy answer',
+          icon: const Icon(Icons.content_copy, size: 18),
+          color: colors.onSurfaceVariant,
+          onPressed: () => act(
+            () => Clipboard.setData(ClipboardData(text: text ?? turn.question)),
+          ),
+        ),
+        if (turn.status == RunStatus.succeeded)
+          IconButton(
+            tooltip: turn.bookmarked ? 'Remove bookmark' : 'Bookmark answer',
+            isSelected: turn.bookmarked,
+            icon: const Icon(Icons.bookmark_border, size: 19),
+            selectedIcon: const Icon(Icons.bookmark, size: 19),
+            color: turn.bookmarked ? colors.primary : colors.onSurfaceVariant,
+            onPressed: busy
+                ? null
+                : () => act(
+                    () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
+                  ),
+          ),
+        if (count > 0)
+          TextButton.icon(
+            onPressed: () => act(() async {
+              final selected = await showReplySources(
+                context,
+                controller: c,
+                evidence: evidence,
+                notes: notes,
+              );
+              if (!mounted) return;
+              switch (selected) {
+                case SourceRef ref:
+                  await SavedEvidence(
+                    controller: c,
+                    evidence: evidence,
+                    act: act,
+                    present: _presentCitation,
+                    onSaveNote: (ref) => _saveCitedNote(turn, text!, ref),
+                  ).open(context, ref);
+                case NoteCitation citation:
+                  await showSavedNoteEvidence(context, c.notes, citation);
+              }
+            }),
+            icon: const Icon(Icons.source_outlined, size: 16),
+            label: Text('Sources ($count)'),
+            style: TextButton.styleFrom(
+              foregroundColor: colors.onSurfaceVariant,
+            ),
+          ),
+        if (answer != null && answer['localNoteAction'] != true)
+          _ReplyModel(answer: answer),
+      ],
+    );
+  }
+
   Widget _chatTurn(SavedTurn turn) {
+    final savedAnswer = turn.answer;
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 30),
@@ -2019,7 +2090,7 @@ class _DesktopShellState extends State<DesktopShell>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (turn.answer case final answer?) ...[
+                    if (savedAnswer case final answer?) ...[
                       if (turn.presentation case final presentation?)
                         DesktopAnswerSurface(
                           key: ValueKey(turn.runId),
@@ -2060,55 +2131,12 @@ class _DesktopShellState extends State<DesktopShell>
                               answer['showNoteText'] == true,
                         ),
                       if (answer['localNoteAction'] != true) ...[
-                        if ((answer['evidence'] as List).isNotEmpty)
-                          SavedEvidence(
-                            controller: c,
-                            evidence: [
-                              for (final value in answer['evidence'] as List)
-                                SourceRef.fromJson(
-                                  value as Map<String, dynamic>,
-                                ),
-                            ],
-                            act: act,
-                            present: _presentCitation,
-                            onSaveNote: (ref) => _saveCitedNote(
-                              turn,
-                              answer['text'] as String,
-                              ref,
-                            ),
-                          ),
-                        if (turn.noteCitations case final citations
-                            when citations.isNotEmpty)
-                          SavedNoteEvidence(
-                            notes: c.notes,
-                            citations: citations,
-                          ),
                         if (widget.capture case final capture?)
                           _markAnswerNow(
                             capture,
                             turn,
                             answer['text'] as String,
                           ),
-                        ExpansionTile(
-                          key: PageStorageKey('answer-details-${turn.runId}'),
-                          tilePadding: EdgeInsets.zero,
-                          dense: true,
-                          title: const Text('Answer details'),
-                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                          childrenPadding: const EdgeInsets.only(bottom: 12),
-                          children: [
-                            Text(
-                              '${answer['provider']} / ${answer['model']}'
-                              ' • ${answer['modelCalls']} model calls'
-                              ' • ${answer['toolCalls']}'
-                              '${answer['version'] == 1 ? ' total operations' : ' model tool calls • ${answer['internalOperations']} internal operations'}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const Text(
-                              'AGP checks citations when opened. The original evidence may have changed since this answer.',
-                            ),
-                          ],
-                        ),
                       ],
                     ] else ...[
                       if (c.notes.correctionFromTurn(turn.runId)
@@ -2169,58 +2197,7 @@ class _DesktopShellState extends State<DesktopShell>
                           ),
                         ],
                       ),
-                    if (turn.status.isTerminal)
-                      Wrap(
-                        spacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _QuietActions(
-                            child: PopupMenuButton<String>(
-                              tooltip: 'Message actions',
-                              icon: const Icon(Icons.more_horiz, size: 18),
-                              enabled: !c.providerBusy,
-                              onSelected: (action) {
-                                switch (action) {
-                                  case 'copy':
-                                    Clipboard.setData(
-                                      ClipboardData(
-                                        text:
-                                            turn.answer?['text'] as String? ??
-                                            turn.question,
-                                      ),
-                                    );
-                                  case 'bookmark':
-                                    act(
-                                      () => c.setTurnBookmarked(
-                                        turn.runId,
-                                        !turn.bookmarked,
-                                      ),
-                                    );
-                                }
-                              },
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  value: 'copy',
-                                  child: Text(
-                                    turn.answer == null
-                                        ? 'Copy question'
-                                        : 'Copy answer',
-                                  ),
-                                ),
-                                if (turn.status == RunStatus.succeeded)
-                                  PopupMenuItem(
-                                    value: 'bookmark',
-                                    child: Text(
-                                      turn.bookmarked
-                                          ? 'Remove bookmark'
-                                          : 'Bookmark',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                    if (turn.status.isTerminal) _replyFooter(turn, savedAnswer),
                   ],
                 ),
               ),
@@ -2524,26 +2501,45 @@ class _TypingIndicatorState extends State<_TypingIndicator> {
   }
 }
 
-class _QuietActions extends StatefulWidget {
-  const _QuietActions({required this.child});
-  final Widget child;
+class _ReplyModel extends StatefulWidget {
+  const _ReplyModel({required this.answer});
+
+  final Map<String, dynamic> answer;
 
   @override
-  State<_QuietActions> createState() => _QuietActionsState();
+  State<_ReplyModel> createState() => _ReplyModelState();
 }
 
-class _QuietActionsState extends State<_QuietActions> {
-  bool _hover = false;
-  bool _focus = false;
+class _ReplyModelState extends State<_ReplyModel> {
+  final _tooltip = GlobalKey<TooltipState>();
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => setState(() => _hover = true),
-    onExit: (_) => setState(() => _hover = false),
-    child: Focus(
-      canRequestFocus: false,
-      onFocusChange: (focused) => setState(() => _focus = focused),
-      child: Opacity(opacity: _hover || _focus ? 1 : .65, child: widget.child),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final answer = widget.answer;
+    final model = answer['model'] as String;
+    final legacy = answer['version'] == 1;
+    String count(String key, String label) {
+      final value = answer[key] as int;
+      return '$value $label${value == 1 ? '' : 's'}';
+    }
+
+    return Tooltip(
+      key: _tooltip,
+      message: [
+        "${answer['provider']} / $model",
+        count('modelCalls', 'model call'),
+        count('toolCalls', legacy ? 'total operation' : 'model tool call'),
+        if (!legacy) count('internalOperations', 'internal operation'),
+      ].join('\n'),
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: TextButton(
+        onPressed: () => _tooltip.currentState?.ensureTooltipVisible(),
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          textStyle: Theme.of(context).textTheme.labelMedium,
+        ),
+        child: Text(model, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    );
+  }
 }

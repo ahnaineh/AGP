@@ -194,6 +194,11 @@ class SavedEvidence extends StatelessWidget {
   final ValueChanged<EvidencePreview>? present;
 
   Future<void> open(BuildContext context, SourceRef ref) async {
+    final input = (await controller.memory.readSource(
+      ref.sourceId,
+      revision: ref.revision,
+    ))?.input;
+    if (!context.mounted) return;
     final interrupted = interruptedRunId;
     final String text;
     final bool newerRevision;
@@ -210,11 +215,6 @@ class SavedEvidence extends StatelessWidget {
       text = citation.excerpt.text;
       newerRevision = citation.newerRevision;
     }
-    if (!context.mounted) return;
-    final input = (await controller.memory.readSource(
-      ref.sourceId,
-      revision: ref.revision,
-    ))?.input;
     if (!context.mounted) return;
     final save = onSaveNote;
     final preview = (
@@ -252,50 +252,149 @@ class SavedEvidence extends StatelessWidget {
 const _historicalNotice =
     'Historical citation. A newer source revision exists. Ask again for current evidence.';
 
-class SavedNoteEvidence extends StatelessWidget {
-  const SavedNoteEvidence({
-    super.key,
-    required this.notes,
-    required this.citations,
-  });
-
-  final DesktopNotes notes;
-  final List<NoteCitation> citations;
-
-  Future<void> _open(BuildContext context, NoteCitation citation) {
-    final result = readSavedNote(notes, citation);
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('User note citation'),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: SelectableText(result.text ?? result.unavailable!),
-          ),
+Future<Object?> showReplySources(
+  BuildContext context, {
+  required DesktopController controller,
+  required List<SourceRef> evidence,
+  required List<NoteCitation> notes,
+}) {
+  // Only resolve display metadata here. Opening a row rechecks its saved
+  // identity and revision through the appropriate evidence viewer.
+  final sources = Future.wait([
+    for (final ref in evidence)
+      controller.memory.readSource(ref.sourceId, revision: ref.revision),
+  ]);
+  final meetings = {
+    for (final meeting in controller.meetings) meeting.id: meeting,
+  };
+  return showModalBottomSheet<Object>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (context) => SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .65,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Sources',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close sources',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: FutureBuilder(
+                future: sources,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final originals = snapshot.data;
+                  return ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: 12),
+                    children: [
+                      if (evidence.isNotEmpty)
+                        const _SourceSection('Transcript evidence'),
+                      for (final (index, ref) in evidence.indexed)
+                        ListTile(
+                          leading: const Icon(Icons.source_outlined),
+                          title: Text(switch (originals?[index]?.input) {
+                            final input? => transcriptLabel(
+                              context,
+                              controller,
+                              input,
+                            ),
+                            null => 'Transcript passage unavailable',
+                          }),
+                          subtitle: Text(
+                            ref.startUtf16 == null
+                                ? 'Full transcript ${index + 1}'
+                                : 'Excerpt ${index + 1}',
+                          ),
+                          onTap: () => Navigator.pop(context, ref),
+                        ),
+                      if (notes.isNotEmpty) const _SourceSection('User notes'),
+                      for (final (index, citation) in notes.indexed)
+                        ListTile(
+                          leading: const Icon(Icons.notes_outlined),
+                          title: Text(
+                            notes.length == 1
+                                ? 'User note'
+                                : 'User note ${index + 1}',
+                          ),
+                          subtitle: switch (meetings[citation.meetingId]) {
+                            final meeting? => Text(
+                              meetingDisplayTitle(context, meeting),
+                            ),
+                            null => null,
+                          },
+                          onTap: () => Navigator.pop(context, citation),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
-    );
-  }
+    ),
+  );
+}
+
+class _SourceSection extends StatelessWidget {
+  const _SourceSection(this.label);
+
+  final String label;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 6,
-    children: [
-      for (final (index, citation) in citations.indexed)
-        TextButton.icon(
-          icon: const Icon(Icons.notes_outlined, size: 15),
-          label: Text(
-            citations.length == 1 ? 'User note' : 'User note ${index + 1}',
-          ),
-          onPressed: () => _open(context, citation),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+    child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+  );
+}
+
+Future<void> showSavedNoteEvidence(
+  BuildContext context,
+  DesktopNotes notes,
+  NoteCitation citation,
+) {
+  final result = readSavedNote(notes, citation);
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('User note citation'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: SelectableText(result.text ?? result.unavailable!),
         ),
-    ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
   );
 }
