@@ -339,8 +339,9 @@ final class MediaLibrary {
     Set<String> keepAssets = const {},
     bool keepEntireSession = false,
   }) => _run(() async {
-    if (_writers.isNotEmpty)
+    if (_writers.isNotEmpty) {
       throw StateError('Stop capture before deleting audio');
+    }
     await _db.customStatement(
       'INSERT OR IGNORE INTO deleted_sessions VALUES (?)',
       [id],
