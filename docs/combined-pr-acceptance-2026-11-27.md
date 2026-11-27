@@ -1,0 +1,65 @@
+# Desktop stack and Windows speech integration — 2026-11-27
+
+This integration retains PRs #28 → #29 → #30 → #31 and #22. The desktop
+stack starts at `e0df117b6a737b45b5beb96e4a27fb0c868a49e5` on main. Original
+heads are #28 `2a591cb47b11155d5a8005f23bf6f68dbfa652fa`, #29
+`59b6b0a2dd29dd5ecdb8b0b6dcd2e5d466f416c4`, #30
+`c728b0cada9afea0f5c1593310c8f45a8c7934f7`, #31
+`b8f6e4c75b655c95eea3407b0e22c734476e0922`, and #22
+`285da5741a1ecdbb76dbe3f583dc9adbc3dc99b4`.
+
+## Integration decisions
+
+- The speech-run conflict retains local packed-capture discontinuities,
+  OpenRouter route approval and pre-dispatch checks, recording state, and
+  cancellation/publication checks. A synthetic executable regression checks
+  that a packed 25-second boundary maps a 25.5-second word back to 30.5 seconds
+  on the recording clock. It does not run speech models.
+- The controller conflict retains the assigned Memory provider for note
+  suggestions. The workspace conflict retains the desktop navigation and
+  keyboard shortcuts; the conflicting speech-branch changes were formatting.
+- PR30 commit `e90a2ec` already fixes both PR29 findings: provider-dependent
+  model-editor identity and idle access to Live heads-up under Settings →
+  Advanced → Recording controls. A widget regression exercises changing an
+  unassigned chat connection to Deepgram and saving a speech model.
+- The PR28 ready-review finding is fixed by keeping the toolbar compact below
+  960 px when capture controls are present. A regression checks visible,
+  actionable Stop controls at 720, 800, and 960 px.
+
+## Prior Windows evidence verification
+
+Both committed application reports match the SHA-256 stored in their speaker
+reports. The Small provenance runner digest `c1a2f144…22` matches the current
+runner after converting LF to the Windows checkout's CRLF; the LF digest is
+`a5796848…f3`. The runner's behavior was preserved during integration.
+
+The prior real-model evidence remains a Windows headless observation: Tiny and
+Small plus Community-1 processed the fixed 180-second Bmr013 excerpt, persisted
+speech passages in SQLite, and reopened saved citations. Final answers used
+five scripted requests. The protected full-meeting Tiny/Small pair and Small's
+three-meeting corpus remain pilot observations, not controlled benchmarks or
+full speaker-accuracy measurements. See the [Windows checkpoint](windows-validation-checkpoint.md)
+and [Small report](../eval/speech/results/windows-audio-chain-small-2026-11-26.md).
+No Windows environment is linked to this Linux session, so those Windows runs
+are verified historical artifacts, not new executions of the integrated head.
+
+## Remaining acceptance boundaries
+
+- Native Windows runner, launch, capture/UI and Windows E5 remain unimplemented
+  or unverified; headless speech tests do not establish a Windows application.
+- Existing saved recordings are not upgraded when model/language changes.
+  Versioned reprocessing with model/runner provenance and preserved old
+  citations remains the separately documented follow-up.
+- Real Linux speech-model inference and frozen-corpus comparison require the
+  installed Whisper/Community-1 runtime and assets; they are absent here.
+- Physical microphone/playback routing, suspend/resume, Wayland, real-provider
+  answer quality and full-meeting speaker evaluation remain unverified.
+- Publisher Google/Slack OAuth registration is absent. Local UI/PKCE checks do
+  not establish real-account authorization or cloud delivery.
+- Hosted Actions reports failed billing/payment or spending-limit admission,
+  before any job step. These are unavailable hosted checks, not passing CI.
+  Main has no branch protection or active repository rulesets at inspection;
+  no protection is bypassed.
+
+All build/test outputs use the existing large-volume staging area and
+`flock /tmp/agp-recovery-build.lock`. Shared worktrees and APK caches are retained.
