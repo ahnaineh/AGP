@@ -1,5 +1,10 @@
 # Windows capture: research and implementation plan
 
+2026-11-27 update: the Windows runner and selected-process/microphone backend
+are implemented on `codex/windows-meeting-capture`. See the
+[implementation and validation checkpoint](windows-app-capture.md). The plan
+below records the earlier design and outstanding validation requirements.
+
 Research checked on 2026-11-25. This is a proposal, not an implemented Windows
 recorder. The current Windows evidence is a headless saved-audio test; see the
 [validation status](../../validation-status.md) and

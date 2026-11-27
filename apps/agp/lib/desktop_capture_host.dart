@@ -12,11 +12,14 @@ import 'desktop_capture.dart';
 import 'desktop_notes.dart';
 import 'desktop_meeting_records_controller.dart';
 import 'desktop_speech_run.dart';
+import 'desktop_audio.dart';
+import 'desktop_audio_linux.dart';
+import 'desktop_audio_windows.dart';
 
-typedef _Route = (CaptureTargetKind, int, int, int);
+typedef _Route = (AudioRouteKind, String, int);
 
-_Route _identity(CaptureTarget target) =>
-    (target.kind, target.serverCookie, target.nodeSerial, target.channels);
+_Route _identity(AudioTarget target) =>
+    (target.kind, target.id, target.channels);
 
 /// Owns selected routes, detection, recordings, and the workspace media catalog.
 final class DesktopCaptureHost extends ChangeNotifier {
@@ -32,13 +35,22 @@ final class DesktopCaptureHost extends ChangeNotifier {
   static Future<DesktopCaptureHost> open(
     Directory workspace, {
     LinuxCapture? capture,
+    DesktopAudioBackend? backend,
     int segmentFrames = 48000 * 30,
     DesktopNotes? notes,
     VoidCallback? onLifecycle,
   }) async {
     final host = DesktopCaptureHost._(
       workspace,
-      capture ?? LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE']),
+      backend ??
+          (Platform.isWindows
+              ? WindowsAudioBackend()
+              : LinuxAudioBackend(
+                  capture ??
+                      LinuxCapture(
+                        remote: Platform.environment['PIPEWIRE_REMOTE'],
+                      ),
+                )),
       segmentFrames,
       notes,
       onLifecycle,
@@ -57,7 +69,8 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   late final DesktopCaptureController controls;
-  final LinuxCapture _capture;
+  final DesktopAudioBackend _capture;
+  String get backendName => _capture.name;
   final File _selectionFile;
   final Directory mediaRoot;
   static const _rate = 48000;
@@ -155,7 +168,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   List<_Route> _selected = [];
-  CaptureDiscovery? _discovery;
+  AudioDiscovery? _discovery;
   MediaLibrary? _library;
   _Recording? _recording;
   Timer? _poll;
@@ -172,8 +185,8 @@ final class DesktopCaptureHost extends ChangeNotifier {
   var _nextOccurrence = 0;
   var _misses = 0;
 
-  List<CaptureTarget> get targets => _discovery?.targets ?? const [];
-  List<CaptureTarget> get selectedTargets =>
+  List<AudioTarget> get targets => _discovery?.targets ?? const [];
+  List<AudioTarget> get selectedTargets =>
       targets.where((target) => _selected.contains(_identity(target))).toList();
   bool get hasSelection => _selected.isNotEmpty;
   bool get needsReselection =>
@@ -256,23 +269,38 @@ final class DesktopCaptureHost extends ChangeNotifier {
         throw const FormatException();
       }
       final value = jsonDecode(await _selectionFile.readAsString());
-      if (value case {'version': 1, 'routes': final List<Object?> routes}) {
+      if (value
+          case {
+            'version': final int version,
+            'routes': final List<Object?> routes,
+          }
+          when version == 1 || version == 2) {
         final selected = <_Route>[];
         for (final route in routes) {
           if (route
+              case {
+                'kind': final String kind,
+                'id': final String id,
+                'channels': final int channels,
+              }
+              when version == 2 &&
+                  id.isNotEmpty &&
+                  (channels == 1 || channels == 2)) {
+            selected.add((AudioRouteKind.values.byName(kind), id, channels));
+          } else if (route
               case {
                 'kind': final String kind,
                 'cookie': final int cookie,
                 'serial': final int serial,
                 'channels': final int channels,
               }
-              when cookie >= 0 &&
+              when version == 1 &&
+                  cookie >= 0 &&
                   serial >= 0 &&
                   (channels == 1 || channels == 2)) {
             selected.add((
-              CaptureTargetKind.values.byName(kind),
-              cookie,
-              serial,
+              AudioRouteKind.values.byName(kind),
+              'pipewire:$cookie:$serial:$channels',
               channels,
             ));
           } else {
@@ -295,7 +323,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     }
   }
 
-  Future<void> saveRoutes(List<CaptureTarget> chosen) => _whileIdle(() async {
+  Future<void> saveRoutes(List<AudioTarget> chosen) => _whileIdle(() async {
     await refresh();
     final routes = chosen.map(_identity).toList();
     if (routes.map((route) => route.$1).toSet().length != routes.length ||
@@ -312,15 +340,10 @@ final class DesktopCaptureHost extends ChangeNotifier {
       final file = File(p.join(staging.path, 'routes.json'));
       await file.writeAsString(
         jsonEncode({
-          'version': 1,
+          'version': 2,
           'routes': [
-            for (final (kind, cookie, serial, channels) in routes)
-              {
-                'kind': kind.name,
-                'cookie': cookie,
-                'serial': serial,
-                'channels': channels,
-              },
+            for (final (kind, id, channels) in routes)
+              {'kind': kind.name, 'id': id, 'channels': channels},
           ],
         }),
         flush: true,
@@ -427,7 +450,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     final epoch = index == 0
         ? 'initial'
         : 'resume-${index.toString().padLeft(12, '0')}';
-    final tracks = <String, CaptureRecording>{};
+    final tracks = <String, AudioRecording>{};
     final leg = _CaptureLeg(epoch, tracks);
     recording.leg = leg;
     try {
@@ -457,7 +480,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     } catch (error) {
       await _settleLeg(recording);
       throw DesktopCaptureFailure(
-        'Could not start all selected routes. ${_issueMessage(error is CaptureException ? error.issue : CaptureIssue.storageFailure)}',
+        'Could not start all selected routes. ${_issueMessage(error is AudioCaptureException ? error.issue : AudioCaptureIssue.storageFailure)}',
       );
     }
   }
@@ -553,7 +576,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     }
     final issues = results
         .map((result) => result.issue)
-        .whereType<CaptureIssue>()
+        .whereType<AudioCaptureIssue>()
         .toSet();
     if (issues.isEmpty) return null;
     recording.hadIssue = true;
@@ -595,19 +618,25 @@ final class _CaptureLeg {
   _CaptureLeg(this.epoch, this.tracks);
 
   final String epoch;
-  final Map<String, CaptureRecording> tracks;
+  final Map<String, AudioRecording> tracks;
   bool stopping = false;
-  Future<List<CaptureResult>>? results;
+  Future<List<AudioCaptureResult>>? results;
 }
 
-String _issueMessage(CaptureIssue issue) => switch (issue) {
-  CaptureIssue.unsupportedPlatform =>
-    'Linux audio capture is unavailable on this platform.',
-  CaptureIssue.targetUnavailable || CaptureIssue.routeUnverified => 'A selected audio route changed or disappeared. Check routes before starting again.',
-  CaptureIssue.pipeWireUnavailable =>
-    'Check that PipeWire and its capture tools are available.',
-  CaptureIssue.recorderExited => 'The audio recorder disconnected.',
-  CaptureIssue.noAudio => 'No audio frames were saved for a selected route.',
-  CaptureIssue.storageFailure =>
+String _issueMessage(AudioCaptureIssue issue) => switch (issue) {
+  AudioCaptureIssue.unsupportedPlatform =>
+    'Audio capture is unavailable on this platform.',
+  AudioCaptureIssue.targetUnavailable || AudioCaptureIssue.routeUnverified => 'A selected audio route changed or disappeared. Check routes before starting again.',
+  AudioCaptureIssue.backendUnavailable =>
+    'Check that the selected audio backend is available.',
+  AudioCaptureIssue.recorderExited => 'The audio recorder disconnected.',
+  AudioCaptureIssue.noAudio =>
+    'No audio frames were saved for a selected route.',
+  AudioCaptureIssue.bufferOverflow =>
+    'Audio could not be saved fast enough. The recording was interrupted.',
+  AudioCaptureIssue.discontinuity => 'Windows reported an audio gap. Capture stopped to preserve the saved timeline.',
+  AudioCaptureIssue.timestampError =>
+    'The audio clock became unreliable. Select the routes again.',
+  AudioCaptureIssue.storageFailure =>
     'Check the media library permissions and disk space.',
 };

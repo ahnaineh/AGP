@@ -8,7 +8,10 @@ accents, pale lavender surfaces and rounded controls in light and dark themes.
 
 The Windows runner builds the existing desktop application. This preview
 supports transcript-text import, meeting browsing and configured-provider chat.
-Windows live capture and audio-transcription controls remain separate work.
+The `codex/windows-meeting-capture` follow-up adds selected-app/microphone
+recording and exposes the existing recording/transcription controls on Windows;
+see the [capture checkpoint](subsystems/capture/windows-app-capture.md) for
+verified behavior and the remaining real-call validation.
 The rename retains the existing `dev.agp/agp/workspace-v1` support directory.
 
 Build with Flutter 3.47.6 / Dart 3.13.5 and Visual Studio C++ Build Tools:
@@ -62,3 +65,27 @@ requires its native rebuild and on-device visual check.
 The Windows release compiled successfully in 106.4 seconds and was reopened.
 The actual app was visually checked for the three navigation icons, Yari reply
 label and new composer. No live provider request was made during verification.
+
+The follow-up capture branch adds a finite animated welcome tour on the Chat
+screen at normal desktop sizes. It introduces Capture, Organize and Recall,
+includes replay/dismiss controls, and opens Meetings through its explore action.
+The introduction settles after 6.2 seconds and honors reduced motion. Compact
+windows retain the conversation space. Meetings also has a small purple
+companion that briefly waves on entry.
+
+![Actual Flutter-widget animation preview](desktop-design-review/yari-feature-tour.gif)
+
+This is an offscreen render of the actual widgets, not a native Windows launch.
+The visual renderer and four navigation/chat checks pass after keeping the
+welcome tour out of compact windows. The first compact run exposed reduced
+conversation space; the responsive visibility rule was corrected before rerun.
+
+Later rebuilt binaries were blocked by Windows Smart App Control. Local
+signature inspection reports `NotSigned`; Code Integrity event 3077 identifies
+the `VerifiedAndReputableDesktop` policy. This blocked both a normal launch and
+the new silent end-to-end audio diagnostic. A successful build does not imply
+the executable was launched or that the real Zoom stop issue is resolved. An
+approved trusted build is required for those runtime checks.
+Microsoft identifies this policy as Smart App Control. See the
+[supported signing requirements](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/code-signing-for-smart-app-control)
+and [Smart App Control FAQ](https://support.microsoft.com/en-gb/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
