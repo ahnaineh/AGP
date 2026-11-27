@@ -173,6 +173,8 @@ void main() {
     await interpreter.writeAsString(r'''#!/usr/bin/python3
 import json, sys
 from pathlib import Path
+if sys.argv[2] == 'probe':
+    sys.exit(0)
 assert sys.argv[2] == 'transcribe'
 assert json.loads(sys.argv[8]) == [25.0]
 Path(sys.argv[7]).write_text(json.dumps([
@@ -190,6 +192,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       whisper: models.path,
       diarizer: models.path,
     );
+    await profiles.validateAndSave(local, '', remember: false);
     await saveAudio(gap: true);
     await run.batch(id, local);
     final source = (await memory.findSources('Gap mapped passage'))
