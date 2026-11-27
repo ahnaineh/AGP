@@ -52,6 +52,8 @@ Future<void> _until(bool Function() ready) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // These provider fixtures use real loopback HTTP/WebSocket servers.
+  HttpOverrides.global = null;
   late Directory root;
   late Directory media;
   late SpeechFixture fixture;
