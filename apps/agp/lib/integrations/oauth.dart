@@ -78,7 +78,7 @@ class IntegrationOAuth {
       final code = query.containsKey('error') || codes?.length != 1
           ? null
           : codes!.single;
-      request.response.write('Return to AGP to finish connecting.');
+      request.response.write('Return to Yari to finish connecting.');
       unawaited(request.response.close());
       callback.complete(code);
     });

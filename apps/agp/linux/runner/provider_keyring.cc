@@ -54,7 +54,7 @@ Result write_key(SecretService* service, GHashTable* attributes,
   }
 
   g_autoptr(SecretItem) item = secret_item_create_sync(
-      collection, &kSchema, attributes, "AGP provider API key", key,
+      collection, &kSchema, attributes, "Yari provider API key", key,
       SECRET_ITEM_CREATE_REPLACE, cancellable, &error);
   // The service could have accepted the item before a connection failure.
   return item == nullptr ? kWriteUnconfirmed : kOk;

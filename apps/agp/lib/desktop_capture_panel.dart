@@ -173,7 +173,7 @@ final class DesktopCapturePanel extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Automatically start capture'),
                 subtitle: const Text(
-                  'Starts recording when AGP verifies you joined a meeting.',
+                  'Starts recording when Yari verifies you joined a meeting.',
                 ),
                 value: controller.autoStart,
                 onChanged: controller.savingPreference

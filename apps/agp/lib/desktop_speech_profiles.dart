@@ -78,7 +78,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       }
     } catch (_) {
       loadError =
-          'Could not migrate saved speech connections. Restart AGP to retry.';
+          'Could not migrate saved speech connections. Restart Yari to retry.';
     }
   }
 

@@ -166,7 +166,7 @@ final class DesktopEmbeddings {
       }
       await _refreshCoverage();
     } on Object {
-      _message = 'Could not read local index coverage. Reopen AGP and retry.';
+      _message = 'Could not read local index coverage. Reopen Yari and retry.';
     }
     _watchArchive();
     wake();

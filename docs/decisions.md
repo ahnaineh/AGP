@@ -6,7 +6,7 @@ Status vocabulary: **Agreed** reflects the conversation; **Proposed baseline** i
 
 | ID | Status | Decision and rationale |
 | --- | --- | --- |
-| A01 | Agreed | Personal assistant first; Windows or Linux acceptable; product name undecided, repository placeholder AGP. |
+| A01 | Agreed | Personal assistant first; Windows or Linux acceptable; product name Yari, selected by the user on 2026-11-27; repository/internal identifier AGP. |
 | A02 | Agreed | Local and API models supported according to user-selected processing policy. |
 | A12 | Agreed | Complete docs before product code; memory must be evaluated and optimized in isolation. |
 | A13 | Agreed | Repository private; AGP is not the app name. |

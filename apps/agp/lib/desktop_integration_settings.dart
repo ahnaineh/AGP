@@ -76,7 +76,7 @@ class _DesktopIntegrationSettingsState
         Text('Connected apps', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 5),
         const Text(
-          'Choose what AGP can access in this session. Every write needs its own review.',
+          'Choose what Yari can access in this session. Every write needs its own review.',
         ),
         const SizedBox(height: 14),
         if (_busy) const LinearProgressIndicator(),
@@ -305,7 +305,7 @@ class _DesktopIntegrationSettingsState
       builder: (context) => AlertDialog(
         title: Text('Disconnect ${provider.label}?'),
         content: const Text(
-          'AGP will remove its credentials and revoke local access to this app and its extensions.',
+          'Yari will remove its credentials and revoke local access to this app and its extensions.',
         ),
         actions: [
           TextButton(
@@ -325,7 +325,7 @@ class _DesktopIntegrationSettingsState
       setState(
         () => _notice = revoked
             ? 'Disconnected. The provider confirmed token revocation.'
-            : 'Disconnected from AGP. Check your provider account to finish revoking access.',
+            : 'Disconnected from Yari. Check your provider account to finish revoking access.',
       );
     }
   }

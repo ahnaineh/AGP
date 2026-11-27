@@ -50,12 +50,12 @@ class SynthesisSettingsPanel extends StatelessWidget {
                   config == null
                       ? 'Connect a provider to enable background synthesis.'
                       : 'Enable to automatically synthesize eligible queued and future '
-                            'transcripts in this workspace. AGP may send finalized meeting '
+                            'transcripts in this workspace. Yari may send finalized meeting '
                             'evidence and existing accounts to ${config.routeLabel}. Each request may incur charges.',
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'For each set of finalized meeting evidence, AGP can send one '
+                  'For each set of finalized meeting evidence, Yari can send one '
                   'full-meeting request or up to ${SynthesisWindowPlan.maxWindows} '
                   'window requests plus one reconciliation request. Reconciliation '
                   'sends timeline notes and selected original passages. Each request '
@@ -66,13 +66,13 @@ class SynthesisSettingsPanel extends StatelessWidget {
                 const Text(
                   'Charges depend on your provider and model. New evidence can start '
                   'another pass, and there is no session spending cap. A request already '
-                  'sent may still incur a charge after pausing. AGP attempts each stage '
+                  'sent may still incur a charge after pausing. Yari attempts each stage '
                   'at most once automatically. An attempt without a saved result '
                   'requires a manual retry from Meeting account.',
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Permission for the assigned route carries over when you reopen AGP. '
+                  'Permission for the assigned route carries over when you reopen Yari. '
                   'Synthesis waits for the same authorized credential and route. '
                   'Meeting account shows pending requests and work that needs a retry.',
                 ),

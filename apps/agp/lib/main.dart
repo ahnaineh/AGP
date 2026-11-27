@@ -46,8 +46,12 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final support = await getApplicationSupportDirectory();
+    // Product branding can change without moving an existing Windows archive.
+    final workspaceSupport = Platform.isWindows
+        ? p.join(p.dirname(support.path), 'agp')
+        : support.path;
     final controller = await DesktopController.open(
-      Directory(p.join(support.path, 'workspace-v1')),
+      Directory(p.join(workspaceSupport, 'workspace-v1')),
     );
     final DesktopCaptureHost? capture;
     try {
@@ -101,7 +105,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                       ),
                       const SizedBox(height: 8),
                       const SelectableText(
-                        'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
+                        'Close any other Yari window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
                       ),
                     ],
                   ),
@@ -131,7 +135,7 @@ class AgpApp extends StatelessWidget {
   final CalendarDraftHandoff? onCalendarDraft;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'AGP',
+    title: 'Yari',
     debugShowCheckedModeBanner: false,
     theme: workspaceTheme(Brightness.light),
     darkTheme: workspaceTheme(Brightness.dark),
@@ -1542,6 +1546,13 @@ class _DesktopShellState extends State<DesktopShell>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Image.asset(
+                              'assets/branding/yari-icon.png',
+                              width: 72,
+                              height: 72,
+                              semanticLabel: 'Yari',
+                            ),
+                            const SizedBox(height: 16),
                             Text(
                               'Ask your meetings',
                               style: Theme.of(context).textTheme.headlineMedium,

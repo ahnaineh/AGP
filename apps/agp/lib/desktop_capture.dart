@@ -75,11 +75,11 @@ final class DesktopCaptureController extends ChangeNotifier {
         final value = await preferences.readAsString();
         autoStart = value == _enabledPreference;
         if (!autoStart && value != _disabledPreference) {
-          preferenceError = 'AGP could not read the automatic capture setting.';
+          preferenceError = 'Yari could not read the automatic capture setting.';
         }
       }
     } on FileSystemException {
-      preferenceError = 'AGP could not read the automatic capture setting.';
+      preferenceError = 'Yari could not read the automatic capture setting.';
     }
     return DesktopCaptureController._(
       preferences: preferences,
@@ -178,8 +178,8 @@ final class DesktopCaptureController extends ChangeNotifier {
       _autoStart = enabled;
     } on FileSystemException {
       _preferenceError = enabled
-          ? 'AGP could not save the automatic capture setting.'
-          : 'Automatic capture is off for this run. AGP could not save the setting.';
+          ? 'Yari could not save the automatic capture setting.'
+          : 'Automatic capture is off for this run. Yari could not save the setting.';
     } finally {
       try {
         await staging?.delete(recursive: true);

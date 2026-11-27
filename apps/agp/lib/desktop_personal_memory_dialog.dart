@@ -55,7 +55,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                 subtitle: Text(
                   configuration == null || controller.configuration == null
                       ? 'Connect chat and memory providers to turn on personal memory.'
-                      : 'Permission resets when you reconnect or restart AGP.',
+                      : 'Permission resets when you reconnect or restart Yari.',
                 ),
                 value: enabled,
                 onChanged:
@@ -70,7 +70,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    'AGP saves entries and chat quotes on this device. After a '
+                    'Yari saves entries and chat quotes on this device. After a '
                     'successful answer, it can send your message and related '
                     'entries to ${configuration.routeLabel} for one extra request. Relevant '
                     'entries can also be sent with chat and investigation requests. '
@@ -345,9 +345,9 @@ class _MemoryCard extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: Text('Forget ${entry.title}?'),
         content: const Text(
-          'AGP removes all saved versions of this subject. Linked messages '
+          'Yari removes all saved versions of this subject. Linked messages '
           'stay visible in chat and are excluded from automatic context. '
-          'Copies already shared with a provider are outside AGP’s control.',
+          'Copies already shared with a provider are outside Yari’s control.',
         ),
         actions: [
           TextButton(
