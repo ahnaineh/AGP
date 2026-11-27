@@ -362,10 +362,10 @@ void main() {
           await controller.ask(question, client: client);
           final turn = controller.turns.last;
           expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-          expect(turn.answer!['modelCalls'], 8);
+          expect(turn.answer!['modelCalls'], 14);
           expect(turn.answer!['toolCalls'], 1);
-          expect(turn.answer!['text'], contains('visited 18 of 35'));
-          expect(controller.pendingOverview?.visited, 18);
+          expect(turn.answer!['text'], contains('visited 35 of 35'));
+          expect(controller.pendingOverview, isNull);
         },
       );
     });
