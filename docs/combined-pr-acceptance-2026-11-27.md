@@ -139,3 +139,17 @@ runtime library resolution. SHA-256:
 
 The stack merged with head guards: #28 `2e19335c`, #29 `120cac61`,
 #30 `2d5ae2b1`, #31 `908e7692`. Original feature branches remain present.
+
+The additional production recovery replay passed with the **real bundled E5**
+model on synthetic meetings. An isolated copy of the release bundle had one
+ONNX artifact temporarily renamed. The actual app displayed the error-only
+retry action. Restoring the artifact and clicking Retry in that same process
+produced an active index with **11 encoded chunks**, removed the error action,
+and exited cleanly. No shared model file or cache was changed. The first
+verification predicate queried the legacy vector table rather than the chunk
+table; the corrected replay passed. This is a recovery check, not a retrieval
+quality benchmark.
+
+[Recovered settings screen](combined-pr-acceptance/index-recovered.png) ·
+[Machine-readable result](combined-pr-acceptance/index-recovery-result.json) ·
+[Native verification script](../apps/agp/tool/verify_desktop_index_recovery.py)

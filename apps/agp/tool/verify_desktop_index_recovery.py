@@ -1,3 +1,10 @@
+"""Verify same-process E5 recovery in an isolated copy of a Linux bundle.
+
+Arguments: binary output-dir private-runtime-dir original-onnx held-onnx.
+Seed output-dir/data/org.agp.notebook/workspace-v1 before launching this under
+private X11/D-Bus. Rename an ONNX artifact only in the disposable bundle copy;
+the fixture restores that path before retry and again during cleanup.
+"""
 import ctypes as c
 import json
 import sqlite3
