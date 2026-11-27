@@ -62,7 +62,7 @@ ThemeData workspaceTheme(Brightness brightness) {
       );
   return ThemeData(
     colorScheme: scheme,
-    fontFamily: 'Lato',
+    fontFamily: 'Manrope',
     scaffoldBackgroundColor: scheme.surface,
     focusColor: scheme.primary.withValues(alpha: .21),
     hoverColor: scheme.primary.withValues(alpha: .07),
@@ -96,7 +96,7 @@ ThemeData workspaceTheme(Brightness brightness) {
       bodyMedium: TextStyle(fontSize: 14, height: 1.4, letterSpacing: 0),
       bodySmall: TextStyle(fontSize: 12, height: 1.4, letterSpacing: .08),
       labelLarge: TextStyle(
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w700,
         letterSpacing: .05,
       ),
@@ -124,14 +124,14 @@ ThemeData workspaceTheme(Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         shape: buttonShape,
-        minimumSize: const Size(0, 36),
+        minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ).copyWith(overlayColor: keyboard),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         shape: buttonShape,
-        minimumSize: const Size(0, 38),
+        minimumSize: const Size(0, 42),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
     ),
@@ -139,9 +139,25 @@ ThemeData workspaceTheme(Brightness brightness) {
       style: OutlinedButton.styleFrom(
         shape: buttonShape,
         side: BorderSide(color: scheme.outlineVariant),
-        minimumSize: const Size(0, 38),
+        minimumSize: const Size(0, 42),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ).copyWith(overlayColor: keyboard),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainerLowest,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      textStyle: TextStyle(
+        fontFamily: 'Manrope',
+        fontSize: 14,
+        color: scheme.onSurface,
+      ),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(shape: buttonShape)
@@ -155,7 +171,7 @@ ThemeData workspaceTheme(Brightness brightness) {
         side: BorderSide(color: scheme.outlineVariant),
       ),
       titleTextStyle: TextStyle(
-        fontFamily: 'Lato',
+        fontFamily: 'Manrope',
         fontSize: 22,
         fontWeight: FontWeight.w700,
         color: scheme.onSurface,

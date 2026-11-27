@@ -169,13 +169,20 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       child: TextButton.icon(
         style: TextButton.styleFrom(
           alignment: Alignment.centerLeft,
+          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          side: BorderSide(
+            color: selected
+                ? colors.primary.withValues(alpha: .35)
+                : Colors.transparent,
+          ),
           backgroundColor: selected ? colors.secondaryContainer : null,
           foregroundColor: selected
               ? colors.onSecondaryContainer
               : colors.onSurfaceVariant,
         ),
         onPressed: () => _select(section),
-        icon: docked ? Icon(section.icon, size: 17) : null,
+        icon: Icon(section.icon, size: 18),
         label: Text(section.label),
       ),
     );
@@ -228,7 +235,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             if (!docked)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
-                child: Wrap(spacing: 4, runSpacing: 3, children: sections),
+                child: Wrap(spacing: 8, runSpacing: 8, children: sections),
               ),
             const Divider(height: 1),
             Expanded(

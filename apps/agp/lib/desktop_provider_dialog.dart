@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_controller.dart';
+import 'yari_choice_field.dart';
 import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
@@ -492,21 +493,15 @@ class ProviderRolePanel extends StatelessWidget {
               'Sending may share recent chat and relevant meeting evidence with this model.',
             ),
           const SizedBox(height: 8),
-          DropdownButtonFormField<ProviderRoute>(
+          YariChoiceField<ProviderRoute?>(
             key: ValueKey((role, assigned)),
-            initialValue: assigned,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Use model'),
-            items: [
-              DropdownMenuItem(child: Text(fallback)),
+            label: 'Use model',
+            valueLabel: assigned == null ? fallback : c.routeLabel(assigned),
+            selectedValue: assigned,
+            options: [
+              YariOption<ProviderRoute?>(null, fallback),
               for (final route in choices)
-                DropdownMenuItem(
-                  value: route,
-                  child: Text(
-                    c.routeLabel(route),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                YariOption<ProviderRoute?>(route, c.routeLabel(route)),
             ],
             onChanged: c.busy || c.changingProvider
                 ? null

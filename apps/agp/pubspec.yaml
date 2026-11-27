@@ -46,7 +46,16 @@ flutter:
     - assets/transcribe_local.py
     - assets/branding/
     - assets/fonts/Lato-LICENSE.txt
+    - assets/fonts/Manrope-LICENSE.txt
   fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-Semibold.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-Bold.ttf
+          weight: 700
     - family: Lato
       fonts:
         - asset: assets/fonts/Lato-Regular.ttf
