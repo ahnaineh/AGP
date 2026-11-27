@@ -1,41 +1,16 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
+import 'package:http/io_client.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import 'desktop_controller.dart';
 import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
-import 'desktop_settings_form.dart';
-
-Future<void> providerDialog(
-  BuildContext context,
-  DesktopController controller,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) => SettingsForm(
-      scrollable: true,
-      title: const Text('Chat provider'),
-      content: SizedBox(
-        width: 560,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ProviderRolePanel(controller, ProviderRole.chat),
-            const Divider(height: 32),
-            ConnectionsPanel(controller),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
-    ),
-  ),
-);
+import 'desktop_speech_provider.dart';
 
 String _providerError(Object error) => switch (error) {
   ProviderProfileException(:final message) => message,
@@ -45,7 +20,8 @@ String _providerError(Object error) => switch (error) {
 };
 
 class ConnectionsPanel extends StatefulWidget {
-  const ConnectionsPanel(this.controller, {super.key});
+  const ConnectionsPanel(this.controller, {super.key, this.catalogClient});
+  final OpenRouterCatalog Function(ProviderCredential)? catalogClient;
   final DesktopController controller;
 
   @override
@@ -56,6 +32,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
   String? _error;
   String? _editing;
   bool _adding = false;
+  String? _newConnection;
 
   DesktopController get c => widget.controller;
 
@@ -81,12 +58,15 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Connections', style: Theme.of(context).textTheme.titleLarge),
-        const Text('Add a key once, then choose a model for each role.'),
+        const Text(
+          'Save keys and models here. Use a saved model in any compatible role.',
+        ),
         const SizedBox(height: 12),
         if (_error case final message?) _Notice(message),
         if (c.providerProfilesError case final message?) _Notice(message),
         for (final profile in c.providerProfiles)
           Card(
+            key: ValueKey(profile.id),
             margin: const EdgeInsets.only(bottom: 8),
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -157,6 +137,13 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                         ),
                       ],
                     ),
+                  _ConnectionModels(
+                    key: ValueKey((profile.id, profile.provider)),
+                    c,
+                    profile,
+                    autofocus: _newConnection == profile.id,
+                    catalogClient: widget.catalogClient,
+                  ),
                 ],
               ),
             ),
@@ -165,6 +152,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
           _ConnectionEditor(
             c,
             close: _close,
+            onCreated: (id) => setState(() => _newConnection = id),
             recovery: c.providerProfilesError != null,
           )
         else if (c.providerProfilesError != null)
@@ -215,11 +203,13 @@ class _ConnectionEditor extends StatefulWidget {
     this.profile,
     required this.close,
     this.recovery = false,
+    this.onCreated,
   });
   final DesktopController c;
   final ProviderProfile? profile;
   final VoidCallback close;
   final bool recovery;
+  final ValueChanged<String>? onCreated;
 
   @override
   State<_ConnectionEditor> createState() => _ConnectionEditorState();
@@ -271,7 +261,10 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
         key: key,
         authorizeForSession: key.isNotEmpty || _provider == LiveProvider.local,
       );
-      if (mounted) widget.close();
+      if (mounted) {
+        if (prior == null) widget.onCreated?.call(c.providerProfiles.last.id);
+        widget.close();
+      }
     } catch (error) {
       if (mounted) setState(() => _error = _providerError(error));
     } finally {
@@ -291,7 +284,8 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
           isExpanded: true,
           items: [
             for (final value in LiveProvider.values)
-              if (!widget.recovery || value != LiveProvider.openrouter)
+              if (!widget.recovery ||
+                  (value != LiveProvider.openrouter && !value.speechOnly))
                 DropdownMenuItem(
                   value: value,
                   child: Text(providerName(value)),
@@ -307,6 +301,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                   });
                 },
         ),
+        const SizedBox(height: 8),
         TextField(
           controller: _name,
           enabled: !_working,
@@ -320,6 +315,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
             child: Text('Uses a tool-capable Ollama model at 127.0.0.1:11434.'),
           )
         else ...[
+          const SizedBox(height: 8),
           _KeyField(_key, enabled: !_working),
           if (!widget.recovery)
             CheckboxListTile(
@@ -459,94 +455,21 @@ class _KeyField extends StatelessWidget {
   );
 }
 
-class ProviderRolePanel extends StatefulWidget {
-  const ProviderRolePanel(this.c, this.role, {super.key, this.catalogClient});
+class ProviderRolePanel extends StatelessWidget {
+  const ProviderRolePanel(this.c, this.role, {super.key});
   final DesktopController c;
   final ProviderRole role;
-  final OpenRouterCatalog Function(ProviderCredential)? catalogClient;
-
-  @override
-  State<ProviderRolePanel> createState() => _ProviderRolePanelState();
-}
-
-class _ProviderRolePanelState extends State<ProviderRolePanel> {
-  late String? _id = saved?.connectionId;
-  late String? _pin = saved?.upstream;
-  late final _model = TextEditingController(text: saved?.model);
-  final _query = TextEditingController();
-  List<RouterModel>? _models;
-  List<RouterUpstream>? _upstreams;
-  String? _error;
-  bool _loading = false;
-
-  DesktopController get c => widget.c;
-  ProviderRole get role => widget.role;
-  ProviderRoute? get saved => c.providerRoute(role);
-  ProviderProfile? get _profile =>
-      c.providerProfiles.where((p) => p.id == _id).firstOrNull;
-
-  @override
-  void dispose() {
-    _query.dispose();
-    _model.dispose();
-    super.dispose();
-  }
-
-  void _select(String? id) => setState(() {
-    _id = id;
-    _pin = id == saved?.connectionId ? saved?.upstream : null;
-    _model.text = id == saved?.connectionId
-        ? saved?.model ?? ''
-        : _profile?.modelId ?? '';
-    _query.clear();
-    _models = null;
-    _upstreams = null;
-    _error = null;
-  });
-
-  Future<void> _run(Future<void> Function() action) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      await action();
-    } catch (error) {
-      if (mounted) _error = _providerError(error);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  OpenRouterCatalog _catalog() {
-    final credential = c.connectionCredential(_id!);
-    if (credential == null) {
-      throw const ProviderProfileException(
-        'Unlock this connection to discover models.',
-      );
-    }
-    return widget.catalogClient?.call(credential) ??
-        OpenRouterCatalog(credential);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final assigned = saved;
-    final profile = _profile;
+    final assigned = c.providerRoute(role);
     final effective = c.providerForRole(role);
-    final router = profile?.provider == LiveProvider.openrouter;
-    final enabled = !_loading && !c.changingProvider && !c.busy;
-    final available = c.providerProfiles
-        .where((p) => role.supports(p.provider))
-        .toList();
-    final needle = _query.text.trim().toLowerCase();
-    final results = _models
-        ?.where((m) => '${m.name} ${m.id}'.toLowerCase().contains(needle))
-        .toList();
-    final useDefault = switch (role) {
-      ProviderRole.chat => 'No chat provider',
-      ProviderRole.transcription => 'Direct speech or local engine',
-      _ => 'Inherit chat',
+    final choices = c.configuredRoutes(role);
+    final inherited = role.inheritsChat && assigned == null;
+    final fallback = switch (role) {
+      ProviderRole.chat => 'No chat model',
+      ProviderRole.transcription => 'Local speech engine',
+      _ => 'Inherit chat model',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -554,146 +477,441 @@ class _ProviderRolePanelState extends State<ProviderRolePanel> {
         Text(role.label, style: Theme.of(context).textTheme.titleMedium),
         Text(
           effective != null
-              ? '${assigned == null && role.inheritsChat ? "Inherits chat · " : ""}${effective.routeLabel}'
-              : (assigned != null
-                    ? 'Saved route · connection needs a key'
-                    : useDefault),
+              ? '${inherited ? "Inherits chat · " : ""}${effective.routeLabel}'
+              : assigned != null
+              ? '${c.routeLabel(assigned)} · Unlock in Connections'
+              : inherited
+              ? 'Inherits chat · no chat model connected'
+              : fallback,
         ),
-        if (role == ProviderRole.chat)
-          const Text(
-            'Sending a question may share recent chat and relevant meeting evidence with this route.',
-          ),
-        if (role == ProviderRole.compaction)
-          const Text(
-            'An override receives conversation context when AGP condenses a long chat.',
-          ),
-        if (role == ProviderRole.transcription)
-          const Text(
-            'OpenRouter processes saved audio after you confirm each batch.',
-          ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey((role, profile?.id)),
-          initialValue: profile?.id ?? '',
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Connection'),
-          items: [
-            DropdownMenuItem(value: '', child: Text(useDefault)),
-            for (final item in available)
-              DropdownMenuItem(
-                value: item.id,
-                child: Text('${item.name} · ${providerName(item.provider)}'),
-              ),
-          ],
-          onChanged: enabled ? (id) => _select(id == '' ? null : id) : null,
-        ),
-        if (profile != null && !c.connectionAuthorized(profile.id))
-          ConnectionAuth(c, profile, key: ValueKey(profile.id)),
-        if (profile != null && !router)
-          TextField(
-            controller: _model,
-            enabled: enabled,
-            decoration: const InputDecoration(labelText: 'Model ID'),
-          ),
-        if (router) ...[
+        if (choices.isEmpty)
+          const Text('Add a compatible model in Connections.')
+        else ...[
+          if (role == ProviderRole.chat)
+            const Text(
+              'Sending may share recent chat and relevant meeting evidence with this model.',
+            ),
           const SizedBox(height: 8),
-          if (_model.text.isNotEmpty)
-            Text('${_model.text}${_pin == null ? "" : " · $_pin"}'),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-              onPressed: enabled && c.connectionAuthorized(profile!.id)
-                  ? () => _run(() async {
-                      final models = await _catalog().models(role);
-                      if (mounted) _models = models;
+          DropdownButtonFormField<ProviderRoute>(
+            key: ValueKey((role, assigned)),
+            initialValue: assigned,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Use model'),
+            items: [
+              DropdownMenuItem(child: Text(fallback)),
+              for (final route in choices)
+                DropdownMenuItem(
+                  value: route,
+                  child: Text(
+                    c.routeLabel(route),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: c.busy || c.changingProvider
+                ? null
+                : (route) async {
+                    try {
+                      await c.assignProviderRole(role, route);
+                      if (route == null &&
+                          role == ProviderRole.chat &&
+                          c.configuration != null) {
+                        c.configure(null);
+                      }
+                    } catch (error) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(_providerError(error))),
+                      );
+                    }
+                  },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ConnectionModels extends StatefulWidget {
+  const _ConnectionModels(
+    this.c,
+    this.profile, {
+    super.key,
+    required this.autofocus,
+    this.catalogClient,
+  });
+  final DesktopController c;
+  final ProviderProfile profile;
+  final bool autofocus;
+  final OpenRouterCatalog Function(ProviderCredential)? catalogClient;
+
+  @override
+  State<_ConnectionModels> createState() => _ConnectionModelsState();
+}
+
+class _ConnectionModelsState extends State<_ConnectionModels> {
+  final _model = TextEditingController();
+  final _search = TextEditingController();
+  late bool _open = widget.autofocus;
+  late ModelCapability _capability = widget.profile.provider.speechOnly
+      ? ModelCapability.speech
+      : ModelCapability.chat;
+  String? _pin;
+  String? _notice;
+  bool _working = false;
+  late final _cache = File(
+    p.join(widget.c.directory.path, 'catalog-${widget.profile.id}.json'),
+  );
+  final _catalog = <String, List<({String id, String name})>>{};
+
+  bool get _router => widget.profile.provider == LiveProvider.openrouter;
+  bool get _ollama => widget.profile.provider == LiveProvider.local;
+  ProviderCredential? get _credential =>
+      widget.c.connectionCredential(widget.profile.id);
+  ProviderRole get _role => switch (_capability) {
+    ModelCapability.chat => ProviderRole.chat,
+    ModelCapability.text => ProviderRole.memory,
+    ModelCapability.speech => ProviderRole.transcription,
+  };
+  String get _modelsKey => '${_role.name}/models';
+  String get _upstreamsKey => '${_role.name}/${_model.text}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_router || _ollama) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadCatalog());
+    }
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      if (await _cache.exists() && await _cache.length() <= 2 * 1024 * 1024) {
+        final decoded = jsonDecode(await _cache.readAsString()) as Map;
+        if (!mounted) return;
+        setState(() {
+          for (final entry in decoded.entries) {
+            _catalog[entry.key as String] = [
+              for (final row in entry.value as List)
+                if (row case {'id': String id, 'name': String name})
+                  (id: id, name: name),
+            ];
+          }
+          if (_catalog.isNotEmpty) _notice = 'Showing the last saved catalog.';
+        });
+      }
+    } catch (_) {
+      // Catalog data is disposable. Curated routes live in the profile store.
+      _catalog.clear();
+    }
+    if (mounted && widget.autofocus && (_credential != null || _ollama)) {
+      await _refresh();
+    }
+  }
+
+  Future<void> _run(
+    Future<void> Function() work, {
+    bool discovery = false,
+  }) async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _notice = null;
+    });
+    try {
+      await work();
+    } catch (error) {
+      _notice = discovery
+          ? (_catalog.isEmpty
+                ? 'Catalog unavailable. Check the connection and try Refresh.'
+                : 'Refresh failed. Showing the last saved catalog.')
+          : _providerError(error);
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _persistCatalog() async {
+    final temp = File('${_cache.path}.tmp');
+    await temp.writeAsString(
+      jsonEncode({
+        for (final entry in _catalog.entries)
+          entry.key: [
+            for (final item in entry.value) {'id': item.id, 'name': item.name},
+          ],
+      }),
+      flush: true,
+    );
+    await temp.rename(_cache.path);
+  }
+
+  Future<List<RouterModel>> _localModels() async {
+    final client = IOClient(HttpClient()..findProxy = (_) => 'DIRECT');
+    try {
+      final response = await client
+          .send(
+            http.Request('GET', Uri.http('127.0.0.1:11434', '/api/tags'))
+              ..followRedirects = false,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) throw const FormatException();
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 5),
+      )) {
+        bytes.addAll(chunk);
+        if (bytes.length > 1024 * 1024) throw const FormatException();
+      }
+      final data = jsonDecode(utf8.decode(bytes)) as Map;
+      return [
+        for (final row in data['models'] as List)
+          if (row case {'name': String id}
+              when validProviderModel(LiveProvider.local, id))
+            (id: id, name: id),
+      ];
+    } finally {
+      client.close();
+    }
+  }
+
+  OpenRouterCatalog _routerCatalog() {
+    final key = _credential;
+    if (key == null) {
+      throw const ProviderProfileException('Unlock this connection first.');
+    }
+    return widget.catalogClient?.call(key) ?? OpenRouterCatalog(key);
+  }
+
+  Future<void> _refresh() => _run(() async {
+    final role = _role;
+    if (_ollama) {
+      _catalog['ollama'] = await _localModels();
+    } else {
+      final catalog = _routerCatalog();
+      final updated = <String, List<RouterModel>>{};
+      final results = await Future.wait([
+        for (final role in [
+          ProviderRole.chat,
+          ProviderRole.memory,
+          ProviderRole.transcription,
+        ])
+          catalog.models(role),
+      ]);
+      updated['chat/models'] = results[0];
+      updated['memory/models'] = results[1];
+      updated['transcription/models'] = results[2];
+      for (final model in widget.profile.models) {
+        final modelRole = switch (model.capability) {
+          ModelCapability.chat => ProviderRole.chat,
+          ModelCapability.text => ProviderRole.memory,
+          ModelCapability.speech => ProviderRole.transcription,
+        };
+        final options = await catalog.upstreams(modelRole, model.id);
+        updated['${modelRole.name}/${model.id}'] = [
+          for (final item in options) (id: item.slug, name: item.name),
+        ];
+      }
+      if (_model.text.isNotEmpty) {
+        final options = await catalog.upstreams(role, _model.text);
+        updated[_upstreamsKey] = [
+          for (final item in options) (id: item.slug, name: item.name),
+        ];
+      }
+      _catalog.addAll(updated);
+    }
+    await _persistCatalog();
+  }, discovery: true);
+
+  Future<void> _choose(RouterModel model) async {
+    setState(() {
+      _model.text = model.id;
+      _pin = null;
+    });
+    if (!_router || _credential == null) return;
+    await _run(() async {
+      final options = await _routerCatalog().upstreams(_role, model.id);
+      _catalog[_upstreamsKey] = [
+        for (final item in options) (id: item.slug, name: item.name),
+      ];
+      await _persistCatalog();
+    }, discovery: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = widget.profile;
+    final discovery = _router || _ollama;
+    final enabled = !_working && !widget.c.busy && !widget.c.changingProvider;
+    final models = _catalog[_ollama ? 'ollama' : _modelsKey];
+    final upstreams = _catalog[_upstreamsKey];
+    final needle = _search.text.trim().toLowerCase();
+    final catalogMatches = models
+        ?.where(
+          (item) => '${item.name} ${item.id}'.toLowerCase().contains(needle),
+        )
+        .take(8)
+        .toList();
+    final candidate = (
+      id: _model.text.trim(),
+      upstream: _pin,
+      capability: _capability,
+    );
+    final speechModels = switch (profile.provider) {
+      LiveProvider.speechmatics => SpeechProvider.speechmatics.models,
+      LiveProvider.deepgram => SpeechProvider.deepgram.models,
+      _ => const <String, String>{},
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextButton.icon(
+          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          onPressed: () => setState(() => _open = !_open),
+          icon: Icon(_open ? Icons.expand_less : Icons.expand_more),
+          label: Text('Models (${profile.models.length})'),
+        ),
+        if (_open) ...[
+          for (final model in profile.models)
+            ListTile(
+              dense: true,
+              title: Text(
+                '${model.id}${model.upstream == null ? "" : " via ${model.upstream}"}',
+              ),
+              subtitle: Text(model.capability.label),
+              trailing: IconButton(
+                tooltip: 'Remove ${model.id}',
+                onPressed: enabled
+                    ? () => _run(
+                        () => widget.c.setConnectionModels(
+                          profile.id,
+                          profile.models
+                              .where((item) => item != model)
+                              .toList(),
+                        ),
+                      )
+                    : null,
+                icon: const Icon(Icons.remove_circle_outline, size: 17),
+              ),
+            ),
+          if (_router)
+            DropdownButtonFormField<ModelCapability>(
+              initialValue: _capability,
+              decoration: const InputDecoration(labelText: 'Model use'),
+              isExpanded: true,
+              items: [
+                for (final capability in ModelCapability.values)
+                  DropdownMenuItem(
+                    value: capability,
+                    child: Text(capability.label),
+                  ),
+              ],
+              onChanged: enabled
+                  ? (value) => setState(() {
+                      _capability = value!;
+                      _model.clear();
+                      _pin = null;
                     })
                   : null,
-              child: const Text('Discover OpenRouter models'),
             ),
-          ),
-          if (results != null) ...[
-            TextField(
-              controller: _query,
-              enabled: enabled,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Search model name or ID',
-                prefixIcon: Icon(Icons.search),
+          if (discovery) ...[
+            TextButton.icon(
+              onPressed: enabled && (_ollama || _credential != null)
+                  ? _refresh
+                  : null,
+              icon: const Icon(Icons.refresh, size: 17),
+              label: const Text('Refresh catalog'),
+            ),
+            if (_router && _credential == null)
+              const Text('Unlock the connection to refresh the catalog.'),
+            if (models != null)
+              TextField(
+                controller: _search,
+                decoration: const InputDecoration(labelText: 'Search catalog'),
+                onChanged: (_) => setState(() {}),
               ),
-            ),
-            if (results.isEmpty) const Text('No matching models.'),
-            for (final model in results.take(8))
+            for (final model in catalogMatches ?? <RouterModel>[])
               ListTile(
                 dense: true,
-                contentPadding: EdgeInsets.zero,
+                enabled: enabled,
                 title: Text(model.name),
-                subtitle: Text(model.id),
-                onTap: !enabled
-                    ? null
-                    : () => _run(() async {
-                        _model.text = model.id;
-                        _pin = null;
-                        _upstreams = null;
-                        final options = await _catalog().upstreams(
-                          role,
-                          model.id,
-                        );
-                        if (mounted) _upstreams = options;
-                      }),
+                subtitle: model.name == model.id ? null : Text(model.id),
+                onTap: enabled ? () => _choose(model) : null,
               ),
-            if (results.length > 8) const Text('Search to narrow the results.'),
           ],
-          if (_upstreams case final upstreams?)
-            if (upstreams.isEmpty)
-              const Text(
-                'No upstream offers the required capability for this model.',
-              )
-            else
+          if (speechModels.isNotEmpty)
+            DropdownButtonFormField<String>(
+              key: ValueKey(_model.text),
+              initialValue: candidate.id.isEmpty ? null : candidate.id,
+              decoration: const InputDecoration(labelText: 'Speech model'),
+              items: [
+                for (final model in speechModels.entries)
+                  DropdownMenuItem(value: model.key, child: Text(model.value)),
+              ],
+              onChanged: enabled
+                  ? (model) => setState(() => _model.text = model!)
+                  : null,
+            )
+          else if (!_router)
+            TextField(
+              controller: _model,
+              decoration: const InputDecoration(labelText: 'Model ID'),
+              onChanged: (_) => setState(() {}),
+            )
+          else if (_model.text.isNotEmpty) ...[
+            Text(_model.text),
+            if (upstreams?.isEmpty == true)
+              const Text('No compatible upstream is available for this model.')
+            else if (upstreams != null)
               DropdownButtonFormField<String>(
-                key: ValueKey(_model.text),
-                initialValue: _pin,
-                isExpanded: true,
+                key: ValueKey((_model.text, _pin)),
+                initialValue: upstreams.any((item) => item.id == _pin)
+                    ? _pin
+                    : null,
                 decoration: const InputDecoration(labelText: 'Pinned upstream'),
                 items: [
                   for (final item in upstreams)
                     DropdownMenuItem(
-                      value: item.slug,
-                      child: Text('${item.name} · ${item.slug}'),
+                      value: item.id,
+                      child: Text('${item.name} · ${item.id}'),
                     ),
                 ],
-                onChanged: enabled ? (pin) => setState(() => _pin = pin) : null,
+                onChanged: enabled
+                    ? (value) => setState(() => _pin = value)
+                    : null,
               ),
-        ],
-        if (_loading) const LinearProgressIndicator(),
-        if (_error case final message?) _Notice(message),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
+          ],
+          if (_working) const Text('Working…'),
+          if (_notice case final message?) Text(message),
+          TextButton(
             onPressed:
                 enabled &&
-                    (profile != null ||
-                        assigned != null ||
-                        role == ProviderRole.chat && effective != null) &&
-                    (!router || _pin != null)
+                    !_working &&
+                    validProviderModel(profile.provider, candidate.id) &&
+                    (!_router ||
+                        (upstreams?.any((item) => item.id == _pin) ?? false)) &&
+                    !profile.models.contains(candidate)
                 ? () => _run(() async {
-                    final route = profile == null
-                        ? null
-                        : (
-                            connectionId: profile.id,
-                            model: _model.text.trim(),
-                            upstream: _pin,
-                          );
-                    await c.assignProviderRole(role, route);
-                    if (role == ProviderRole.chat &&
-                        route == null &&
-                        c.configuration != null) {
-                      c.configure(null);
-                    }
+                    await widget.c.setConnectionModels(profile.id, [
+                      ...profile.models,
+                      candidate,
+                    ]);
+                    if (!mounted) return;
+                    setState(() {
+                      _model.clear();
+                      _pin = null;
+                    });
                   })
                 : null,
-            child: const Text('Save routing'),
+            child: const Text('Save model'),
           ),
-        ),
+        ],
       ],
     );
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -29,6 +30,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   final _saved = <SpeechProvider, SpeechProfile>{};
   final _slots = <SpeechProvider, String>{};
   final _remembered = <SpeechProvider>{};
+  bool _migrated = false;
   final _keys = <SpeechProvider, String>{};
   final _validated = <SpeechProvider>{};
   SpeechProvider? selected;
@@ -36,10 +38,83 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   ProviderRoute? _routerAssignment;
   SessionProvider? _routerSession;
 
-  bool get hasRouterAssignment => _routerAssignment != null;
-  SessionProvider? get routerSession => _routerSession;
-  SpeechProvider? get batchProvider =>
-      hasRouterAssignment ? SpeechProvider.openrouter : selected;
+  bool get hasRouterAssignment =>
+      _assignedProvider == SpeechProvider.openrouter;
+  SpeechProvider? _assignedProvider;
+  SpeechProvider? get assignedProvider => _assignedProvider;
+
+  static LiveProvider _live(SpeechProvider speech) => switch (speech) {
+    SpeechProvider.speechmatics => LiveProvider.speechmatics,
+    SpeechProvider.deepgram => LiveProvider.deepgram,
+    SpeechProvider.openrouter => LiveProvider.openrouter,
+    SpeechProvider.local => LiveProvider.local,
+  };
+
+  Future<void> migrateCredentials(DesktopController controller) async {
+    if (loadError != null || _migrated) return;
+    final direct = _saved.values.where(
+      (item) =>
+          item.provider == SpeechProvider.speechmatics ||
+          item.provider == SpeechProvider.deepgram,
+    );
+    try {
+      await controller.importLegacySpeechConnections([
+        for (final profile in direct)
+          (
+            provider: _live(profile.provider),
+            model: profile.model,
+            keyringId: _slots[profile.provider],
+            selected: selected == profile.provider,
+          ),
+      ]);
+      if (direct.isNotEmpty) {
+        // Profiles and remembered keys are now owned by Connections. Retain
+        // the language preferences and local runtime metadata in this file.
+        _slots.clear();
+        _remembered.clear();
+        if (selected?.cloud == true) selected = null;
+        _migrated = true;
+        await _persist();
+      }
+    } catch (_) {
+      loadError =
+          'Could not migrate saved speech connections. Restart AGP to retry.';
+    }
+  }
+
+  SessionProvider? get routerSession =>
+      hasRouterAssignment ? _routerSession : null;
+
+  Future<void> saveLanguage(SpeechOption language) async {
+    final provider = _assignedProvider;
+    if (provider == null || provider == SpeechProvider.openrouter) return;
+    final current = profile(provider);
+    final next = (
+      provider: provider,
+      model: current.model,
+      language: language,
+      python: '',
+      whisper: '',
+      diarizer: '',
+    );
+    _checkSelection(next);
+    final prior = _saved[provider];
+    _saved[provider] = next;
+    try {
+      await _persist();
+    } catch (_) {
+      if (prior == null) {
+        _saved.remove(provider);
+      } else {
+        _saved[provider] = prior;
+      }
+      rethrow;
+    }
+    dispatch = SpeechDispatch.manual;
+    notifyListeners();
+  }
+
+  SpeechProvider? get batchProvider => _assignedProvider ?? selected;
 
   void bindConnections(DesktopController? controller) {
     _connections?.removeListener(_syncConnections);
@@ -56,6 +131,18 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       return;
     }
     _routerAssignment = route;
+    final provider = route == null
+        ? null
+        : _connections!.providerProfiles
+              .where((item) => item.id == route.connectionId)
+              .firstOrNull
+              ?.provider;
+    _assignedProvider = switch (provider) {
+      LiveProvider.openrouter => SpeechProvider.openrouter,
+      LiveProvider.speechmatics => SpeechProvider.speechmatics,
+      LiveProvider.deepgram => SpeechProvider.deepgram,
+      _ => null,
+    };
     _routerSession = session;
     // Switching routes never carries an earlier automatic dispatch grant.
     dispatch = SpeechDispatch.manual;
@@ -65,31 +152,27 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   SpeechDispatch dispatch = SpeechDispatch.manual;
   String? loadError;
 
-  SpeechProfile profile(SpeechProvider provider) =>
-      provider == SpeechProvider.openrouter
-      ? (
-          provider: provider,
-          model: _routerAssignment?.model ?? '',
-          language: SpeechOption.detect,
-          python: '',
-          whisper: '',
-          diarizer: '',
-        )
-      : _saved[provider] ??
-            (
-              provider: provider,
-              model: provider.models.keys.first,
-              language: speechOptions(
-                provider,
-                provider.models.keys.first,
-              ).first,
-              python: '',
-              whisper: '',
-              diarizer: '',
-            );
+  SpeechProfile profile(SpeechProvider provider) {
+    final saved = _saved[provider];
+    final model = provider == _assignedProvider
+        ? _routerAssignment!.model
+        : saved?.model ?? provider.models.keys.firstOrNull ?? '';
+    final languages = speechOptions(provider, model);
+    final language = saved?.language;
+    return (
+      provider: provider,
+      model: model,
+      language: languages.contains(language) ? language! : languages.first,
+      python: saved?.python ?? '',
+      whisper: saved?.whisper ?? '',
+      diarizer: saved?.diarizer ?? '',
+    );
+  }
 
-  bool ready(SpeechProvider provider) => provider == SpeechProvider.openrouter
-      ? routerSession != null
+  bool ready(SpeechProvider provider) => provider == _assignedProvider
+      ? _routerSession != null &&
+            (provider == SpeechProvider.openrouter ||
+                provider.models.containsKey(_routerAssignment?.model))
       : _validated.contains(provider);
   bool remembered(SpeechProvider provider) => _remembered.contains(provider);
 
@@ -99,17 +182,28 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       speechOptions(profile.provider, profile.model).contains(profile.language);
 
   ({SpeechProfile profile, String? key, SpeechDispatch mode})? get automatic {
-    final provider = selected;
+    final provider = batchProvider;
     if (hasRouterAssignment ||
         dispatch == SpeechDispatch.manual ||
         provider == null ||
         !ready(provider)) {
       return null;
     }
-    return (profile: profile(provider), key: _keys[provider], mode: dispatch);
+    final active = profile(provider);
+    return (profile: active, key: keyFor(active), mode: dispatch);
   }
 
   String? keyFor(SpeechProfile profile) {
+    if (profile.provider == _assignedProvider &&
+        _assignedProvider != SpeechProvider.openrouter) {
+      if (!ready(profile.provider) ||
+          profile != this.profile(profile.provider)) {
+        throw const SpeechFailure(
+          'The speech connection changed. Review it in Settings.',
+        );
+      }
+      return _routerSession!.credential.withSpeechKey((key) => key);
+    }
     if (!ready(profile.provider) || _saved[profile.provider] != profile) {
       throw const SpeechFailure(
         'Validate this selection in Settings → Transcription first.',
@@ -119,7 +213,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   }
 
   void setDispatch(SpeechDispatch mode) {
-    final provider = selected;
+    final provider = batchProvider;
     if (mode != SpeechDispatch.manual &&
         (hasRouterAssignment ||
             provider == null ||
@@ -138,6 +232,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       if (!await _file.exists()) return;
       final data = jsonDecode(await _file.readAsString()) as Map;
       if (data['version'] != 1) throw const FormatException();
+      _migrated = data['connectionsMigrated'] == true;
       final profiles = <SpeechProvider, SpeechProfile>{};
       final slots = <SpeechProvider, String>{};
       final remembered = <SpeechProvider>{};
@@ -273,6 +368,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     await temp.writeAsString(
       jsonEncode({
         'version': 1,
+        'connectionsMigrated': _migrated,
         'selected': (select ?? selected)?.name,
         'profiles': [
           for (final item in _saved.values)

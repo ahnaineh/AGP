@@ -60,6 +60,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   Future<NoteSuggestion?>? _active;
   Future<String>? _accepting;
   CancellationController? _cancel;
+  String? _activeMeeting;
   bool _activeAutomatic = false;
   final _submitted = <String>{};
   final _pending = <NoteLink, _QueuedNote>{};
@@ -131,6 +132,13 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
       _stopIdlePoll();
     }
     notifyListeners();
+  }
+
+  void removeMeeting(String id) {
+    _pending.removeWhere((link, _) => link.meetingId == id);
+    _ready.removeWhere((link, _) => link.meetingId == id);
+    if (_activeMeeting == id) _cancel?.cancel();
+    if (!_closed) notifyListeners();
   }
 
   void connectionChanged() {
@@ -235,6 +243,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     }
     final permission = automatic ? _automaticPermission : _permission;
     _activeAutomatic = automatic;
+    _activeMeeting = note.meetingId;
     final cancel = _cancel = CancellationController();
     final future = _request(
       note,
@@ -266,6 +275,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     } finally {
       _active = null;
       _cancel = null;
+      _activeMeeting = null;
       if (!_closed) notifyListeners();
     }
   }

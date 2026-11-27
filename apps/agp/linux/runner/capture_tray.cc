@@ -28,6 +28,7 @@ struct CaptureTray {
   GtkWidget* tray_stop = nullptr;
   GtkWindow* overlay = nullptr;
   GtkWidget* heading = nullptr;
+  GtkWidget* recording_mark = nullptr;
   GtkWidget* detail = nullptr;
   GtkWidget* primary = nullptr;
   GtkWidget* dismiss = nullptr;
@@ -452,16 +453,65 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_window_set_resizable(tray->overlay, FALSE);
   gtk_window_set_default_size(tray->overlay, 344, -1);
 
-  GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-  gtk_container_set_border_width(GTK_CONTAINER(content), 16);
+  // Scope the CSS to this utility window so tray menus, dialogs, and native
+  // file pickers keep their system styling.
+  auto* style = gtk_widget_get_style_context(GTK_WIDGET(tray->overlay));
+  gtk_style_context_add_class(style, "agp-capture");
+  g_autoptr(GtkCssProvider) css = gtk_css_provider_new();
+  gtk_css_provider_load_from_data(css, R"CSS(
+    .agp-capture {
+      background-color: @theme_base_color;
+      color: @theme_text_color;
+    }
+    .agp-capture .capture-heading { font-weight: bold; }
+    .agp-capture .capture-mark {
+      color: #c34843;
+      font-size: 15px;
+      margin-right: 2px;
+    }
+    .agp-capture button {
+      border-radius: 6px;
+      padding: 5px 9px;
+      min-height: 22px;
+    }
+    .agp-capture .capture-follow-ups {
+      color: @theme_text_color;
+      background: mix(@theme_base_color, #3c9f90, 0.26);
+      border-color: mix(@theme_base_color, #3c9f90, 0.46);
+    }
+    .agp-capture .capture-follow-ups:hover {
+      background: mix(@theme_base_color, #3c9f90, 0.36);
+    }
+    .agp-capture .capture-follow-ups:focus {
+      outline: 2px solid @theme_text_color;
+      outline-offset: -4px;
+    }
+  )CSS", -1, nullptr);
+  gtk_style_context_add_provider_for_screen(
+      gtk_window_get_screen(tray->overlay), GTK_STYLE_PROVIDER(css),
+      GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+  GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 9);
+  gtk_container_set_border_width(GTK_CONTAINER(content), 14);
   gtk_container_add(GTK_CONTAINER(tray->overlay), content);
   tray->heading = gtk_label_new(nullptr);
+  gtk_style_context_add_class(gtk_widget_get_style_context(tray->heading),
+                              "capture-heading");
+  tray->recording_mark = gtk_label_new("●");
+  gtk_style_context_add_class(gtk_widget_get_style_context(tray->recording_mark),
+                              "capture-mark");
+  atk_object_set_role(gtk_widget_get_accessible(tray->recording_mark),
+                      ATK_ROLE_REDUNDANT_OBJECT);
+  gtk_widget_set_no_show_all(tray->recording_mark, TRUE);
   tray->detail = gtk_label_new(nullptr);
-  GtkWidget* header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget* header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
   gtk_widget_set_size_request(header, -1, 34);
   gtk_box_pack_start(GTK_BOX(content), header, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(header), tray->recording_mark, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(header), tray->heading, TRUE, TRUE, 0);
   tray->heads_up = gtk_button_new_with_label("Review follow-ups");
+  gtk_style_context_add_class(gtk_widget_get_style_context(tray->heads_up),
+                              "capture-follow-ups");
   gtk_box_pack_end(GTK_BOX(header), tray->heads_up, FALSE, FALSE, 0);
   g_signal_connect_swapped(tray->heads_up, "clicked",
       G_CALLBACK(+[](CaptureTray* self) {
@@ -482,18 +532,19 @@ void MakeOverlay(CaptureTray* tray) {
     }
   }
 
-  GtkWidget* actions = gtk_button_box_new(GTK_ORIENTATION_HORIZONTAL);
-  gtk_button_box_set_layout(GTK_BUTTON_BOX(actions), GTK_BUTTONBOX_END);
-  gtk_box_set_spacing(GTK_BOX(actions), 8);
+  gtk_box_pack_start(GTK_BOX(content),
+                     gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
+                     FALSE, FALSE, 0);
+  GtkWidget* actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_box_pack_start(GTK_BOX(content), actions, FALSE, FALSE, 0);
   tray->notes_toggle = gtk_button_new_with_label("Notes");
   tray->pause = gtk_button_new_with_label("Pause");
-  gtk_container_add(GTK_CONTAINER(actions), tray->notes_toggle);
-  gtk_container_add(GTK_CONTAINER(actions), tray->pause);
+  gtk_box_pack_start(GTK_BOX(actions), tray->notes_toggle, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(actions), tray->pause, FALSE, FALSE, 0);
   tray->dismiss = gtk_button_new_with_label("Dismiss");
   tray->primary = gtk_button_new_with_label("Start capture");
-  gtk_container_add(GTK_CONTAINER(actions), tray->dismiss);
-  gtk_container_add(GTK_CONTAINER(actions), tray->primary);
+  gtk_box_pack_end(GTK_BOX(actions), tray->primary, FALSE, FALSE, 0);
+  gtk_box_pack_end(GTK_BOX(actions), tray->dismiss, FALSE, FALSE, 0);
   MakeNotes(tray, content);
   gtk_widget_show_all(content);
   for (GtkWidget* widget : {tray->notes_toggle, tray->pause, tray->notes_panel, tray->anchor, tray->heads_up}) {
@@ -702,8 +753,8 @@ void Update(CaptureTray* tray, FlValue* args) {
     }
     if (!tray->can_start) detail += " Choose audio routes in the notebook.";
   }
-  g_autofree char* heading = g_markup_printf_escaped("<b>%s</b>", status);
-  gtk_label_set_markup(GTK_LABEL(tray->heading), heading);
+  gtk_label_set_text(GTK_LABEL(tray->heading), status);
+  gtk_widget_set_visible(tray->recording_mark, recording);
   gtk_label_set_text(GTK_LABEL(tray->detail), detail.c_str());
   gtk_widget_set_visible(tray->detail, !detail.empty());
   gtk_widget_set_visible(tray->dismiss, has_offer);

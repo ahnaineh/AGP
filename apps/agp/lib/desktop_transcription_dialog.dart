@@ -12,17 +12,26 @@ Future<void> showLegacyTranscription(
   BuildContext context,
   DesktopTranscriptionController controller, {
   required Future<void> Function(String captureId) onSaved,
+  String? captureId,
 }) => showDialog<void>(
   context: context,
   barrierDismissible: false,
-  builder: (_) =>
-      _TranscriptionDialog(controller: controller, onSaved: onSaved),
+  builder: (_) => _TranscriptionDialog(
+    controller: controller,
+    onSaved: onSaved,
+    captureId: captureId,
+  ),
 );
 
 final class _TranscriptionDialog extends StatefulWidget {
-  const _TranscriptionDialog({required this.controller, required this.onSaved});
+  const _TranscriptionDialog({
+    required this.controller,
+    required this.onSaved,
+    this.captureId,
+  });
 
   final DesktopTranscriptionController controller;
+  final String? captureId;
   final Future<void> Function(String captureId) onSaved;
 
   @override
@@ -31,7 +40,15 @@ final class _TranscriptionDialog extends StatefulWidget {
 
 final class _TranscriptionDialogState extends State<_TranscriptionDialog> {
   DesktopTranscriptionController get controller => widget.controller;
-  late final _recordings = controller.recordings();
+  late final _recordings = controller
+      .recordings(unfinishedWhisper: true)
+      .then(
+        (items) => items
+            .where(
+              (item) => widget.captureId == null || item.id == widget.captureId,
+            )
+            .toList(),
+      );
   String? _captureId;
   DesktopTranscriptionEngine? _engine;
   DesktopSpeechModel? _model;

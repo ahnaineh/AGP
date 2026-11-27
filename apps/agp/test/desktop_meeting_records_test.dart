@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_meeting_records.dart';
+import 'package:agp/desktop_workspace.dart';
 import 'package:agp/desktop_meeting_records_controller.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_meeting_records/agp_meeting_records.dart';
@@ -416,6 +417,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Full source span 0.1–0.32 s'), findsNWidgets(2));
 
+      Finder speakerAt(String time, String speaker) => find.descendant(
+        of: find.ancestor(
+          of: find.text(time),
+          matching: find.byType(TimelineLane),
+        ),
+        matching: find.text(speaker),
+      );
+
       await tester.tap(find.byTooltip('Speaker actions').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm speaker for cluster'));
@@ -423,7 +432,7 @@ void main() {
       await tester.enterText(fields, 'Alex');
       await tester.pump();
       await tester.tap(find.text('Confirm cluster'));
-      await _waitFor(tester, find.text('0.1–0.2 s · Alex · Speaker A'));
+      await _waitFor(tester, speakerAt('0.1–0.2 s', 'Alex · Speaker A'));
 
       await tester.tap(find.byTooltip('Speaker actions').first);
       await tester.pumpAndSettle();
@@ -436,15 +445,18 @@ void main() {
       await tester.enterText(fields, 'b');
       await tester.pump();
       await tester.tap(find.text('Save span correction'));
-      await _waitFor(tester, find.text('0.1–0.2 s · Speaker B · unconfirmed'));
-      expect(find.text('0.35–0.4 s · Alex · Speaker A'), findsOneWidget);
+      await _waitFor(tester, speakerAt('0.1–0.2 s', 'Speaker B · unconfirmed'));
+      expect(speakerAt('0.35–0.4 s', 'Alex · Speaker A'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Speaker actions').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear cluster confirmation'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear confirmation'));
-      await _waitFor(tester, find.text('0.35–0.4 s · Speaker A · unconfirmed'));
+      await _waitFor(
+        tester,
+        speakerAt('0.35–0.4 s', 'Speaker A · unconfirmed'),
+      );
       tester.view.physicalSize = const Size(650, 500);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

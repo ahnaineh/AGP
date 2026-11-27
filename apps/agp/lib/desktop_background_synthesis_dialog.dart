@@ -27,7 +27,13 @@ class SynthesisSettingsPanel extends StatelessWidget {
       final enabled = controller.backgroundSynthesisEnabled;
       final running = controller.backgroundSynthesisRunning;
       final status = enabled
-          ? (running ? 'Running' : 'On · waiting for eligible transcripts')
+          ? (running
+                ? 'Running'
+                : controller.backgroundSynthesisPaused
+                ? 'On · paused after an error'
+                : controller.backgroundSynthesisWaiting
+                ? 'On · waiting for the authorized connection'
+                : 'On · waiting for eligible transcripts')
           : (running ? 'Pausing' : 'Off');
       return SettingsForm(
         title: const Text('Background synthesis'),
@@ -66,9 +72,9 @@ class SynthesisSettingsPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Permission lasts for this app session and resets when you change '
-                  'or disconnect the provider. Meeting account shows requests still '
-                  'needed and evidence that exceeds the plan limits.',
+                  'Permission for the assigned route carries over when you reopen AGP. '
+                  'Synthesis waits for the same authorized credential and route. '
+                  'Meeting account shows pending requests and work that needs a retry.',
                 ),
                 if (controller.backgroundSynthesisError case final error?) ...[
                   const SizedBox(height: 12),
@@ -84,10 +90,17 @@ class SynthesisSettingsPanel extends StatelessWidget {
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Close'),
             ),
+          if (controller.backgroundSynthesisPaused)
+            TextButton(
+              onPressed: controller.changingProvider
+                  ? null
+                  : controller.retryBackgroundSynthesis,
+              child: const Text('Resume authorized route'),
+            ),
           if (enabled)
             FilledButton(
               onPressed: controller.pauseBackgroundSynthesis,
-              child: const Text('Pause background synthesis'),
+              child: const Text('Turn off background synthesis'),
             )
           else
             FilledButton(
@@ -95,7 +108,7 @@ class SynthesisSettingsPanel extends StatelessWidget {
                   config == null || running || controller.changingProvider
                   ? null
                   : () => controller.enableBackgroundSynthesis(),
-              child: const Text('Enable for this session'),
+              child: const Text('Enable background synthesis'),
             ),
         ],
       );

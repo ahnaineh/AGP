@@ -81,6 +81,71 @@ void main() {
   });
 
   test(
+    'speech credentials migrate by reference and require unlock after restart',
+    () async {
+      const slot = 'transcription-0000000000000000000000000000000d';
+      keyring.items[slot] = 'synthetic-deepgram-secret';
+      final config = File('${work.path}/transcription-profiles-v1.json');
+      await config.writeAsString(
+        jsonEncode({
+          'version': 1,
+          'selected': 'deepgram',
+          'profiles': [
+            {
+              'provider': 'deepgram',
+              'model': 'nova-3',
+              'language': 'bilingual',
+              'python': '',
+              'whisper': '',
+              'diarizer': '',
+              'slot': slot,
+              'remembered': true,
+            },
+          ],
+        }),
+      );
+      var speech = DesktopSpeechProfiles(work, keyring: keyring);
+      await speech.load();
+      await speech.migrateCredentials(c);
+      speech.bindConnections(c);
+      final id = c.providerProfiles.single.id;
+      expect(c.providerProfiles.single.provider, LiveProvider.deepgram);
+      expect(c.providerProfiles.single.remembersKey, isTrue);
+      expect(c.providerRoute(ProviderRole.transcription)?.connectionId, id);
+      expect(c.configuredRoutes(ProviderRole.chat), isEmpty);
+      expect(keyring.reads, 0);
+      expect(speech.dispatch, SpeechDispatch.manual);
+      expect(speech.ready(SpeechProvider.deepgram), isFalse);
+      expect(
+        speech.profile(SpeechProvider.deepgram).language,
+        SpeechOption.bilingual,
+      );
+      expect(await config.readAsString(), isNot(contains(slot)));
+      await c.authorizeConnection(id);
+      expect(
+        speech.keyFor(speech.profile(SpeechProvider.deepgram)),
+        keyring.items[slot],
+      );
+      speech.setDispatch(SpeechDispatch.automatic);
+      expect(speech.automatic?.profile.model, 'nova-3');
+      speech.dispose();
+      await c.close();
+      await open();
+      speech = DesktopSpeechProfiles(work, keyring: keyring);
+      await speech.load();
+      await speech.migrateCredentials(c);
+      speech.bindConnections(c);
+      expect(c.providerProfiles.single.id, id);
+      expect(c.connectionAuthorized(id), isFalse);
+      expect(speech.automatic, isNull);
+      await c.assignProviderRole(ProviderRole.transcription, null);
+      await c.deleteProviderProfile(id);
+      expect(keyring.items, isEmpty);
+      speech.dispose();
+    },
+  );
+
+  test(
     'v1 slots migrate in place without rekeying or authorizing on restart',
     () async {
       await c.close();
@@ -578,7 +643,7 @@ void main() {
           request.url.toString(),
           endpoints
               ? 'https://openrouter.ai/api/v1/models/fixture/chat/endpoints'
-              : 'https://openrouter.ai/api/v1/models?output_modalities=text',
+              : 'https://openrouter.ai/api/v1/models?output_modalities=${request.url.queryParameters['output_modalities']}',
         );
         return jsonResponse(
           endpoints
@@ -636,9 +701,8 @@ void main() {
                 padding: const EdgeInsets.all(32),
                 child: ListenableBuilder(
                   listenable: c,
-                  builder: (_, _) => ProviderRolePanel(
+                  builder: (_, _) => ConnectionsPanel(
                     c,
-                    ProviderRole.chat,
                     catalogClient: (credential) =>
                         OpenRouterCatalog(credential, client: fake),
                   ),
@@ -648,24 +712,32 @@ void main() {
           ),
         ),
       );
-      await tester.tap(
-        find.widgetWithText(DropdownButtonFormField<String>, 'Connection'),
-      );
+      await tester.tap(find.text('Models (0)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Work OpenRouter · OpenRouter').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Discover OpenRouter models'));
-      await tester.pumpAndSettle();
+
+      Future<void> tapWithIo(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        for (var frame = 0; frame < 200; frame++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+          if (find.text('Working…').evaluate().isEmpty) break;
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tapWithIo(find.text('Refresh catalog'));
       expect(find.text('Text Only Model'), findsNothing);
       expect(find.text('Other Tool Model'), findsOneWidget);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search model name or ID'),
+        find.widgetWithText(TextField, 'Search catalog'),
         'synthetic',
       );
       await tester.pumpAndSettle();
       expect(find.text('Other Tool Model'), findsNothing);
-      await tester.tap(find.text('Synthetic Chat Model'));
-      await tester.pumpAndSettle();
+      await tapWithIo(find.text('Synthetic Chat Model'));
       await tester.tap(
         find.widgetWithText(DropdownButtonFormField<String>, 'Pinned upstream'),
       );
@@ -674,15 +746,19 @@ void main() {
       await tester.tap(find.text('Example Region · example/region').last);
       await tester.pumpAndSettle();
       await captureEvidence(tester, frame, 'openrouter-discovery');
-      await tester.tap(find.text('Save routing'));
-      for (var attempt = 0; c.changingProvider && attempt < 200; attempt++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump();
-      }
+      await tapWithIo(find.text('Save model'));
+      expect(c.readyRoutes(ProviderRole.chat), [route(id, 'fixture/chat')]);
+      expect(c.readyRoutes(ProviderRole.memory), [route(id, 'fixture/chat')]);
+      await tester.runAsync(() async {
+        final saved = c.readyRoutes(ProviderRole.chat).single;
+        await c.assignProviderRole(ProviderRole.chat, saved);
+        await c.assignProviderRole(ProviderRole.memory, saved);
+      });
       await tester.pumpAndSettle();
-      expect(c.providerRoute(ProviderRole.chat), route(id, 'fixture/chat'));
+      expect(
+        c.providerForRole(ProviderRole.memory)?.upstream,
+        'example/region',
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -110,7 +110,64 @@ class MemoryStore {
   Never _fail(String code, String message) =>
       throw MemoryException(code: code, message: message);
 
+  // A null payload permanently reserves the ID without retaining the title,
+  // date or timezone. Source-head foreign keys continue to point to it.
+  Future<bool> isMeetingDeleted(String id) async => (await _rows(
+    "SELECT 1 FROM meeting_records WHERE id=? AND payload='null'",
+    [id],
+  )).isNotEmpty;
+
+  Future<Set<String>> deletedMeetingIds() async => {
+    for (final row in await _rows(
+      "SELECT id FROM meeting_records WHERE payload='null'",
+    ))
+      row.read<String>('id'),
+  };
+
+  Future<void> _requireLiveMeeting(String id) async {
+    if (await isMeetingDeleted(id)) {
+      _fail('meeting_deleted', 'This meeting was permanently deleted');
+    }
+  }
+
+  Future<void> deleteMeeting(String id) => _write(() async {
+    if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
+    if (await isMeetingDeleted(id)) return;
+    await _sql(
+      "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
+      "ON CONFLICT(id) DO UPDATE SET payload='null'",
+      [id],
+    );
+    final sequence = await _advance();
+    final sources = await _rows(
+      "SELECT id FROM source_heads WHERE meeting_id=? AND state<>'deleted'",
+      [id],
+    );
+    for (final source in sources) {
+      final sourceId = source.read<String>('id');
+      await deleteSource(
+        sourceId,
+        operationId: _hash(['meeting-delete', id, sequence, sourceId]),
+      );
+    }
+    final account = 'meeting-account:$id';
+    await _sql(
+      "UPDATE page_versions SET payload=NULL,health='sourceRemoved' WHERE page_id=?",
+      [account],
+    );
+    await _cancelJobs(account, ['repair_page', 'reindex_page']);
+    await _clearSynthesisProgress(id);
+    await _sql(
+      "DELETE FROM synthesis_state WHERE job_id IN (SELECT id FROM outbox_jobs "
+      "WHERE (kind='repair_page' AND target_id=?) OR "
+      "(kind='synthesize_source' AND target_id IN "
+      "(SELECT id FROM source_heads WHERE meeting_id=?)))",
+      [account, id],
+    );
+  });
+
   Future<void> putMeeting(Meeting meeting) => _write(() async {
+    await _requireLiveMeeting(meeting.id);
     final rows = await _rows(
       'SELECT payload FROM meeting_records WHERE id = ?',
       [meeting.id],
@@ -129,6 +186,15 @@ class MemoryStore {
       meeting.id,
       payload,
     ]);
+  });
+
+  /// Register locally recovered meeting metadata without rewriting an existing record.
+  Future<void> putMeetingIfAbsent(Meeting meeting) => _write(() async {
+    await _requireLiveMeeting(meeting.id);
+    await _sql(
+      'INSERT OR IGNORE INTO meeting_records (id,payload) VALUES (?,?)',
+      [meeting.id, _encode(meeting.toJson())],
+    );
   });
 
   /// Atomically import explicit meeting metadata and its canonical source.
@@ -151,7 +217,7 @@ class MemoryStore {
   Future<List<Meeting>> listMeetings({int offset = 0, int limit = 100}) async {
     if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
     final rows = await _rows(
-      'SELECT payload FROM meeting_records ORDER BY id LIMIT ? OFFSET ?',
+      "SELECT payload FROM meeting_records WHERE payload<>'null' ORDER BY id LIMIT ? OFFSET ?",
       [limit, offset],
     );
     return rows
@@ -209,6 +275,7 @@ class MemoryStore {
   }
 
   Future<CommitReceipt> ingest(SourceInput input) => _write(() async {
+    if (input.meetingId case final id?) await _requireLiveMeeting(id);
     final request = {'kind': 'ingest', 'input': input.toJson()};
     final replay = await _replay(input.eventId, request);
     if (replay != null) return replay;
@@ -352,27 +419,25 @@ class MemoryStore {
   });
 
   /// Exact substring lookup over eligible current originals; this is not RAG.
-  Future<List<SourceSnapshot>> findSources(
-    String text, {
-    int limit = 20,
-  }) => _db.transaction(() async {
-    if (text.trim().isEmpty || limit < 1 || limit > 100) {
-      _fail(
-        'invalid_request',
-        'Nonempty text and a limit from 1 to 100 required',
-      );
-    }
-    final rows = await _rows(
-      'SELECT v.source_id FROM source_versions v JOIN source_heads s ON s.id=v.source_id AND s.revision=v.revision WHERE s.state=\'active\' AND instr(lower(v.content),lower(?)) > 0 ORDER BY v.recorded_at,v.source_id LIMIT ?',
-      [text, limit],
-    );
-    final results = <SourceSnapshot>[];
-    for (final row in rows) {
-      final source = await readSource(row.read<String>('source_id'));
-      if (source != null) results.add(source);
-    }
-    return results;
-  });
+  Future<List<SourceSnapshot>> findSources(String text, {int limit = 20}) =>
+      _db.transaction(() async {
+        if (text.trim().isEmpty || limit < 1 || limit > 100) {
+          _fail(
+            'invalid_request',
+            'Nonempty text and a limit from 1 to 100 required',
+          );
+        }
+        final rows = await _rows(
+          'SELECT v.source_id FROM source_versions v JOIN source_heads s ON s.id=v.source_id AND s.revision=v.revision WHERE s.state=\'active\' AND instr(lower(v.content),lower(?)) > 0 ORDER BY v.recorded_at,v.source_id LIMIT ?',
+          [text, limit],
+        );
+        final results = <SourceSnapshot>[];
+        for (final row in rows) {
+          final source = await readSource(row.read<String>('source_id'));
+          if (source != null) results.add(source);
+        }
+        return results;
+      });
 
   /// Bounded literal search over current page titles, headings and prose.
   /// Metadata, links and unavailable pages are not searchable content.
@@ -413,59 +478,56 @@ ORDER BY v.page_id LIMIT ?
         return List.unmodifiable(results);
       });
 
-  Future<PageSnapshot?> readPage(
-    String id, {
-    int? revision,
-  }) => _db.transaction(() async {
-    final heads = await _rows('SELECT revision FROM page_heads WHERE id = ?', [
-      id,
-    ]);
-    if (heads.isEmpty) return null;
-    final rev = revision ?? heads.single.read<int>('revision');
-    final rows = await _rows(
-      'SELECT * FROM page_versions WHERE page_id = ? AND revision = ?',
-      [id, rev],
-    );
-    if (rows.isEmpty) return null;
-    final row = rows.single;
-    final blocked = await _rows(
-      'SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=? AND s.state != \'active\' LIMIT 1',
-      [id, rev],
-    );
-    final payload = row.readNullable<String>('payload');
-    return PageSnapshot(
-      page: payload == null || blocked.isNotEmpty
-          ? null
-          : PageDraft.fromJson(_decode(payload)),
-      pageId: id,
-      revision: rev,
-      health: EvidenceHealth.values.byName(row.read<String>('health')),
-      commitSequence: row.read<int>('commit_sequence'),
-    );
-  });
+  Future<PageSnapshot?> readPage(String id, {int? revision}) =>
+      _db.transaction(() async {
+        final heads = await _rows(
+          'SELECT revision FROM page_heads WHERE id = ?',
+          [id],
+        );
+        if (heads.isEmpty) return null;
+        final rev = revision ?? heads.single.read<int>('revision');
+        final rows = await _rows(
+          'SELECT * FROM page_versions WHERE page_id = ? AND revision = ?',
+          [id, rev],
+        );
+        if (rows.isEmpty) return null;
+        final row = rows.single;
+        final blocked = await _rows(
+          'SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=? AND s.state != \'active\' LIMIT 1',
+          [id, rev],
+        );
+        final payload = row.readNullable<String>('payload');
+        return PageSnapshot(
+          page: payload == null || blocked.isNotEmpty
+              ? null
+              : PageDraft.fromJson(_decode(payload)),
+          pageId: id,
+          revision: rev,
+          health: EvidenceHealth.values.byName(row.read<String>('health')),
+          commitSequence: row.read<int>('commit_sequence'),
+        );
+      });
 
-  Future<List<SourceRead>> pageReadSet(
-    String id, {
-    int? revision,
-  }) => _db.transaction(() async {
-    final snapshot = await readPage(id, revision: revision);
-    if (snapshot == null || snapshot.page == null) {
-      _fail('source_unavailable', 'Page content is unavailable');
-    }
-    final rows = await _rows(
-      'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
-      [id, snapshot.revision],
-    );
-    return rows
-        .map(
-          (r) => SourceRead(
-            sourceId: r.read<String>('id'),
-            revision: r.read<int>('revision'),
-            generation: r.read<int>('generation'),
-          ),
-        )
-        .toList(growable: false);
-  });
+  Future<List<SourceRead>> pageReadSet(String id, {int? revision}) =>
+      _db.transaction(() async {
+        final snapshot = await readPage(id, revision: revision);
+        if (snapshot == null || snapshot.page == null) {
+          _fail('source_unavailable', 'Page content is unavailable');
+        }
+        final rows = await _rows(
+          'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
+          [id, snapshot.revision],
+        );
+        return rows
+            .map(
+              (r) => SourceRead(
+                sourceId: r.read<String>('id'),
+                revision: r.read<int>('revision'),
+                generation: r.read<int>('generation'),
+              ),
+            )
+            .toList(growable: false);
+      });
 
   Future<void> revalidate(List<SourceRead> reads) =>
       _db.transaction(() => _validateSources(reads));
@@ -886,22 +948,37 @@ ORDER BY v.page_id LIMIT ?
   Future<CommitReceipt> deleteSource(
     String id, {
     required String operationId,
-  }) => _lifecycle(id, operationId, purge: true);
+    int? expectedRevision,
+  }) => _lifecycle(
+    id,
+    operationId,
+    purge: true,
+    expectedRevision: expectedRevision,
+  );
 
   Future<CommitReceipt> _lifecycle(
     String id,
     String operationId, {
     required bool purge,
+    int? expectedRevision,
   }) => _write(() async {
     if (id.trim().isEmpty || operationId.trim().isEmpty) {
       _fail('invalid_request', 'IDs must not be empty');
     }
-    final request = {'kind': purge ? 'delete' : 'exclude', 'source_id': id};
+    final request = {
+      'kind': purge ? 'delete' : 'exclude',
+      'source_id': id,
+      if (expectedRevision != null) 'expected_revision': expectedRevision,
+    };
     final replay = await _replay(operationId, request);
     if (replay != null) return replay;
     final rows = await _rows('SELECT * FROM source_heads WHERE id=?', [id]);
     if (rows.isEmpty) _fail('source_unavailable', 'Source does not exist');
     final head = rows.single;
+    if (expectedRevision != null &&
+        head.read<int>('revision') != expectedRevision) {
+      _fail('version_conflict', 'Source revision changed');
+    }
     final state = purge ? 'deleted' : 'excluded';
     if (head.read<String>('state') == 'deleted' ||
         head.read<String>('state') == state) {

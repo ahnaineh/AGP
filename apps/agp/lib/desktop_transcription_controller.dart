@@ -45,24 +45,61 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   Future<void>? _running;
   bool get isRunning => _running != null;
   bool _stop = false;
+  String? _activeCapture;
   bool get stopping => _stop;
   TranscriptionProgress? progress;
 
+  static String _windowFingerprint(RecoveryEntry entry, int start, int end) =>
+      transcriptionDigest([
+        entry.spec.toJson(),
+        entry.sha256,
+        entry.frames,
+        start,
+        end,
+      ]);
+
   static final _sessionId = RegExp(r'^capture-(\d+)-[a-f0-9]+$');
 
-  Future<List<SavedCapture>> recordings() async {
+  Future<List<SavedCapture>> recordings({
+    bool unfinishedWhisper = false,
+  }) async {
     final catalog = await inspectMedia();
     if (catalog == null) return [];
     final recordings = <SavedCapture>[];
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
       final startedAt = _startedAt(session);
-      if (startedAt == null) continue;
+      if (startedAt == null || await memory.isMeetingDeleted(session)) continue;
       final entries = catalog.segments.where(
         (e) => e.spec.sessionId == session,
       );
       final available = entries.where(_available).length;
       if (available == 0) continue;
+      if (unfinishedWhisper) {
+        var completed = 0;
+        var pending = 0;
+        var changed = false;
+        for (final entry in entries.where(_available)) {
+          for (final (start, end) in _windows(entry)) {
+            try {
+              final receipt = await memory.readCaptureWindow(
+                '${entry.spec.identity}/$start',
+                _windowFingerprint(entry, start, end),
+              );
+              if (receipt == null) {
+                pending++;
+              } else {
+                completed++;
+              }
+            } on MemoryException {
+              changed = true;
+              break;
+            }
+          }
+          if (changed) break;
+        }
+        if (changed || completed == 0 || pending == 0) continue;
+      }
       recordings.add((
         id: session,
         startedAt: startedAt,
@@ -92,15 +129,21 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       language: selection.language,
       options: Map<String, String>.unmodifiable(selection.options),
     );
+    _activeCapture = captureId;
     Future<void> save() => _transcribe(captureId, selected, resumeOnly);
     final run = (runSourceBatch?.call(save) ?? save()).whenComplete(() {
       _running = null;
+      _activeCapture = null;
       _stop = false;
       notifyListeners();
     });
     _running = run;
     notifyListeners();
     return run;
+  }
+
+  void stopMeeting(String id) {
+    if (_activeCapture == id) requestStop();
   }
 
   void requestStop() {
@@ -124,6 +167,9 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     bool resumeOnly,
   ) async {
     final startedAt = _startedAt(captureId);
+    if (await memory.isMeetingDeleted(captureId)) {
+      throw StateError('This meeting was deleted.');
+    }
     final catalog = await inspectMedia();
     if (_stop) return;
     final entries =
@@ -193,13 +239,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
         for (final (start, end) in _windows(entry)) {
           if (_stop) break;
           final windowId = '${spec.identity}/$start';
-          final fingerprint = transcriptionDigest([
-            spec.toJson(),
-            entry.sha256,
-            entry.frames,
-            start,
-            end,
-          ]);
+          final fingerprint = _windowFingerprint(entry, start, end);
           await binding.checkConfiguration?.call();
           var receipt = await memory.readCaptureWindow(windowId, fingerprint);
           if (receipt != null) {

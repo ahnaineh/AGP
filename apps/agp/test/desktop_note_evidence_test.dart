@@ -377,7 +377,24 @@ void main() {
     }
 
     Future<void> openNoteChip(String expected) async {
-      await tester.tap(find.widgetWithText(ActionChip, 'User note').first);
+      final sources = find.text('Sources (2)').first;
+      await tester.ensureVisible(sources);
+      await tester.tap(sources);
+      final note = find.widgetWithText(ListTile, 'User note');
+      for (
+        var attempt = 0;
+        note.evaluate().isEmpty && attempt < 200;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Transcript evidence'), findsOneWidget);
+      expect(find.text('User notes'), findsOneWidget);
+      await tester.tap(note);
       await tester.pumpAndSettle();
       final dialog = find.byType(AlertDialog);
       expect(

@@ -90,7 +90,7 @@ class _DesktopIntegrationSettingsState
             ),
           ),
         for (final provider in IntegrationProvider.values) _provider(provider),
-        const SizedBox(height: 22),
+        const Divider(height: 30),
         Text(
           'Custom extensions',
           style: Theme.of(context).textTheme.titleLarge,
@@ -126,29 +126,74 @@ class _DesktopIntegrationSettingsState
   Widget _provider(IntegrationProvider provider) {
     final account = integrations.connectedAccount(provider);
     final available = integrations.permissions(provider);
+    final registration = integrations.oauthClient(provider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Divider(),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            provider == IntegrationProvider.calendar
-                ? Icons.calendar_month_outlined
-                : Icons.forum_outlined,
+          leading: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Icon(
+                provider == IntegrationProvider.calendar
+                    ? Icons.calendar_month_outlined
+                    : Icons.forum_outlined,
+                size: 20,
+                color: Theme.of(context).colorScheme.onSecondaryContainer,
+              ),
+            ),
           ),
-          title: Text(provider.label),
-          subtitle: Text(account ?? 'Disconnected'),
-          trailing: TextButton(
-            onPressed: _busy
-                ? null
-                : () => _run(
-                    account == null
-                        ? () => _connect(provider)
-                        : () => _disconnect(provider),
+          title: Text(
+            provider.label,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          subtitle: Text(
+            account ??
+                (registration != null
+                    ? 'Sign in with your browser'
+                    : 'Unavailable in this build'),
+          ),
+          trailing: account == null && registration?.write == true
+              ? PopupMenuButton<bool>(
+                  tooltip: 'Connect in browser',
+                  enabled: !_busy,
+                  onSelected: (write) =>
+                      _run(() => _connect(provider, write: write)),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: false,
+                      child: Text('Connect with read access'),
+                    ),
+                    PopupMenuItem(
+                      value: true,
+                      child: Text(
+                        'Connect with read and reviewed write access',
+                      ),
+                    ),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Connect in browser'),
                   ),
-            child: Text(account == null ? 'Connect' : 'Disconnect'),
-          ),
+                )
+              : OutlinedButton(
+                  onPressed: _busy || registration == null && account == null
+                      ? null
+                      : () => _run(
+                          account == null
+                              ? () => _connect(provider)
+                              : () => _disconnect(provider),
+                        ),
+                  child: Text(
+                    account == null ? 'Connect in browser' : 'Disconnect',
+                  ),
+                ),
         ),
         if (account != null && provider == IntegrationProvider.calendar)
           for (final operation in available)
@@ -209,7 +254,7 @@ class _DesktopIntegrationSettingsState
         : '${destination.operation.label} · ${destination.target}';
     return ListTile(
       dense: true,
-      contentPadding: const EdgeInsets.only(left: 12),
+      contentPadding: const EdgeInsets.only(left: 46),
       title: Text(label),
       subtitle: Text(granted ? 'Allowed for this session' : 'Permission off'),
       trailing: Wrap(
@@ -242,21 +287,13 @@ class _DesktopIntegrationSettingsState
     );
   }
 
-  Future<void> _connect(IntegrationProvider provider) async {
-    final credentials = await showDialog<_Connection>(
-      context: context,
-      builder: (_) => _ConnectionDialog(provider),
-    );
-    if (credentials == null || !mounted) return;
+  Future<void> _connect(
+    IntegrationProvider provider, {
+    bool write = false,
+  }) async {
     setState(() => _notice = 'Finish authorization in your browser.');
     try {
-      await integrations.connect(
-        provider: provider,
-        clientId: credentials.clientId,
-        clientSecret: credentials.secret,
-        read: credentials.read,
-        write: credentials.write,
-      );
+      await integrations.connect(provider: provider, write: write);
     } finally {
       if (mounted) setState(() => _notice = null);
     }
@@ -427,104 +464,6 @@ class _DesktopIntegrationSettingsState
                   }
                 }),
         ),
-    ],
-  );
-}
-
-typedef _Connection = ({String clientId, String secret, bool read, bool write});
-
-class _ConnectionDialog extends StatefulWidget {
-  const _ConnectionDialog(this.provider);
-  final IntegrationProvider provider;
-
-  @override
-  State<_ConnectionDialog> createState() => _ConnectionDialogState();
-}
-
-class _ConnectionDialogState extends State<_ConnectionDialog> {
-  final _id = TextEditingController();
-  final _secret = TextEditingController();
-  bool _read = true;
-  bool _write = false;
-  bool get _calendar => widget.provider == IntegrationProvider.calendar;
-  @override
-  void dispose() {
-    _id.dispose();
-    _secret.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Connect ${widget.provider.label}'),
-    scrollable: true,
-    content: SizedBox(
-      width: 460,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_calendar)
-            const Text(
-              'Use credentials from a Google OAuth Desktop app with the Calendar API enabled.',
-            )
-          else ...[
-            const Text(
-              'Enable PKCE in your Slack app and add this redirect URL. Slack actions use your workspace account.',
-            ),
-            const SelectableText(DesktopIntegrations.slackRedirect),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: _id,
-            decoration: const InputDecoration(labelText: 'OAuth client ID'),
-          ),
-          if (_calendar)
-            TextField(
-              controller: _secret,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Desktop client secret',
-              ),
-            ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _read,
-            onChanged: (value) => setState(() => _read = value!),
-            title: Text(
-              _calendar ? 'Read primary calendar' : 'Read allowed channels',
-            ),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _write,
-            onChanged: (value) => setState(() => _write = value!),
-            title: Text(
-              _calendar ? 'Create reviewed events' : 'Post reviewed messages',
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: !_read && !_write
-            ? null
-            : () => Navigator.pop(context, (
-                clientId: _id.text,
-                secret: _secret.text,
-                read: _read,
-                write: _write,
-              )),
-        child: const Text('Open browser'),
-      ),
     ],
   );
 }

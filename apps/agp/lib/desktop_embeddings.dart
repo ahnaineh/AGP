@@ -150,13 +150,20 @@ final class DesktopEmbeddings {
         _externalModels = root == null ? null : Directory(root);
         _buildId = buildId;
         _optedIn = data['enabled'] as bool;
-      } else if (supported && await _versionAt(_bundledModels).exists()) {
-        _optedIn = true;
       }
     } on Object {
-      _message = 'Could not read saved embedding settings. Choose your E5 folder and enable again.';
+      _message = 'Could not read the saved local index state.';
     }
     try {
+      if (supported && await _versionAt(_bundledModels).exists()) {
+        // The former opt-out governed the removed manual feature. With a
+        // packaged model, indexing is now a local archive maintenance task.
+        // Prefer the verified bundle and persist the migration once.
+        if (!_optedIn || _externalModels != null) {
+          await _save(enabled: true, buildId: _buildId, externalModels: null);
+          _message = null;
+        }
+      }
       await _refreshCoverage();
     } on Object {
       _message = 'Could not read local index coverage. Reopen AGP and retry.';
@@ -220,7 +227,6 @@ final class DesktopEmbeddings {
 
   Future<Directory> _modelRoot(Directory? externalModels) async {
     if (externalModels != null) return externalModels;
-    if (await _versionAt(models).exists()) return models;
     if (await _versionAt(_bundledModels).exists()) return _bundledModels;
     return models;
   }

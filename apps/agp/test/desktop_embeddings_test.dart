@@ -10,7 +10,6 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -23,7 +22,7 @@ void main() {
   final cache = Platform.environment['AGP_E5_TEST_CACHE'];
 
   test(
-    'bundled E5 starts by default and a saved off survives relocation',
+    'bundled E5 migrates a saved off setting after relocation',
     () async {
       final directory = await Directory.systemTemp.createTemp('agp-e5-bundle');
       addTearDown(() => directory.delete(recursive: true));
@@ -103,12 +102,8 @@ void main() {
       embeddings = open(moved);
       await embeddings.restore();
       await embeddings.waitForMaintenance();
-      expect(embeddings.optedIn, isFalse);
-      expect(fixture.opens, 1);
-      expect(await embeddings.capability(), isNull);
-
-      await embeddings.enable();
-      await embeddings.waitForMaintenance();
+      expect(embeddings.optedIn, isTrue);
+      expect(jsonDecode(await settings.readAsString()), containsPair('enabled', true));
       expect(fixture.opens, 2);
       expect(embeddings.installedPath, p.join(moved.path, modelId));
       expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
@@ -116,9 +111,7 @@ void main() {
     skip: Abi.current() != Abi.linuxX64,
   );
 
-  testWidgets('desktop exposes the offline opt-in with a fresh workspace', (
-    tester,
-  ) async {
+  testWidgets('automatic indexing has no manual settings', (tester) async {
     final controller = (await tester.runAsync(() async {
       final workspace = await Directory.systemTemp.createTemp(
         'agp-embedding-ui',
@@ -133,26 +126,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
-    expect(find.text('Local embeddings off'), findsOneWidget);
-    expect(find.text('Local embeddings'), findsOneWidget);
-    expect(find.text('Import offline cache'), findsOneWidget);
-    expect(find.text('Browse…'), findsOneWidget);
-    expect(find.text('Model folder path'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'relative/models');
-    await tester.ensureVisible(find.text('Enable local embeddings'));
-    await tester.tap(find.text('Enable local embeddings'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Paste the full folder path starting with /.'),
-      findsOneWidget,
-    );
-    expect(controller.embeddings.optedIn, isFalse);
-    expect(find.text('Test local model'), findsNothing);
-    expect(find.text('Advanced index controls'), findsOneWidget);
-    expect(find.text('Build E5 index'), findsNothing);
-    expect(find.text('Activate E5 index'), findsNothing);
-    expect(controller.embeddings.models.existsSync(), isFalse);
-  }, skip: Abi.current() != Abi.linuxX64);
+    for (final label in [
+      'Local embeddings',
+      'Enable local embeddings',
+      'Test local model',
+      'Advanced index controls',
+      'Import offline cache',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+  });
 
   test(
     'staging keeps the prior index until automatic activation after reopen',

@@ -36,7 +36,7 @@ class SettingsScroll extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface,
     child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(4, 16, 8, 28),
+      padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
@@ -85,7 +85,13 @@ class SettingsForm extends StatelessWidget {
         if (actions.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Wrap(spacing: 8, runSpacing: 6, children: actions),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(height: 15),
+                Wrap(spacing: 8, runSpacing: 6, children: actions),
+              ],
+            ),
           ),
       ],
     );

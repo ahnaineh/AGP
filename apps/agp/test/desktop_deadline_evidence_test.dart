@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_evidence.dart';
 import 'package:agp/main.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -298,7 +299,7 @@ void main() {
   testWidgets('deadline reopens exact partial originals in the desktop shell', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -344,16 +345,23 @@ void main() {
     );
     expect(find.textContaining('The request timed out'), findsOneWidget);
     expect(find.text('Partial investigation evidence'), findsOneWidget);
-    expect(find.byType(ActionChip), findsNWidgets(2));
-    final ref = _ref(_quotes.first);
+    expect(
+      find.descendant(
+        of: find.byType(SavedEvidence),
+        matching: find.byType(TextButton),
+      ),
+      findsNWidgets(2),
+    );
     await tester.runAsync(() async {
       final opened = Completer<void>();
       observer.onPush = opened.complete;
       await tester.tap(
-        find.widgetWithText(
-          ActionChip,
-          '${ref.sourceId} / r1 / ${ref.startUtf16}–${ref.endUtf16}',
-        ),
+        find
+            .descendant(
+              of: find.byType(SavedEvidence),
+              matching: find.byType(TextButton),
+            )
+            .first,
       );
       await opened.future.timeout(const Duration(seconds: 5));
     });

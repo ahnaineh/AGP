@@ -78,6 +78,9 @@ final class MeetingNote {
 typedef NoteLink = ({String meetingId, String noteId});
 
 typedef NotesCapture = ({String id, DateTime startedAt, bool open});
+
+enum RecordingTranscription { running, complete, retry }
+
 typedef PendingMeetingEvent = ({
   int sequence,
   String meetingId,
@@ -94,6 +97,9 @@ final class DesktopNotes {
       _db.execute('''
         CREATE TABLE IF NOT EXISTS captures (
           id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS recording_transcription (
+          capture_id TEXT PRIMARY KEY, state TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS notes (
           id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -124,6 +130,20 @@ final class DesktopNotes {
           UNIQUE(meeting_id, phase)
         );
       ''');
+      _db.execute(
+        'CREATE TABLE IF NOT EXISTS deleted_meetings (id TEXT PRIMARY KEY)',
+      );
+      for (final (table, column) in _meetingTables) {
+        final action = table == 'notes'
+            ? "ABORT, 'Meeting was deleted'"
+            : 'IGNORE';
+        _db.execute(
+          'CREATE TRIGGER IF NOT EXISTS deleted_meeting_$table '
+          'BEFORE INSERT ON $table '
+          'WHEN EXISTS (SELECT 1 FROM deleted_meetings WHERE id=NEW.$column) '
+          'BEGIN SELECT RAISE($action); END',
+        );
+      }
       _transaction(() {
         if (_db
             .select('PRAGMA table_info(notes)')
@@ -154,6 +174,24 @@ final class DesktopNotes {
         open: row['ended_at'] == null,
       ),
   ];
+
+  RecordingTranscription? transcriptionState(String id) {
+    final row = _db.select(
+      'SELECT state FROM recording_transcription WHERE capture_id=?',
+      [id],
+    ).firstOrNull;
+    return row == null
+        ? null
+        : RecordingTranscription.values.byName(row['state'] as String);
+  }
+
+  void setTranscriptionState(String id, RecordingTranscription state) {
+    _db.execute(
+      'INSERT INTO recording_transcription(capture_id,state) VALUES (?,?) '
+      'ON CONFLICT(capture_id) DO UPDATE SET state=excluded.state',
+      [id, state.name],
+    );
+  }
 
   static const _noteProjection = '''
     SELECT n.*, c.run_id AS correction_run_id, c.corrected_at
@@ -422,6 +460,9 @@ final class DesktopNotes {
   });
 
   void recoverInterruptedCaptures() => _transaction(() {
+    _db.execute(
+      "UPDATE recording_transcription SET state='retry' WHERE state='running'",
+    );
     final now = DateTime.now();
     for (final capture in captures.where((capture) => capture.open)) {
       _db.execute('UPDATE captures SET ended_at=? WHERE id=?', [
@@ -624,6 +665,23 @@ final class DesktopNotes {
     );
     if (_db.updatedRows != 1) throw StateError('Note is unavailable.');
   }
+
+  static const _meetingTables = [
+    ('notes', 'meeting_id'),
+    ('note_corrections', 'meeting_id'),
+    ('note_suggestion_revisions', 'meeting_id'),
+    ('epoch_limits', 'meeting_id'),
+    ('lifecycle', 'meeting_id'),
+    ('captures', 'id'),
+    ('recording_transcription', 'capture_id'),
+  ];
+
+  void deleteMeeting(String id) => _transaction(() {
+    _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
+    for (final (table, column) in _meetingTables) {
+      _db.execute('DELETE FROM $table WHERE $column=?', [id]);
+    }
+  });
 
   void delete(String meetingId, String id) => _transaction(() {
     _db.execute(
