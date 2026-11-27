@@ -43,6 +43,14 @@ typedef _SynthesisAuthorization = ({
 class SavedTurn {
   SavedTurn(this.runId, this.question, {this.submissionSequence});
   final int? submissionSequence;
+  SavedTurn atSequence(int? sequence) =>
+      SavedTurn(runId, question, submissionSequence: sequence)
+        ..encodedAnswer = encodedAnswer
+        ..status = status
+        ..reason = reason
+        ..bookmarked = bookmarked
+        .._partialEvidence = _partialEvidence;
+
   final String runId, question;
   AnswerPresentation? get presentation {
     final saved = answer;
@@ -499,6 +507,7 @@ class DesktopController extends ChangeNotifier {
   late final _investigations = DesktopInvestigationContinuations(directory);
   Map<String, DesktopInvestigationContinuation> _pendingInvestigations = {};
   Timer? _investigationExpiry;
+  Map<String, List<String>> _investigationGroups = {};
   @visibleForTesting
   DateTime Function() investigationClock = DateTime.now;
 
@@ -509,9 +518,10 @@ class DesktopController extends ChangeNotifier {
     String runId, {
     http.Client? client,
   }) async {
+    if (_closing || providerBusy || configuration == null) return;
     final saved = _pendingInvestigations[runId];
     if (saved == null || saved.expired(investigationClock())) return;
-    final origin = turns.firstWhere((turn) => turn.runId == saved.origin);
+    final origin = turns.firstWhere((turn) => turn.runId == runId);
     await _ask(
       origin.question,
       client: client,
@@ -689,6 +699,7 @@ class DesktopController extends ChangeNotifier {
     final byRun = <String, SavedTurn>{};
     final liveSubmissions = <String, String>{};
     final items = <Object>[];
+    final lineage = <String, String>{};
     for (final event in await _events()) {
       switch (event.data) {
         case UserSubmitted(:final runId, :final submissionId, :final text):
@@ -700,6 +711,8 @@ class DesktopController extends ChangeNotifier {
           );
           byRun[runId] = turn;
           items.add(turn);
+        case LegacyInvestigationLinked(:final originRunId, :final attemptRunId):
+          lineage[attemptRunId] = originRunId;
         case final MeetingActivity activity
             when activity.kind.isRecording &&
                 !_deletedMeetings.contains(activity.meetingId):
@@ -707,6 +720,8 @@ class DesktopController extends ChangeNotifier {
         case TextAppended(:final runId, :final text):
           byRun[runId]?.encodedAnswer += text;
         case RunChanged(:final runId, :final status, :final reason):
+          if (status == RunStatus.running)
+            byRun[runId]?._partialEvidence = null;
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
         case final PartialInvestigationEvidence evidence:
@@ -720,24 +735,76 @@ class DesktopController extends ChangeNotifier {
       }
     }
     personalMemory.reconcileSubmissions(liveSubmissions);
-    turns = byRun.values.toList();
-    timeline = items;
+    // Keep all canonical events, including the older separately submitted
+    // attempts. Only an explicit checkpoint or journal link joins turns.
+
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
-    for (final turn in turns) {
+    for (final turn in byRun.values) {
       if (turn.status == RunStatus.succeeded && turn.answer == null) {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
     _savedOverview =
         await _readOverviewCheckpoint(byRun) ??
-        turns.reversed
+        byRun.values
+            .toList()
+            .reversed
             .map((turn) => turn.answer?['meetingOverviewCheckpoint'])
             .whereType<String>()
             .firstOrNull;
-    _pendingInvestigations = await _investigations.refresh({
-      for (final turn in turns)
-        turn.runId: (status: turn.status, reason: turn.reason),
-    }, now: investigationClock());
+    _pendingInvestigations = await _investigations.refresh(
+      {
+        for (final turn in byRun.values)
+          turn.runId: (status: turn.status, reason: turn.reason),
+      },
+      now: investigationClock(),
+      linkLegacy: (origin, attempt) async {
+        final first = byRun[origin]!;
+        final next = byRun[attempt]!;
+        if (lineage.containsKey(attempt) ||
+            first.submissionSequence! >= next.submissionSequence! ||
+            first.question != next.question) {
+          return;
+        }
+        await chat.linkLegacyInvestigation(
+          _writer,
+          branchId: branch,
+          originRunId: origin,
+          attemptRunId: attempt,
+        );
+        lineage[attempt] = origin;
+      },
+    );
+    String root(String id) {
+      var current = id;
+      while (lineage.containsKey(current)) {
+        current = lineage[current]!;
+      }
+      return current;
+    }
+
+    final groups = <String, List<String>>{};
+    for (final id in byRun.keys) {
+      groups.putIfAbsent(root(id), () => []).add(id);
+    }
+    _investigationGroups = {
+      for (final group in groups.values) group.last: group,
+    };
+    timeline = [];
+    for (final item in items) {
+      if (item is! SavedTurn) {
+        timeline.add(item);
+        continue;
+      }
+      final group = groups[item.runId];
+      if (group == null) continue;
+      timeline.add(
+        group.length == 1
+            ? item
+            : byRun[group.last]!.atSequence(item.submissionSequence),
+      );
+    }
+    turns = timeline.whereType<SavedTurn>().toList();
     _investigationExpiry?.cancel();
     void expireInvestigations() {
       if (_closing) return;
@@ -1582,9 +1649,11 @@ class DesktopController extends ChangeNotifier {
   );
 
   Future<void> retireTurnForMaintenance(String runId) => _editTurn(
-    // The chat deletion is the durable tombstone. Refresh also reconciles
-    // these databases on startup if the app stops between the two steps.
-    () => chat.deleteTurn(_writer, branchId: branch, runId: runId),
+    () => chat.deleteTurns(
+      _writer,
+      branchId: branch,
+      runIds: _investigationGroups[runId] ?? [runId],
+    ),
   );
 
   Future<void> _editTurn(Future<void> Function() edit) async {
@@ -1824,7 +1893,8 @@ class DesktopController extends ChangeNotifier {
     final cancellation = _cancellation = CancellationController();
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
-    final id = newId();
+    final attemptId = newId();
+    final id = continuation?.attempt ?? attemptId;
     final submittedAt = DateTime.now();
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
@@ -1851,19 +1921,31 @@ class DesktopController extends ChangeNotifier {
       // Learning and chat have separate stores. Apply durable source
       // protection before assembling any new provider request.
       await _protectPersonalSources();
-      await chat.submit(
-        _writer,
-        branchId: branch,
-        expectedVersion: (await chat.branchHead(branch)).version,
-        submissionId: 'submission-$id',
-        runId: id,
-        text: question,
-        withholdFromContext:
-            personalMemory.isForgottenSubmission(question) ||
-            (usePersonalMemory &&
-                explicitlyAssertsPersonalPreference(question)),
-      );
-      await chat.startRun(_writer, id);
+      if (continuation == null) {
+        await chat.submit(
+          _writer,
+          branchId: branch,
+          expectedVersion: (await chat.branchHead(branch)).version,
+          submissionId: 'submission-$id',
+          runId: id,
+          text: question,
+          withholdFromContext:
+              personalMemory.isForgottenSubmission(question) ||
+              (usePersonalMemory &&
+                  explicitlyAssertsPersonalPreference(question)),
+        );
+        await chat.startRun(_writer, id);
+      } else {
+        final attempt = (await chat.attempts(id)).lastOrNull;
+        if (attempt == null ||
+            !await chat.resumeReadOnlyRun(
+              _writer,
+              id,
+              expectedAttempt: attempt.number,
+            )) {
+          return;
+        }
+      }
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
@@ -1875,7 +1957,7 @@ class DesktopController extends ChangeNotifier {
       ChatContext? answerContext;
       Future<void> Function()? checkCompactionDispatch;
       journal = RequestJournal.create(
-        p.join(directory.path, 'request-$id.jsonl'),
+        p.join(directory.path, 'request-$attemptId.jsonl'),
       );
       final hybridRetrieval = await embeddings.capability();
       final personalRevision = usePersonalMemory
@@ -1931,7 +2013,9 @@ class DesktopController extends ChangeNotifier {
         deadline: deadline,
         beforeDispatch: checkDispatch,
       );
-      final compactionRegistration = !hasCompactionOverride
+      final compactionRegistration = continuation != null
+          ? null
+          : !hasCompactionOverride
           ? registration
           : compactionProvider == null
           ? null
@@ -1943,7 +2027,7 @@ class DesktopController extends ChangeNotifier {
               upstream: compactionProvider.upstream,
               registrationSuffix: 'compaction',
               journal: compactionJournal = RequestJournal.create(
-                p.join(directory.path, 'compaction-$id.jsonl'),
+                p.join(directory.path, 'compaction-$attemptId.jsonl'),
               ),
               client: client,
               limits: const ProviderLimits(maxRequests: 1),
@@ -2043,8 +2127,10 @@ class DesktopController extends ChangeNotifier {
           ).run(
             query: question,
             store: memory,
-            identities: (i) =>
-                DelegationIds(runId: '$id-child-$i', operationId: '$id-op-$i'),
+            identities: (i) => DelegationIds(
+              runId: '$attemptId-child-$i',
+              operationId: '$attemptId-op-$i',
+            ),
             allowUpdates: false,
             allowedLocalities: {
               ModelLocality.remote,
@@ -2213,7 +2299,15 @@ class DesktopController extends ChangeNotifier {
       if (!cancelled && failure == null) {
         error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
-      if (started) {
+      if (!started && continuation == null) {
+        // Submission can commit before startup fails. Close that queued turn.
+        try {
+          await chat.cancel(_writer, id);
+        } on ChatConflict {
+          // No submission was committed.
+        }
+      }
+      if (started && !published) {
         if (cancelled) {
           cancel();
           await _cancelWrite;

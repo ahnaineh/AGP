@@ -139,24 +139,22 @@ final class ChatStore {
     });
   }
 
-  Future<T> _mutate<T>(
-    WriterToken token,
-    Future<T> Function() action,
-  ) => _db.transaction(() async {
-    // A conditional write locks and checks the fence atomically, even when
-    // another connection is concurrently taking over.
-    final changed = await _db.customUpdate(
-      'UPDATE writer SET epoch=epoch WHERE id=1 AND epoch=? AND owner=? AND store_id=?',
-      variables: [
-        Variable(token.epoch),
-        Variable(token.owner),
-        Variable(token.storeId),
-      ],
-      updates: {},
-    );
-    if (changed != 1) throw const ChatConflict('Stale writer epoch');
-    return action();
-  });
+  Future<T> _mutate<T>(WriterToken token, Future<T> Function() action) =>
+      _db.transaction(() async {
+        // A conditional write locks and checks the fence atomically, even when
+        // another connection is concurrently taking over.
+        final changed = await _db.customUpdate(
+          'UPDATE writer SET epoch=epoch WHERE id=1 AND epoch=? AND owner=? AND store_id=?',
+          variables: [
+            Variable(token.epoch),
+            Variable(token.owner),
+            Variable(token.storeId),
+          ],
+          updates: {},
+        );
+        if (changed != 1) throw const ChatConflict('Stale writer epoch');
+        return action();
+      });
 
   Future<void> createConversation(
     WriterToken writer, {
@@ -331,6 +329,17 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
     await _append(writer, branchId, TurnBookmarkChanged(runId, bookmarked));
   });
 
+  /// Delete every member of a projected turn in one transaction.
+  Future<void> deleteTurns(
+    WriterToken writer, {
+    required String branchId,
+    required Iterable<String> runIds,
+  }) => _mutate(writer, () async {
+    for (final runId in runIds) {
+      await deleteTurn(writer, branchId: branchId, runId: runId);
+    }
+  });
+
   /// Remove a terminal turn's request, text, event payloads and tool payloads.
   /// IDs and tool reconciliation state survive so deletion cannot permit replay.
   /// Repeating the deletion adds no events. Cancel/finalize active work first.
@@ -400,7 +409,7 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
     );
   }
 
-  /// Starts the sole supported attempt (1). Interrupted attempts cannot resume.
+  /// Starts the first attempt of a queued run.
   Future<void> startRun(WriterToken writer, String runId) =>
       _mutate(writer, () async {
         final current = await run(runId);
@@ -418,6 +427,83 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
         ]);
         await _status(writer, current, RunStatus.running, 'started');
       });
+
+  /// Starts a fresh, explicitly requested attempt on a read-only turn.
+  /// The expected attempt number makes duplicate requests harmless.
+  Future<bool> resumeReadOnlyRun(
+    WriterToken writer,
+    String runId, {
+    required int expectedAttempt,
+  }) => _mutate(writer, () async {
+    final current = await run(runId);
+    final previous = (await attempts(runId)).lastOrNull;
+    if (current.isDeleted ||
+        previous?.number != expectedAttempt ||
+        !{
+          RunStatus.failed,
+          RunStatus.cancelled,
+          RunStatus.interrupted,
+        }.contains(current.status)) {
+      return false;
+    }
+    final unavailable = await _rows(
+      """
+SELECT 1 FROM runs WHERE branch_id=? AND status IN ('queued','running','cancelRequested')
+UNION ALL SELECT 1 FROM operations WHERE run_id=?
+UNION ALL SELECT 1 FROM events WHERE branch_id=? AND type='textAppended'
+  AND json_extract(payload,'\$.runId')=?
+LIMIT 1
+""",
+      [current.branchId, runId, current.branchId, runId],
+    );
+    if (unavailable.isNotEmpty) return false;
+    await _write('INSERT INTO attempts VALUES (?,?,?,?)', [
+      runId,
+      expectedAttempt + 1,
+      writer.epoch,
+      RunStatus.running.name,
+    ]);
+    await _write(
+      'UPDATE runs SET owner_epoch=?,cancel_requested=0 WHERE id=?',
+      [writer.epoch, runId],
+    );
+    await _status(writer, current, RunStatus.running, 'resumed');
+    return true;
+  });
+
+  /// Preserve an explicit legacy checkpoint link after the checkpoint is removed.
+  Future<void> linkLegacyInvestigation(
+    WriterToken writer, {
+    required String branchId,
+    required String originRunId,
+    required String attemptRunId,
+  }) => _mutate(writer, () async {
+    if (originRunId == attemptRunId) return;
+    final rows = await _rows(
+      """SELECT r.id,r.request_text,e.sequence FROM runs r JOIN events e
+ON e.branch_id=r.branch_id AND e.type='userSubmitted'
+AND json_extract(e.payload,'\$.runId')=r.id
+WHERE r.branch_id=? AND r.id IN (?,?) AND r.deleted=0 ORDER BY e.sequence""",
+      [branchId, originRunId, attemptRunId],
+    );
+    if (rows.length != 2 ||
+        rows.first.read<String>('id') != originRunId ||
+        rows.first.read<String>('request_text') !=
+            rows.last.read<String>('request_text')) {
+      return;
+    }
+    final existing = await _rows(
+      """SELECT 1 FROM events WHERE branch_id=? AND type='legacyInvestigationLinked'
+AND json_extract(payload,'\$.attemptRunId')=?""",
+      [branchId, attemptRunId],
+    );
+    if (existing.isNotEmpty) return;
+    await _append(
+      writer,
+      branchId,
+      LegacyInvestigationLinked(originRunId, attemptRunId),
+    );
+  });
 
   Future<void> appendText(WriterToken writer, String runId, String text) {
     final data = TextAppended(runId, text);
@@ -519,16 +605,20 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
       """SELECT e.payload, e.payload_version FROM events e
 JOIN runs r ON r.branch_id=e.branch_id AND r.id=json_extract(e.payload,'\$.runId')
 WHERE e.branch_id=? AND r.id=? AND r.deleted=0 AND r.status='failed'
-AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
+AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'
+AND e.sequence > COALESCE((
+  SELECT max(s.sequence) FROM events s WHERE s.branch_id=e.branch_id
+  AND s.type='runChanged' AND json_extract(s.payload,'\$.runId')=r.id
+  AND json_extract(s.payload,'\$.status')='running'
+),0) ORDER BY e.sequence DESC LIMIT 1""",
       [branchId, runId],
     );
     if (rows.isEmpty) return null;
     return ChatEventData.decode(
-          'partialInvestigationEvidence',
-          rows.single.read<String>('payload'),
-          rows.single.read<int>('payload_version'),
-        )
-        as PartialInvestigationEvidence;
+      'partialInvestigationEvidence',
+      rows.single.read<String>('payload'),
+      rows.single.read<int>('payload_version'),
+    ) as PartialInvestigationEvidence;
   }
 
   /// Cancellation blocks new work. It never revokes an existing dispatch permit.
@@ -742,36 +832,35 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
   /// Recovery is explicit and idempotent. Queued work remains queued. All active
   /// attempts from older epochs become interrupted; their unresolved reservations
   /// and those on terminal runs become unknown. Current active work is untouched.
-  Future<RecoveryReport> recoverInterrupted(
-    WriterToken writer,
-  ) => _mutate(writer, () async {
-    final rows = await _rows(
-      "SELECT id FROM runs WHERE status IN ('running','cancelRequested') AND owner_epoch < ? ORDER BY id",
-      [writer.epoch],
-    );
-    final interrupted = <String>[];
-    for (final row in rows) {
-      final current = await run(row.read<String>('id'));
-      await _status(
-        writer,
-        current,
-        RunStatus.interrupted,
-        'previous writer interrupted; no automatic retry',
-      );
-      interrupted.add(current.id);
-    }
-    final pending = await _rows(
-      "SELECT o.id FROM operations o JOIN runs r ON r.id=o.run_id WHERE o.dispatch_status IS NOT NULL AND o.receipt_id IS NULL AND (r.owner_epoch < ? OR r.status IN ('succeeded','failed','cancelled','interrupted')) ORDER BY o.id",
-      [writer.epoch],
-    );
-    for (final row in pending) {
-      await _unknown(writer, row.read<String>('id'));
-    }
-    return RecoveryReport(
-      interrupted,
-      pending.map((r) => r.read<String>('id')).toList(),
-    );
-  });
+  Future<RecoveryReport> recoverInterrupted(WriterToken writer) =>
+      _mutate(writer, () async {
+        final rows = await _rows(
+          "SELECT id FROM runs WHERE status IN ('running','cancelRequested') AND owner_epoch < ? ORDER BY id",
+          [writer.epoch],
+        );
+        final interrupted = <String>[];
+        for (final row in rows) {
+          final current = await run(row.read<String>('id'));
+          await _status(
+            writer,
+            current,
+            RunStatus.interrupted,
+            'previous writer interrupted; no automatic retry',
+          );
+          interrupted.add(current.id);
+        }
+        final pending = await _rows(
+          "SELECT o.id FROM operations o JOIN runs r ON r.id=o.run_id WHERE o.dispatch_status IS NOT NULL AND o.receipt_id IS NULL AND (r.owner_epoch < ? OR r.status IN ('succeeded','failed','cancelled','interrupted')) ORDER BY o.id",
+          [writer.epoch],
+        );
+        for (final row in pending) {
+          await _unknown(writer, row.read<String>('id'));
+        }
+        return RecoveryReport(
+          interrupted,
+          pending.map((r) => r.read<String>('id')).toList(),
+        );
+      });
 
   /// Append metadata for an already committed meeting source. A stable event
   /// ID makes identical retries safe; a changed payload conflicts.
@@ -859,10 +948,10 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
       status.name,
       current.id,
     ]);
-    await _write('UPDATE attempts SET status=? WHERE run_id=?', [
-      status.name,
-      current.id,
-    ]);
+    await _write(
+      'UPDATE attempts SET status=? WHERE run_id=? AND number=(SELECT max(number) FROM attempts WHERE run_id=?)',
+      [status.name, current.id, current.id],
+    );
     await _append(
       writer,
       current.branchId,
@@ -892,9 +981,8 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
         payload,
       ],
     );
-    final seq = (await _one(
-      'SELECT last_insert_rowid() AS seq',
-    )).read<int>('seq');
+    final seq = (await _one('SELECT last_insert_rowid() AS seq'))
+        .read<int>('seq');
     await _write(
       'UPDATE branches SET head_sequence=?,version=version+1 WHERE id=?',
       [seq, branchId],

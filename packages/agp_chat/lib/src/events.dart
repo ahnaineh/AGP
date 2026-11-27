@@ -90,6 +90,10 @@ sealed class ChatEventData {
         RunStatus.values.byName(str('status')),
         str('reason'),
       ),
+      'legacyInvestigationLinked' => LegacyInvestigationLinked(
+        str('originRunId'),
+        str('attemptRunId'),
+      ),
       'textAppended' => TextAppended(str('runId'), str('text')),
       'partialInvestigationEvidence' => PartialInvestigationEvidence(
         str('runId'),
@@ -238,6 +242,19 @@ final class RunChanged extends ChatEventData {
     'runId': checkedId(runId),
     'status': status.name,
     'reason': checkedText(reason, allowEmpty: true),
+  };
+}
+
+/// Lineage recovered from a desktop checkpoint written by an older release.
+final class LegacyInvestigationLinked extends ChatEventData {
+  const LegacyInvestigationLinked(this.originRunId, this.attemptRunId);
+  final String originRunId, attemptRunId;
+  @override
+  String get type => 'legacyInvestigationLinked';
+  @override
+  Map<String, Object?> toJson() => {
+    'originRunId': checkedId(originRunId),
+    'attemptRunId': checkedId(attemptRunId),
   };
 }
 

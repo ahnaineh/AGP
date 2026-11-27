@@ -133,6 +133,7 @@ class DesktopInvestigationContinuations {
   Future<Map<String, DesktopInvestigationContinuation>> refresh(
     Map<String, InvestigationTurnStatus> turns, {
     required DateTime now,
+    Future<void> Function(String origin, String attempt)? linkLegacy,
   }) => _serialize(() async {
     final pending = <String, DesktopInvestigationContinuation>{};
     if (!await _directory.exists()) return pending;
@@ -155,6 +156,13 @@ class DesktopInvestigationContinuations {
         }
       }
       final attempt = turns[entry?.attempt];
+      if (entry != null &&
+          name == '${entry.origin}.json' &&
+          turns.containsKey(entry.origin) &&
+          attempt != null &&
+          entry.origin != entry.attempt) {
+        await linkLegacy?.call(entry.origin, entry.attempt);
+      }
       if (entry == null ||
           name != '${entry.origin}.json' ||
           !turns.containsKey(entry.origin) ||
