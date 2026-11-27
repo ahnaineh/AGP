@@ -8,6 +8,84 @@ const _retention = Duration(days: 7);
 const _maxFileBytes = 128 * 1024;
 final _runId = RegExp(r'^d[0-9]+-[0-9]+$');
 
+/// One serial request can be in flight on a Desktop Send. Its estimate is
+/// included before dispatch and replaced only by usage for the same admission.
+class InvestigationTokens {
+  const InvestigationTokens({
+    required this.threshold,
+    this.metered = 0,
+    this.estimated = 0,
+    this.admission,
+    this.reservation = 0,
+  });
+
+  final int threshold, metered, estimated, reservation;
+  final String? admission;
+  int get total => metered + estimated;
+
+  InvestigationTokens grant(int interval) => InvestigationTokens(
+    threshold: total + interval,
+    metered: metered,
+    estimated: estimated,
+    admission: admission,
+    reservation: reservation,
+  );
+
+  InvestigationTokens reserve(String id, int tokens) => admission == id
+      ? this
+      : InvestigationTokens(
+          threshold: threshold,
+          metered: metered,
+          estimated: estimated + tokens,
+          admission: id,
+          reservation: tokens,
+        );
+
+  InvestigationTokens settle(String id, int tokens) =>
+      admission != id || reservation == 0
+      ? this
+      : InvestigationTokens(
+          threshold: threshold,
+          metered: metered + tokens,
+          estimated: estimated - reservation,
+          admission: id,
+        );
+
+  Map<String, Object?> toJson() => {
+    'threshold': threshold,
+    'metered': metered,
+    'estimated': estimated,
+    'admission': ?admission,
+    'reservation': reservation,
+  };
+
+  static InvestigationTokens decode(Object? value) {
+    if (value
+        case {
+          'threshold': final int threshold,
+          'metered': final int metered,
+          'estimated': final int estimated,
+          'reservation': final int reservation,
+        }
+        when threshold > 0 &&
+            metered >= 0 &&
+            estimated >= reservation &&
+            reservation >= 0) {
+      final admission = value['admission'];
+      if (admission is String || (reservation == 0 && admission == null)) {
+        return InvestigationTokens(
+          threshold: threshold,
+          metered: metered,
+          estimated: estimated,
+          admission: admission as String?,
+          reservation: reservation,
+        );
+      }
+    }
+    throw const FormatException('Invalid investigation token accounting');
+  }
+}
+
 class DesktopInvestigationContinuation {
   const DesktopInvestigationContinuation({
     required this.origin,
@@ -16,12 +94,14 @@ class DesktopInvestigationContinuation {
     required this.work,
     this.firstInterruption,
     this.awaitingCheckIn = false,
+    this.tokens,
   });
 
   final String origin, attempt, work;
   final DateTime writtenAt;
   final DateTime? firstInterruption;
   final bool awaitingCheckIn;
+  final InvestigationTokens? tokens;
 
   DateTime get expiresAt => (firstInterruption ?? writtenAt).add(_retention);
   bool expired(DateTime now) => !awaitingCheckIn && !now.isBefore(expiresAt);
@@ -34,6 +114,18 @@ class DesktopInvestigationContinuation {
         work: work,
         firstInterruption: firstInterruption ?? when,
         awaitingCheckIn: awaitingCheckIn,
+        tokens: tokens,
+      );
+
+  DesktopInvestigationContinuation withoutWork() =>
+      DesktopInvestigationContinuation(
+        origin: origin,
+        attempt: attempt,
+        writtenAt: writtenAt,
+        work: '',
+        firstInterruption: firstInterruption,
+        awaitingCheckIn: awaitingCheckIn,
+        tokens: tokens,
       );
 
   Map<String, Object?> toJson() => {
@@ -45,6 +137,7 @@ class DesktopInvestigationContinuation {
       'firstInterruption': firstInterruption!.toUtc().toIso8601String(),
     'work': work,
     if (awaitingCheckIn) 'awaitingCheckIn': true,
+    if (tokens != null) 'tokens': tokens!.toJson(),
   };
 
   static DesktopInvestigationContinuation? decode(String contents) {
@@ -65,6 +158,9 @@ class DesktopInvestigationContinuation {
         attempt: attempt,
         writtenAt: DateTime.parse(written),
         awaitingCheckIn: value['awaitingCheckIn'] == true,
+        tokens: value.containsKey('tokens')
+            ? InvestigationTokens.decode(value['tokens'])
+            : null,
         work: work,
         firstInterruption: interrupted == null
             ? null
@@ -181,6 +277,7 @@ class DesktopInvestigationContinuations {
           (attempt.status.isTerminal &&
               (!investigationMayRetry(attempt) ||
                   (!entry.awaitingCheckIn &&
+                      entry.tokens == null &&
                       !await hasProgress(entry.work))))) {
         await file.delete();
       } else if (investigationMayRetry(attempt)) {
@@ -188,7 +285,10 @@ class DesktopInvestigationContinuations {
         // recent durable activity as a conservative start of retention.
         final interrupted = entry.interrupted(entry.writtenAt);
         if (entry.firstInterruption == null) await _save(interrupted);
-        pending[entry.attempt] = interrupted;
+        pending[entry.attempt] =
+            entry.work.isNotEmpty && await hasProgress(entry.work)
+            ? interrupted
+            : interrupted.withoutWork();
       }
     }
     return pending;

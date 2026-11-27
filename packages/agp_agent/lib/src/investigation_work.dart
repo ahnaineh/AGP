@@ -3,8 +3,8 @@ part of 'runtime.dart';
 const _workBytes = 48 * 1024;
 const _workSearchLimit = 32;
 
-// Search keys cover the strategy and its effective scope. Hash the inputs so
-// the checkpoint never stores model-generated search text or referents.
+// Search keys bind cached outcomes to the strategy and effective scope.
+// Human-readable query history is retained separately as bounded untrusted data.
 String _workKey(String method, List<Object?> scope) =>
     sha256.convert(utf8.encode(jsonEncode([method, ...scope]))).toString();
 
@@ -73,6 +73,12 @@ class _InvestigationWork {
           }
         }
         if (entry['sequence'] == sequence) {
+          if (entry['recent_searches']
+              case final Map<String, Object?> entries) {
+            for (final item in entries.entries.take(4)) {
+              recentSearches[item.key] = _object(item.value);
+            }
+          }
           final savedOutcomes = _object(entry['outcomes']);
           if (savedOutcomes.length <= _workSearchLimit) {
             outcomes.addAll(savedOutcomes);
@@ -150,6 +156,7 @@ class _InvestigationWork {
         sequence: sequence,
       ),
       'outcomes': outcomes,
+      if (recentSearches.isNotEmpty) 'recent_searches': recentSearches,
       if (leads.isNotEmpty) 'leads': leads.values.toList(),
     });
     var encoded = encode();

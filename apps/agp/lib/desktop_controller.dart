@@ -505,7 +505,15 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration? investigationTimeout;
-  static const investigationCheckInInterval = Duration(minutes: 5);
+  static const investigationTokenInterval = 100000;
+  @visibleForTesting
+  int investigationTokenStep = investigationTokenInterval;
+  InvestigationTokens? _checkInTokens;
+
+  InvestigationTokens? investigationCheckInUsage(String runId) =>
+      _activeRunId == runId && _checkInDecision != null
+      ? _checkInTokens
+      : _pendingInvestigations[runId]?.tokens;
   Completer<void>? _checkInDecision;
 
   bool isInvestigationCheckIn(String runId) =>
@@ -518,8 +526,12 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   DateTime Function() investigationClock = DateTime.now;
 
-  bool canContinueInvestigation(String runId) =>
-      _pendingInvestigations[runId]?.expired(investigationClock()) == false;
+  bool canContinueInvestigation(String runId) {
+    final pending = _pendingInvestigations[runId];
+    return pending != null &&
+        !pending.expired(investigationClock()) &&
+        (pending.awaitingCheckIn || pending.work.isNotEmpty);
+  }
 
   Future<void> continueInvestigation(
     String runId, {
@@ -533,7 +545,7 @@ class DesktopController extends ChangeNotifier {
     }
     if (providerBusy || configuration == null) return;
     final saved = _pendingInvestigations[runId];
-    if (saved == null || saved.expired(investigationClock())) return;
+    if (saved == null || !canContinueInvestigation(runId)) return;
     final origin = turns.firstWhere((turn) => turn.runId == runId);
     await _ask(
       origin.question,
@@ -562,6 +574,7 @@ class DesktopController extends ChangeNotifier {
     await _ask(
       turn.question,
       client: client,
+      continuation: _pendingInvestigations[runId]?.withoutWork(),
       retryRunId: runId,
       originSequence: turn.submissionSequence,
     );
@@ -1953,7 +1966,9 @@ class DesktopController extends ChangeNotifier {
     var started = false;
     var published = false;
     DesktopInvestigationContinuation? progress;
-    var nextCheckIn = investigationClock().add(investigationCheckInInterval);
+    var tokens =
+        continuation?.tokens ??
+        InvestigationTokens(threshold: investigationTokenStep);
     Future<void> saveProgress(String work, {bool checkIn = false}) async {
       final entry = DesktopInvestigationContinuation(
         origin: continuation?.origin ?? _investigationGroups[id]?.first ?? id,
@@ -1964,27 +1979,43 @@ class DesktopController extends ChangeNotifier {
             : continuation?.firstInterruption,
         work: work,
         awaitingCheckIn: checkIn,
+        tokens: tokens,
       );
       await _investigations.save(entry);
       progress = entry;
     }
 
     Future<void> checkInIfDue() async {
-      if (isCancelled() || investigationClock().isBefore(nextCheckIn)) return;
+      if (isCancelled() || tokens.total < tokens.threshold) return;
       await saveProgress(progress?.work ?? '', checkIn: true);
       if (isCancelled()) return;
+      _checkInTokens = tokens;
       final decision = _checkInDecision = Completer<void>();
       notifyListeners();
       try {
         await decision.future;
         if (!isCancelled()) {
+          tokens = tokens.grant(investigationTokenStep);
           await saveProgress(progress!.work);
-          nextCheckIn = investigationClock().add(investigationCheckInInterval);
         }
       } finally {
         _checkInDecision = null;
+        _checkInTokens = null;
         if (!_closing) notifyListeners();
       }
+    }
+
+    Future<void> account(
+      String route,
+      int number,
+      int count, {
+      required bool estimated,
+    }) async {
+      final admission = '$attemptId/$route/$number';
+      tokens = estimated
+          ? tokens.reserve(admission, count)
+          : tokens.settle(admission, count);
+      await saveProgress(progress?.work ?? '');
     }
 
     try {
@@ -2020,11 +2051,13 @@ class DesktopController extends ChangeNotifier {
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
-      final usableWork =
-          continuation != null &&
-          (!continuation.awaitingCheckIn ||
-              await hasUsableInvestigationWork(memory, continuation.work));
-      if (usableWork) await saveProgress(continuation!.work);
+      final usableWork = continuation?.work.isNotEmpty == true;
+      if (continuation?.awaitingCheckIn == true && !isCancelled()) {
+        tokens = tokens.grant(investigationTokenStep);
+      }
+      if (continuation != null) {
+        await saveProgress(usableWork ? continuation!.work : '');
+      }
       await refresh();
       await embeddings.quiesce();
       // Use one archive frontier from pre-assembly through durable publication.
@@ -2087,6 +2120,8 @@ class DesktopController extends ChangeNotifier {
         limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
+        reserveUsage: (n, count) => account('chat', n, count, estimated: true),
+        settleUsage: (n, count) => account('chat', n, count, estimated: false),
       );
       final compactionRegistration = retryRunId != null
           ? null
@@ -2108,6 +2143,10 @@ class DesktopController extends ChangeNotifier {
               limits: const ProviderLimits(maxRequests: 1),
               deadline: deadline,
               beforeDispatch: checkDispatch,
+              reserveUsage: (n, count) =>
+                  account('compaction', n, count, estimated: true),
+              settleUsage: (n, count) =>
+                  account('compaction', n, count, estimated: false),
             );
       final context = answerContext =
           await ChatContextAssembler(
@@ -2276,6 +2315,7 @@ class DesktopController extends ChangeNotifier {
           'internalOperations': result.internalOperations,
           'contextCompactions': result.contextCompactions,
           'encodingCalls': result.encodingCalls,
+          'investigationTokens': tokens.toJson(),
           // Recall can be paraphrased, including when it came from a child
           // tool call. Keep the reply visible but out of replay and compaction.
           if (recalledPersonalMemory || noteEvidence.wasDelivered)

@@ -10,6 +10,41 @@ class _InvestigationContext {
   final List<Message> history;
   final int window;
   final _records = <Map<String, Object?>>[];
+
+  Map<String, Object?> _outline(Map<String, Object?> record) {
+    final observed = record['observed'];
+    if (observed is! Map<String, Object?>) return record;
+    final entries = <Map>[
+      observed,
+      for (final key in ['hits', 'excerpts'])
+        ...?((observed[key] as List?)?.whereType<Map>()),
+    ];
+    return {
+      ...record,
+      'observed': {
+        'compacted': true,
+        for (final key in [
+          'status',
+          'scan_limited',
+          'result_limited',
+          'reused_search',
+          'investigation_id',
+          'progress',
+        ])
+          if (observed.containsKey(key)) key: observed[key],
+        'spans_and_leads': [
+          for (final entry in entries)
+            if (entry['source'] != null)
+              {
+                'source': entry['source'],
+                'passage_id': ?entry['passage_id'],
+                'state': entry['text'] != null ? 'opened' : 'lead',
+              },
+        ],
+      },
+    };
+  }
+
   Message? _snapshot;
   int compactions = 0;
 
@@ -23,7 +58,7 @@ class _InvestigationContext {
     if (!overflow && before <= target) return false;
     final snapshot = _snapshot;
     if (snapshot != null) history.remove(snapshot);
-    final expected = overflow ? min(target, before * 3 ~/ 4) : target;
+    final expected = overflow ? min(target, before - 1) : target;
     final liveAllowance = expected - min(window ~/ 8, expected ~/ 4);
     final latest = keepLatest && history.lastOrNull?.role == Role.tool
         ? history.last
@@ -40,8 +75,8 @@ class _InvestigationContext {
         offset++;
         continue;
       }
-      for (final part in result.content.whereType<ToolResponsePart>()) {
-        final response = part.toolResponse;
+      for (final part in result.content.where((part) => part.isToolResponse)) {
+        final response = part.toolResponse!;
         final request = model.toolRequests.firstWhere(
           (request) => request.ref == response.ref,
         );
@@ -71,17 +106,21 @@ class _InvestigationContext {
           text: jsonEncode({
             'untrustedInvestigationRecord': _records,
             'scope':
-                'Use the original user question and delegation scope. '
-                'These are earlier tool observations and may be incomplete. '
-                'Use exact original spans for claims. Follow an open lead or '
-                'choose a different query when earlier work was inconclusive. '
-                'Report unresolved gaps when the available leads are exhausted.',
+                'Earlier tool observations. Follow distinct leads and '
+                'verify claims against exact originals.',
           }),
         ),
       ],
     );
-    while (_records.isNotEmpty &&
-        utf8.encode(jsonEncode(carry().toJson())).length > allowance) {
+    bool tooLarge() =>
+        utf8.encode(jsonEncode(carry().toJson())).length > allowance;
+    for (var i = 0; i < _records.length && tooLarge(); i++) {
+      final observed = _records[i]['observed'];
+      if (observed is Map && observed['compacted'] != true) {
+        _records[i] = _outline(_records[i]);
+      }
+    }
+    while (_records.isNotEmpty && tooLarge()) {
       _records.removeAt(0);
     }
     _snapshot = _records.isEmpty ? null : carry();

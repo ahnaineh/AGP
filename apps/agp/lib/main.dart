@@ -2142,9 +2142,16 @@ class _DesktopShellState extends State<DesktopShell>
                       if (c.notes.correctionFromTurn(turn.runId)
                           case final recovered?)
                         _correctionLinks([recovered], showText: false),
-                      if (c.isInvestigationCheckIn(turn.runId))
-                        const Text('Still investigating. Continue?')
-                      else if (turn.status.isTerminal)
+                      if (c.isInvestigationCheckIn(turn.runId)) ...[
+                        const Text('Still investigating. Continue?'),
+                        if (c.investigationCheckInUsage(turn.runId)
+                            case final usage?)
+                          Text(
+                            '${usage.metered} reported tokens'
+                            '${usage.estimated > 0 ? ' + ${usage.estimated} estimated tokens' : ''}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                      ] else if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {
                             RunStatus.failed => turn.failureDescription,
