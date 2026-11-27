@@ -11,6 +11,7 @@ import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
@@ -109,6 +110,50 @@ void main() {
     expect(embeddings.installedPath, p.join(moved.path, modelId));
     expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
   }, skip: Abi.current() != Abi.linuxX64);
+
+  testWidgets(
+    'Settings retries a failed local index without an archive change',
+    (tester) async {
+      late DesktopController c;
+      final fixture = _FixtureEncoder()..fail = true;
+      final sequence = (await tester.runAsync(() async {
+        final workspace = await Directory.systemTemp.createTemp(
+          'agp-index-retry-',
+        );
+        addTearDown(() => workspace.delete(recursive: true));
+        c = await DesktopController.open(
+          workspace,
+          openEmbeddingWorker: fixture.open,
+        );
+        addTearDown(c.close);
+        await c.seedSynthetic();
+        await c.enableEmbeddings();
+        await c.embeddings.waitForMaintenance();
+        expect(c.embeddings.message, isNotNull);
+        return c.memory.sequence;
+      }))!;
+      await tester.pumpWidget(AgpApp(controller: c));
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      final retry = find.text('Retry local indexing');
+      await tester.ensureVisible(retry);
+      fixture.fail = false;
+      await tester.runAsync(() async {
+        await tester.tap(retry);
+        await c.embeddings.waitForMaintenance();
+        expect(await c.memory.sequence, sequence);
+      });
+      await tester.pumpAndSettle();
+      expect(c.embeddings.message, isNull);
+      expect(c.embeddings.active?.complete, isTrue);
+      expect(retry, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+    skip: Abi.current() != Abi.linuxX64,
+  );
 
   testWidgets('automatic indexing has no manual settings', (tester) async {
     final controller = (await tester.runAsync(() async {

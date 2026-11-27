@@ -130,6 +130,23 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                 ),
               ],
             ),
+          if (c.embeddings.supported &&
+              c.embeddings.optedIn &&
+              c.embeddings.message != null) ...[
+            const SizedBox(height: 16),
+            Text(c.embeddings.status),
+            Text(c.embeddings.message!),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: c.embeddings.opening || c.embeddings.building
+                    ? null
+                    : c.embeddings.resume,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry local indexing'),
+              ),
+            ),
+          ],
           ExpansionTile(
             title: const Text('Workspace details'),
             children: [
