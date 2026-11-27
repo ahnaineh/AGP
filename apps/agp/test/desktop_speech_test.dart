@@ -51,6 +51,7 @@ Future<void> _until(bool Function() ready) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
   late Directory media;
   late SpeechFixture fixture;
