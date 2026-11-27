@@ -122,11 +122,11 @@ class SavedTurn {
         'The investigation reached its local semantic search limit.',
       'encoding_input_budget' =>
         'The semantic search query was too long. Try a shorter question.',
-      'model_budget' || 'tool_budget' || 'provider_request_budget' =>
-        'The investigation reached its work limit. Ask a narrower question.',
+      'model_budget' || 'tool_budget' || 'provider_request_budget' => 'An earlier attempt stopped at its work limit. You can continue the investigation.',
       'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
       'tool_result_context_budget' => 'The retrieved evidence exceeded the investigation’s text limit. Ask about a specific meeting, topic, or time range.',
-      'provider_input_budget' => 'The request was too large to send to the selected provider. Ask a narrower question.',
+      'provider_input_budget' || 'provider_context_overflow' => 'The current question and working context could not fit the selected model.',
+      'investigation_repeated_action' => 'The model repeated the same action without making progress. You can continue from the saved work.',
       'provider_status' ||
       'model_protocol' ||
       'malformed_input_or_output' ||
@@ -504,7 +504,13 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
-  Duration investigationTimeout = const Duration(seconds: 90);
+  Duration? investigationTimeout;
+  static const investigationCheckInInterval = Duration(minutes: 5);
+  Completer<void>? _checkInDecision;
+
+  bool isInvestigationCheckIn(String runId) =>
+      (_activeRunId == runId && _checkInDecision != null) ||
+      _pendingInvestigations[runId]?.awaitingCheckIn == true;
   late final _investigations = DesktopInvestigationContinuations(directory);
   Map<String, DesktopInvestigationContinuation> _pendingInvestigations = {};
   Timer? _investigationExpiry;
@@ -519,7 +525,13 @@ class DesktopController extends ChangeNotifier {
     String runId, {
     http.Client? client,
   }) async {
-    if (_closing || providerBusy || configuration == null) return;
+    if (_closing) return;
+    final decision = _checkInDecision;
+    if (_activeRunId == runId && decision != null) {
+      if (!decision.isCompleted) decision.complete();
+      return;
+    }
+    if (providerBusy || configuration == null) return;
     final saved = _pendingInvestigations[runId];
     if (saved == null || saved.expired(investigationClock())) return;
     final origin = turns.firstWhere((turn) => turn.runId == runId);
@@ -556,7 +568,14 @@ class DesktopController extends ChangeNotifier {
   }
 
   Future<void> discardInvestigation(String runId) async {
-    if (_closing || providerBusy) return;
+    if (_closing) return;
+    if (_activeRunId == runId && _checkInDecision != null) {
+      cancel();
+      final active = _active;
+      await active?.future;
+    } else if (providerBusy) {
+      return;
+    }
     final saved = _pendingInvestigations.remove(runId);
     if (saved != null) await _investigations.remove(saved.origin);
     if (!_closing) notifyListeners();
@@ -845,10 +864,12 @@ class DesktopController extends ChangeNotifier {
       }
     }
 
-    if (!_closing && _pendingInvestigations.isNotEmpty) {
-      final next = _pendingInvestigations.values
-          .map((entry) => entry.expiresAt)
-          .reduce((a, b) => a.isBefore(b) ? a : b);
+    final expirations = _pendingInvestigations.values
+        .where((entry) => !entry.awaitingCheckIn)
+        .map((entry) => entry.expiresAt)
+        .toList();
+    if (!_closing && expirations.isNotEmpty) {
+      final next = expirations.reduce((a, b) => a.isBefore(b) ? a : b);
       _investigationExpiry = Timer(
         next.difference(investigationClock()),
         expireInvestigations,
@@ -1932,16 +1953,38 @@ class DesktopController extends ChangeNotifier {
     var started = false;
     var published = false;
     DesktopInvestigationContinuation? progress;
-    Future<void> saveProgress(String work) async {
+    var nextCheckIn = investigationClock().add(investigationCheckInInterval);
+    Future<void> saveProgress(String work, {bool checkIn = false}) async {
       final entry = DesktopInvestigationContinuation(
         origin: continuation?.origin ?? _investigationGroups[id]?.first ?? id,
         attempt: id,
         writtenAt: investigationClock(),
-        firstInterruption: continuation?.firstInterruption,
+        firstInterruption: checkIn || continuation?.awaitingCheckIn == true
+            ? null
+            : continuation?.firstInterruption,
         work: work,
+        awaitingCheckIn: checkIn,
       );
       await _investigations.save(entry);
       progress = entry;
+    }
+
+    Future<void> checkInIfDue() async {
+      if (isCancelled() || investigationClock().isBefore(nextCheckIn)) return;
+      await saveProgress(progress?.work ?? '', checkIn: true);
+      if (isCancelled()) return;
+      final decision = _checkInDecision = Completer<void>();
+      notifyListeners();
+      try {
+        await decision.future;
+        if (!isCancelled()) {
+          await saveProgress(progress!.work);
+          nextCheckIn = investigationClock().add(investigationCheckInInterval);
+        }
+      } finally {
+        _checkInDecision = null;
+        if (!_closing) notifyListeners();
+      }
     }
 
     try {
@@ -1977,7 +2020,11 @@ class DesktopController extends ChangeNotifier {
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
-      if (continuation != null) await saveProgress(continuation.work);
+      final usableWork =
+          continuation != null &&
+          (!continuation.awaitingCheckIn ||
+              await hasUsableInvestigationWork(memory, continuation.work));
+      if (usableWork) await saveProgress(continuation!.work);
       await refresh();
       await embeddings.quiesce();
       // Use one archive frontier from pre-assembly through durable publication.
@@ -1999,9 +2046,11 @@ class DesktopController extends ChangeNotifier {
         }
       }
 
-      final deadline = DateTime.now().add(investigationTimeout);
+      final timeout = investigationTimeout;
+      final deadline = timeout == null ? null : DateTime.now().add(timeout);
       Future<void> checkDispatch() async {
         await beforeProviderDispatch?.call();
+        await checkInIfDue();
         try {
           await memory.observeRun(
             () async => null,
@@ -2035,9 +2084,7 @@ class DesktopController extends ChangeNotifier {
         upstream: config.upstream,
         journal: journal,
         client: client,
-        limits: ProviderLimits(
-          maxRequests: compactionProvider == null ? 21 : 20,
-        ),
+        limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
       );
@@ -2166,11 +2213,7 @@ class DesktopController extends ChangeNotifier {
                   config.provider == LiveProvider.local)
                 ModelLocality.sameMachine,
             },
-            budget: RequestBudget(
-              maxModelCalls: 20,
-              maxToolCalls: 100,
-              maxEncodingCalls: hybridRetrieval == null ? 0 : 4,
-            ),
+            budget: RequestBudget.modelLed(),
             chatContext: context,
             personalContext: personalRevision == null
                 ? const []
@@ -2178,8 +2221,7 @@ class DesktopController extends ChangeNotifier {
             cancel: cancellation.token,
             deadline: deadline,
             savedMeetingOverview: _savedOverview,
-            overviewModelLimit: 8,
-            savedInvestigationWork: continuation?.work,
+            savedInvestigationWork: usableWork ? continuation!.work : null,
             investigationOriginSequence: originSequence,
             onInvestigationProgress: saveProgress,
             onMeetingOverviewProgress: (checkpoint, visited, total) async {
@@ -2232,6 +2274,8 @@ class DesktopController extends ChangeNotifier {
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
           'internalOperations': result.internalOperations,
+          'contextCompactions': result.contextCompactions,
+          'encodingCalls': result.encodingCalls,
           // Recall can be paraphrased, including when it came from a child
           // tool call. Keep the reply visible but out of replay and compaction.
           if (recalledPersonalMemory || noteEvidence.wasDelivered)
@@ -2387,6 +2431,8 @@ class DesktopController extends ChangeNotifier {
 
   void cancel() {
     _cancellation?.cancel();
+    final decision = _checkInDecision;
+    if (decision != null && !decision.isCompleted) decision.complete();
     final id = _activeRunId;
     if (id != null && _cancelWrite == null) {
       // Record the request as soon as the store is writable. If publication

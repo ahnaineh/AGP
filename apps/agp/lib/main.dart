@@ -2142,7 +2142,9 @@ class _DesktopShellState extends State<DesktopShell>
                       if (c.notes.correctionFromTurn(turn.runId)
                           case final recovered?)
                         _correctionLinks([recovered], showText: false),
-                      if (turn.status.isTerminal)
+                      if (c.isInvestigationCheckIn(turn.runId))
+                        const Text('Still investigating. Continue?')
+                      else if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {
                             RunStatus.failed => turn.failureDescription,
@@ -2175,7 +2177,23 @@ class _DesktopShellState extends State<DesktopShell>
                         ),
                       ],
                     ],
-                    if (c.canContinueInvestigation(turn.runId))
+                    if (c.isInvestigationCheckIn(turn.runId))
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: () =>
+                                act(() => c.continueInvestigation(turn.runId)),
+                            child: const Text('Continue'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                act(() => c.discardInvestigation(turn.runId)),
+                            child: const Text('Stop'),
+                          ),
+                        ],
+                      )
+                    else if (c.canContinueInvestigation(turn.runId))
                       Wrap(
                         spacing: 8,
                         children: [

@@ -15,14 +15,16 @@ class DesktopInvestigationContinuation {
     required this.writtenAt,
     required this.work,
     this.firstInterruption,
+    this.awaitingCheckIn = false,
   });
 
   final String origin, attempt, work;
   final DateTime writtenAt;
   final DateTime? firstInterruption;
+  final bool awaitingCheckIn;
 
   DateTime get expiresAt => (firstInterruption ?? writtenAt).add(_retention);
-  bool expired(DateTime now) => !now.isBefore(expiresAt);
+  bool expired(DateTime now) => !awaitingCheckIn && !now.isBefore(expiresAt);
 
   DesktopInvestigationContinuation interrupted(DateTime when) =>
       DesktopInvestigationContinuation(
@@ -31,6 +33,7 @@ class DesktopInvestigationContinuation {
         writtenAt: writtenAt,
         work: work,
         firstInterruption: firstInterruption ?? when,
+        awaitingCheckIn: awaitingCheckIn,
       );
 
   Map<String, Object?> toJson() => {
@@ -41,6 +44,7 @@ class DesktopInvestigationContinuation {
     if (firstInterruption != null)
       'firstInterruption': firstInterruption!.toUtc().toIso8601String(),
     'work': work,
+    if (awaitingCheckIn) 'awaitingCheckIn': true,
   };
 
   static DesktopInvestigationContinuation? decode(String contents) {
@@ -60,6 +64,7 @@ class DesktopInvestigationContinuation {
         origin: origin,
         attempt: attempt,
         writtenAt: DateTime.parse(written),
+        awaitingCheckIn: value['awaitingCheckIn'] == true,
         work: work,
         firstInterruption: interrupted == null
             ? null
@@ -91,6 +96,8 @@ bool investigationMayRetry(InvestigationTurnStatus turn) {
     'investigation_progress_unavailable',
     'host_execution_failed',
     'provider_input_budget',
+    'provider_context_overflow',
+    'investigation_repeated_action',
     'provider_rate_limit',
     'encoding_budget',
     'provider_timeout',
@@ -173,7 +180,8 @@ class DesktopInvestigationContinuations {
           entry.expired(now) ||
           (attempt.status.isTerminal &&
               (!investigationMayRetry(attempt) ||
-                  !await hasProgress(entry.work)))) {
+                  (!entry.awaitingCheckIn &&
+                      !await hasProgress(entry.work))))) {
         await file.delete();
       } else if (investigationMayRetry(attempt)) {
         // A process crash has no reliable wall-clock timestamp. Use its most
