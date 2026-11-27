@@ -352,15 +352,16 @@ void main() {
       ),
       findsNWidgets(2),
     );
-    final ref = _ref(_quotes.first);
     await tester.runAsync(() async {
       final opened = Completer<void>();
       observer.onPush = opened.complete;
       await tester.tap(
-        find.widgetWithText(
-          TextButton,
-          '${ref.sourceId} / r1 / ${ref.startUtf16}–${ref.endUtf16}',
-        ),
+        find
+            .descendant(
+              of: find.byType(SavedEvidence),
+              matching: find.byType(TextButton),
+            )
+            .first,
       );
       await opened.future.timeout(const Duration(seconds: 5));
     });

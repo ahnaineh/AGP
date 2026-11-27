@@ -256,6 +256,36 @@ class DesktopController extends ChangeNotifier {
 
   ProviderRoute? providerRoute(ProviderRole role) =>
       _providerProfiles.route(role);
+  List<ProviderRoute> configuredRoutes(ProviderRole role) => {
+    for (final profile in providerProfiles)
+      if (role.supports(profile.provider))
+        for (final model in profile.models)
+          if (model.capability.supports(role))
+            (
+              connectionId: profile.id,
+              model: model.id,
+              upstream: model.upstream,
+            ),
+  }.toList();
+
+  List<ProviderRoute> readyRoutes(ProviderRole role) =>
+      configuredRoutes(role)
+          .where((route) => connectionAuthorized(route.connectionId))
+          .toList();
+
+  String routeLabel(ProviderRoute route) =>
+      '${_providerProfiles.find(route.connectionId).name} · ${route.model}'
+      '${route.upstream == null ? "" : " via ${route.upstream}"}';
+
+  Future<void> setConnectionModels(String id, List<ConnectionModel> models) =>
+      _changeProviderProfile(() => _providerProfiles.setModels(id, models));
+
+  Future<void> importLegacySpeechConnections(
+    List<LegacySpeechConnection> profiles,
+  ) => _changeProviderProfile(
+    () => _providerProfiles.importLegacySpeech(profiles),
+  );
+
   bool connectionAuthorized(String id) =>
       _connectionCredentials.containsKey(id);
   ProviderCredential? connectionCredential(String id) =>
@@ -272,15 +302,18 @@ class DesktopController extends ChangeNotifier {
         : _resolveRoute(route);
   }
 
+  final _resolvedRoutes = <ProviderRoute, SessionProvider>{};
+
   SessionProvider? _resolveRoute(ProviderRoute route) {
     final credential = _connectionCredentials[route.connectionId];
-    return credential == null
-        ? null
-        : SessionProvider.withCredential(
-            route.model,
-            credential,
-            upstream: route.upstream,
-          );
+    if (credential == null) return null;
+    final prior = _resolvedRoutes[route];
+    if (prior != null && identical(prior.credential, credential)) return prior;
+    return _resolvedRoutes[route] = SessionProvider.withCredential(
+      route.model,
+      credential,
+      upstream: route.upstream,
+    );
   }
 
   Future<void> authorizeConnection(String id, {String? sessionKey}) =>
@@ -304,6 +337,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> assignProviderRole(ProviderRole role, ProviderRoute? route) =>
       _changeProviderProfile(() async {
         if (providerRoute(role) == route) return;
+        _resolvedRoutes.removeWhere((key, _) => key == providerRoute(role));
         await _providerProfiles.assign(role, route);
         if (role == ProviderRole.chat) {
           _setConnection(
@@ -316,6 +350,7 @@ class DesktopController extends ChangeNotifier {
       });
 
   void _connectionUpdated(String id) {
+    _resolvedRoutes.removeWhere((route, _) => route.connectionId == id);
     final route = providerRoute(ProviderRole.chat);
     if (route?.connectionId == id) {
       _setConnection(_resolveRoute(route!), profileId: id);
@@ -332,6 +367,7 @@ class DesktopController extends ChangeNotifier {
     _personalMemoryEnabled = false;
     personalMemoryError = null;
     _backgroundSynthesisError = null;
+    _noteSuggestions?.connectionChanged();
   }
 
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
@@ -365,7 +401,7 @@ class DesktopController extends ChangeNotifier {
         notes,
         memory,
         directory,
-        connection: () => configuration,
+        connection: () => providerForRole(ProviderRole.memory),
         canStart: () => !_closing && !providerBusy,
         newId: newId,
       )..addListener(() {
@@ -392,6 +428,21 @@ class DesktopController extends ChangeNotifier {
   Future<void> _syncRecordingTimeline({bool project = true}) async {
     _recordingTimelinePending = false;
     try {
+      final newCaptures = project
+          ? notes
+                .pendingEvents()
+                .where((event) => event.phase == 'started')
+                .map((event) => event.meetingId)
+                .toSet()
+          : null;
+      for (final capture in notes.captures) {
+        if ((newCaptures == null || newCaptures.contains(capture.id)) &&
+            RegExp(r'^capture-\d+-[a-f0-9]+$').hasMatch(capture.id)) {
+          await memory.putMeetingIfAbsent(
+            recordingMeeting(capture.id, capture.startedAt),
+          );
+        }
+      }
       await flushRecordingTimeline(notes, chat, _writer, branch);
       recordingTimelineError = null;
       if (project && !_closing && !busy) await refresh();
@@ -681,14 +732,17 @@ class DesktopController extends ChangeNotifier {
 
   void configure(SessionProvider? value) {
     if (_closing || busy || changingProvider) return;
+    if (value?.provider.speechOnly == true) {
+      throw const ProviderProfileException('Choose a chat model.');
+    }
     _setConnection(value);
     notifyListeners();
   }
 
   void _setConnection(SessionProvider? value, {String? profileId}) {
     _stopBackgroundSynthesis();
-    _noteSuggestions?.connectionChanged();
     _configuration = value;
+    _noteSuggestions?.connectionChanged();
     _personalMemoryEnabled = false;
     personalMemoryError = null;
     _connectedProfileId = profileId;
@@ -702,6 +756,9 @@ class DesktopController extends ChangeNotifier {
           sessionKey: sessionKey,
         );
         final profile = _providerProfiles.find(id);
+        if (profile.provider.speechOnly) {
+          throw const ProviderProfileException('Choose a chat connection.');
+        }
         final saved = providerRoute(ProviderRole.chat);
         final connection = saved?.connectionId == id
             ? SessionProvider.withCredential(
@@ -914,6 +971,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> selectMeeting(Meeting meeting) async {
     selectedMeeting = meeting;
     selectedSource = null;
+    sources = [];
     final all = <SourceSnapshot>[];
     while (true) {
       final page = await memory.listSources(
@@ -923,6 +981,7 @@ class DesktopController extends ChangeNotifier {
       all.addAll(page);
       if (page.length < 100) break;
     }
+    if (selectedMeeting?.id != meeting.id) return;
     sources = all;
     selectedSource = sources.firstOrNull;
     notifyListeners();
@@ -982,6 +1041,72 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  Future<void> changeTranscript(
+    SourceInput source, {
+    String? text,
+    String? reason,
+  }) => withFinalizedSourceBatch(() async {
+    if (busy) throw ArgumentError('Wait for the current answer to finish.');
+    final head = await memory.readSource(source.sourceId);
+    if (head?.state != SourceState.active ||
+        head?.input.revision != source.revision) {
+      throw ArgumentError(
+        'This transcript changed. Reopen the current revision.',
+      );
+    }
+    if (text == null) {
+      await memory.deleteSource(
+        source.sourceId,
+        operationId: newId(),
+        expectedRevision: source.revision,
+      );
+    } else {
+      if (!transcriptFits(text) || text.trim().isEmpty) {
+        throw ArgumentError('Enter transcript text within the size limit.');
+      }
+      if (reason == null || reason.trim().isEmpty) {
+        throw ArgumentError('Enter a correction reason.');
+      }
+      final current = head!.input;
+      final revised = SourceInput(
+        eventId: newId(),
+        sourceId: current.sourceId,
+        revision: current.revision + 1,
+        kind: current.kind,
+        content: text,
+        recordedAt: current.recordedAt,
+        ingestedAt: DateTime.now().toUtc(),
+        finalized: current.finalized,
+        meetingId: current.meetingId,
+        speakerLabel: current.speakerLabel,
+        speakerPersonId: current.speakerPersonId,
+        attribution: current.attribution,
+        startMs: current.startMs,
+        endMs: current.endMs,
+        reason: reason.trim(),
+        replaces: [
+          SourceRef(sourceId: current.sourceId, revision: current.revision),
+        ],
+      );
+      await memory.ingest(revised);
+      await _recordTranscriptActivity(
+        revised,
+        MeetingActivityKind.transcriptRevised,
+      );
+    }
+    if (selectedMeeting case final meeting?) {
+      await selectMeeting(meeting);
+    } else {
+      selectedSource = null;
+      notifyListeners();
+    }
+    if (text != null && selectedMeeting?.id == source.meetingId) {
+      await inspectCitation(
+        SourceRef(sourceId: source.sourceId, revision: source.revision + 1),
+      );
+    }
+  });
+
   Future<void> importTranscript({
     required Meeting meeting,
     required String sourceId,
@@ -1007,10 +1132,13 @@ class DesktopController extends ChangeNotifier {
       revision: revision,
       kind: SourceKind.transcript,
       content: text,
-      recordedAt: meeting.startedAt,
+      recordedAt: head?.input.recordedAt ?? meeting.startedAt,
       ingestedAt: DateTime.now().toUtc(),
       finalized: true,
       meetingId: meeting.id,
+      speakerLabel: head?.input.speakerLabel,
+      speakerPersonId: head?.input.speakerPersonId,
+      attribution: head?.input.attribution ?? 'unknown',
       startMs: head?.input.startMs,
       endMs: head?.input.endMs,
       reason: reason,
@@ -1921,6 +2049,7 @@ class DesktopController extends ChangeNotifier {
     await saving;
     _configuration = null;
     _connectionCredentials.clear();
+    _resolvedRoutes.clear();
     try {
       await embeddings.close();
     } finally {
@@ -1934,3 +2063,10 @@ class DesktopController extends ChangeNotifier {
     }
   }
 }
+
+Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
+  id: id,
+  title: 'Recording • ${startedAt.toUtc().toIso8601String()}',
+  startedAt: startedAt.toUtc(),
+  timezone: 'UTC',
+);

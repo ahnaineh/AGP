@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'desktop_controller.dart';
 import 'desktop_note_evidence.dart';
 import 'desktop_notes.dart';
+import 'desktop_meeting_picker.dart';
+import 'desktop_speech_run.dart';
 
 /// Resolves a saved span from the pinned original under the archive read fence.
 Future<({EvidenceExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
@@ -135,6 +137,28 @@ Future<void> saveEvidenceNote(
   }
 }
 
+bool isGeneratedTranscript(SourceInput input) =>
+    input.sourceId.startsWith('asr/');
+
+String transcriptLabel(
+  BuildContext context,
+  DesktopController controller,
+  SourceInput source,
+) {
+  final meeting = controller.meetings
+      .where((item) => item.id == source.meetingId)
+      .firstOrNull;
+  final title = meeting == null
+      ? 'Transcript'
+      : meetingDisplayTitle(context, meeting);
+  final speech = speechSource(source);
+  if (speech != null) return '$title · ${speech.speaker} · ${speech.time}';
+  if (source.startMs != null) {
+    return '$title · ${source.startMs! / 1000}–${source.endMs! / 1000} s';
+  }
+  return title;
+}
+
 class SavedEvidence extends StatelessWidget {
   const SavedEvidence({
     super.key,
@@ -171,9 +195,16 @@ class SavedEvidence extends StatelessWidget {
       newerRevision = citation.newerRevision;
     }
     if (!context.mounted) return;
+    final input = (await controller.memory.readSource(
+      ref.sourceId,
+      revision: ref.revision,
+    ))?.input;
+    if (!context.mounted) return;
     final save = onSaveNote;
     final preview = (
-      label: '${ref.sourceId} / revision ${ref.revision}',
+      label: input == null
+          ? 'Transcript passage'
+          : transcriptLabel(context, controller, input),
       text: text,
       newerRevision: newerRevision,
       save: save != null && ref.startUtf16 != null && !ref.historical
@@ -189,18 +220,16 @@ class SavedEvidence extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Wrap(
-    spacing: 3,
+    spacing: 4,
     runSpacing: 2,
-    children: [for (final ref in evidence) _link(context, ref)],
-  );
-
-  Widget _link(BuildContext context, SourceRef ref) => TextButton.icon(
-    icon: const Icon(Icons.source_outlined, size: 15),
-    label: Text(
-      '${ref.sourceId} / r${ref.revision}'
-      '${ref.startUtf16 == null ? '' : ' / ${ref.startUtf16}–${ref.endUtf16}'}',
-    ),
-    onPressed: () => act(() => open(context, ref)),
+    children: [
+      for (final (index, ref) in evidence.indexed)
+        TextButton.icon(
+          icon: const Icon(Icons.source_outlined, size: 15),
+          label: Text('Transcript passage ${index + 1}'),
+          onPressed: () => act(() => open(context, ref)),
+        ),
+    ],
   );
 }
 

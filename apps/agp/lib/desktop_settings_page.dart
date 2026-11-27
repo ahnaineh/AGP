@@ -46,6 +46,13 @@ class DesktopSettingsPage extends StatefulWidget {
 class DesktopSettingsPageState extends State<DesktopSettingsPage> {
   _Section _selected = _Section.chat;
   final _visited = {_Section.chat};
+
+  void openConnections() => _select(_Section.connections);
+
+  void _select(_Section section) => setState(() {
+    _selected = section;
+    _visited.add(section);
+  });
   final _stacks = {
     for (final section in _Section.values) section: GlobalKey<NavigatorState>(),
   };
@@ -72,11 +79,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           else ...[
             ProviderRolePanel(c, ProviderRole.transcription),
             const Divider(height: 32),
-            if (c.providerRoute(ProviderRole.transcription) == null)
-              ListenableBuilder(
-                listenable: widget.profiles!,
-                builder: (context, _) => SpeechSettingsPanel(widget.profiles!),
-              ),
+            ListenableBuilder(
+              listenable: widget.profiles!,
+              builder: (context, _) => SpeechSettingsPanel(widget.profiles!),
+            ),
           ],
         ],
       ),
@@ -155,10 +161,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ? colors.onSecondaryContainer
               : colors.onSurfaceVariant,
         ),
-        onPressed: () => setState(() {
-          _selected = section;
-          _visited.add(section);
-        }),
+        onPressed: () => _select(section),
         icon: docked ? Icon(section.icon, size: 17) : null,
         label: Text(section.label),
       ),

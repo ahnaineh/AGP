@@ -28,6 +28,35 @@ export 'integrations/models.dart'
 export 'integrations/transport.dart'
     show OpenIntegrationUrl, openIntegrationUrl;
 
+typedef DesktopOAuthClient = ({
+  String clientId,
+  String secret,
+  bool read,
+  bool write,
+});
+
+DesktopOAuthClient? desktopOAuthClientFromEnvironment(
+  IntegrationProvider provider,
+) {
+  final env = Platform.environment;
+  final calendar = provider == IntegrationProvider.calendar;
+  final clientId =
+      env[calendar
+              ? 'AGP_GOOGLE_DESKTOP_CLIENT_ID'
+              : 'AGP_SLACK_DESKTOP_CLIENT_ID']
+          ?.trim();
+  final secret = calendar
+      ? env['AGP_GOOGLE_DESKTOP_CLIENT_SECRET']?.trim()
+      : '';
+  if (clientId == null ||
+      clientId.isEmpty ||
+      secret == null ||
+      (calendar && secret.isEmpty)) {
+    return null;
+  }
+  return (clientId: clientId, secret: secret, read: true, write: false);
+}
+
 class IntegrationDraft {
   IntegrationDraft._(this._grant, this.operationId, this.action);
 
@@ -97,6 +126,7 @@ class DesktopIntegrations extends ChangeNotifier {
     Directory workspace, {
     http.Client? client,
     this.openUrl = openIntegrationUrl,
+    this.oauthClient = desktopOAuthClientFromEnvironment,
   }) : _ownedClient = client == null ? http.Client() : null,
        _journal = IntegrationJournal(workspace) {
     final transport = IntegrationTransport(client ?? _ownedClient!);
@@ -106,6 +136,7 @@ class DesktopIntegrations extends ChangeNotifier {
   }
 
   static const slackRedirect = IntegrationOAuth.slackRedirect;
+  final DesktopOAuthClient? Function(IntegrationProvider) oauthClient;
   final OpenIntegrationUrl openUrl;
   final http.Client? _ownedClient;
   final IntegrationJournal _journal;

@@ -67,6 +67,135 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test('transcript edit preserves attribution and historic citations, delete fences stale revisions', () async {
+    final start = DateTime.utc(2032, 8, 12);
+    final meeting = Meeting(
+      id: 'meeting-time',
+      title: 'Timing',
+      startedAt: start,
+      timezone: 'UTC',
+    );
+    final source = SourceInput(
+      eventId: 'original-speech-event',
+      sourceId: 'asr/meeting-time/microphone/initial/batch/mono/0',
+      revision: 1,
+      kind: SourceKind.transcript,
+      content: 'We will meet on Monday.',
+      recordedAt: start.add(const Duration(seconds: 4)),
+      ingestedAt: start.add(const Duration(minutes: 10)),
+      finalized: true,
+      meetingId: meeting.id,
+      speakerLabel: 'Speaker 1',
+      speakerPersonId: 'user-confirmed-name',
+      attribution: 'user_confirmed',
+      startMs: 4000,
+      endMs: 7200,
+    );
+    await c.memory.ingestMeetingSource(meeting, source);
+    await c.selectMeeting(meeting);
+    final citation = SourceRef(
+      sourceId: source.sourceId,
+      revision: 1,
+      startUtf16: 0,
+      endUtf16: source.content.length,
+    );
+    await c.changeTranscript(
+      source,
+      text: 'We will meet on Tuesday.',
+      reason: 'Correct the day.',
+    );
+    final corrected = c.selectedSource!.input;
+    expect(
+      corrected.toJson(),
+      containsPair('speaker_person_id', 'user-confirmed-name'),
+    );
+    expect(corrected.recordedAt, source.recordedAt);
+    expect(corrected.startMs, source.startMs);
+    expect(corrected.endMs, source.endMs);
+    expect(corrected.revision, 2);
+    final prior = await readSavedExcerpt(c.memory, citation);
+    expect(prior.excerpt.text, source.content);
+    expect(prior.newerRevision, isTrue);
+    await expectLater(c.changeTranscript(source), throwsArgumentError);
+    await c.changeTranscript(corrected);
+    expect(c.sources, isEmpty);
+    await expectLater(readSavedExcerpt(c.memory, citation), throwsStateError);
+    expect(await c.memory.readSource(source.sourceId, revision: 1), isNull);
+  });
+
+  test(
+    'a capture has a stable meeting before any speech and survives reopen',
+    () async {
+      final time = DateTime.utc(2032, 6, 21, 14, 40);
+      final id = 'capture-${time.microsecondsSinceEpoch}-aa';
+      c.notes.startCapture(id, time);
+      c.captureTimelineChanged();
+      for (var attempt = 0; c.meetings.isEmpty && attempt < 200; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(c.meetings.single.id, id);
+      expect(c.notes.captures.single.open, isTrue);
+      expect(await c.memory.listSources(meetingId: id), isEmpty);
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.meetings.single.id, id);
+      expect(c.meetings.single.startedAt, time);
+      expect(c.notes.captures.single.open, isFalse);
+    },
+  );
+
+  testWidgets(
+    'conversation loads earlier pages and retains its viewport across navigation',
+    (tester) async {
+      tester.view.physicalSize = const Size(1120, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      c.turns = [
+        for (var i = 1; i <= 85; i++)
+          SavedTurn('buffer-$i', 'History question $i')
+            ..status = RunStatus.cancelled,
+      ];
+      c.timeline = [...c.turns];
+      await tester.pumpWidget(AgpApp(controller: c));
+      final chat = find.byKey(const PageStorageKey('conversation'));
+      ListView list() => tester.widget<ListView>(chat);
+      expect(find.text('Questions'), findsNothing);
+      expect(find.text('History question 85'), findsOneWidget);
+      expect(list().controller!.offset, 0);
+      expect(list().childrenDelegate.estimatedChildCount, 41);
+      await tester.scrollUntilVisible(
+        find.text('History question 35'),
+        300,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable && widget.controller == list().controller,
+        ),
+        maxScrolls: 60,
+      );
+      final offset = list().controller!.offset;
+      expect(offset, greaterThan(0));
+      expect(
+        list().childrenDelegate.estimatedChildCount,
+        greaterThanOrEqualTo(80),
+      );
+      await tester.tap(find.text('Meetings'));
+      await tester.pumpAndSettle();
+      final newTurn = SavedTurn('buffer-86', 'History question 86')
+        ..status = RunStatus.cancelled;
+      c.turns.add(newTurn);
+      c.timeline.add(newTurn);
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      expect(list().controller!.offset, closeTo(offset, 0.01));
+      await tester.tap(find.text('Latest'));
+      await tester.pumpAndSettle();
+      expect(list().controller!.offset, 0);
+      expect(find.text('History question 86'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     test(
       'offline ${provider.name}: desktop follow-up after reopen retrieves fresh citations',
@@ -1131,9 +1260,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Connect provider'));
+    await tester.tap(find.text('Choose a model'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('may share recent chat'), findsOneWidget);
+    await tester.tap(find.text('Connection settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add connection'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -1164,21 +1294,33 @@ void main() {
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    final connection = find.widgetWithText(
-      DropdownButtonFormField<String>,
-      'Connection',
-    );
-    await tester.ensureVisible(connection);
-    await tester.tap(connection);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Synthetic account · OpenAI · direct').last);
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Model ID'),
       'offline-openai',
     );
-    await tester.tap(find.text('Save routing'));
-    for (var attempt = 0; c.changingProvider && attempt < 200; attempt++) {
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save model'));
+    await tester.tap(find.text('Save model'));
+    for (
+      var attempt = 0;
+      c.providerProfiles.single.models.isEmpty && attempt < 200;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(c.readyRoutes(ProviderRole.chat).map((route) => route.model), [
+      'offline-openai',
+    ]);
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a model'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Synthetic account · offline-openai'));
+    for (var attempt = 0; c.configuration == null && attempt < 200; attempt++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -1186,13 +1328,10 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(c.configuration!.modelId, 'offline-openai');
+    expect(c.providerRoute(ProviderRole.chat)?.model, 'offline-openai');
     expect(c.turns, isEmpty);
     expect(c.backgroundSynthesisEnabled, isFalse);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Connections'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
@@ -1312,10 +1451,7 @@ void main() {
           home: DesktopShell(controller: c),
         ),
       );
-      final chip = find.widgetWithText(
-        TextButton,
-        '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
-      );
+      final chip = find.widgetWithText(TextButton, 'Transcript passage 1');
       Future<void> openCitation(Finder citation) async {
         await tester.runAsync(() async {
           final opened = Completer<void>();
@@ -1341,7 +1477,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
       await openCitation(
-        find.widgetWithText(TextButton, '$planningSource / r2'),
+        find.widgetWithText(TextButton, 'Transcript passage 2'),
       );
       expect(tester.widget<SelectableText>(text).data, transcript);
       expect(

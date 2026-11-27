@@ -18,6 +18,9 @@ class _DesktopIntegrationSettingsState
     extends State<DesktopIntegrationSettings> {
   DesktopIntegrations get integrations => widget.integrations;
   bool _busy = false;
+  final _overrides = <IntegrationProvider, DesktopOAuthClient>{};
+  DesktopOAuthClient? _configuration(IntegrationProvider provider) =>
+      _overrides[provider] ?? integrations.oauthClient(provider);
   String? _notice;
   String? _error;
   IntegrationDestination? _previewOf;
@@ -90,6 +93,28 @@ class _DesktopIntegrationSettingsState
             ),
           ),
         for (final provider in IntegrationProvider.values) _provider(provider),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Advanced app registration'),
+          children: [
+            for (final provider in IntegrationProvider.values)
+              ListTile(
+                title: Text(provider.label),
+                subtitle: Text(
+                  _configuration(provider) == null
+                      ? 'Registration required'
+                      : 'Desktop client configured',
+                ),
+                trailing: TextButton(
+                  onPressed:
+                      _busy || integrations.connectedAccount(provider) != null
+                      ? null
+                      : () => _run(() => _configure(provider)),
+                  child: const Text('Configure'),
+                ),
+              ),
+          ],
+        ),
         const Divider(height: 30),
         Text(
           'Custom extensions',
@@ -126,6 +151,7 @@ class _DesktopIntegrationSettingsState
   Widget _provider(IntegrationProvider provider) {
     final account = integrations.connectedAccount(provider);
     final available = integrations.permissions(provider);
+    final configured = _configuration(provider) != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -152,16 +178,21 @@ class _DesktopIntegrationSettingsState
             provider.label,
             style: Theme.of(context).textTheme.titleSmall,
           ),
-          subtitle: Text(account ?? 'Disconnected'),
+          subtitle: Text(
+            account ??
+                (configured
+                    ? 'Sign in with your browser'
+                    : 'Desktop app registration required'),
+          ),
           trailing: OutlinedButton(
-            onPressed: _busy
+            onPressed: _busy || !configured && account == null
                 ? null
                 : () => _run(
                     account == null
                         ? () => _connect(provider)
                         : () => _disconnect(provider),
                   ),
-            child: Text(account == null ? 'Connect' : 'Disconnect'),
+            child: Text(account == null ? 'Connect in browser' : 'Disconnect'),
           ),
         ),
         if (account != null && provider == IntegrationProvider.calendar)
@@ -256,12 +287,18 @@ class _DesktopIntegrationSettingsState
     );
   }
 
-  Future<void> _connect(IntegrationProvider provider) async {
-    final credentials = await showDialog<_Connection>(
+  Future<void> _configure(IntegrationProvider provider) async {
+    final credentials = await showDialog<DesktopOAuthClient>(
       context: context,
-      builder: (_) => _ConnectionDialog(provider),
+      builder: (_) => _ConnectionDialog(provider, _configuration(provider)),
     );
     if (credentials == null || !mounted) return;
+    setState(() => _overrides[provider] = credentials);
+  }
+
+  Future<void> _connect(IntegrationProvider provider) async {
+    final credentials = _configuration(provider);
+    if (credentials == null) return;
     setState(() => _notice = 'Finish authorization in your browser.');
     try {
       await integrations.connect(
@@ -445,10 +482,9 @@ class _DesktopIntegrationSettingsState
   );
 }
 
-typedef _Connection = ({String clientId, String secret, bool read, bool write});
-
 class _ConnectionDialog extends StatefulWidget {
-  const _ConnectionDialog(this.provider);
+  const _ConnectionDialog(this.provider, this.config);
+  final DesktopOAuthClient? config;
   final IntegrationProvider provider;
 
   @override
@@ -456,10 +492,10 @@ class _ConnectionDialog extends StatefulWidget {
 }
 
 class _ConnectionDialogState extends State<_ConnectionDialog> {
-  final _id = TextEditingController();
-  final _secret = TextEditingController();
-  bool _read = true;
-  bool _write = false;
+  late final _id = TextEditingController(text: widget.config?.clientId);
+  late final _secret = TextEditingController(text: widget.config?.secret);
+  late bool _read = widget.config?.read ?? true;
+  late bool _write = widget.config?.write ?? false;
   bool get _calendar => widget.provider == IntegrationProvider.calendar;
   @override
   void dispose() {
@@ -470,7 +506,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Connect ${widget.provider.label}'),
+    title: Text('Register ${widget.provider.label} desktop access'),
     scrollable: true,
     content: SizedBox(
       width: 460,
@@ -479,22 +515,28 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
         children: [
           if (_calendar)
             const Text(
-              'Use credentials from a Google OAuth Desktop app with the Calendar API enabled.',
+              'Register an OAuth Desktop app in Google Cloud, enable the Calendar API, and configure the consent screen and test users as needed. AGP opens the system browser and listens on a temporary 127.0.0.1 port.',
             )
           else ...[
             const Text(
-              'Enable PKCE in your Slack app and add this redirect URL. Slack actions use your workspace account.',
+              'Register a Slack app, enable PKCE, and register the exact redirect below. Configure the requested user scopes and obtain workspace installation approval if required. Desktop redirects support user scopes.',
             ),
             const SelectableText(DesktopIntegrations.slackRedirect),
           ],
           const SizedBox(height: 12),
+          const Text(
+            'These settings apply for this AGP session. Connect from the account row after saving.',
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _id,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'OAuth client ID'),
           ),
           if (_calendar)
             TextField(
               controller: _secret,
+              onChanged: (_) => setState(() {}),
               obscureText: true,
               enableSuggestions: false,
               autocorrect: false,
@@ -529,15 +571,18 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: !_read && !_write
+        onPressed:
+            (!_read && !_write) ||
+                _id.text.trim().isEmpty ||
+                (_calendar && _secret.text.trim().isEmpty)
             ? null
             : () => Navigator.pop(context, (
-                clientId: _id.text,
-                secret: _secret.text,
+                clientId: _id.text.trim(),
+                secret: _secret.text.trim(),
                 read: _read,
                 write: _write,
               )),
-        child: const Text('Open browser'),
+        child: const Text('Save app settings'),
       ),
     ],
   );

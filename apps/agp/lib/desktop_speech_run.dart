@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_openrouter.dart';
+import 'desktop_notes.dart' show RecordingTranscription;
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
@@ -67,6 +68,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     required this.onSaved,
     this.onFinalizedTurns,
     this.routerClient,
+    this.onRecordingState,
   }) {
     profiles.addListener(_profilesChanged);
   }
@@ -87,6 +89,11 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool get busy => _job != null;
   bool _disposed = false;
   String? status;
+  String? _jobRecording;
+  final void Function(String id, RecordingTranscription state)? onRecordingState;
+  String? get jobRecording => _jobRecording;
+  bool _jobNeedsRetry = false;
+
   List<String> get liveText => [
     for (final track in _connections.values)
       if (track.latestFinal != null || track.interim != null)
@@ -223,6 +230,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     if (config == null) return;
     if (config.mode == SpeechDispatch.automatic) {
       if (captureInterrupted) {
+        onRecordingState?.call(id, RecordingTranscription.retry);
         _report(
           'Recording was interrupted. Review the saved audio before transcribing manually.',
         );
@@ -234,12 +242,13 @@ class DesktopSpeechRun extends ChangeNotifier {
       return;
     }
     _background(
-      () => _startJob(() async {
+      () => _startJob(id, () async {
         _report('Finalizing live transcription…');
         await Future.wait(tracks.map((track) => track.finish()));
         if (captureInterrupted ||
             tracks.isEmpty ||
             tracks.any((track) => track.gap)) {
+          _jobNeedsRetry = true;
           _report(
             'Live transcription is incomplete. Saved WAVs are available in Meetings → Transcribe.',
           );
@@ -277,11 +286,25 @@ class DesktopSpeechRun extends ChangeNotifier {
     }
   }
 
-  Future<void> _startJob(Future<void> Function() work) {
+  Future<void> _startJob(String id, Future<void> Function() work) {
     if (busy) throw const SpeechFailure('A transcription is already running.');
-    final run = Future<void>.microtask(work).whenComplete(() {
-      _job = null;
-      _notify();
+    _jobRecording = id;
+    _jobNeedsRetry = false;
+    final run = Future<void>.microtask(() async {
+      try {
+        onRecordingState?.call(id, RecordingTranscription.running);
+        await work();
+        onRecordingState?.call(
+          id, _jobNeedsRetry ? RecordingTranscription.retry : RecordingTranscription.complete,
+        );
+      } catch (_) {
+        onRecordingState?.call(id, RecordingTranscription.retry);
+        rethrow;
+      } finally {
+        _job = null;
+        _jobRecording = null;
+        _notify();
+      }
     });
     _job = run;
     _notify();
@@ -294,7 +317,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     String? key,
     SessionProvider? approvedRouter,
     bool automatic = false,
-  }) => _startJob(() async {
+  }) => _startJob(id, () async {
     if (_config?.mode == SpeechDispatch.live) {
       throw const SpeechFailure(
         'Stop the live transcription before starting a batch.',
