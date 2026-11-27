@@ -72,8 +72,9 @@ class ProviderCredential {
   ).convert(utf8.encode('agp-background-synthesis-v1:$nonce')).toString();
 
   T withSpeechKey<T>(T Function(String key) use) {
-    if (!provider.speechOnly)
+    if (!provider.speechOnly) {
       throw const AgentFailure('provider_configuration');
+    }
     return use(_value);
   }
 
