@@ -117,6 +117,7 @@ class SavedTurn {
       'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
       'deadline' || 'provider_timeout' =>
         'The request timed out. Provider charges may still apply.',
+      'investigation_progress_unavailable' => 'Saved progress is no longer usable. Restart to search the current archive.',
       'encoding_budget' =>
         'The investigation reached its local semantic search limit.',
       'encoding_input_budget' =>
@@ -526,7 +527,30 @@ class DesktopController extends ChangeNotifier {
       origin.question,
       client: client,
       continuation: saved,
+      retryRunId: runId,
       originSequence: origin.submissionSequence,
+    );
+  }
+
+  bool canRestartInvestigation(String runId) {
+    final turn = turns.where((turn) => turn.runId == runId).firstOrNull;
+    return turn != null &&
+        !canContinueInvestigation(runId) &&
+        investigationMayRetry((status: turn.status, reason: turn.reason));
+  }
+
+  Future<void> restartInvestigation(String runId, {http.Client? client}) async {
+    if (_closing ||
+        providerBusy ||
+        configuration == null ||
+        !canRestartInvestigation(runId))
+      return;
+    final turn = turns.firstWhere((turn) => turn.runId == runId);
+    await _ask(
+      turn.question,
+      client: client,
+      retryRunId: runId,
+      originSequence: turn.submissionSequence,
     );
   }
 
@@ -758,6 +782,7 @@ class DesktopController extends ChangeNotifier {
           turn.runId: (status: turn.status, reason: turn.reason),
       },
       now: investigationClock(),
+      hasProgress: (work) => hasUsableInvestigationWork(memory, work),
       linkLegacy: (origin, attempt) async {
         final first = byRun[origin]!;
         final next = byRun[attempt]!;
@@ -1870,6 +1895,7 @@ class DesktopController extends ChangeNotifier {
     bool primeDecisionSearch = true,
     String? activeRecordingId,
     DesktopInvestigationContinuation? continuation,
+    String? retryRunId,
     int? originSequence,
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
@@ -1894,7 +1920,7 @@ class DesktopController extends ChangeNotifier {
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final attemptId = newId();
-    final id = continuation?.attempt ?? attemptId;
+    final id = retryRunId ?? attemptId;
     final submittedAt = DateTime.now();
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
@@ -1906,7 +1932,7 @@ class DesktopController extends ChangeNotifier {
     DesktopInvestigationContinuation? progress;
     Future<void> saveProgress(String work) async {
       final entry = DesktopInvestigationContinuation(
-        origin: continuation?.origin ?? id,
+        origin: continuation?.origin ?? _investigationGroups[id]?.first ?? id,
         attempt: id,
         writtenAt: investigationClock(),
         firstInterruption: continuation?.firstInterruption,
@@ -1921,7 +1947,7 @@ class DesktopController extends ChangeNotifier {
       // Learning and chat have separate stores. Apply durable source
       // protection before assembling any new provider request.
       await _protectPersonalSources();
-      if (continuation == null) {
+      if (retryRunId == null) {
         await chat.submit(
           _writer,
           branchId: branch,
@@ -2013,7 +2039,7 @@ class DesktopController extends ChangeNotifier {
         deadline: deadline,
         beforeDispatch: checkDispatch,
       );
-      final compactionRegistration = continuation != null
+      final compactionRegistration = retryRunId != null
           ? null
           : !hasCompactionOverride
           ? registration
@@ -2237,7 +2263,7 @@ class DesktopController extends ChangeNotifier {
         );
         published = true;
         _activeRunId = null;
-        if (usePersonalMemory && continuation == null) {
+        if (usePersonalMemory && retryRunId == null) {
           await _learnPersonalMemory(
             ai: ai,
             config: providerForRole(ProviderRole.memory)!,
@@ -2299,7 +2325,7 @@ class DesktopController extends ChangeNotifier {
       if (!cancelled && failure == null) {
         error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
-      if (!started && continuation == null) {
+      if (!started && retryRunId == null) {
         // Submission can commit before startup fails. Close that queued turn.
         try {
           await chat.cancel(_writer, id);

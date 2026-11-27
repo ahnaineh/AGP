@@ -72,7 +72,7 @@ class DesktopInvestigationContinuation {
 
 typedef InvestigationTurnStatus = ({RunStatus status, String reason});
 
-bool _canResume(InvestigationTurnStatus turn) {
+bool investigationMayRetry(InvestigationTurnStatus turn) {
   if (turn.status == RunStatus.interrupted ||
       turn.status == RunStatus.cancelled) {
     return true;
@@ -88,6 +88,8 @@ bool _canResume(InvestigationTurnStatus turn) {
     'child_result_budget',
     'provider_request_budget',
     'provider_http',
+    'investigation_progress_unavailable',
+    'host_execution_failed',
     'provider_input_budget',
     'provider_rate_limit',
     'encoding_budget',
@@ -133,6 +135,7 @@ class DesktopInvestigationContinuations {
   Future<Map<String, DesktopInvestigationContinuation>> refresh(
     Map<String, InvestigationTurnStatus> turns, {
     required DateTime now,
+    required Future<bool> Function(String work) hasProgress,
     Future<void> Function(String origin, String attempt)? linkLegacy,
   }) => _serialize(() async {
     final pending = <String, DesktopInvestigationContinuation>{};
@@ -168,9 +171,11 @@ class DesktopInvestigationContinuations {
           !turns.containsKey(entry.origin) ||
           attempt == null ||
           entry.expired(now) ||
-          (attempt.status.isTerminal && !_canResume(attempt))) {
+          (attempt.status.isTerminal &&
+              (!investigationMayRetry(attempt) ||
+                  !await hasProgress(entry.work)))) {
         await file.delete();
-      } else if (_canResume(attempt)) {
+      } else if (investigationMayRetry(attempt)) {
         // A process crash has no reliable wall-clock timestamp. Use its most
         // recent durable activity as a conservative start of retention.
         final interrupted = entry.interrupted(entry.writtenAt);

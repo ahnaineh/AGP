@@ -272,7 +272,7 @@ void main() {
     'an oversized optional first packet grants no citation rights',
     () async {
       const text = 'Oriole rehearsal has an original target.';
-      for (final id in ['x' * 40000, 'small']) {
+      for (final id in ['x' * 40000, 'y' * 40000]) {
         await store.ingest(
           SourceInput(
             eventId: id,
@@ -295,7 +295,7 @@ void main() {
           // Even an exact guess of the hidden original is ineligible.
           return _cite([
             {
-              'id': 'small',
+              'id': 'x' * 40000,
               'revision': 1,
               'start_utf16': 0,
               'end_utf16': text.length,

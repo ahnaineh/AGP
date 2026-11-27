@@ -17,6 +17,7 @@ part 'assistant.dart';
 part 'answer_presentation.dart';
 part 'investigation.dart';
 part 'investigation_work.dart';
+part 'evidence_budget.dart';
 part 'meeting_overview.dart';
 part 'note_citations.dart';
 part 'temporal_release.dart';
@@ -532,21 +533,26 @@ class MemoryAgent<C> {
       }
     }
 
-    int contextSize(List<Part> pendingResults) => jsonEncode({
-      'messages': [
-        ...history.map((m) => m.toJson()),
-        if (pendingResults.isNotEmpty)
-          Message(role: Role.tool, content: pendingResults).toJson(),
-      ],
-      'tools': [
-        for (final n in offeredNames)
-          {
-            'name': n,
-            'description': _descriptions[n],
-            'inputSchema': _schema(n, bounded: boundedPassages),
-          },
-      ],
-    }).length;
+    int contextSize(List<Part> pendingResults) {
+      final encoded = jsonEncode({
+        'messages': [
+          ...history.map((m) => m.toJson()),
+          if (pendingResults.isNotEmpty)
+            Message(role: Role.tool, content: pendingResults).toJson(),
+        ],
+        'tools': [
+          for (final n in offeredNames)
+            {
+              'name': n,
+              'description': _descriptions[n],
+              'inputSchema': _schema(n, bounded: boundedPassages),
+            },
+        ],
+      });
+      return bounded ? utf8.encode(encoded).length : encoded.length;
+    }
+
+    final contextLimit = min(maxContext, capabilities.maxContextCharacters);
 
     void contextCheck([List<Part> pendingResults = const []]) {
       final size = contextSize(pendingResults);
@@ -731,8 +737,9 @@ class MemoryAgent<C> {
       return output;
     }
 
+    var passageNumber = 0;
     Map<String, Object?> acceptPassage(SourcePassage passage) {
-      final id = 'e$handleScope.${deliveredPassages.length + 1}';
+      final id = 'e$handleScope.${++passageNumber}';
       deliveredPassages[id] = passage;
       return {
         'passage_id': id,
@@ -748,8 +755,8 @@ class MemoryAgent<C> {
     Future<void> attachMeetingNotes(Object? wire, bool Function() fits) async {
       final readNotes = readMeetingNotes;
       if (readNotes == null || wire is! Map<String, Object?>) return;
-      final openings = wire['hits'] is List<Map<String, Object?>>
-          ? (wire['hits'] as List<Map<String, Object?>>)
+      final openings = wire['hits'] is List<Object?>
+          ? (wire['hits'] as List<Object?>).whereType<Map<String, Object?>>()
           : [wire];
       var charactersLeft = 2400;
       var notesLeft = 3;
@@ -1066,6 +1073,9 @@ class MemoryAgent<C> {
                     'remaining gaps in open_questions. A reused_search has the '
                     'same scope as a previous search. Change the terms, scope, '
                     'strategy or passage direction if you need different evidence. '
+                    'untrustedResumedOriginals contains rechecked originals with '
+                    'current passage IDs. A limited result is a ranked subset, '
+                    'not evidence that omitted records do not exist. '
                     'Use discovery_leads as navigation. Open a matching notebook '
                     'block or search within a listed meeting for original text.',
               ),
@@ -1172,10 +1182,6 @@ class MemoryAgent<C> {
           citationLeads.addAll(pendingLeads);
           hasNotebookLeads = found.pages.isNotEmpty;
           final opening = found.opening;
-          final contextLimit = min(
-            maxContext,
-            capabilities.maxContextCharacters,
-          );
           final openingLimit = contextLimit - min(4096, contextLimit ~/ 4);
           if (opening != null &&
               pendingLeads.containsValue(opening.ref) &&
@@ -1213,9 +1219,33 @@ class MemoryAgent<C> {
             }
           }
         }
+        if (work?.resumed == true &&
+            work!.state.checked.isNotEmpty &&
+            budget._remainingOperations > 8) {
+          reserveOperation();
+          final reopened = await run.reopenInvestigationPassages(
+            work.state.checked.take(5).toList(),
+          );
+          final originals = <Map<String, Object?>>[];
+          task['untrustedResumedOriginals'] = originals;
+          for (final passage in reopened ?? const <SourcePassage>[]) {
+            final wire = acceptPassage(passage);
+            originals.add(wire);
+            if (!taskFits(task, contextLimit - min(6500, contextLimit ~/ 3))) {
+              originals.removeLast();
+              deliveredPassages.remove(wire['passage_id']);
+              continue;
+            }
+            onPassage?.call(passage);
+          }
+          if (originals.isEmpty) task.remove('untrustedResumedOriginals');
+          history.removeLast();
+          addTask(jsonEncode(task));
+        }
         if (canPrime) {
           contextCheck();
           reserveOperation();
+          final previouslyOpened = deliveredPassages.keys.toSet();
           final initial = await searchPassages({
             'query': namedDecision,
           }, initial: true);
@@ -1233,24 +1263,37 @@ class MemoryAgent<C> {
               ),
             ],
           );
+          // taskFits temporarily replaces the last user message.
+          addTask(jsonEncode(task));
+          final primeLimit = contextLimit - min(4096, contextLimit ~/ 4);
+          final packed = _packReadResult(initial, (value) {
+            task['untrustedInitialSearch'] = value;
+            return taskFits(task, primeLimit);
+          }) as Map<String, Object?>;
+          final hits = (packed['hits'] as List<Object?>?)
+              ?.whereType<Map<String, Object?>>();
           task['untrustedInitialSearch'] = {
             'query': namedDecision,
             'ranking_intent': startup.investigationQuery,
-            ...initial,
+            ...packed,
           };
+          history.removeLast();
           addTask(jsonEncode(task));
-          if (contextSize([]) <=
-              min(maxContext, capabilities.maxContextCharacters)) {
+          if (hits != null &&
+              (hits.isNotEmpty || packed['result_limited'] != true) &&
+              contextSize([]) <= primeLimit) {
+            final visible = hits.map((hit) => hit['passage_id']).toSet();
+            deliveredPassages.removeWhere(
+              (id, _) =>
+                  !previouslyOpened.contains(id) && !visible.contains(id),
+            );
             await attachMeetingNotes(
               task['untrustedInitialSearch'],
-              () => taskFits(
-                task,
-                min(maxContext, capabilities.maxContextCharacters),
-              ),
+              () => taskFits(task, primeLimit),
             );
             history.removeLast();
             addTask(jsonEncode(task));
-            primedResult = initial;
+            primedResult = {...packed, 'hits': hits.toList()};
             for (final passage in deliveredPassages.values) {
               onPassage?.call(passage);
               work?.checked(passage);
@@ -1260,7 +1303,9 @@ class MemoryAgent<C> {
             history[0] = originalSystem;
             task.remove('untrustedInitialSearch');
             addTask(jsonEncode(task));
-            deliveredPassages.clear();
+            deliveredPassages.removeWhere(
+              (id, _) => !previouslyOpened.contains(id),
+            );
             decisionTopic = namedDecision;
           }
           await work?.persist();
@@ -1368,7 +1413,11 @@ class MemoryAgent<C> {
           throw const AgentFailure('model_protocol');
         }
         history.add(message);
-        contextCheck();
+        if (bounded && message.toolRequests.isNotEmpty) {
+          _makeEvidenceRoom(history, () => contextSize([]), contextLimit);
+        } else if (!bounded) {
+          contextCheck();
+        }
         final requests = message.toolRequests;
         if (finishOnly && requests.isNotEmpty) {
           throw AgentFailure(
@@ -1615,23 +1664,14 @@ class MemoryAgent<C> {
           validated.add((request, input));
         }
         final results = <Part>[];
-        for (final (request, input) in validated) {
+        for (final (index, (request, input)) in validated.indexed) {
           reserveOperation(modelTool: true);
-          final previousPassages = deliveredPassages.length;
+          final previousPassages = deliveredPassages.keys.toSet();
           Object? result;
           switch (request.name) {
             case 'agp_search_personal_memory':
               searchedPersonalMemory = true;
               final found = personalMemorySearch!(input['query'] as String);
-              for (final entry in found) {
-                final key = jsonEncode(entry);
-                if (personalResults.containsKey(key)) continue;
-                if (personalResults.length == 5 ||
-                    jsonEncode([...personalResults.values, entry]).length > 2200) {
-                  break;
-                }
-                personalResults[key] = entry;
-              }
               result = {'personal_memory': found};
             case 'agp_search_passages':
               searchedOriginals = true;
@@ -1943,33 +1983,77 @@ class MemoryAgent<C> {
               result = receipt.toJson();
           }
           check();
-          final responsePart = ToolResponsePart(
+          Part respond(Object? output) => ToolResponsePart(
             toolResponse: ToolResponse(
               name: request.name,
               ref: request.ref,
-              output: result,
+              output: output,
             ),
           );
+          var resultLimit = contextLimit;
+          if (bounded) {
+            // Reserve space for remaining responses and the next model action.
+            final remaining = validated.length - index;
+            final reserve = min(2048, contextLimit ~/ 25);
+            int used() => contextSize([...results, respond(null)]);
+            final requested = contextSize([...results, respond(result)]) - used();
+            final want = min(6500, max(0, requested));
+            _makeEvidenceRoom(
+              history,
+              used,
+              contextLimit - reserve - want * remaining,
+            );
+            final available = contextLimit - reserve - used();
+            resultLimit = used() + max(0, min(want, available ~/ remaining));
+            result = _packReadResult(
+              result,
+              (value) =>
+                  contextSize([...results, respond(value)]) <= resultLimit,
+            );
+            final visible =
+                <Object?>[
+                      if (result case {'hits': final List<Object?> hits})
+                        ...hits
+                      else
+                        result,
+                    ]
+                    .whereType<Map<String, Object?>>()
+                    .map((item) => item['passage_id'])
+                    .toSet();
+            deliveredPassages.removeWhere(
+              (id, _) =>
+                  !previousPassages.contains(id) && !visible.contains(id),
+            );
+          }
           if (request.name == 'agp_search_passages' ||
               request.name == 'agp_expand_passage') {
             await attachMeetingNotes(
               result,
-              () =>
-                  contextSize([...results, responsePart]) <=
-                  min(maxContext, capabilities.maxContextCharacters),
+              () => contextSize([...results, respond(result)]) <= resultLimit,
             );
           }
-          results.add(responsePart);
-          contextCheck(results);
-          for (final passage in deliveredPassages.values.skip(
-            previousPassages,
-          )) {
-            onPassage?.call(passage);
-            work?.checked(passage);
+          if (result case {'personal_memory': final List<Object?> entries}) {
+            for (final entry in entries.whereType<Map<String, Object?>>()) {
+              final key = jsonEncode(entry);
+              if (personalResults.containsKey(key)) continue;
+              if (personalResults.length == 5 ||
+                  jsonEncode([...personalResults.values, entry]).length >
+                      2200) {
+                break;
+              }
+              personalResults[key] = entry;
+            }
+          }
+          results.add(respond(result));
+          for (final entry in deliveredPassages.entries) {
+            if (previousPassages.contains(entry.key)) continue;
+            onPassage?.call(entry.value);
+            work?.checked(entry.value);
           }
           if (work != null && request.name != 'agp_search_personal_memory') {
             await work.persist();
           }
+          contextCheck(results);
         }
         history.add(Message(role: Role.tool, content: results));
         contextCheck();

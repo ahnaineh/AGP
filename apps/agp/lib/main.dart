@@ -2197,6 +2197,18 @@ class _DesktopShellState extends State<DesktopShell>
                           ),
                         ],
                       ),
+                    if (c.canRestartInvestigation(turn.runId))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: c.providerBusy || c.configuration == null
+                              ? null
+                              : () => act(
+                                  () => c.restartInvestigation(turn.runId),
+                                ),
+                          child: const Text('Restart investigation'),
+                        ),
+                      ),
                     if (turn.status.isTerminal) _replyFooter(turn, savedAnswer),
                   ],
                 ),

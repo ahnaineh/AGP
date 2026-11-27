@@ -8,6 +8,37 @@ const _workSearchLimit = 32;
 String _workKey(String method, List<Object?> scope) =>
     sha256.convert(utf8.encode(jsonEncode([method, ...scope]))).toString();
 
+/// Preflight for the desktop action label. The assistant also validates the
+/// conversation and question binding against the actual request before use.
+Future<bool> hasUsableInvestigationWork(MemoryStore store, String saved) async {
+  if (utf8.encode(saved).length > _workBytes) return false;
+  try {
+    final wire = _object(jsonDecode(saved));
+    final binding = _object(jsonDecode(wire['investigation'] as String));
+    final observation = await store.observeRun(() async {
+      final work = _InvestigationWork(
+        scope: binding['scope'] as String,
+        archive: await store.investigationArchiveId(),
+        policy: await store.policyVersion,
+        sequence: await store.sequence,
+        epoch: await store.investigationRevisionEpoch(),
+        question: wire['question'] as String,
+        save: (_) async {},
+        saved: saved,
+      );
+      await work.revalidate(store);
+      return work.resumed;
+    });
+    return observation.value;
+  } on FormatException {
+    return false;
+  } on TypeError {
+    return false;
+  } on ArgumentError {
+    return false;
+  }
+}
+
 class _InvestigationWork {
   _InvestigationWork({
     required this.scope,
@@ -22,9 +53,7 @@ class _InvestigationWork {
     if (saved == null || utf8.encode(saved).length > _workBytes) return;
     try {
       final entry = _object(jsonDecode(saved));
-      if (entry['version'] != 1 ||
-          entry['epoch'] != epoch ||
-          entry['question'] != question) {
+      if (entry['version'] != 1 || entry['question'] != question) {
         return;
       }
       final previous = _Investigation.decode(
@@ -37,18 +66,19 @@ class _InvestigationWork {
       );
       if (previous == null) return;
       state = previous;
-      if (entry['leads'] case final List<Object?> savedLeads) {
-        for (final lead in savedLeads.take(_maxCheckedPassages)) {
-          recordLead(_object(lead));
+      if (entry['epoch'] == epoch) {
+        if (entry['leads'] case final List<Object?> savedLeads) {
+          for (final lead in savedLeads.take(_maxCheckedPassages)) {
+            recordLead(_object(lead));
+          }
+        }
+        if (entry['sequence'] == sequence) {
+          final savedOutcomes = _object(entry['outcomes']);
+          if (savedOutcomes.length <= _workSearchLimit) {
+            outcomes.addAll(savedOutcomes);
+          }
         }
       }
-      if (entry['sequence'] == sequence) {
-        final savedOutcomes = _object(entry['outcomes']);
-        if (savedOutcomes.length <= _workSearchLimit) {
-          outcomes.addAll(savedOutcomes);
-        }
-      }
-      resumed = true;
     } on FormatException {
       return;
     } on TypeError {
@@ -66,6 +96,16 @@ class _InvestigationWork {
   final notebooks = <String, NotebookStartup>{};
   final recentSearches = <String, Map<String, Object?>>{};
   final leads = <String, Map<String, Object?>>{};
+
+  Future<void> revalidate(MemoryStore store) async {
+    final current = <_CheckedPassage>[];
+    for (final checked in state.checked) {
+      final exact = await store.readCitedPassage(checked.ref);
+      if (exact?.generation == checked.generation) current.add(checked);
+    }
+    state = _Investigation(state.id, current, state.openQuestions);
+    resumed = current.isNotEmpty || outcomes.isNotEmpty || leads.isNotEmpty;
+  }
 
   void recordLead(Map<String, Object?> lead) {
     final key = jsonEncode(lead);

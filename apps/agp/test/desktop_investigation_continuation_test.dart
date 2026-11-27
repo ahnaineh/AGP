@@ -347,7 +347,11 @@ void main() {
           await desktop.memory.setPolicyVersion(1, 2);
       }
 
-      final reusable = change == 'unchanged' || change == 'added';
+      await desktop.refresh();
+      final reusable = const {'unchanged', 'added', 'unrelated correction'}
+          .contains(change);
+      expect(desktop.canContinueInvestigation(id), reusable);
+      expect(desktop.canRestartInvestigation(id), !reusable);
       final expected = switch (change) {
         'corrected' => _revision,
         'deleted' || 'excluded' => null,
@@ -387,9 +391,16 @@ void main() {
             fail('Unexpected dispatch');
         }
       });
-      await desktop.continueInvestigation(id, client: model.client);
+      if (reusable) {
+        await desktop.continueInvestigation(id, client: model.client);
+      } else {
+        await desktop.continueInvestigation(id, client: model.client);
+        model.verify(0);
+        await desktop.restartInvestigation(id, client: model.client);
+      }
       model.verify(4);
-      expect(desktop.turns.last.status, RunStatus.succeeded);
+      expect(desktop.turns.single.runId, id);
+      expect(desktop.turns.single.status, RunStatus.succeeded);
       if (expected != null) {
         final wire = (desktop.turns.last.answer!['evidence'] as List).single;
         final opened = await readSavedExcerpt(
@@ -428,7 +439,9 @@ void main() {
         _ => fail('Unexpected dispatch'),
       },
     );
-    await desktop.continueInvestigation(id, client: model.client);
+    expect(desktop.canContinueInvestigation(id), isFalse);
+    expect(desktop.canRestartInvestigation(id), isTrue);
+    await desktop.restartInvestigation(id, client: model.client);
     model.verify(4);
     expect(desktop.turns.last.status, RunStatus.succeeded);
   });
@@ -508,7 +521,7 @@ void main() {
     final first = await interrupt();
     now = now.add(const Duration(days: 2));
     final second = await interrupt(resume: first);
-    expect(desktop.canContinueInvestigation(first), isFalse);
+    expect(second, first);
     now = now.add(const Duration(days: 4, hours: 23));
     await desktop.refresh();
     expect(desktop.canContinueInvestigation(second), isTrue);
@@ -537,6 +550,79 @@ void main() {
       },
     );
   }
+
+  test('double Continue preserves one turn and terminal status', () async {
+    await seed();
+    final id = await interrupt();
+    await desktop.close();
+    await open();
+
+    final holding = _Model((index, wire) {
+      if (index == 0) return [_delegate(_query, 'resume-delegate')];
+      final task = _task(wire);
+      final resumed = task['untrustedResumedOriginals'] as List;
+      expect(resumed.single['text'], _original);
+      return null;
+    });
+    final first = desktop.continueInvestigation(id, client: holding.client);
+    final duplicate = desktop.continueInvestigation(id, client: holding.client);
+    await holding.waiting.future.timeout(const Duration(seconds: 8));
+    expect(desktop.turns.single.runId, id);
+    expect(desktop.turns.single.status, RunStatus.running);
+    desktop.cancel();
+    await Future.wait([first, duplicate]);
+    holding.verify(2);
+    expect(desktop.busy, isFalse);
+    expect(desktop.turns.single.status, RunStatus.cancelled);
+    expect((await desktop.chat.attempts(id)).map((x) => x.status), [
+      RunStatus.cancelled,
+      RunStatus.cancelled,
+    ]);
+
+    final independent = _Model((_, _) => [_uncertain()]);
+    await desktop.ask(_question, client: independent.client);
+    independent.verify(1);
+    expect(desktop.turns.map((turn) => turn.question), [_question, _question]);
+    expect(desktop.turns.map((turn) => turn.runId).toSet(), hasLength(2));
+    expect(desktop.canContinueInvestigation(id), isTrue);
+  });
+
+  test(
+    'legacy checkpoints group explicit lineage and preserve identical sends',
+    () async {
+      await seed();
+      final origin = await interrupt();
+      final independent = await interrupt();
+      final legacyAttempt = await interrupt();
+      final file = File(
+        '${directory.path}/investigation-progress/$legacyAttempt.json',
+      );
+      final payload = jsonDecode(await file.readAsString()) as _Json;
+      payload['origin'] = origin;
+      await file.delete();
+      await File('${directory.path}/investigation-progress/$origin.json')
+          .writeAsString(jsonEncode(payload));
+      await desktop.close();
+      await open();
+
+      expect(desktop.turns.map((turn) => turn.runId), [
+        legacyAttempt,
+        independent,
+      ]);
+      expect(desktop.canContinueInvestigation(legacyAttempt), isTrue);
+      await desktop.discardInvestigation(legacyAttempt);
+      await desktop.close();
+      await open();
+      expect(desktop.turns.map((turn) => turn.runId), [
+        legacyAttempt,
+        independent,
+      ]);
+      await desktop.retireTurnForMaintenance(legacyAttempt);
+      expect(desktop.turns.single.runId, independent);
+      expect((await desktop.chat.run(origin)).isDeleted, isTrue);
+      expect((await desktop.chat.run(legacyAttempt)).isDeleted, isTrue);
+    },
+  );
 
   testWidgets('the shell offers Continue and Discard after reopening', (
     tester,
@@ -579,6 +665,7 @@ void main() {
     });
     await tester.pump();
     expect(continueButton, findsNothing);
+    expect(find.widgetWithText(TextButton, 'Restart investigation'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

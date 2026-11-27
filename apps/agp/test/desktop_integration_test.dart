@@ -1184,62 +1184,110 @@ void main() {
   });
 
   test(
-    'oversized retrieved evidence saves a specific context failure',
+    'a large parallel evidence batch reaches the writer and reopens',
     () async {
       final date = DateTime.utc(2026, 11, 10);
+      const quote =
+          'Fixture evidence was proposed for field use and remains pending.';
+      final original = List.filled(780, quote).join('\n');
       await c.memory.ingest(
         SourceInput(
           eventId: 'large-event',
           sourceId: 'large-source',
           revision: 1,
           kind: SourceKind.transcript,
-          content: 'Fixture evidence ' * 2000,
+          content: original,
           recordedAt: date,
           ingestedAt: date,
           finalized: true,
         ),
       );
-      c.configure(
-        SessionProvider(
-          LiveProvider.openai,
-          'explicit-model-id',
-          'OFFLINE-ONLY-SECRET',
-        ),
-      );
+      c.configure(offlineProvider());
       var requests = 0;
-      final client = MockClient((_) async {
-        final items = switch (requests++) {
-          0 => [
-            call('memory_search', {'query': 'Find evidence'}, 'delegate'),
-          ],
-          1 => [
-            for (var i = 0; i < 12; i++)
-              call('agp_search_passages', {
-                'query': 'evidence',
-                'limit': 5,
-              }, 'find-$i'),
-          ],
-          _ => throw StateError('Unexpected request after context failure'),
-        };
-        return http.Response(
-          jsonEncode({
-            'model': 'explicit-model-id',
-            'status': 'completed',
-            'output': items,
-          }),
-          200,
-        );
+      final client = MockClient((request) async {
+        expect(request.bodyBytes.length, lessThan(60000));
+        final wire = jsonDecode(request.body) as Map<String, Object?>;
+        final outputs = (wire['input'] as List)
+            .whereType<Map<String, Object?>>()
+            .where((item) => item['type'] == 'function_call_output')
+            .map(
+              (item) =>
+                  jsonDecode(item['output'] as String) as Map<String, Object?>,
+            )
+            .toList();
+        switch (requests++) {
+          case 0:
+            return openAiResponse(
+              call('memory_search', {'query': 'Find evidence'}, 'delegate'),
+            );
+          case 1:
+            return http.Response(
+              jsonEncode({
+                'model': 'explicit-model-id',
+                'status': 'completed',
+                'output': [
+                  for (var i = 0; i < 12; i++)
+                    call('agp_search_passages', {
+                      'query': 'evidence',
+                      'limit': 5,
+                    }, 'find-$i'),
+                ],
+              }),
+              200,
+            );
+          case 2:
+            expect(outputs, hasLength(12));
+            expect(
+              outputs.any((output) => output['result_limited'] == true),
+              isTrue,
+            );
+            final hits = outputs
+                .expand((output) => output['hits'] as List? ?? [])
+                .toList();
+            expect(hits.length, lessThan(60));
+            expect(hits.first['text'], contains(quote));
+            return openAiResponse(
+              message(
+                jsonEncode({
+                  'text': '',
+                  'evidence': [
+                    for (final hit in hits.take(5)) hit['passage_id'],
+                  ],
+                  'open_questions': ['decision_status'],
+                }),
+              ),
+            );
+          case 3:
+            final wire = outputs.single;
+            final refs = wire['evidence'] as List;
+            expect(refs, isNotEmpty);
+            expect(wire['excerpts'], hasLength(refs.length));
+            return openAiResponse(
+              message(
+                jsonEncode({
+                  'text': 'The proposal is pending.',
+                  'evidence': [refs.first],
+                }),
+              ),
+            );
+          default:
+            fail('unexpected provider request');
+        }
       });
       addTearDown(client.close);
       await c.ask('Find evidence', client: client);
-      expect(requests, 2);
+      expect(requests, 4);
       await c.close();
       c = await DesktopController.open(dir);
       final turn = c.turns.single;
-      expect(turn.status, RunStatus.failed);
-      expect(turn.reason, 'child_tool_result_context_budget');
-      expect(turn.failureDescription, contains('retrieved evidence exceeded'));
-      expect(turn.answer, isNull);
+      expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+      final ref = SourceRef.fromJson((turn.answer!['evidence'] as List).single);
+      final reopened = await readSavedExcerpt(c.memory, ref);
+      expect(
+        reopened.excerpt.text,
+        original.substring(ref.startUtf16!, ref.endUtf16!),
+      );
+      expect(reopened.excerpt.text, contains(quote));
     },
   );
 

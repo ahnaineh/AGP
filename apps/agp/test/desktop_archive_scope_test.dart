@@ -114,73 +114,26 @@ void main() {
         expect(progress, isEmpty);
       });
 
-      test('clarifies the exact failed overview retry after reopen', () async {
-        final client = MockClient(
-          (_) async => reply(provider, message(_noEvidence)),
-        );
-        addTearDown(client.close);
-        await controller.ask(
-          'When was the antenna demonstration?',
-          client: client,
-        );
-        final overload = await _oversizedSearch(controller, provider);
-        await controller.ask(overviewQuestion, client: overload);
-        expect(
-          controller.turns.last.reason,
-          'child_tool_result_context_budget',
-        );
-        expect(
-          controller.turns.last.failureDescription,
-          contains('retrieved evidence exceeded'),
-        );
-        await controller.ask('what??', client: client);
+      test('packs a large focused search and preserves identical sends after reopen', () async {
+        const question = 'Find evidence';
+        final first = await _oversizedSearch(controller, provider);
+        await controller.ask(question, client: first);
+        final firstTurn = controller.turns.single;
+        expect(firstTurn.status, RunStatus.succeeded, reason: firstTurn.reason);
         await reopen();
-        expect(controller.turns.map((t) => t.status), [
-          RunStatus.succeeded,
-          RunStatus.failed,
-          RunStatus.succeeded,
-        ]);
-        var calls = 0;
-        final retry = MockClient((request) async {
-          calls++;
-          return _overloadReply(provider, request);
-        });
+        final retry = _overloadClient(provider);
         addTearDown(retry.close);
-        await controller.ask(overviewQuestion, client: retry);
+        await controller.ask(question, client: retry);
+        expect(controller.turns.map((turn) => turn.question), [
+          question,
+          question,
+        ]);
         final turn = controller.turns.last;
+        expect(turn.runId, isNot(firstTurn.runId));
         expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-        expect(
-          turn.answer!['text'],
-          'Which meetings should I summarize: all meetings or a specific set?',
-        );
-        expect(turn.answer!['evidence'], isEmpty);
-        expect(calls, 0);
+        expect(turn.answer!['evidence'], hasLength(1));
         expect(progress, isEmpty);
       });
-
-      test(
-        'ordinary evidence overflow on exact retry asks for narrower scope',
-        () async {
-          const question = 'Find evidence';
-          final first = await _oversizedSearch(controller, provider);
-          await controller.ask(question, client: first);
-          expect(
-            controller.turns.last.reason,
-            'child_tool_result_context_budget',
-          );
-          await reopen();
-          final retry = _overloadClient(provider);
-          addTearDown(retry.close);
-          await controller.ask(question, client: retry);
-          final turn = controller.turns.last;
-          expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-          expect(turn.answer!['evidence'], isEmpty);
-          expect(
-            turn.answer!['text'],
-            contains('Which meeting, topic, or date range'),
-          );
-        },
-      );
 
       test('recaps the exact named meetings in order after restart', () async {
         const question =
@@ -441,16 +394,52 @@ Future<MockClient> _oversizedSearch(
   return client;
 }
 
-MockClient _overloadClient(LiveProvider provider) =>
-    MockClient((request) async => _overloadReply(provider, request));
+MockClient _overloadClient(LiveProvider provider) {
+  var requestNumber = 0;
+  return MockClient((request) async {
+    expect(request.bodyBytes.length, lessThan(60000));
+    if (requestNumber++ == 0) {
+      return reply(
+        provider,
+        _call('memory_search', 'large', {'query': 'Find evidence'}),
+      );
+    }
+    if (requestNumber == 3) {
+      final output = _toolOutput(provider, request.body);
+      expect(output['result_limited'], isTrue);
+      final wire = jsonDecode(request.body) as Map<String, dynamic>;
+      final batch = provider == LiveProvider.openai
+          ? (wire['input'] as List)
+                .where((item) => item['type'] == 'function_call_output')
+                .map((item) => jsonDecode(item['output'] as String))
+          : (wire['contents'] as List).last['parts'].map(
+              (part) => part['functionResponse']['response']['output'],
+            ) as Iterable;
+      final hit = batch
+          .expand((result) => (result['hits'] as List? ?? []))
+          .first;
+      return reply(
+        provider,
+        message({
+          'text': '',
+          'evidence': [hit['passage_id']],
+        }),
+      );
+    }
+    if (requestNumber == 4) {
+      return reply(
+        provider,
+        message({
+          'text': 'The fixture records evidence.',
+          'evidence': _toolOutput(provider, request.body)['evidence'],
+        }),
+      );
+    }
+    return _overloadReply(provider);
+  });
+}
 
-http.Response _overloadReply(LiveProvider provider, http.Request request) {
-  if (!request.body.contains('originalQuestion')) {
-    return reply(
-      provider,
-      _call('memory_search', 'large', {'query': 'Find evidence'}),
-    );
-  }
+http.Response _overloadReply(LiveProvider provider) {
   final output = [
     for (var i = 0; i < 12; i++)
       _call('agp_search_passages', 'find-$i', {
@@ -516,7 +505,7 @@ Map<String, dynamic> _toolOutput(LiveProvider provider, String body) {
     return jsonDecode(item['output'] as String) as Map<String, dynamic>;
   }
   final item = (wire['contents'] as List).last as Map;
-  final part = (item['parts'] as List).single as Map;
+  final part = (item['parts'] as List).last as Map;
   return part['functionResponse']['response']['output'] as Map<String, dynamic>;
 }
 

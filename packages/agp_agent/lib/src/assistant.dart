@@ -225,22 +225,27 @@ class AssistantAgent<C, M> {
       }
     }
 
-    int contextSize(List<Part> pendingResults) => jsonEncode({
-      'messages': [
-        ...history.map((m) => m.toJson()),
-        if (pendingResults.isNotEmpty)
-          Message(role: Role.tool, content: pendingResults).toJson(),
-      ],
-      'tools': [
-        for (final name in _delegationNames)
-          if (updatesAllowed || name != 'memory_update')
-            {
-              'name': name,
-              'description': _delegationDescription(name),
-              'inputSchema': _delegationSchema(name),
-            },
-      ],
-    }).length;
+    int contextSize(List<Part> pendingResults) {
+      final encoded = jsonEncode({
+        'messages': [
+          ...history.map((m) => m.toJson()),
+          if (pendingResults.isNotEmpty)
+            Message(role: Role.tool, content: pendingResults).toJson(),
+        ],
+        'tools': [
+          for (final name in _delegationNames)
+            if (updatesAllowed || name != 'memory_update')
+              {
+                'name': name,
+                'description': _delegationDescription(name),
+                'inputSchema': _delegationSchema(name),
+              },
+        ],
+      });
+      return startupEnabled && !updatesAllowed
+          ? utf8.encode(encoded).length
+          : encoded.length;
+    }
 
     void context([List<Part> pendingResults = const []]) {
       final size = contextSize(pendingResults);
@@ -523,7 +528,21 @@ class AssistantAgent<C, M> {
             save: onInvestigationProgress,
             saved: savedInvestigationWork,
           );
+          if (savedInvestigationWork != null) {
+            final savedWork = work;
+            await store.observeRun(
+              () => savedWork.revalidate(store),
+              expectedSequence: snapshot.sequence,
+              expectedPolicy: snapshot.policyVersion,
+            );
+            if (!savedWork.resumed) {
+              throw const AgentFailure('investigation_progress_unavailable');
+            }
+          }
           await work.persist();
+        }
+        if (savedInvestigationWork != null && work == null) {
+          throw const AgentFailure('investigation_progress_unavailable');
         }
         orientation = _startupNotebook(
           observed.value.orientation,
@@ -780,6 +799,16 @@ class AssistantAgent<C, M> {
         earlierInvestigations.clear();
         addTask();
       }
+      if (userPayload['untrustedPriorTurns'] case final List<Object?> prior
+          when startupEnabled) {
+        final headroom = min(6500, contextLimit ~/ 4);
+        while (prior.isNotEmpty && contextSize([]) > contextLimit - headroom) {
+          history.removeLast();
+          prior.removeAt(0);
+          userPayload['historyTruncated'] = true;
+          addTask();
+        }
+      }
       var writingRepair = false;
       String? delegationBackstop;
       while (true) {
@@ -855,7 +884,12 @@ class AssistantAgent<C, M> {
         // Reject changed context before dispatching any child, too.
         await fence();
         history.add(message);
-        if (message.toolRequests.isNotEmpty) context();
+        if (message.toolRequests.isNotEmpty) {
+          if (startupEnabled && !updatesAllowed) {
+            _makeEvidenceRoom(history, () => contextSize([]), contextLimit);
+          }
+          context();
+        }
         if (backstop != null && message.toolRequests.isNotEmpty) {
           throw AgentFailure(backstop);
         }
@@ -1210,7 +1244,7 @@ class AssistantAgent<C, M> {
           }
         }
         final results = <Part>[];
-        for (final (request, input) in batch) {
+        for (final (batchIndex, (request, input)) in batch.indexed) {
           await fence();
           reserveOperation(modelTool: true);
           Part toolResult(Map<String, Object?> output) => ToolResponsePart(
@@ -1220,6 +1254,27 @@ class AssistantAgent<C, M> {
               output: output,
             ),
           );
+          final boundedResult =
+              startupEnabled && request.name == 'memory_search';
+          final remaining = batch.length - batchIndex;
+          final reserve = min(2048, contextLimit ~/ 25);
+          int used() => contextSize([...results, toolResult(const {})]);
+          if (boundedResult) {
+            _makeEvidenceRoom(
+              history,
+              used,
+              contextLimit - reserve - min(2400, maxChildResultCharacters) * remaining,
+            );
+          }
+          final resultBudget = boundedResult
+              ? min(
+                  maxChildResultCharacters,
+                  max(0, (contextLimit - reserve - used()) ~/ remaining),
+                )
+              : maxChildResultCharacters;
+          bool fits(Map<String, Object?> output) =>
+              jsonEncode(output).length <= resultBudget &&
+              contextSize([...results, toolResult(output)]) <= contextLimit;
           void respond(Map<String, Object?> output) {
             if (jsonEncode(output).length > maxChildResultCharacters) {
               throw const AgentFailure('child_result_budget');
@@ -1413,6 +1468,8 @@ class AssistantAgent<C, M> {
           }
           await fence();
           final answer = child.answer!;
+          var excerpts = answer.excerpts;
+          var evidence = answer.evidence;
           final crossMeeting =
               statementScope != null &&
               answer.excerpts.map((e) => e._meetingId).nonNulls.toSet().length >
@@ -1428,14 +1485,20 @@ class AssistantAgent<C, M> {
             },
           };
           final wireExcerpts = [
-            for (final excerpt in answer.excerpts)
-              withProvenance(excerpt, excerpt.toJson()),
+            if (!boundedResult)
+              for (final excerpt in excerpts)
+                withProvenance(excerpt, excerpt.toJson()),
+          ];
+          final wireEvidence = [
+            if (!boundedResult)
+              for (final ref in evidence) ref.toJson(),
           ];
           final result = <String, Object?>{
-            'text': answer.text,
-            'evidence': answer.evidence.map((r) => r.toJson()).toList(),
-            if (wireExcerpts.isNotEmpty) 'excerpts': wireExcerpts,
-            if (child.retrievalCoverage.isNotEmpty) ...{
+            'text': boundedResult ? '' : answer.text,
+            'evidence': wireEvidence,
+            if (boundedResult || wireExcerpts.isNotEmpty)
+              'excerpts': wireExcerpts,
+            if (!boundedResult && child.retrievalCoverage.isNotEmpty) ...{
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
@@ -1453,20 +1516,83 @@ class AssistantAgent<C, M> {
               },
             },
           };
+          if (boundedResult) {
+            final kept = <EvidenceExcerpt>[];
+            final keptRefs = <SourceRef>[];
+            // Reserve space for the writer's typed statement offers. Keep
+            // evidence and its citation together, even when a span is omitted.
+            final originalResult = {
+              ...result,
+              'excerpts': [
+                for (final excerpt in excerpts)
+                  withProvenance(excerpt, excerpt.toJson()),
+              ],
+              'evidence': [
+                for (final excerpt in excerpts) excerpt.source.toJson(),
+              ],
+            };
+            final offerReserve = fits(originalResult)
+                ? 0
+                : min(768, resultBudget ~/ 10);
+            for (final excerpt in excerpts) {
+              wireExcerpts.add(withProvenance(excerpt, excerpt.toJson()));
+              wireEvidence.add(excerpt.source.toJson());
+              if (!fits(result) ||
+                  jsonEncode(result).length > resultBudget - offerReserve) {
+                wireExcerpts.removeLast();
+                wireEvidence.removeLast();
+                continue;
+              }
+              kept.add(excerpt);
+              keptRefs.add(excerpt.source);
+            }
+            final limited = kept.length != excerpts.length;
+            if (limited) result['result_limited'] = true;
+            excerpts = kept;
+            evidence = keptRefs;
+            if (!limited && answer.text.isNotEmpty) {
+              result['text'] = answer.text;
+              if (!fits(result) ||
+                  jsonEncode(result).length > resultBudget - offerReserve) {
+                // The writer can use originals without a child summary.
+                result['text'] = '';
+              }
+            }
+            if (child.retrievalCoverage.isNotEmpty) {
+              result['retrieval_coverage'] = child.retrievalCoverage
+                  .map((coverage) => coverage?.toJson())
+                  .toList();
+              result['retrieval_limitations'] =
+                  'Source-only ranked retrieval. Null coverage means lexical only. '
+                  'Structural coverage cannot establish absence.';
+              if (!fits(result) ||
+                  jsonEncode(result).length > resultBudget - offerReserve) {
+                result.remove('retrieval_coverage');
+                result.remove('retrieval_limitations');
+              }
+            }
+            if (!fits(result)) {
+              respond({'status': 'result_limited'});
+              continue;
+            }
+          }
           delivered.addEntries(
-            answer.evidence.map((ref) => MapEntry(_refKey(ref), ref)),
+            evidence.map((ref) => MapEntry(_refKey(ref), ref)),
           );
           deliveredExcerpts.addEntries(
-            answer.excerpts.map((e) => MapEntry(_refKey(e.source), e)),
+            excerpts.map(
+              (excerpt) => MapEntry(_refKey(excerpt.source), excerpt),
+            ),
           );
           final personalHandoff = <Map<String, Object?>>[];
           for (final entry in answer.personalContext) {
             personalHandoff.add(entry);
             result['untrusted_personal_memory'] = personalHandoff;
-            if (jsonEncode(result).length > maxChildResultCharacters ||
-                contextSize([...results, toolResult(result)]) > contextLimit) {
+            if (!fits(result)) {
               personalHandoff.removeLast();
-              if (personalHandoff.isEmpty) result.remove('untrusted_personal_memory');
+              if (personalHandoff.isEmpty) {
+                result.remove('untrusted_personal_memory');
+              }
               break;
             }
           }
@@ -1475,11 +1601,11 @@ class AssistantAgent<C, M> {
             final needsLink = <String>[];
             final marks = [
               if (markStatements)
-                for (final excerpt in answer.excerpts) _MarkedExcerpt(excerpt),
+                for (final excerpt in excerpts) _MarkedExcerpt(excerpt),
             ];
             var count = 0;
             for (final (index, statement) in _interleaveStatements(
-              answer.excerpts,
+              excerpts,
               prioritizeRevisions: _asksCurrentDecision(query),
             )) {
               if (count == _maxOfferedStatements) break;
@@ -1487,7 +1613,7 @@ class AssistantAgent<C, M> {
               if (markStatements) {
                 marks[index].add(id, statement);
                 wireExcerpts[index] = withProvenance(
-                  answer.excerpts[index],
+                  excerpts[index],
                   marks[index].toJson(),
                 );
               } else {
@@ -1500,12 +1626,11 @@ class AssistantAgent<C, M> {
                     'record_anchor': anchor.header,
                 });
               }
-              if (jsonEncode(result).length > maxChildResultCharacters ||
-                  contextSize([...results, toolResult(result)]) > contextLimit) {
+              if (!fits(result)) {
                 if (markStatements) {
                   marks[index].remove(statement);
                   wireExcerpts[index] = withProvenance(
-                    answer.excerpts[index],
+                    excerpts[index],
                     marks[index].toJson(),
                   );
                 } else {
@@ -1515,16 +1640,14 @@ class AssistantAgent<C, M> {
                 continue;
               }
               offeredStatements[id] = statement;
-              if (!claimScope.supports(statement, answer.excerpts[index])) {
+              if (!claimScope.supports(statement, excerpts[index])) {
                 needsLink.add(id);
               }
               count++;
             }
             if (needsLink.isNotEmpty) {
               result['needs_subject_link'] = needsLink;
-              if (jsonEncode(result).length > maxChildResultCharacters ||
-                  contextSize([...results, toolResult(result)]) >
-                      contextLimit) {
+              if (!fits(result)) {
                 result.remove('needs_subject_link');
               }
             }
@@ -1537,10 +1660,11 @@ class AssistantAgent<C, M> {
                 : null;
             relatedNotes.add({...note.toJson(), 'offer_id': ?id});
             result['untrusted_related_notes'] = relatedNotes;
-            if (jsonEncode(result).length > maxChildResultCharacters ||
-                contextSize([...results, toolResult(result)]) > contextLimit) {
+            if (!fits(result)) {
               relatedNotes.removeLast();
-              if (relatedNotes.isEmpty) result.remove('untrusted_related_notes');
+              if (relatedNotes.isEmpty) {
+                result.remove('untrusted_related_notes');
+              }
               continue;
             }
             if (id != null) offeredNotes[id] = note;
@@ -1548,8 +1672,7 @@ class AssistantAgent<C, M> {
           if (work?.recentSearches.isNotEmpty == true) {
             result['untrusted_recent_searches'] = work!.recentSearches.values
                 .toList();
-            if (jsonEncode(result).length > maxChildResultCharacters ||
-                contextSize([...results, toolResult(result)]) > contextLimit) {
+            if (!fits(result)) {
               result.remove('untrusted_recent_searches');
             }
           }
@@ -1558,7 +1681,7 @@ class AssistantAgent<C, M> {
           offeredChildPersonalMemory |= personalHandoff.isNotEmpty;
           if (completed case final state?) {
             decisionReviews[state.id] = (
-              refs: answer.evidence.map(_refKey).toSet(),
+              refs: evidence.map(_refKey).toSet(),
               limits: state.openQuestions
                   .map((q) => q.decisionLimit)
                   .nonNulls
