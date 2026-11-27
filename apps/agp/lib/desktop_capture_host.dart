@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
+import 'desktop_meeting_records_controller.dart';
 import 'desktop_speech_run.dart';
 
 typedef _Route = (CaptureTargetKind, int, int, int);
@@ -371,6 +372,21 @@ final class DesktopCaptureHost extends ChangeNotifier {
     final catalog = await library.reconcileCatalog();
     _catalogInspected = true;
     return catalog;
+  });
+
+  Future<void> deleteMeetingAudio(String id) => _whileIdle(() async {
+    if (!await mediaRoot.exists()) return;
+    final organizer = DesktopMeetingRecordsController(
+      workspace: mediaRoot.parent,
+      inspectMedia: inspectMedia,
+    );
+    final shared = await organizer.sharedRecordingAssets(id);
+    final library = await _openLibrary();
+    await library.deleteSession(
+      id,
+      keepAssets: shared.assets,
+      keepEntireSession: shared.entireSession,
+    );
   });
 
   Future<void> _start() async {

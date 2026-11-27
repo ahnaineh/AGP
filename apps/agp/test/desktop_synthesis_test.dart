@@ -969,7 +969,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Background synthesis'));
     await tester.pumpAndSettle();
-    final enable = find.widgetWithText(FilledButton, 'Enable for this session');
+    final enable = find.widgetWithText(
+      FilledButton,
+      'Enable background synthesis',
+    );
     expect(tester.widget<FilledButton>(enable).onPressed, isNull);
 
     configure();
@@ -994,7 +997,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.backgroundSynthesisEnabled, isTrue);
 
-    await tester.tap(find.text('Pause background synthesis'));
+    await tester.tap(find.text('Turn off background synthesis'));
     await tester.pumpAndSettle();
     expect(controller.backgroundSynthesisEnabled, isFalse);
     await tester.pumpWidget(const SizedBox());

@@ -32,6 +32,21 @@ final class DesktopMeetingRecordsController {
     return FinalizedMeetingRecording.fromCatalog(catalog, registered);
   }
 
+  Future<({bool entireSession, Set<String> assets})> sharedRecordingAssets(
+    String sessionId,
+  ) => _withStore(databasePath, (store) {
+    final session = 'capture/$sessionId';
+    final shared = store
+        .recordingIds()
+        .where(
+          (id) =>
+              (id == session || id.startsWith('$sessionId/')) &&
+              store.readMembership(id).intervals.isNotEmpty,
+        )
+        .toSet();
+    return (entireSession: shared.remove(session), assets: shared);
+  });
+
   Future<List<String>> meetingIds() => _withStore(
     databasePath,
     (store) => store

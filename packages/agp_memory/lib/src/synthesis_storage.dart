@@ -10,7 +10,8 @@ CASE $job.kind
   )
   WHEN 'repair_page' THEN (
     SELECT m.id FROM meeting_records m JOIN page_heads h ON h.id=$job.target_id
-    WHERE m.id=substr($job.target_id, length('meeting-account:')+1)
+    WHERE m.payload<>'null'
+      AND m.id=substr($job.target_id, length('meeting-account:')+1)
       AND $job.target_id='meeting-account:' || m.id
       ${currentRepairOnly ? 'AND h.revision=$job.target_revision' : ''}
   )
@@ -144,16 +145,15 @@ extension SynthesisStorage on MemoryStore {
     return body();
   });
 
-  Future<bool> shouldUseSynthesisWindows(
-    JobLease lease,
-  ) => _db.transaction(() async {
-    await _checkLease(lease);
-    return await _progressRow(lease.id) != null ||
-        (await _rows(
-          "SELECT 1 FROM synthesis_state WHERE job_id=? AND reason='oversized_scope'",
-          [lease.id],
-        )).isNotEmpty;
-  });
+  Future<bool> shouldUseSynthesisWindows(JobLease lease) =>
+      _db.transaction(() async {
+        await _checkLease(lease);
+        return await _progressRow(lease.id) != null ||
+            (await _rows(
+              "SELECT 1 FROM synthesis_state WHERE job_id=? AND reason='oversized_scope'",
+              [lease.id],
+            )).isNotEmpty;
+      });
 
   Future<SynthesisCheckpoint> prepareSynthesisProgress(
     JobLease lease,
@@ -421,9 +421,8 @@ extension SynthesisStorage on MemoryStore {
     sources.sort((a, b) {
       final time = a.input.recordedAt.compareTo(b.input.recordedAt);
       if (time != 0) return time;
-      final order = _manifestOrderKey(
-        a.input,
-      ).compareTo(_manifestOrderKey(b.input));
+      final order = _manifestOrderKey(a.input)
+          .compareTo(_manifestOrderKey(b.input));
       return order != 0 ? order : a.input.sourceId.compareTo(b.input.sourceId);
     });
     return MeetingManifest._(

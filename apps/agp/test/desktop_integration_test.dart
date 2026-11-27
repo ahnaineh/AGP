@@ -123,6 +123,180 @@ void main() {
     expect(await c.memory.readSource(source.sourceId, revision: 1), isNull);
   });
 
+  testWidgets('edit, delete text, and delete meeting through Meetings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final start = DateTime.utc(2032, 8, 12);
+    final meeting = Meeting(
+      id: 'segment-ui',
+      title: 'Segment review',
+      startedAt: start,
+      timezone: 'UTC',
+    );
+    final source = SourceInput(
+      eventId: 'segment-ui-ingested',
+      sourceId: 'asr/segment-ui/microphone/initial/batch/mono/1-0',
+      revision: 1,
+      kind: SourceKind.transcript,
+      content: 'We will meet on Monday.',
+      recordedAt: start,
+      ingestedAt: start,
+      meetingId: meeting.id,
+      finalized: true,
+      startMs: 4000,
+      endMs: 7200,
+      speakerLabel: 'Speaker 1',
+      attribution: 'provider_attributed',
+    );
+    final ref = SourceRef(
+      sourceId: source.sourceId,
+      revision: 1,
+      startUtf16: 0,
+      endUtf16: source.content.length,
+    );
+    await tester.runAsync(() async {
+      await c.seedSynthetic();
+      await c.memory.ingestMeetingSource(meeting, source);
+      await c.refresh();
+      await c.selectMeeting(meeting);
+      c.notes.addAssistant(
+        meeting.id,
+        'fixture-answer',
+        'An anchored assistant note',
+        passage: ref,
+        passageMs: 4000,
+      );
+    });
+    await tester.pumpWidget(AgpApp(controller: c));
+    await tester.tap(find.text('Meetings'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Speaker 1'), findsOneWidget);
+    expect(find.text('4.0–7.2 s'), findsOneWidget);
+    await tester.runAsync(() => tester.tap(find.text('Edit text')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Transcript text'),
+      'We will meet on Tuesday.',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Correction reason'),
+      'Correct the day.',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save revision'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    Future<void> commit(Finder button, bool Function() finished) async {
+      await tester.runAsync(() async {
+        await tester.tap(button);
+        final limit = DateTime.now().add(const Duration(seconds: 5));
+        while (!finished() && DateTime.now().isBefore(limit)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(finished(), isTrue);
+      await tester.pumpAndSettle();
+    }
+
+    await commit(
+      find.text('Save revision'),
+      () => c.selectedSource?.input.revision == 2,
+    );
+    expect(c.selectedSource!.input.startMs, source.startMs);
+    expect(c.selectedSource!.input.endMs, source.endMs);
+    expect(find.text('We will meet on Tuesday.'), findsOneWidget);
+    await tester.runAsync(() => tester.tap(find.text('Delete text')));
+    await tester.pumpAndSettle();
+    await commit(
+      find.widgetWithText(FilledButton, 'Delete text'),
+      () => c.sources.isEmpty,
+    );
+    await tester.runAsync(() async {
+      await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
+      expect(c.notes.list(meeting.id), hasLength(1));
+    });
+    await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
+    await tester.pumpAndSettle();
+    await commit(
+      find.widgetWithText(FilledButton, 'Delete meeting'),
+      () => c.deletedMeetings.contains(meeting.id) && !c.deletingMeeting,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.meetings.single.id, 'synthetic-planning');
+      expect(c.notes.list(meeting.id), isEmpty);
+      await expectLater(
+        c.memory.ingestMeetingSource(meeting, source),
+        throwsA(isA<MemoryException>()),
+      );
+      await expectLater(
+        c.memory.commitCaptureWindow(
+          meeting: meeting,
+          decoder: 'fixture',
+          windowId: 'late-window',
+          fingerprint: 'late-fingerprint',
+          segments: [],
+        ),
+        throwsA(isA<MemoryException>()),
+      );
+    });
+  });
+
+  testWidgets(
+    'Stop replaces Send in place and returns to Send after cancellation',
+    (tester) async {
+      c.configure(offlineProvider());
+      await tester.pumpWidget(AgpApp(controller: c));
+      final slot = find.byKey(const ValueKey('composer-send-stop'));
+      final sendRect = tester.getRect(slot);
+      late Completer<http.Response> response;
+      late Future<void> pending;
+      await tester.runAsync(() async {
+        final entered = Completer<void>();
+        response = Completer<http.Response>();
+        final client = MockClient((_) {
+          entered.complete();
+          return response.future;
+        });
+        addTearDown(client.close);
+        pending = c.ask('A question to stop', client: client);
+        await entered.future.timeout(const Duration(seconds: 5));
+      });
+      await tester.pump();
+      expect(
+        find.descendant(of: slot, matching: find.text('Stop')),
+        findsOneWidget,
+      );
+      expect(tester.getRect(slot), sendRect);
+      await tester.runAsync(() async {
+        await tester.tap(slot);
+        await pending.timeout(const Duration(seconds: 5));
+        response.complete(http.Response('{}', 200));
+      });
+      await tester.pumpAndSettle();
+      expect(c.turns.single.status, RunStatus.cancelled);
+      expect(find.text('Answer cancelled.'), findsOneWidget);
+      expect(find.text('Use question again'), findsNothing);
+      expect(
+        find.descendant(of: slot, matching: find.text('Send')),
+        findsOneWidget,
+      );
+      expect(tester.getRect(slot), sendRect);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test(
     'a capture has a stable meeting before any speech and survives reopen',
     () async {
@@ -1529,7 +1703,7 @@ void main() {
       final field = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(field, 'Draft office');
       await tap('Advanced');
-      expect(find.text('Local embeddings'), findsOneWidget);
+      expect(find.text('Background synthesis'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 640);
       await tester.pumpAndSettle();
       await tap('Connections');

@@ -138,6 +138,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                       ],
                     ),
                   _ConnectionModels(
+                    key: ValueKey((profile.id, profile.provider)),
                     c,
                     profile,
                     autofocus: _newConnection == profile.id,
@@ -535,6 +536,7 @@ class _ConnectionModels extends StatefulWidget {
   const _ConnectionModels(
     this.c,
     this.profile, {
+    super.key,
     required this.autofocus,
     this.catalogClient,
   });

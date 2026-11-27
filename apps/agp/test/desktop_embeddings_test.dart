@@ -10,8 +10,8 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
@@ -22,103 +22,140 @@ void main() {
   final installed = Platform.environment['AGP_E5_TEST_INSTALLATION'];
   final cache = Platform.environment['AGP_E5_TEST_CACHE'];
 
-  test(
-    'bundled E5 starts by default and a saved off survives relocation',
-    () async {
-      final directory = await Directory.systemTemp.createTemp('agp-e5-bundle');
-      addTearDown(() => directory.delete(recursive: true));
-      final workspace = await Directory(p.join(directory.path, 'workspace'))
-          .create();
-      final store = MemoryStore.open(
-        File(p.join(workspace.path, 'memory.sqlite')),
-      );
-      addTearDown(store.close);
-      final fixture = _FixtureEncoder();
-      final disposalStarted = Completer<void>();
-      final finishDisposal = Completer<void>();
-      var delayDisposal = false;
-      final bundle = Directory(p.join(directory.path, 'embedding-models'));
-      final modelId = LinuxX64E5Bundle.manifest.id;
-      await Directory(p.join(bundle.path, modelId)).create(recursive: true);
-      final settings = File(p.join(workspace.path, 'embeddings.json'));
+  test('bundled E5 migrates a saved off setting after relocation', () async {
+    final directory = await Directory.systemTemp.createTemp('agp-e5-bundle');
+    addTearDown(() => directory.delete(recursive: true));
+    final workspace = await Directory(p.join(directory.path, 'workspace'))
+        .create();
+    final store = MemoryStore.open(
+      File(p.join(workspace.path, 'memory.sqlite')),
+    );
+    addTearDown(store.close);
+    final fixture = _FixtureEncoder();
+    final disposalStarted = Completer<void>();
+    final finishDisposal = Completer<void>();
+    var delayDisposal = false;
+    final bundle = Directory(p.join(directory.path, 'embedding-models'));
+    final modelId = LinuxX64E5Bundle.manifest.id;
+    await Directory(p.join(bundle.path, modelId)).create(recursive: true);
+    final settings = File(p.join(workspace.path, 'embeddings.json'));
 
-      DesktopEmbeddings open(Directory root) => DesktopEmbeddings(
-        workspace,
-        store,
-        () => 'auto-generation',
-        () => true,
-        () {},
-        bundledModels: root,
-        openWorker: (selected) async {
-          expect(selected.path, root.path);
-          final worker = await fixture.open(selected);
-          return (
-            encoder: worker.encoder,
-            close: () async {
-              if (delayDisposal && !disposalStarted.isCompleted) {
-                disposalStarted.complete();
-                await finishDisposal.future;
-              }
-              await worker.close();
-            },
-          );
-        },
-      );
+    DesktopEmbeddings open(Directory root) => DesktopEmbeddings(
+      workspace,
+      store,
+      () => 'auto-generation',
+      () => true,
+      () {},
+      bundledModels: root,
+      openWorker: (selected) async {
+        expect(selected.path, root.path);
+        final worker = await fixture.open(selected);
+        return (
+          encoder: worker.encoder,
+          close: () async {
+            if (delayDisposal && !disposalStarted.isCompleted) {
+              disposalStarted.complete();
+              await finishDisposal.future;
+            }
+            await worker.close();
+          },
+        );
+      },
+    );
 
-      expect(await settings.exists(), isFalse);
-      var embeddings = open(bundle);
-      addTearDown(() => embeddings.close());
-      await embeddings.restore();
-      await embeddings.waitForMaintenance();
-      expect(embeddings.active?.complete, isTrue);
-      expect(embeddings.installedPath, p.join(bundle.path, modelId));
-      expect(fixture.opens, 1);
-      expect(await embeddings.models.exists(), isFalse);
-      expect(
-        jsonDecode(await settings.readAsString()),
-        isNot(contains('modelRoot')),
-      );
+    expect(await settings.exists(), isFalse);
+    var embeddings = open(bundle);
+    addTearDown(() => embeddings.close());
+    await embeddings.restore();
+    await embeddings.waitForMaintenance();
+    expect(embeddings.active?.complete, isTrue);
+    expect(embeddings.installedPath, p.join(bundle.path, modelId));
+    expect(fixture.opens, 1);
+    expect(await embeddings.models.exists(), isFalse);
+    expect(
+      jsonDecode(await settings.readAsString()),
+      isNot(contains('modelRoot')),
+    );
 
-      delayDisposal = true;
-      final disposing = embeddings.disable();
-      var closed = false;
-      final Future<void> closing;
-      try {
-        await disposalStarted.future.timeout(const Duration(seconds: 5));
-        closing = embeddings.close().then((_) {
-          closed = true;
-        });
-        // Close must wait for a worker that Disable has detached but is
-        // still disposing, before the workspace's database can close.
-        await Future<void>.delayed(Duration.zero);
-        expect(closed, isFalse);
-      } finally {
-        finishDisposal.complete();
-        await disposing;
-      }
-      await closing;
-      final moved = await bundle.rename(
-        p.join(directory.path, 'relocated-models'),
-      );
-      embeddings = open(moved);
-      await embeddings.restore();
-      await embeddings.waitForMaintenance();
-      expect(embeddings.optedIn, isFalse);
-      expect(fixture.opens, 1);
-      expect(await embeddings.capability(), isNull);
+    delayDisposal = true;
+    final disposing = embeddings.disable();
+    var closed = false;
+    final Future<void> closing;
+    try {
+      await disposalStarted.future.timeout(const Duration(seconds: 5));
+      closing = embeddings.close().then((_) {
+        closed = true;
+      });
+      // Close must wait for a worker that Disable has detached but is
+      // still disposing, before the workspace's database can close.
+      await Future<void>.delayed(Duration.zero);
+      expect(closed, isFalse);
+    } finally {
+      finishDisposal.complete();
+      await disposing;
+    }
+    await closing;
+    final moved = await bundle.rename(
+      p.join(directory.path, 'relocated-models'),
+    );
+    embeddings = open(moved);
+    await embeddings.restore();
+    await embeddings.waitForMaintenance();
+    expect(embeddings.optedIn, isTrue);
+    expect(
+      jsonDecode(await settings.readAsString()),
+      containsPair('enabled', true),
+    );
+    expect(fixture.opens, 2);
+    expect(embeddings.installedPath, p.join(moved.path, modelId));
+    expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
+  }, skip: Abi.current() != Abi.linuxX64);
 
-      await embeddings.enable();
-      await embeddings.waitForMaintenance();
-      expect(fixture.opens, 2);
-      expect(embeddings.installedPath, p.join(moved.path, modelId));
-      expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
+  testWidgets(
+    'Settings retries a failed local index without an archive change',
+    (tester) async {
+      late DesktopController c;
+      final fixture = _FixtureEncoder()..fail = true;
+      final sequence = (await tester.runAsync(() async {
+        final workspace = await Directory.systemTemp.createTemp(
+          'agp-index-retry-',
+        );
+        addTearDown(() => workspace.delete(recursive: true));
+        c = await DesktopController.open(
+          workspace,
+          openEmbeddingWorker: fixture.open,
+        );
+        addTearDown(c.close);
+        await c.seedSynthetic();
+        await c.enableEmbeddings();
+        await c.embeddings.waitForMaintenance();
+        expect(c.embeddings.message, isNotNull);
+        return c.memory.sequence;
+      }))!;
+      await tester.pumpWidget(AgpApp(controller: c));
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      final retry = find.text('Retry local indexing');
+      await tester.ensureVisible(retry);
+      fixture.fail = false;
+      await tester.runAsync(() async {
+        expect(await c.memory.sequence, sequence);
+        await tester.tap(retry);
+        await c.embeddings.waitForMaintenance();
+      });
+      await tester.pumpAndSettle();
+      expect(c.embeddings.message, isNull);
+      expect(c.embeddings.active?.complete, isTrue);
+      expect(retry, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
     skip: Abi.current() != Abi.linuxX64,
   );
 
-  testWidgets('desktop exposes the offline opt-in with a fresh workspace', (
-    tester,
-  ) async {
+  testWidgets('automatic indexing has no manual settings', (tester) async {
     final controller = (await tester.runAsync(() async {
       final workspace = await Directory.systemTemp.createTemp(
         'agp-embedding-ui',
@@ -133,26 +170,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
-    expect(find.text('Local embeddings off'), findsOneWidget);
-    expect(find.text('Local embeddings'), findsOneWidget);
-    expect(find.text('Import offline cache'), findsOneWidget);
-    expect(find.text('Browse…'), findsOneWidget);
-    expect(find.text('Model folder path'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'relative/models');
-    await tester.ensureVisible(find.text('Enable local embeddings'));
-    await tester.tap(find.text('Enable local embeddings'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Paste the full folder path starting with /.'),
-      findsOneWidget,
-    );
-    expect(controller.embeddings.optedIn, isFalse);
-    expect(find.text('Test local model'), findsNothing);
-    expect(find.text('Advanced index controls'), findsOneWidget);
-    expect(find.text('Build E5 index'), findsNothing);
-    expect(find.text('Activate E5 index'), findsNothing);
-    expect(controller.embeddings.models.existsSync(), isFalse);
-  }, skip: Abi.current() != Abi.linuxX64);
+    for (final label in [
+      'Local embeddings',
+      'Enable local embeddings',
+      'Test local model',
+      'Advanced index controls',
+      'Import offline cache',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+  });
 
   test(
     'staging keeps the prior index until automatic activation after reopen',

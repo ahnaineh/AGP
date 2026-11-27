@@ -8,9 +8,8 @@ Connections holds the keys and reusable model choices. Chat, memory, and the oth
 
 ## Desktop app authorization
 
-- **Google Calendar.** Register a Google OAuth Desktop app, enable the Calendar API, and configure the consent screen. Set `AGP_GOOGLE_DESKTOP_CLIENT_ID` and `AGP_GOOGLE_DESKTOP_CLIENT_SECRET` in the launch environment, or enter the desktop client details in Integrations under Advanced app registration for this session. Connect opens the system browser with PKCE and an ephemeral `127.0.0.1` callback. The documented desktop loopback flow is required. Custom schemes and pasted authorization codes are outside this flow. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
-- **Slack.** Register a Slack app, enable PKCE, register `http://localhost:42813/agp/oauth` exactly, and request user scopes. Workspace installation or approval depends on the organization. Set `AGP_SLACK_DESKTOP_CLIENT_ID` or enter the app ID under Advanced app registration for this session. Slack distinguishes this public-client localhost redirect from its HTTPS server install flow. Desktop redirects support user scopes. [Slack PKCE](https://docs.slack.dev/authentication/using-pkce/) · [Slack OAuth installation](https://docs.slack.dev/authentication/installing-with-oauth/)
-- Environment-configured connections request read access by default. Request write access under Advanced app registration. AGP still requires an explicit review for each write. Provider registration, browser consent, and any workspace installation approval remain separate steps.
+This page records the PR29 comparison build. Current desktop OAuth setup
+is publisher-owned. [Linux release provisioning](../../apps/agp/README.md#release-provisioning-for-google-calendar-and-slack)
 
 ## Native Linux evidence
 

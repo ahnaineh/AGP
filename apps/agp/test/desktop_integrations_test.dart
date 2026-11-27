@@ -77,8 +77,12 @@ class _Fixture {
   int calendarWrites = 0;
   int slackWrites = 0;
 
-  DesktopIntegrations host(Directory directory) =>
-      DesktopIntegrations(directory, client: client, openUrl: _open);
+  DesktopIntegrations host(Directory directory) => DesktopIntegrations(
+    directory,
+    client: client,
+    openUrl: _open,
+    oauthClient: (_) => (clientId: 'synthetic-app', write: true),
+  );
 
   Future<void> _open(Uri uri) async {
     opened.add(uri);
@@ -137,10 +141,7 @@ class _Fixture {
           expectSync(challenge, authorization['code_challenge']);
           expectSync(form['redirect_uri'], authorization['redirect_uri']);
           expectSync(form['client_id'], 'synthetic-app');
-          expectSync(
-            form['client_secret'],
-            google ? 'synthetic-desktop-secret' : null,
-          );
+          expectSync(form.containsKey('client_secret'), isFalse);
         } else {
           expectSync(google, isTrue);
           expectSync(form['refresh_token'], 'synthetic-calendar-refresh');
@@ -293,13 +294,7 @@ Future<void> _connect(
   IntegrationProvider provider, {
   bool read = true,
   bool write = true,
-}) => host.connect(
-  provider: provider,
-  clientId: 'synthetic-app',
-  clientSecret: 'synthetic-desktop-secret',
-  read: read,
-  write: write,
-);
+}) => host.connect(provider: provider, read: read, write: write);
 
 CalendarEventAction _event([String title = 'Partner launch follow-up']) =>
     CalendarEventAction(

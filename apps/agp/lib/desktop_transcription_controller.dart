@@ -45,6 +45,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   Future<void>? _running;
   bool get isRunning => _running != null;
   bool _stop = false;
+  String? _activeCapture;
   bool get stopping => _stop;
   TranscriptionProgress? progress;
 
@@ -68,7 +69,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
       final startedAt = _startedAt(session);
-      if (startedAt == null) continue;
+      if (startedAt == null || await memory.isMeetingDeleted(session)) continue;
       final entries = catalog.segments.where(
         (e) => e.spec.sessionId == session,
       );
@@ -128,15 +129,21 @@ final class DesktopTranscriptionController extends ChangeNotifier {
       language: selection.language,
       options: Map<String, String>.unmodifiable(selection.options),
     );
+    _activeCapture = captureId;
     Future<void> save() => _transcribe(captureId, selected, resumeOnly);
     final run = (runSourceBatch?.call(save) ?? save()).whenComplete(() {
       _running = null;
+      _activeCapture = null;
       _stop = false;
       notifyListeners();
     });
     _running = run;
     notifyListeners();
     return run;
+  }
+
+  void stopMeeting(String id) {
+    if (_activeCapture == id) requestStop();
   }
 
   void requestStop() {
@@ -160,6 +167,9 @@ final class DesktopTranscriptionController extends ChangeNotifier {
     bool resumeOnly,
   ) async {
     final startedAt = _startedAt(captureId);
+    if (await memory.isMeetingDeleted(captureId)) {
+      throw StateError('This meeting was deleted.');
+    }
     final catalog = await inspectMedia();
     if (_stop) return;
     final entries =

@@ -527,7 +527,7 @@ void main() {
         if (keepChat) {
           await desktop.discardInvestigation(id);
         } else {
-          await desktop.deleteTurn(id);
+          await desktop.retireTurnForMaintenance(id);
         }
         expect(await checkpointFiles(), isEmpty);
         await desktop.close();

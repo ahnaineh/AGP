@@ -138,3 +138,25 @@ same workspace without `--interrupt`. Click **Continue overview**. The fixture
 prints batch numbers and request counts to stdout.
 
 Set `AGP_TRANSCRIPT_FIXTURE` to an absolute path to a private UTF-8 transcript to include it in the byte-for-byte reopen test. The synthetic long-transcript test runs by default.
+
+### Release provisioning for Google Calendar and Slack
+
+Build the Linux bundle with `bash tool/build_linux_release.sh`. The publisher
+sets public client IDs in the build environment or the matching GitHub Actions
+repository variables.
+
+| Build variable | Publisher registration |
+| --- | --- |
+| `AGP_GOOGLE_DESKTOP_CLIENT_ID` | A Google Cloud OAuth **Desktop app** client. Enable Calendar API and configure the consent screen and test users or production verification. AGP uses a dynamic IPv4 loopback port and S256 PKCE. [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app) |
+| `AGP_SLACK_DESKTOP_CLIENT_ID` | A Slack app with PKCE enabled and the exact redirect `http://localhost:42813/agp/oauth`. Configure its user scopes for channel history. Workspace installation approval may apply. [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/) |
+
+Set `AGP_GOOGLE_DESKTOP_WRITE=true` or `AGP_SLACK_DESKTOP_WRITE=true` to
+offer access for reviewed event creation or reviewed Slack posts. The
+publisher must configure the corresponding scopes. The person connecting
+still chooses the access and approves individual workspace destinations
+and writes in AGP.
+
+The build accepts public IDs and permission flags. Both token exchanges use
+PKCE. Keep OAuth client secrets, service-account keys, and access tokens out
+of the build inputs. An absent ID disables the corresponding connection
+row and shows “Unavailable in this build.”

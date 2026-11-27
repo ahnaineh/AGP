@@ -32,6 +32,14 @@ export 'desktop_provider_profiles.dart' show SessionProvider;
 String newId() =>
     'd${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
+typedef _SynthesisAuthorization = ({
+  ProviderRoute route,
+  LiveProvider provider,
+  bool inherited,
+  String nonce,
+  String proof,
+});
+
 class SavedTurn {
   SavedTurn(this.runId, this.question, {this.submissionSequence});
   final int? submissionSequence;
@@ -213,6 +221,11 @@ class DesktopController extends ChangeNotifier {
   bool _personalMemoryEnabled = false;
   bool get personalMemoryEnabled => _personalMemoryEnabled;
   Completer<void>? _turnChange;
+  Completer<void>? _meetingDeletion;
+  Set<String> _deletedMeetings = {};
+  Set<String> get deletedMeetings => Set.unmodifiable(_deletedMeetings);
+  bool get deletingMeeting => _meetingDeletion != null;
+  String? meetingDeletionError;
   bool personalMemoryLearning = false;
   String? personalMemoryError;
   final RandomAccessFile _lock;
@@ -371,6 +384,11 @@ class DesktopController extends ChangeNotifier {
   }
 
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
+  _SynthesisAuthorization? _savedSynthesisAuthorization;
+  http.Client? _backgroundClient;
+  bool _backgroundFailurePaused = false;
+  File get _synthesisPreference =>
+      File(p.join(directory.path, 'background-synthesis.json'));
   Future<void>? _backgroundDrain;
   CancellationController? _backgroundCancellation;
   Timer? _backgroundLeaseWake;
@@ -379,14 +397,21 @@ class DesktopController extends ChangeNotifier {
   Completer<void>? _sourcesSaved;
   int _backgroundSynthesisRevision = 0;
   String? _backgroundSynthesisError;
-  bool get backgroundSynthesisEnabled => _backgroundConsent != null;
+  bool get backgroundSynthesisEnabled =>
+      _savedSynthesisAuthorization != null || _backgroundConsent != null;
+  bool get backgroundSynthesisWaiting =>
+      _savedSynthesisAuthorization != null &&
+      _backgroundConsent == null &&
+      !_backgroundFailurePaused;
+  bool get backgroundSynthesisPaused => _backgroundFailurePaused;
   bool get backgroundSynthesisRunning => _backgroundCancellation != null;
   bool get providerBusy =>
       busy ||
       changingProvider ||
       _noteSuggestions?.running == true ||
       backgroundSynthesisRunning ||
-      _turnChange != null;
+      _turnChange != null ||
+      deletingMeeting;
   int get backgroundSynthesisRevision => _backgroundSynthesisRevision;
   String? get backgroundSynthesisError => _backgroundSynthesisError;
   List<Meeting> meetings = [];
@@ -608,11 +633,17 @@ class DesktopController extends ChangeNotifier {
         }
       }
       controller._notes = DesktopNotes.open(directory);
+      controller._deletedMeetings = await controller.memory.deletedMeetingIds();
+      for (final id in controller._deletedMeetings) {
+        controller.notes.deleteMeeting(id);
+        await controller.chat.retireMeetingActivity(controller._writer, id);
+      }
       controller.notes.recoverInterruptedCaptures();
       await controller._syncRecordingTimeline(project: false);
       await controller._protectPersonalSources();
       await controller.refresh();
       await controller._providerProfiles.load();
+      await controller._restoreBackgroundSynthesis();
       await controller.embeddings.restore();
       return controller;
     } catch (_) {
@@ -669,7 +700,9 @@ class DesktopController extends ChangeNotifier {
           );
           byRun[runId] = turn;
           items.add(turn);
-        case final MeetingActivity activity when activity.kind.isRecording:
+        case final MeetingActivity activity
+            when activity.kind.isRecording &&
+                !_deletedMeetings.contains(activity.meetingId):
           items.add(activity);
         case TextAppended(:final runId, :final text):
           byRun[runId]?.encodedAnswer += text;
@@ -736,11 +769,12 @@ class DesktopController extends ChangeNotifier {
       throw const ProviderProfileException('Choose a chat model.');
     }
     _setConnection(value);
+    _syncBackgroundSynthesis();
     notifyListeners();
   }
 
   void _setConnection(SessionProvider? value, {String? profileId}) {
-    _stopBackgroundSynthesis();
+    if (providerRoute(ProviderRole.memory) == null) _stopBackgroundSynthesis();
     _configuration = value;
     _noteSuggestions?.connectionChanged();
     _personalMemoryEnabled = false;
@@ -842,20 +876,146 @@ class DesktopController extends ChangeNotifier {
     } finally {
       _profileChange = null;
       change.complete();
-      if (_backgroundWake) _scheduleBackgroundSynthesis();
+      _syncBackgroundSynthesis();
+      _scheduleBackgroundSynthesis();
       embeddings.wake();
       if (!_closing) notifyListeners();
     }
   }
 
-  /// Consent is tied to this connected session, including its provider/model.
-  /// Enabling it also makes existing eligible queue entries available.
+  ProviderRoute? get _synthesisRoute =>
+      providerRoute(ProviderRole.memory) ?? providerRoute(ProviderRole.chat);
+
+  bool _matchesSynthesisRoute(_SynthesisAuthorization saved) =>
+      saved.route == _synthesisRoute &&
+      saved.inherited == (providerRoute(ProviderRole.memory) == null) &&
+      providerProfiles.any(
+        (profile) =>
+            profile.id == saved.route.connectionId &&
+            profile.provider == saved.provider,
+      );
+
+  Future<void> _restoreBackgroundSynthesis() async {
+    try {
+      if (!await _synthesisPreference.exists() ||
+          await _synthesisPreference.length() > 4096) {
+        return;
+      }
+      final data = jsonDecode(await _synthesisPreference.readAsString());
+      if (data case {
+        'version': 1,
+        'connection': final String connection,
+        'model': final String model,
+        'upstream': final String? upstream,
+        'provider': final String provider,
+        'inherited': final bool inherited,
+        'nonce': final String nonce,
+        'proof': final String proof,
+      }) {
+        final saved = _savedSynthesisAuthorization = (
+          route: (connectionId: connection, model: model, upstream: upstream),
+          provider: LiveProvider.values.byName(provider),
+          inherited: inherited,
+          nonce: nonce,
+          proof: proof,
+        );
+        if (!_matchesSynthesisRoute(saved)) {
+          _clearBackgroundSynthesisAuthorization();
+          return;
+        }
+        final id = saved.route.connectionId;
+        try {
+          final credential = await _providerProfiles.authorize(id);
+          if (credential.backgroundSynthesisProof(nonce) == proof) {
+            _connectionCredentials[id] = credential;
+            if (providerRoute(ProviderRole.chat)?.connectionId == id) {
+              _setConnection(
+                _resolveRoute(providerRoute(ProviderRole.chat)!),
+                profileId: id,
+              );
+            }
+          }
+        } on Exception {
+          // A locked or unavailable key leaves this exact route waiting.
+        }
+        _syncBackgroundSynthesis();
+        _scheduleBackgroundSynthesis();
+      }
+    } on FormatException {
+      _backgroundSynthesisError =
+          'Saved background permission could not be read.';
+    } on ArgumentError {
+      _backgroundSynthesisError = 'Saved background permission is invalid.';
+    }
+  }
+
+  void _syncBackgroundSynthesis() {
+    final saved = _savedSynthesisAuthorization;
+    if (saved == null || _closing) return;
+    if (!_matchesSynthesisRoute(saved)) {
+      _clearBackgroundSynthesisAuthorization();
+      return;
+    }
+    if (_backgroundFailurePaused) return;
+    final config = _resolveRoute(saved.route);
+    if (config == null ||
+        (saved.inherited && !identical(config, configuration)) ||
+        config.credential.backgroundSynthesisProof(saved.nonce) !=
+            saved.proof) {
+      _stopBackgroundSynthesis();
+      return;
+    }
+    _backgroundConsent = (provider: config, client: _backgroundClient);
+  }
+
+  void _clearBackgroundSynthesisAuthorization() {
+    _stopBackgroundSynthesis();
+    _savedSynthesisAuthorization = null;
+    _backgroundClient = null;
+    _backgroundFailurePaused = false;
+    if (_synthesisPreference.existsSync()) _synthesisPreference.deleteSync();
+  }
+
+  /// Persist consent only for a named, assigned route. Direct test or legacy
+  /// sessions still support explicit in-session authorization.
   void enableBackgroundSynthesis({http.Client? client}) {
     final config = providerForRole(ProviderRole.memory);
     if (_closing || changingProvider || config == null) {
       throw StateError('Connect a provider first.');
     }
     if (backgroundSynthesisEnabled) return;
+    final route = _synthesisRoute;
+    if (route != null && identical(_resolveRoute(route), config)) {
+      final random = Random.secure();
+      final nonce = base64Url.encode(
+        List.generate(32, (_) => random.nextInt(256)),
+      );
+      final inherited = providerRoute(ProviderRole.memory) == null;
+      final proof = config.credential.backgroundSynthesisProof(nonce);
+      final temporary = File('${_synthesisPreference.path}.tmp');
+      temporary.writeAsStringSync(
+        jsonEncode({
+          'version': 1,
+          'connection': route.connectionId,
+          'model': route.model,
+          'upstream': route.upstream,
+          'provider': config.provider.name,
+          'inherited': inherited,
+          'nonce': nonce,
+          'proof': proof,
+        }),
+        flush: true,
+      );
+      temporary.renameSync(_synthesisPreference.path);
+      _savedSynthesisAuthorization = (
+        route: route,
+        provider: config.provider,
+        inherited: inherited,
+        nonce: nonce,
+        proof: proof,
+      );
+    }
+    _backgroundClient = client;
     _backgroundConsent = (provider: config, client: client);
     _backgroundSynthesisError = null;
     _scheduleBackgroundSynthesis();
@@ -863,8 +1023,27 @@ class DesktopController extends ChangeNotifier {
   }
 
   void pauseBackgroundSynthesis() {
-    _stopBackgroundSynthesis();
+    _clearBackgroundSynthesisAuthorization();
     if (!_closing) notifyListeners();
+  }
+
+  void retryBackgroundSynthesis() {
+    if (!_backgroundFailurePaused || _closing || changingProvider) return;
+    _backgroundFailurePaused = false;
+    _backgroundSynthesisError = null;
+    _syncBackgroundSynthesis();
+    _scheduleBackgroundSynthesis();
+    notifyListeners();
+  }
+
+  void _pauseAfterSynthesisFailure(String message) {
+    if (_savedSynthesisAuthorization == null) {
+      _clearBackgroundSynthesisAuthorization();
+    } else {
+      _backgroundFailurePaused = true;
+      _stopBackgroundSynthesis();
+    }
+    _backgroundSynthesisError = message;
   }
 
   void _stopBackgroundSynthesis() {
@@ -882,7 +1061,7 @@ class DesktopController extends ChangeNotifier {
   }
 
   void _scheduleBackgroundSynthesis() {
-    if (_closing || !backgroundSynthesisEnabled) return;
+    if (_closing || deletingMeeting || _backgroundConsent == null) return;
     _backgroundWake = true;
     if (_backgroundDrain != null ||
         busy ||
@@ -904,6 +1083,7 @@ class DesktopController extends ChangeNotifier {
         !_closing &&
         !busy &&
         !changingProvider &&
+        !deletingMeeting &&
         _sourceBatches == 0) {
       final consent = _backgroundConsent;
       if (consent == null) return;
@@ -924,8 +1104,9 @@ class DesktopController extends ChangeNotifier {
             reason == 'execution_timeout' ||
             reason.startsWith('provider_') ||
             reason.startsWith('journal_')) {
-          _stopBackgroundSynthesis();
-          _backgroundSynthesisError = 'A synthesis request failed. Check the meeting’s job history and provider settings before enabling again.';
+          _pauseAfterSynthesisFailure(
+            'A synthesis request failed. Check the meeting’s job history and provider settings before retrying.',
+          );
         } else if (outcome.status == 'idle') {
           final delay = await memory.timeUntilSynthesisLeaseExpiry();
           if (delay != null && !cancellation.token.isCancelled) {
@@ -936,8 +1117,9 @@ class DesktopController extends ChangeNotifier {
         }
       } catch (_) {
         if (!cancellation.token.isCancelled) {
-          _stopBackgroundSynthesis();
-          _backgroundSynthesisError = 'Background synthesis paused. Check local storage and provider settings.';
+          _pauseAfterSynthesisFailure(
+            'Background synthesis paused. Check local storage and provider settings.',
+          );
         }
       } finally {
         _backgroundCancellation = null;
@@ -968,7 +1150,63 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  Future<void> deleteMeeting(
+    String id, {
+    Future<void> Function()? cleanUp,
+  }) async {
+    if (_closing ||
+        deletingMeeting ||
+        changingProvider ||
+        notes.captures.any((capture) => capture.id == id && capture.open)) {
+      throw StateError('Stop recording and wait for workspace changes first.');
+    }
+    final operation = _meetingDeletion = Completer<void>();
+    final drain = _backgroundDrain;
+    _backgroundWake = false;
+    _backgroundCancellation?.cancel();
+    cancel();
+    meetingDeletionError = null;
+    notifyListeners();
+    try {
+      // This is the publication fence. Late transcription, synthesis, and
+      // answer publication cannot put the retired archive evidence back.
+      await memory.deleteMeeting(id);
+      _deletedMeetings.add(id);
+      notes.deleteMeeting(id);
+      _noteSuggestions?.removeMeeting(id);
+      if (selectedMeeting?.id == id) {
+        selectedMeeting = null;
+        sources = [];
+      }
+      if (selectedSource?.input.meetingId == id) selectedSource = null;
+      _backgroundSynthesisRevision++;
+      await _active?.future;
+      await drain;
+      await _recordingTimelineWrite;
+      await chat.retireMeetingActivity(_writer, id);
+      await refresh();
+      await cleanUp?.call();
+    } catch (_) {
+      if (!_deletedMeetings.contains(id)) rethrow;
+      meetingDeletionError = 'The meeting is hidden. Some local files still need cleanup. AGP retries on restart.';
+    } finally {
+      _meetingDeletion = null;
+      operation.complete();
+      if (!_closing) {
+        _scheduleBackgroundSynthesis();
+        embeddings.wake();
+        notifyListeners();
+      }
+    }
+  }
+
+  void reportMeetingCleanupPending() {
+    meetingDeletionError = 'A deleted meeting still has local files pending cleanup. AGP retries on restart.';
+    if (!_closing) notifyListeners();
+  }
+
   Future<void> selectMeeting(Meeting meeting) async {
+    if (_deletedMeetings.contains(meeting.id)) return;
     selectedMeeting = meeting;
     selectedSource = null;
     sources = [];
@@ -1046,7 +1284,9 @@ class DesktopController extends ChangeNotifier {
     String? text,
     String? reason,
   }) => withFinalizedSourceBatch(() async {
-    if (busy) throw ArgumentError('Wait for the current answer to finish.');
+    if (busy || deletingMeeting) {
+      throw ArgumentError('Wait for current workspace work to finish.');
+    }
     final head = await memory.readSource(source.sourceId);
     if (head?.state != SourceState.active ||
         head?.input.revision != source.revision) {
@@ -1094,6 +1334,7 @@ class DesktopController extends ChangeNotifier {
         MeetingActivityKind.transcriptRevised,
       );
     }
+    _backgroundSynthesisRevision++;
     if (selectedMeeting case final meeting?) {
       await selectMeeting(meeting);
     } else {
@@ -1114,7 +1355,9 @@ class DesktopController extends ChangeNotifier {
     required String text,
     String? reason,
   }) => withFinalizedSourceBatch(() async {
-    if (busy) throw StateError('Wait for the investigation to finish.');
+    if (busy || deletingMeeting) {
+      throw StateError('Wait for current workspace work to finish.');
+    }
     if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
     final head = await memory.readSource(sourceId);
     if (head != null && head.input.meetingId != meeting.id) {
@@ -1161,7 +1404,10 @@ class DesktopController extends ChangeNotifier {
     int revision,
   ) async {
     final source = await memory.readSource(sourceId, revision: revision);
-    if (source?.state != SourceState.active) return;
+    if (source?.state != SourceState.active ||
+        _deletedMeetings.contains(source?.input.meetingId)) {
+      return;
+    }
     await _recordTranscriptActivity(
       source!.input,
       MeetingActivityKind.transcriptSaved,
@@ -1173,6 +1419,7 @@ class DesktopController extends ChangeNotifier {
     SourceInput input,
     MeetingActivityKind kind,
   ) {
+    if (_deletedMeetings.contains(input.meetingId)) return Future.value();
     final eventId = sha256.convert(utf8.encode(input.eventId));
     return chat.recordMeetingActivity(
       _writer,
@@ -1334,7 +1581,7 @@ class DesktopController extends ChangeNotifier {
     ),
   );
 
-  Future<void> deleteTurn(String runId) => _editTurn(
+  Future<void> retireTurnForMaintenance(String runId) => _editTurn(
     // The chat deletion is the durable tombstone. Refresh also reconciles
     // these databases on startup if the app stops between the two steps.
     () => chat.deleteTurn(_writer, branchId: branch, runId: runId),
@@ -2014,6 +2261,8 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  bool get canStopAnswer => busy && _cancellation != null;
+
   void cancel() {
     _cancellation?.cancel();
     final id = _activeRunId;
@@ -2045,6 +2294,7 @@ class DesktopController extends ChangeNotifier {
     }
     await _profileChange?.future;
     await _turnChange?.future;
+    await _meetingDeletion?.future;
     await _backgroundDrain;
     await saving;
     _configuration = null;

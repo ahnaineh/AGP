@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 
@@ -267,14 +268,16 @@ final class MediaLibrary {
           throw StateError('Unsafe catalog path');
         }
       }
-      lock = await File(
-        p.join(root, '.agp-media.lock'),
-      ).open(mode: FileMode.append);
+      lock = await File(p.join(root, '.agp-media.lock'))
+          .open(mode: FileMode.append);
       await lock.lock(FileLock.exclusive);
       db = MediaDatabase(
         NativeDatabase(File(p.join(root, '.agp-media.sqlite'))),
       );
       await db.customSelect('SELECT 1 FROM assets LIMIT 1').get();
+      await db.customStatement(
+        'CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY)',
+      );
       return MediaLibrary._(root, lock, db, onBoundary);
     } catch (_) {
       await db?.close();
@@ -318,7 +321,58 @@ final class MediaLibrary {
     return File(current);
   }
 
+  Future<void> _requireLiveSession(String id) async {
+    final deleted = await _db
+        .customSelect(
+          'SELECT id FROM deleted_sessions WHERE id=?',
+          variables: [Variable(id)],
+        )
+        .getSingleOrNull();
+    if (deleted != null) throw StateError('Recording was deleted');
+  }
+
+  /// Retire the recording before unlinking its managed WAV and partial files.
+  /// Catalog rows remain until their files are gone so restart can retry.
+  /// A separately organized meeting may still use specific recording assets.
+  Future<void> deleteSession(
+    String id, {
+    Set<String> keepAssets = const {},
+    bool keepEntireSession = false,
+  }) => _run(() async {
+    if (_writers.isNotEmpty)
+      throw StateError('Stop capture before deleting audio');
+    await _db.customStatement(
+      'INSERT OR IGNORE INTO deleted_sessions VALUES (?)',
+      [id],
+    );
+    if (keepEntireSession) return;
+    final assets = await _db
+        .customSelect(
+          "SELECT identity, relative_path FROM assets WHERE json_extract(metadata,'\$.sessionId')=?",
+          variables: [Variable(id)],
+        )
+        .get();
+    for (final asset in assets) {
+      final identity = asset.read<String>('identity');
+      if (keepAssets.contains(identity)) continue;
+      final path = asset.read<String>('relative_path');
+      for (final name in [path, '$path.partial']) {
+        final file = await _file(name);
+        if (await file.exists()) await file.delete();
+      }
+      await _db.customStatement('DELETE FROM assets WHERE identity=?', [
+        identity,
+      ]);
+    }
+    if (keepAssets.isEmpty) {
+      await _db.customStatement('DELETE FROM track_runs WHERE session_id=?', [
+        id,
+      ]);
+    }
+  });
+
   Future<SegmentWriter> begin(SegmentSpec spec) => _run(() async {
+    await _requireLiveSession(spec.sessionId);
     final finalFile = await _file(spec.relativePath);
     final partial = await _file('${spec.relativePath}.partial');
     if (await finalFile.exists() || await partial.exists()) {
@@ -347,6 +401,7 @@ final class MediaLibrary {
   /// Reserve an epoch before capture writes its first segment. An unclosed
   /// reservation survives process death, including between segment writers.
   Future<void> beginTrack(SegmentSpec initial) => _run(() async {
+    await _requireLiveSession(initial.sessionId);
     await _db.customStatement(
       "INSERT INTO track_runs VALUES (?, ?, ?, ?, 'recording', NULL)",
       [initial.sessionId, initial.trackId, initial.epochId, initial.startFrame],
