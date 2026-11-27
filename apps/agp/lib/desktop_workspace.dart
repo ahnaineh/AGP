@@ -197,7 +197,8 @@ class WorkspaceFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
-      final compact = size.maxWidth < 720;
+      // Keep capture controls on their own row until the complete toolbar fits.
+      final compact = size.maxWidth < (record == null ? 720 : 960);
       final toolbar = Theme.of(context).brightness == Brightness.dark
           ? const Color(0xff11191b)
           : const Color(0xff183437);
