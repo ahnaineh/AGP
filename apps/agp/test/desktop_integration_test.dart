@@ -1258,7 +1258,7 @@ void main() {
   testWidgets(
     'saved span and legacy source citations open their original revision',
     (tester) async {
-      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -1313,7 +1313,7 @@ void main() {
         ),
       );
       final chip = find.widgetWithText(
-        ActionChip,
+        TextButton,
         '$planningSource / r2 / ${ref.startUtf16}–${ref.endUtf16}',
       );
       Future<void> openCitation(Finder citation) async {
@@ -1341,7 +1341,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
       await openCitation(
-        find.widgetWithText(ActionChip, '$planningSource / r2'),
+        find.widgetWithText(TextButton, '$planningSource / r2'),
       );
       expect(tester.widget<SelectableText>(text).data, transcript);
       expect(
@@ -1435,10 +1435,6 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Meetings library'), findsOneWidget);
-      expect(
-        find.textContaining('SYNTHETIC EXPLORATION FIXTURE'),
-        findsWidgets,
-      );
       expect(composer, findsNothing);
       await tester.tap(find.text(c.meetings.single.title).first);
       await tester.pumpAndSettle();
@@ -1468,6 +1464,18 @@ void main() {
       }
       expect(c.selectedSource?.input.sourceId, 'synthetic-planning-transcript');
       expect(titleSearch, findsNothing);
+      final transcript = find.textContaining('SYNTHETIC EXPLORATION FIXTURE');
+      await tester.scrollUntilVisible(
+        transcript,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(transcript, findsWidgets);
       await tester.tap(find.text('Chat'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');
@@ -1501,7 +1509,11 @@ void main() {
 
       await tester.tap(find.text('Meetings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Chat'));
+      expect(titleSearch, findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(find.text('Who owns the room booking?'), findsOneWidget);
       expect(tester.takeException(), isNull);

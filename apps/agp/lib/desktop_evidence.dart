@@ -35,6 +35,106 @@ Future<({EvidenceExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
   return observation.value;
 }
 
+/// A verified transcript citation, ready for the dialog or desktop inspector.
+typedef EvidencePreview = ({
+  String label,
+  String text,
+  bool newerRevision,
+  Future<void> Function()? save,
+});
+
+class EvidenceExcerptView extends StatelessWidget {
+  const EvidenceExcerptView(this.preview, {super.key});
+  final EvidencePreview preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          preview.label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const Divider(height: 22),
+        if (preview.newerRevision)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(_historicalNotice),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: theme.colorScheme.primary, width: 2),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: SelectableText(preview.text),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> showEvidenceDialog(
+  BuildContext context,
+  EvidencePreview preview,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Transcript evidence'),
+    content: SizedBox(
+      width: 560,
+      child: SingleChildScrollView(child: EvidenceExcerptView(preview)),
+    ),
+    actions: [
+      if (preview.save != null)
+        TextButton(
+          onPressed: () =>
+              saveEvidenceNote(context, preview, () => Navigator.pop(context)),
+          child: const Text('Save answer at this passage'),
+        ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
+
+Future<void> saveEvidenceNote(
+  BuildContext context,
+  EvidencePreview preview,
+  VoidCallback saved,
+) async {
+  try {
+    await preview.save!();
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    saved();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Assistant answer saved to the cited meeting.'),
+      ),
+    );
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Could not save the note. Check the citation and note length.',
+        ),
+      ),
+    );
+  }
+}
+
 class SavedEvidence extends StatelessWidget {
   const SavedEvidence({
     super.key,
@@ -43,6 +143,7 @@ class SavedEvidence extends StatelessWidget {
     required this.act,
     this.interruptedRunId,
     this.onSaveNote,
+    this.present,
   });
 
   final DesktopController controller;
@@ -50,6 +151,7 @@ class SavedEvidence extends StatelessWidget {
   final String? interruptedRunId;
   final Future<void> Function(SourceRef)? onSaveNote;
   final Future<void> Function(Future<void> Function()) act;
+  final ValueChanged<EvidencePreview>? present;
 
   Future<void> open(BuildContext context, SourceRef ref) async {
     final interrupted = interruptedRunId;
@@ -69,72 +171,31 @@ class SavedEvidence extends StatelessWidget {
       newerRevision = citation.newerRevision;
     }
     if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${ref.sourceId} / revision ${ref.revision}'),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (newerRevision)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 12),
-                    child: Text(_historicalNotice),
-                  ),
-                SelectableText(text),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          if (onSaveNote case final save?
-              when ref.startUtf16 != null && !ref.historical)
-            TextButton(
-              onPressed: () async {
-                try {
-                  await save(ref);
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Assistant answer saved to the cited meeting.',
-                      ),
-                    ),
-                  );
-                } catch (_) {
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Could not save the note. Check the citation and note length.',
-                      ),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Save answer at this passage'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+    final save = onSaveNote;
+    final preview = (
+      label: '${ref.sourceId} / revision ${ref.revision}',
+      text: text,
+      newerRevision: newerRevision,
+      save: save != null && ref.startUtf16 != null && !ref.historical
+          ? () => save(ref)
+          : null,
     );
+    if (present case final show?) {
+      show(preview);
+    } else {
+      await showEvidenceDialog(context, preview);
+    }
   }
 
   @override
   Widget build(BuildContext context) => Wrap(
-    spacing: 6,
-    children: [for (final ref in evidence) _chip(context, ref)],
+    spacing: 3,
+    runSpacing: 2,
+    children: [for (final ref in evidence) _link(context, ref)],
   );
 
-  Widget _chip(BuildContext context, SourceRef ref) => ActionChip(
+  Widget _link(BuildContext context, SourceRef ref) => TextButton.icon(
+    icon: const Icon(Icons.source_outlined, size: 15),
     label: Text(
       '${ref.sourceId} / r${ref.revision}'
       '${ref.startUtf16 == null ? '' : ' / ${ref.startUtf16}–${ref.endUtf16}'}',
@@ -183,7 +244,8 @@ class SavedNoteEvidence extends StatelessWidget {
     spacing: 6,
     children: [
       for (final (index, citation) in citations.indexed)
-        ActionChip(
+        TextButton.icon(
+          icon: const Icon(Icons.notes_outlined, size: 15),
           label: Text(
             citations.length == 1 ? 'User note' : 'User note ${index + 1}',
           ),

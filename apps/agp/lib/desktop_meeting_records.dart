@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'desktop_meeting_records_controller.dart';
 import 'desktop_recording_media.dart';
+import 'desktop_workspace.dart';
 
 /// Opens the organizer using the host's reconciled media entries.
 final class DesktopMeetingRecordsButton extends StatelessWidget {
@@ -457,6 +458,7 @@ final class _DesktopMeetingRecordsPageState
                 ) =>
                   ListTile(
                     contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.av_timer_outlined, size: 19),
                     title: Text(
                       'Interval ${_range(slice.interval)}',
                       style: Theme.of(context).textTheme.titleMedium,
@@ -537,10 +539,11 @@ final class _DesktopMeetingRecordsPageState
         '$label · unconfirmed',
       null => 'Unassigned speaker',
     };
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+    return TimelineLane(
+      label: _range(segment.coverage),
       child: ListTile(
-        title: Text('${_range(segment.coverage)} · $speaker'),
+        contentPadding: EdgeInsets.zero,
+        title: Text(speaker, style: Theme.of(context).textTheme.titleSmall),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Column(

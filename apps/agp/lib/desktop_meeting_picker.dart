@@ -8,33 +8,63 @@ class MeetingPicker extends StatelessWidget {
     required this.meetings,
     required this.selected,
     required this.onSelected,
+    this.inline = false,
   });
 
   final List<Meeting> meetings;
   final Meeting? selected;
   final ValueChanged<Meeting> onSelected;
+  final bool inline;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.secondaryContainer,
-      borderRadius: BorderRadius.circular(16),
-      child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        textColor: colors.onSecondaryContainer,
-        iconColor: colors.onSecondaryContainer,
-        leading: const Icon(Icons.book_outlined),
-        title: Text(selected?.title ?? 'Choose a meeting'),
-        subtitle: Text(
-          '${meetings.length} ${meetings.length == 1 ? "meeting" : "meetings"} in library',
+    final count =
+        '${meetings.length} ${meetings.length == 1 ? "meeting" : "meetings"} in library';
+    if (inline) {
+      return Material(
+        color: colors.surfaceContainerLow,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
+          child: _MeetingList(
+            meetings: meetings,
+            selected: selected,
+            onSelected: onSelected,
+            count: count,
+          ),
         ),
-        trailing: const Icon(Icons.unfold_more),
+      );
+    }
+    return Material(
+      color: colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(7),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+        leading: const Icon(Icons.calendar_today_outlined, size: 18),
+        title: Text(selected?.title ?? 'Choose a meeting'),
+        subtitle: Text(count),
+        trailing: const Icon(Icons.expand_more, size: 20),
         onTap: () async {
           final meeting = await showDialog<Meeting>(
             context: context,
-            builder: (_) =>
-                _MeetingList(meetings: meetings, selected: selected),
+            builder: (context) => AlertDialog(
+              title: const Text('Choose a meeting'),
+              content: SizedBox(
+                width: 440,
+                height: 360,
+                child: _MeetingList(
+                  meetings: meetings,
+                  selected: selected,
+                  onSelected: (meeting) => Navigator.pop(context, meeting),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
           );
           if (context.mounted && meeting != null) onSelected(meeting);
         },
@@ -44,9 +74,16 @@ class MeetingPicker extends StatelessWidget {
 }
 
 class _MeetingList extends StatefulWidget {
-  const _MeetingList({required this.meetings, required this.selected});
+  const _MeetingList({
+    required this.meetings,
+    required this.selected,
+    required this.onSelected,
+    this.count,
+  });
   final List<Meeting> meetings;
   final Meeting? selected;
+  final ValueChanged<Meeting> onSelected;
+  final String? count;
   @override
   State<_MeetingList> createState() => _MeetingListState();
 }
@@ -55,54 +92,71 @@ class _MeetingListState extends State<_MeetingList> {
   String query = '';
   @override
   Widget build(BuildContext context) {
-    final rows = widget.meetings
-        .where((m) => m.title.toLowerCase().contains(query))
-        .toList();
-    return AlertDialog(
-      title: const Text('Choose a meeting'),
-      content: SizedBox(
-        width: 440,
-        height: 360,
-        child: Column(
-          children: [
-            TextField(
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Search meeting titles',
-                prefixIcon: Icon(Icons.search),
-              ),
-              onChanged: (value) =>
-                  setState(() => query = value.trim().toLowerCase()),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: rows.isEmpty
-                  ? const Center(child: Text('No matching meeting titles.'))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) {
-                        final m = rows[i];
-                        return ListTile(
-                          title: Text(m.title),
-                          subtitle: Text(
-                            MaterialLocalizations.of(context)
-                                .formatMediumDate(m.startedAt.toLocal()),
-                          ),
-                          trailing: m.id == widget.selected?.id
-                              ? const Icon(Icons.check)
-                              : null,
-                          onTap: () => Navigator.of(context).pop(m),
-                        );
-                      },
-                    ),
-            ),
-          ],
+    final rows =
+        widget.meetings
+            .where((m) => m.title.toLowerCase().contains(query))
+            .toList()
+          ..sort((a, b) {
+            final date = b.startedAt.compareTo(a.startedAt);
+            return date == 0 ? a.id.compareTo(b.id) : date;
+          });
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          autofocus: widget.count == null,
+          decoration: const InputDecoration(
+            labelText: 'Search meeting titles',
+            prefixIcon: Icon(Icons.search, size: 18),
+          ),
+          onChanged: (value) =>
+              setState(() => query = value.trim().toLowerCase()),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+        if (widget.count case final count?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 0, 5),
+            child: Text(count, style: theme.textTheme.bodySmall),
+          )
+        else
+          const SizedBox(height: 8),
+        Expanded(
+          child: rows.isEmpty
+              ? const Center(child: Text('No matching meeting titles.'))
+              : ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, i) {
+                    final meeting = rows[i];
+                    final active = meeting.id == widget.selected?.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: ListTile(
+                        selected: active,
+                        selectedTileColor: colors.secondaryContainer,
+                        selectedColor: colors.onSecondaryContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                        ),
+                        title: Text(
+                          meeting.title,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        subtitle: Text(
+                          MaterialLocalizations.of(context)
+                              .formatMediumDate(meeting.startedAt.toLocal()),
+                        ),
+                        trailing: active
+                            ? const Icon(Icons.chevron_right, size: 18)
+                            : null,
+                        onTap: () => widget.onSelected(meeting),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );

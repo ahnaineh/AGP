@@ -90,7 +90,7 @@ class _DesktopIntegrationSettingsState
             ),
           ),
         for (final provider in IntegrationProvider.values) _provider(provider),
-        const SizedBox(height: 22),
+        const Divider(height: 30),
         Text(
           'Custom extensions',
           style: Theme.of(context).textTheme.titleLarge,
@@ -132,14 +132,28 @@ class _DesktopIntegrationSettingsState
         const Divider(),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            provider == IntegrationProvider.calendar
-                ? Icons.calendar_month_outlined
-                : Icons.forum_outlined,
+          leading: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Icon(
+                provider == IntegrationProvider.calendar
+                    ? Icons.calendar_month_outlined
+                    : Icons.forum_outlined,
+                size: 20,
+                color: Theme.of(context).colorScheme.onSecondaryContainer,
+              ),
+            ),
           ),
-          title: Text(provider.label),
+          title: Text(
+            provider.label,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           subtitle: Text(account ?? 'Disconnected'),
-          trailing: TextButton(
+          trailing: OutlinedButton(
             onPressed: _busy
                 ? null
                 : () => _run(
@@ -209,7 +223,7 @@ class _DesktopIntegrationSettingsState
         : '${destination.operation.label} · ${destination.target}';
     return ListTile(
       dense: true,
-      contentPadding: const EdgeInsets.only(left: 12),
+      contentPadding: const EdgeInsets.only(left: 46),
       title: Text(label),
       subtitle: Text(granted ? 'Allowed for this session' : 'Permission off'),
       trailing: Wrap(

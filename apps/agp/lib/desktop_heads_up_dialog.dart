@@ -80,94 +80,93 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   child: Text('No follow-ups to review yet.'),
                 ),
               for (final item in visible)
-                Card(
+                ExpansionTile(
                   key: ValueKey(item.id),
-                  child: ExpansionTile(
-                    key: ValueKey(item.id),
-                    title: Text(headsUpTitle(item)),
-                    subtitle: Text(
-                      [
-                        _kind(item.history.last.kind),
-                        if (item.editedTitle != null) 'Edited',
-                        if (item.dismissed) 'Dismissed',
-                      ].join(' · '),
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: const Icon(Icons.flag_outlined, size: 18),
+                  title: Text(
+                    headsUpTitle(item),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  subtitle: Text(
+                    [
+                      _kind(item.history.last.kind),
+                      if (item.editedTitle != null) 'Edited',
+                      if (item.dismissed) 'Dismissed',
+                    ].join(' · '),
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Revision(
+                      item.history.last,
+                      showTitle: item.editedTitle != null,
                     ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _Revision(
-                        item.history.last,
-                        showTitle: item.editedTitle != null,
-                      ),
-                      if (item.history.length > 1)
-                        ExpansionTile(
-                          key: ValueKey('${item.id}-history'),
-                          tilePadding: EdgeInsets.zero,
-                          title: const Text('Earlier versions'),
-                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final revision in item.history.reversed.skip(
-                              1,
-                            ))
-                              _Revision(revision, showTitle: true),
-                          ],
-                        ),
-                      if (_calendarReceipts[item.id] case final receipt?)
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const Text('Calendar event confirmed'),
-                            if (receipt.sourceUrl case final url?)
-                              TextButton(
-                                onPressed: () async {
-                                  try {
-                                    await widget.integrations!.openUrl(url);
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Could not open the event.',
-                                              ),
-                                            ),
-                                          );
-                                    }
-                                  }
-                                },
-                                child: const Text('Open event'),
-                              ),
-                          ],
-                        ),
-                      Wrap(
-                        spacing: 8,
+                    if (item.history.length > 1)
+                      ExpansionTile(
+                        key: ValueKey('${item.id}-history'),
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Earlier versions'),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (!item.dismissed)
+                          for (final revision in item.history.reversed.skip(1))
+                            _Revision(revision, showTitle: true),
+                        ],
+                      ),
+                    if (_calendarReceipts[item.id] case final receipt?)
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text('Calendar event confirmed'),
+                          if (receipt.sourceUrl case final url?)
                             TextButton(
-                              onPressed: () => _edit(item),
-                              child: const Text('Edit title'),
-                            ),
-                          TextButton(
-                            onPressed: () => _change(
-                              () => detector.dismiss(item, !item.dismissed),
-                            ),
-                            child: Text(item.dismissed ? 'Restore' : 'Dismiss'),
-                          ),
-                          if (!item.dismissed &&
-                              const {
-                                HeadsUpKind.agreed,
-                                HeadsUpKind.corrected,
-                                HeadsUpKind.action,
-                              }.contains(item.history.last.kind))
-                            TextButton.icon(
-                              onPressed: () => _calendar(item),
-                              icon: const Icon(Icons.event_outlined),
-                              label: const Text('Calendar draft'),
+                              onPressed: () async {
+                                try {
+                                  await widget.integrations!.openUrl(url);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Could not open the event.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              child: const Text('Open event'),
                             ),
                         ],
                       ),
-                    ],
-                  ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        if (!item.dismissed)
+                          TextButton(
+                            onPressed: () => _edit(item),
+                            child: const Text('Edit title'),
+                          ),
+                        TextButton(
+                          onPressed: () => _change(
+                            () => detector.dismiss(item, !item.dismissed),
+                          ),
+                          child: Text(item.dismissed ? 'Restore' : 'Dismiss'),
+                        ),
+                        if (!item.dismissed &&
+                            const {
+                              HeadsUpKind.agreed,
+                              HeadsUpKind.corrected,
+                              HeadsUpKind.action,
+                            }.contains(item.history.last.kind))
+                          TextButton.icon(
+                            onPressed: () => _calendar(item),
+                            icon: const Icon(Icons.event_outlined),
+                            label: const Text('Calendar draft'),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               if (items.any((item) => item.dismissed))
                 CheckboxListTile(
