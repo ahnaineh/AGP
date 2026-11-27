@@ -1,6 +1,6 @@
 # Validation status
 
-## Current priority — Windows
+## Windows checkpoint — 2026-11-25–26
 
 User direction on 2026-11-25: focus validation on Windows now. Linux remains a
 required platform and is explicitly deferred, not dropped from the project.
@@ -118,14 +118,19 @@ The [Windows capture plan](subsystems/capture/windows-plan.md) records the curre
 Linux coupling, primary-source WASAPI research, implementation order and native
 acceptance matrix. It is a proposal; no Windows recorder is implemented by it.
 
-## Required follow-up — Linux (deferred by user)
+## Linux follow-up
+
+The earlier deferral has been followed by combined Linux checks on 2026-11-27.
+See the [integration acceptance](combined-pr-acceptance-2026-11-27.md) for exact
+suite counts, initial failures and correction runs. Hardware and real-model
+checks below remain separate.
 
 - [ ] Run the same frozen corpus and model settings on Linux and record results
   separately from Windows measurements.
-- [ ] Run Flutter analysis, widget/integration tests and a Linux release build.
+- [x] Run Flutter analysis, widget/integration tests and a Linux release build.
 - [ ] Exercise PipeWire microphone/system audio, rollover, gaps and interruptions.
 - [ ] Verify local model provisioning, offline execution and Secret Service keys.
 - [ ] Verify capture → transcription → speaker evidence → archive → cited answer.
-- [ ] Check that changes to shared code preserve Linux behavior and CI coverage.
+- [x] Check shared code with local Linux package/app tests; hosted CI remains blocked before startup.
 
 A skipped, deferred, blocked or unstarted check must never be reported as passed.

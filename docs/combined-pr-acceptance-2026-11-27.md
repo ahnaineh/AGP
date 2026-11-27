@@ -63,3 +63,48 @@ are verified historical artifacts, not new executions of the integrated head.
 
 All build/test outputs use the existing large-volume staging area and
 `flock /tmp/agp-recovery-build.lock`. Shared worktrees and APK caches are retained.
+
+## Executed Linux checks
+
+The release runtime was built from `ccbbe6d274e05efa52669af0aa77b32f3018930c`.
+Commit `92d8b61` subsequently applies only Dart formatter output to six changed
+package files. Formatting used each package's declared language version (3.12
+for core packages, 3.13 for the app). No feature change follows the build.
+
+| Check | Executed result |
+| --- | --- |
+| Python speech controls | 63 passed; no skips, no neural calls |
+| Full application suite | 281 passed, 12 optional skips; one new fixture setup failure, corrected below |
+| Final affected application suites | 22 passed: toolbar, local/cloud speech, shared connections |
+| Memory | 158 passed, 2 optional skips |
+| Agent runtime | 342 passed, 8 optional skips |
+| Chat | 54 passed |
+| Media storage/recovery | 44 passed |
+| Transcription | 12 passed, 1 optional skip |
+| Meeting records | 7 passed |
+| Memory embeddings | 2 optional fixtures skipped; no inference claimed |
+| Linux capture unit/private-PipeWire replay | 10 passed, including route loss, rollover, write failure and SIGKILL recovery |
+| Speech evaluator | 7 passed; injected transport replay also passed |
+| Strict analysis | App and all nine checked package/evaluator targets clean |
+| Changed-file formatting | 56 Dart files checked, zero changes required |
+| Linux release | Build succeeded; runtime libraries resolved |
+
+The initial new gap fixture omitted required profile validation. Adding asset
+binding then exposed Flutter's default HTTP interception in existing loopback
+fixtures. The fixture now validates the profile, loads the bundled Python asset,
+and preserves loopback HTTP/WebSocket access. The complete affected three-file
+run passes all 22 tests. The original full-suite failure and first rerun remain
+in staging logs; they are not relabeled as passing full-suite runs.
+
+Three strict-analysis findings in changed package code were corrected: a
+null-aware map element and two missing-braces lints. The system Python initially
+lacked the scorer dependencies; the staged scorer runtime subsequently passed
+all 63 controls. An initial dependency-install quota error was resolved by
+putting its temporary files on the build volume.
+
+Artifacts and full logs are retained under
+`/media/ahnaineh/Windows/Users/ahnai/AGP-build-nir4ta99/merge-36cc8c8f/`.
+Reproduction uses the checked-in app/package tests, Python `unittest discover
+-s eval/speech -p 'test_*.py'`, the Linux capture package's `test integration_test`
+targets, and `apps/agp/tool/build_linux_release.sh`. The native replay extends
+the existing compact-reply acceptance with the idle heads-up settings path.

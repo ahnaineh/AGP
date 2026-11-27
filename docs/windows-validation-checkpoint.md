@@ -1,8 +1,9 @@
 # Windows validation checkpoint — 2026-11-26
 
-Work is on `codex/local-speech-admission-and-timing` in
-[draft PR #22](https://github.com/ahnaineh/AGP/pull/22). It is unmerged.
-Windows is the current focus. Linux remains required and explicitly deferred.
+This is the historical Windows checkpoint for
+[PR #22](https://github.com/ahnaineh/AGP/pull/22). The real-model observations
+below retain their original scope. See the [combined integration acceptance](combined-pr-acceptance-2026-11-27.md)
+for subsequent Linux analysis, tests, capture replay, build and platform limits.
 
 ## Completed evidence
 
