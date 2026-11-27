@@ -458,6 +458,7 @@ void main() {
             jsonEncode({
               'model': 'notebook-demo',
               'status': 'completed',
+              'usage': {'input_tokens': 3400, 'output_tokens': 120},
               'output': [response],
             }),
           ),
@@ -510,6 +511,7 @@ class _OfflineModel {
             jsonEncode({
               'model': model,
               'status': 'completed',
+              'usage': {'input_tokens': 3400, 'output_tokens': 120},
               'output': [response],
             }),
           ),

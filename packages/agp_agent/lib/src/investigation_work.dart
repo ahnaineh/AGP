@@ -4,7 +4,7 @@ const _workBytes = 48 * 1024;
 const _workSearchLimit = 32;
 
 // Search keys bind cached outcomes to the strategy and effective scope.
-// Human-readable query history is retained separately as bounded untrusted data.
+// Durable retrieval coverage omits raw query text and model referents.
 String _workKey(String method, List<Object?> scope) =>
     sha256.convert(utf8.encode(jsonEncode([method, ...scope]))).toString();
 
@@ -156,7 +156,11 @@ class _InvestigationWork {
         sequence: sequence,
       ),
       'outcomes': outcomes,
-      if (recentSearches.isNotEmpty) 'recent_searches': recentSearches,
+      if (recentSearches.isNotEmpty)
+        'recent_searches': {
+          for (final entry in recentSearches.entries)
+            entry.key: {...entry.value}..remove('query'),
+        },
       if (leads.isNotEmpty) 'leads': leads.values.toList(),
     });
     var encoded = encode();

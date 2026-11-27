@@ -40,38 +40,16 @@ void main() {
           await controller.ask(overviewQuestion, client: fixture.client);
           final first = controller.turns.single;
           expect(first.status, RunStatus.succeeded, reason: first.reason);
-          expect(first.answer!['modelCalls'], count == 13 ? 6 : 8);
+          expect(first.answer!['modelCalls'], (count + 2) ~/ 3 + 1);
           expect(first.answer!['toolCalls'], 0);
-          expect(progress, {
-            0,
-            3,
-            6,
-            9,
-            12,
-            if (count == 13) 13 else ...[15, 18, 21],
-          });
-          expect(
-            first.answer!['text'],
-            contains(count == 13 ? 'visited 13 of 13' : 'visited 21 of 25'),
-          );
-          expect(controller.pendingOverview?.visited, count == 13 ? null : 21);
+          expect(progress, {for (var i = 0; i < count; i += 3) i, count});
+          expect(first.answer!['text'], contains('visited $count of $count'));
+          expect(controller.pendingOverview, isNull);
           final beforeRestart = fixture.requests;
           await controller.close();
           controller = await DesktopController.open(dir);
           configure();
           expect(fixture.requests, beforeRestart);
-          expect(controller.pendingOverview?.visited, count == 13 ? null : 21);
-          if (count > 13) {
-            await controller.ask(
-              'Please continue the overview.',
-              client: fixture.client,
-            );
-            expect(fixture.requests - beforeRestart, 3);
-            expect(fixture.batches.skip(7), [
-              [22, 23, 24],
-              [25],
-            ]);
-          }
           final turn = controller.turns.last;
           expect(turn.status, RunStatus.succeeded, reason: turn.reason);
           expect(turn.answer!['text'], contains('visited $count of $count'));

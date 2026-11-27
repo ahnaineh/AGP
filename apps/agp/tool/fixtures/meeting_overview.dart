@@ -24,6 +24,7 @@ http.Response reply(LiveProvider provider, Map<String, Object?> output) {
       jsonEncode({
         'model': 'scripted',
         'status': 'completed',
+        'usage': {'input_tokens': 4800, 'output_tokens': 260},
         'output': [output],
       }),
       200,
@@ -43,6 +44,7 @@ http.Response reply(LiveProvider provider, Map<String, Object?> output) {
         };
   return http.Response(
     jsonEncode({
+      'usageMetadata': {'promptTokenCount': 4800, 'candidatesTokenCount': 260},
       'candidates': [
         {
           'content': {

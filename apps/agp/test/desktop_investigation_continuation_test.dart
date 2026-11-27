@@ -77,6 +77,7 @@ class _Model {
               jsonEncode({
                 'model': wire['model'],
                 'status': 'completed',
+                'usage': {'input_tokens': 3400, 'output_tokens': 120},
                 'output': response,
               }),
             ),
@@ -446,37 +447,24 @@ void main() {
     expect(desktop.turns.last.status, RunStatus.succeeded);
   });
 
-  for (final unfinished in [false, true]) {
-    test(
-      'the focused backstop reserves the writer call (unfinished=$unfinished)',
-      () async {
-        await seed();
-        final model = _Model((index, wire) {
-          if (index == 0) return [_delegate(_query, 'delegate')];
-          if (index < 18) {
-            return [_search('unmatched query $index', 'tool-$index')];
-          }
-          expect(wire['tools'], anyOf(isNull, isEmpty));
-          if (index == 18) {
-            return [
-              unfinished ? message('{"interrupted":true}') : _reply(gap: true),
-            ];
-          }
-          expect(index, 19);
-          return [_uncertain()];
-        });
-        await desktop.ask(_question, client: model.client);
-        model.verify(unfinished ? 19 : 20);
-        final turn = desktop.turns.single;
-        expect(
-          turn.status,
-          unfinished ? RunStatus.failed : RunStatus.succeeded,
-        );
-        if (unfinished) expect(turn.reason, 'child_model_budget');
-        expect(desktop.canContinueInvestigation(turn.runId), unfinished);
-      },
-    );
-  }
+  test('investigator and writer finish on their own after the old model limit', () async {
+    await seed();
+    final model = _Model((index, wire) {
+      if (index == 0) return [_delegate(_query, 'delegate')];
+      if (index < 21) {
+        expect(wire['tools'], isNotEmpty);
+        return [_search('unmatched query $index', 'tool-$index')];
+      }
+      if (index == 21) return [_reply(gap: true)];
+      expect(index, 22);
+      return [_uncertain()];
+    });
+    await desktop.ask(_question, client: model.client);
+    model.verify(23);
+    final turn = desktop.turns.single;
+    expect(turn.status, RunStatus.succeeded);
+    expect(desktop.canContinueInvestigation(turn.runId), isFalse);
+  });
 
   test(
     'an abandoned active writer is recoverable with no automatic dispatch',

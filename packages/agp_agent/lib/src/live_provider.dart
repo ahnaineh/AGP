@@ -378,7 +378,13 @@ class LiveModelRegistration {
         (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
     final attempt = ++_attempts;
     if (reserveUsage case final reserve?) {
-      await reserve(attempt, inputBound + limits.maxOutputTokens);
+      // The admission bound above is deliberately pessimistic. For usage
+      // gaps, estimate wire text at one token per three UTF-8 bytes, and
+      // allow for unreported completion and retained opaque reasoning.
+      final usageEstimate =
+          (bytes.length + 2) ~/ 3 +
+          (opaqueResponses + 1) * limits.maxOutputTokens;
+      await reserve(attempt, usageEstimate);
       checkDeadline();
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }

@@ -44,6 +44,7 @@ http.Response openAiResponse(Map<String, Object?> item) => http.Response(
   jsonEncode({
     'model': 'explicit-model-id',
     'status': 'completed',
+    'usage': {'input_tokens': 3000, 'output_tokens': 140},
     'output': [item],
   }),
   200,

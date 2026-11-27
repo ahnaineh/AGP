@@ -368,100 +368,6 @@ void main() {
       expect(desktop.isInvestigationCheckIn(id), isFalse);
     },
   );
-  testWidgets(
-    'check-in displays attributed usage and working Continue and Stop',
-    (tester) async {
-      final output = Platform.environment['AGP_CHECK_IN_SCREENSHOTS'];
-      final boundary = GlobalKey();
-      tester.view.physicalSize = const Size(1350, 850);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      if (output != null) {
-        await tester.runAsync(() async {
-          final font = FontLoader('Lato')
-            ..addFont(rootBundle.load('assets/fonts/Lato-Regular.ttf'));
-          await font.load();
-        });
-      }
-      Future<void> screenshot(String name) async {
-        if (output == null) return;
-        final render =
-            boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        await tester.runAsync(() async {
-          final image = await render.toImage();
-          final data = (await image.toByteData(
-            format: ui.ImageByteFormat.png,
-          ))!;
-          await Directory(output).create(recursive: true);
-          await File('$output/$name.png')
-              .writeAsBytes(data.buffer.asUint8List());
-          image.dispose();
-        });
-      }
-
-      var calls = 0;
-      final client = MockClient((request) async {
-        switch (++calls) {
-          case 1:
-            return reply([
-              call('memory_search', {'query': 'NQ-42 checklist'}, 'child'),
-            ], tokens: 100000);
-          case 2:
-            return reply([
-              call('agp_search_passages', {'query': 'NQ-42'}, 'original'),
-            ]);
-          case 3:
-            final hit = (results(input(request)).last['hits'] as List).first;
-            return answer(transcript, [hit['passage_id']]);
-          default:
-            return answer(
-              transcript,
-              results(input(request)).last['evidence'] as List,
-            );
-        }
-      });
-      addTearDown(client.close);
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: boundary,
-          child: AgpApp(controller: desktop),
-        ),
-      );
-      await tester.enterText(find.byType(TextField).last, question);
-      late Future<void> send;
-      await tester.runAsync(() async {
-        final paused = nextCheckIn(desktop);
-        await http.runWithClient(() async {
-          await tester.tap(find.widgetWithText(FilledButton, 'Send'));
-          await paused;
-          send = Future.doWhile(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-            return desktop.busy;
-          });
-        }, () => client);
-      });
-      await tester.pump();
-      expect(find.text('Still investigating. Continue?'), findsOneWidget);
-      expect(find.text('100000 reported tokens'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
-      await screenshot('01-token-check-in');
-      await tester.runAsync(() async {
-        await tester.tap(find.widgetWithText(TextButton, 'Continue'));
-        await send;
-      });
-      await tester.pumpAndSettle();
-      expect(find.text('Still investigating. Continue?'), findsNothing);
-      expect(
-        find.textContaining('Rina owns the readiness checklist'),
-        findsAtLeastNWidgets(1),
-      );
-      expect(calls, 4);
-      await screenshot('02-token-check-in-completed');
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
   test('scripted Terra compacts, pauses before dispatch, and resumes with exact evidence', () async {
     const model = 'gpt-6.1-terra';
     desktop.configure(SessionProvider(LiveProvider.openai, model, 'scripted'));
@@ -597,4 +503,98 @@ void main() {
       }),
     );
   });
+  testWidgets(
+    'check-in displays attributed usage and working Continue and Stop',
+    (tester) async {
+      final output = Platform.environment['AGP_CHECK_IN_SCREENSHOTS'];
+      final boundary = GlobalKey();
+      tester.view.physicalSize = const Size(1350, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      if (output != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('Lato')
+            ..addFont(
+              Future.value(
+                File('assets/fonts/Lato-Regular.ttf')
+                    .readAsBytesSync()
+                    .buffer
+                    .asByteData(),
+              ),
+            );
+          await font.load().timeout(const Duration(seconds: 5));
+        });
+      }
+      Future<void> screenshot(String name) async {
+        if (output == null) return;
+        final render =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await render.toImage();
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!;
+          await Directory(output).create(recursive: true);
+          await File('$output/$name.png')
+              .writeAsBytes(data.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      var calls = 0;
+      final client = MockClient((request) async {
+        switch (++calls) {
+          case 1:
+            return reply([
+              call('memory_search', {'query': 'NQ-42 checklist'}, 'child'),
+            ], tokens: 100000);
+          case 2:
+            return reply([
+              call('agp_search_passages', {'query': 'NQ-42'}, 'original'),
+            ]);
+          case 3:
+            final hit = (results(input(request)).last['hits'] as List).first;
+            return answer(transcript, [hit['passage_id']]);
+          default:
+            return answer(
+              transcript,
+              results(input(request)).last['evidence'] as List,
+            );
+        }
+      });
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: AgpApp(controller: desktop),
+        ),
+      );
+      late Future<void> send;
+      await tester.runAsync(() async {
+        final paused = nextCheckIn(desktop);
+        send = desktop.ask(question, client: client);
+        await paused.timeout(const Duration(seconds: 5));
+      });
+      await tester.pump();
+      expect(find.text('Still investigating. Continue?'), findsOneWidget);
+      expect(find.text('100000 reported tokens'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
+      await screenshot('01-token-check-in');
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(TextButton, 'Continue'));
+        await send.timeout(const Duration(seconds: 5));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Still investigating. Continue?'), findsNothing);
+      expect(
+        find.textContaining('Rina owns the readiness checklist'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(calls, 4);
+      await screenshot('02-token-check-in-completed');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

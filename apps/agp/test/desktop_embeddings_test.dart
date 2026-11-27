@@ -620,6 +620,7 @@ Future<void> _investigate(
       jsonEncode({
         'model': 'offline-fixture',
         'status': 'completed',
+        'usage': {'input_tokens': 3000, 'output_tokens': 140},
         'output': [item],
       }),
       200,
