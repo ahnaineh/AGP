@@ -34,6 +34,7 @@ class AssistantOutcome extends AgentOutcome {
     required super.modelCalls,
     required super.toolCalls,
     super.internalOperations,
+    super.contextCompactions,
     required super.peakContextCharacters,
     this.investigationCheckpoints = const [],
     this.meetingOverviewCheckpoint,
@@ -199,7 +200,8 @@ class AssistantAgent<C, M> {
     final statementScope = startupEnabled ? _newStatementScope() : null;
     final correlations = <String>{};
     final runIds = <String>{}, operationIds = <String>{};
-    var childIndex = 0, peak = 0, encodings = 0;
+    var childIndex = 0, peak = 0, encodings = 0, childCompactions = 0;
+    _InvestigationContext? compaction;
     var searchedArchive = false;
     var offeredChildPersonalMemory = false;
     var repairingPersonalCitations = false;
@@ -281,6 +283,7 @@ class AssistantAgent<C, M> {
       toolCalls: tools,
       internalOperations: internalOperations,
       peakContextCharacters: peak,
+      contextCompactions: childCompactions + (compaction?.compactions ?? 0),
     );
     try {
       check();
@@ -783,6 +786,18 @@ class AssistantAgent<C, M> {
         maxContextCharacters,
         capabilities.maxContextCharacters,
       );
+      if (budget._modelLed && !updatesAllowed) {
+        compaction = _InvestigationContext(history, contextLimit);
+      }
+      void makeRoom(int Function() size, int limit) {
+        final running = compaction;
+        if (running == null) {
+          _makeEvidenceRoom(history, size, limit);
+        } else {
+          running.makeRoom(size, limit);
+        }
+      }
+
       if (contextSize([]) > contextLimit && personalContext.isNotEmpty) {
         history.removeLast();
         userPayload.remove('untrustedPersonalMemory');
@@ -811,17 +826,23 @@ class AssistantAgent<C, M> {
       }
       var writingRepair = false;
       String? delegationBackstop;
+      String? previouslyRepeatedDelegation;
       while (true) {
         check();
+        compaction?.makeRoom(
+          () => contextSize([]),
+          contextLimit * 3 ~/ 4,
+          keepLatest: true,
+        );
         context();
         await fence();
         final backstop =
             delegationBackstop ??
             (work == null
                 ? null
-                : budget.remainingModels == 1
+                : !budget.canModel(2)
                 ? 'model_budget'
-                : budget._remainingOperations <= 2
+                : !budget._canOperate(3)
                 ? 'tool_budget'
                 : null);
         budget._model();
@@ -872,7 +893,18 @@ class AssistantAgent<C, M> {
         usage.add(TurnUsage(models, response.usage));
         pendingTurn = null;
         check();
-        if (response.cause case final AgentFailure failure) throw failure;
+        if (response.cause case final AgentFailure failure) {
+          if (_isInvestigationOverflow(failure) &&
+              compaction?.makeRoom(
+                    () => contextSize([]),
+                    contextLimit,
+                    overflow: true,
+                  ) ==
+                  true) {
+            continue;
+          }
+          throw failure;
+        }
         final message = response.message;
         if (response.finishReason != FinishReason.stop ||
             message == null ||
@@ -886,7 +918,7 @@ class AssistantAgent<C, M> {
         history.add(message);
         if (message.toolRequests.isNotEmpty) {
           if (startupEnabled && !updatesAllowed) {
-            _makeEvidenceRoom(history, () => contextSize([]), contextLimit);
+            makeRoom(() => contextSize([]), contextLimit);
           }
           context();
         }
@@ -972,7 +1004,7 @@ class AssistantAgent<C, M> {
                   userPayload.containsKey('untrustedPersonalMemory'))) {
             if (repairingPersonalCitations ||
                 updatesAllowed ||
-                budget.modelCalls >= budget.maxModelCalls) {
+                !budget.canModel()) {
               throw const AgentFailure('unread_evidence');
             }
             repairingPersonalCitations = true;
@@ -1000,7 +1032,7 @@ class AssistantAgent<C, M> {
                   !capabilities.constrainedJson ||
                   updatesAllowed ||
                   offeredStatements.isEmpty ||
-                  budget.modelCalls >= budget.maxModelCalls) {
+                  !budget.canModel()) {
                 throw const AgentFailure('unread_evidence');
               }
               writingRepair = true;
@@ -1071,13 +1103,19 @@ class AssistantAgent<C, M> {
           final legacyScope = claimScope;
           final legacyQuotes = <String>[];
           var droppedLegacy = false;
-          if (release == null && !needsTimeline && startupEnabled &&
-              searchedArchive && legacyScope.active && refs.isNotEmpty) {
+          if (release == null &&
+              !needsTimeline &&
+              startupEnabled &&
+              searchedArchive &&
+              legacyScope.active &&
+              refs.isNotEmpty) {
             final candidates = usesStatementIds
                 ? selected
                 : refs.keys.expand((key) {
                     final excerpt = deliveredExcerpts[key];
-                    return excerpt == null ? const <_TemporalStatement>[] : _writerStatements(excerpt);
+                    return excerpt == null
+                        ? const <_TemporalStatement>[]
+                        : _writerStatements(excerpt);
                   });
             final applicable = <String>{};
             final applicableIds = <_TemporalStatement>{};
@@ -1085,7 +1123,9 @@ class AssistantAgent<C, M> {
               final key = _refKey(candidate.source);
               final excerpt = deliveredExcerpts[key];
               final line = _presentStatement(candidate, deliveredExcerpts);
-              if (excerpt != null && line != null && legacyScope.supports(line, excerpt)) {
+              if (excerpt != null &&
+                  line != null &&
+                  legacyScope.supports(line, excerpt)) {
                 applicable.add(key);
                 applicableIds.add(candidate);
                 legacyQuotes.add(line.quote);
@@ -1164,9 +1204,13 @@ class AssistantAgent<C, M> {
               (refs.isNotEmpty || droppedLegacy)) {
             text = _releaseLegacyReports(
               text,
-              legacyScope.active ? legacyQuotes : usesStatementIds
+              legacyScope.active
+                  ? legacyQuotes
+                  : usesStatementIds
                   ? selected
-                        .map((line) => _presentStatement(line, deliveredExcerpts))
+                        .map(
+                          (line) => _presentStatement(line, deliveredExcerpts),
+                        )
                         .nonNulls
                         .map((line) => line.quote)
                   : excerpts.map((excerpt) => excerpt.text),
@@ -1175,7 +1219,8 @@ class AssistantAgent<C, M> {
               text = _releaseCurrentDecision(query, text, selected);
             }
             if (droppedLegacy) {
-              final gap = 'I couldn’t verify ${_gapLabel(_ClaimGap.answer, query)} '
+              final gap =
+                  'I couldn’t verify ${_gapLabel(_ClaimGap.answer, query)} '
                   'from the original passages available for this answer.';
               text = legacyQuotes.isEmpty ? gap : '$text\n\n$gap';
             }
@@ -1260,10 +1305,11 @@ class AssistantAgent<C, M> {
           final reserve = min(2048, contextLimit ~/ 25);
           int used() => contextSize([...results, toolResult(const {})]);
           if (boundedResult) {
-            _makeEvidenceRoom(
-              history,
+            makeRoom(
               used,
-              contextLimit - reserve - min(2400, maxChildResultCharacters) * remaining,
+              contextLimit -
+                  reserve -
+                  min(2400, maxChildResultCharacters) * remaining,
             );
           }
           final resultBudget = boundedResult
@@ -1302,16 +1348,22 @@ class AssistantAgent<C, M> {
                 ]);
           if (delegateKey != null &&
               work!.completedDelegations.contains(delegateKey)) {
+            if (compaction != null &&
+                batch.length == 1 &&
+                previouslyRepeatedDelegation == delegateKey) {
+              throw const AgentFailure('investigation_repeated_action');
+            }
+            previouslyRepeatedDelegation = delegateKey;
             respond({'status': 'repeated_delegation'});
             continue;
           }
+          previouslyRepeatedDelegation = null;
           // Four startup operations, two for child handoff, and three
           // writer fences. Evidence verification is charged when selected.
-          if (work != null &&
-              (budget.remainingModels < 2 || budget._remainingOperations < 9)) {
+          if (work != null && (!budget.canModel(2) || !budget._canOperate(9))) {
             // Keep the next writer call available. Its decision determines
             // whether the evidence is enough or a new attempt is needed.
-            delegationBackstop ??= budget.remainingModels < 2
+            delegationBackstop ??= !budget.canModel(2)
                 ? 'model_budget'
                 : 'tool_budget';
             respond({'status': 'investigation_backstop'});
@@ -1357,6 +1409,7 @@ class AssistantAgent<C, M> {
             store,
             runId: ids.runId,
             readOnly: request.name == 'memory_search',
+            maxCalls: budget._modelLed ? null : 100,
           );
           await fence();
           final childTurnOffset = models;
@@ -1434,6 +1487,7 @@ class AssistantAgent<C, M> {
           encodings += child.encodingCalls;
           coverage.addAll(child.retrievalCoverage);
           models += child.modelCalls;
+          childCompactions += child.contextCompactions;
           tools += child.toolCalls;
           internalOperations += child.internalOperations;
           usage.addAll(
@@ -1502,8 +1556,7 @@ class AssistantAgent<C, M> {
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
-              'retrieval_limitations':
-                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+              'retrieval_limitations': 'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
             if (completed case final state?) ...{

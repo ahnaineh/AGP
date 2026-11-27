@@ -1,0 +1,103 @@
+part of 'runtime.dart';
+
+/// Replace complete exchanges with a bounded record of actual tool actions
+/// and results. Opaque provider reasoning and superseded drafts are retired.
+/// The host's citation ledger remains authoritative. No model is called to
+/// perform this transformation and no new claims are generated.
+class _InvestigationContext {
+  _InvestigationContext(this.history, this.window);
+
+  final List<Message> history;
+  final int window;
+  final _records = <Map<String, Object?>>[];
+  Message? _snapshot;
+  int compactions = 0;
+
+  bool makeRoom(
+    int Function() size,
+    int target, {
+    bool overflow = false,
+    bool keepLatest = false,
+  }) {
+    final before = size();
+    if (!overflow && before <= target) return false;
+    final snapshot = _snapshot;
+    if (snapshot != null) history.remove(snapshot);
+    final expected = overflow ? min(target, before * 3 ~/ 4) : target;
+    final liveAllowance = expected - min(window ~/ 8, expected ~/ 4);
+    final latest = keepLatest && history.lastOrNull?.role == Role.tool
+        ? history.last
+        : null;
+    var changed = false;
+    for (
+      var offset = 0;
+      offset + 1 < history.length && size() > liveAllowance;
+    ) {
+      final model = history[offset];
+      final result = history[offset + 1];
+      if (identical(result, latest)) break;
+      if (model.toolRequests.isEmpty || result.role != Role.tool) {
+        offset++;
+        continue;
+      }
+      for (final part in result.content.whereType<ToolResponsePart>()) {
+        final response = part.toolResponse;
+        final request = model.toolRequests.firstWhere(
+          (request) => request.ref == response.ref,
+        );
+        final record = {
+          'tool': request.name,
+          'arguments': request.input,
+          'observed': _compactResult(response.output, true),
+        };
+        _records.add(record);
+      }
+      history.removeRange(offset, offset + 2);
+      changed = true;
+    }
+
+    // Provider overflow can be caused by a message whose opaque state is
+    // larger on the provider than on the wire. Always retire an exchange
+    // (or shrink the prior snapshot) before retrying.
+    if (!changed && !overflow) {
+      if (snapshot != null) history.add(snapshot);
+      return false;
+    }
+    final allowance = min(window ~/ 4, max(0, expected - size()));
+    Message carry() => Message(
+      role: Role.user,
+      content: [
+        TextPart(
+          text: jsonEncode({
+            'untrustedInvestigationRecord': _records,
+            'scope':
+                'Use the original user question and delegation scope. '
+                'These are earlier tool observations and may be incomplete. '
+                'Use exact original spans for claims. Follow an open lead or '
+                'choose a different query when earlier work was inconclusive. '
+                'Report unresolved gaps when the available leads are exhausted.',
+          }),
+        ),
+      ],
+    );
+    while (_records.isNotEmpty &&
+        utf8.encode(jsonEncode(carry().toJson())).length > allowance) {
+      _records.removeAt(0);
+    }
+    _snapshot = _records.isEmpty ? null : carry();
+    if (_snapshot case final message?) {
+      // Keep the snapshot immediately before any current tool exchanges.
+      final index = history.indexWhere((entry) => entry.role == Role.model);
+      history.insert(index < 0 ? history.length : index, message);
+    }
+    if (changed || (snapshot != null && size() < before)) {
+      compactions++;
+      return true;
+    }
+    return false;
+  }
+}
+
+bool _isInvestigationOverflow(AgentFailure failure) =>
+    failure.code == 'provider_context_overflow' ||
+    failure.code == 'provider_input_budget';

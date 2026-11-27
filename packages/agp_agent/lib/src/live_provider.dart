@@ -38,9 +38,9 @@ bool validProviderModel(LiveProvider provider, String model) {
       .hasMatch(model);
 }
 
-bool validOpenRouterPin(String pin) => RegExp(
-  r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$',
-).hasMatch(pin);
+bool validOpenRouterPin(String pin) =>
+    RegExp(r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$')
+        .hasMatch(pin);
 
 Map<String, Object> openRouterRouting(String pin) {
   if (!validOpenRouterPin(pin)) {
@@ -103,7 +103,8 @@ class ProviderLimits {
     this.maxInputTokens = 84576,
     this.timeout = const Duration(seconds: 90),
   });
-  final int maxRequests, maxOutputTokens, maxBodyBytes, maxInputTokens;
+  final int? maxRequests;
+  final int maxOutputTokens, maxBodyBytes, maxInputTokens;
   final Duration timeout;
 }
 
@@ -178,7 +179,7 @@ class LiveModelRegistration {
         (endpoint != null && endpoint != _endpoint)) {
       throw const AgentFailure('provider_configuration');
     }
-    if (limits.maxRequests < 1 ||
+    if ((limits.maxRequests != null && limits.maxRequests! < 1) ||
         limits.maxOutputTokens < 1 ||
         limits.maxOutputTokens > 2048 ||
         limits.maxBodyBytes < 1 ||
@@ -240,7 +241,7 @@ class LiveModelRegistration {
     limits.maxBodyBytes,
     limits.maxInputTokens -
         8192 -
-        (limits.maxRequests - 1) * limits.maxOutputTokens,
+        max(0, (limits.maxRequests ?? 1) - 1) * limits.maxOutputTokens,
   );
 
   int get continuationInputBytes => min(
@@ -348,16 +349,19 @@ class LiveModelRegistration {
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
     // UTF-8 bytes upper-bound text tokenization; 8192 extra tokens reserve
-    // framing/tool overhead. Also reserve every prior request's full output
-    // allowance for opaque reasoning, independent of ciphertext size. All
-    // histories must originate from this shared registration; imported opaque
-    // context is outside this reservation profile. Never report this as usage.
-    final inputBound = bytes.length + 8192 + _attempts * limits.maxOutputTokens;
+    // framing/tool overhead. Reserve output allowance per retained opaque
+    // response, including reasoning. Prior compacted requests are accounted
+    // for in the journal and cannot consume this request's input window.
+    final opaqueResponses = request.messages
+        .where((m) => m.metadata?.containsKey(_contextKey) == true)
+        .length;
+    final inputBound =
+        bytes.length + 8192 + opaqueResponses * limits.maxOutputTokens;
     if (bytes.length > limits.maxBodyBytes ||
         inputBound > limits.maxInputTokens) {
       throw const AgentFailure('provider_input_budget');
     }
-    if (_attempts >= limits.maxRequests) {
+    if (limits.maxRequests case final int cap when _attempts >= cap) {
       throw const AgentFailure('provider_request_budget');
     }
     checkDeadline();
@@ -482,7 +486,9 @@ class LiveModelRegistration {
           'attempt': attempt,
           'http_status': response.statusCode,
         });
+        final overflow = _isContextOverflow(response);
         throw AgentFailure(switch (response.statusCode) {
+          400 || 413 || 422 when overflow => 'provider_context_overflow',
           401 || 403 => 'provider_auth',
           429 => 'provider_rate_limit',
           _ => 'provider_http',
@@ -583,6 +589,33 @@ class LiveModelRegistration {
     );
   }
 
+  bool _isContextOverflow(http.Response response) {
+    if (![400, 413, 422].contains(response.statusCode)) return false;
+    if (response.statusCode == 413) return true;
+    try {
+      final error = (jsonDecode(response.body) as Map)['error'] as Map;
+      final code = error['code'];
+      if (code == 'context_length_exceeded' ||
+          code == 'context_window_exceeded') {
+        return true;
+      }
+      final message = (error['message'] as String).toLowerCase();
+      return const [
+        'maximum context length',
+        'maximum context window',
+        'exceeds the context window',
+        'prompt is too long',
+        'prompt too long',
+        'exceeds the maximum number of tokens',
+        'input token count exceeds',
+      ].any(message.contains);
+    } on FormatException {
+      return false;
+    } on TypeError {
+      return false;
+    }
+  }
+
   String get _contextKey => 'agp_${provider.name}_continuation';
   List<dynamic>? _opaque(Message m) {
     final metadata = m.metadata;
@@ -614,9 +647,8 @@ class LiveModelRegistration {
   bool _responseModelMatches(Object? actual) =>
       actual is String &&
       (actual == modelId ||
-          RegExp(
-            '^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$',
-          ).hasMatch(actual));
+          RegExp('^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$')
+              .hasMatch(actual));
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];

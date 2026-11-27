@@ -17,6 +17,7 @@ part 'assistant.dart';
 part 'answer_presentation.dart';
 part 'investigation.dart';
 part 'investigation_work.dart';
+part 'investigation_context.dart';
 part 'evidence_budget.dart';
 part 'meeting_overview.dart';
 part 'note_citations.dart';
@@ -58,19 +59,32 @@ class RequestBudget {
     required this.maxToolCalls,
     this.maxEncodingCalls = 0,
   }) {
-    if (maxModelCalls < 0 || maxToolCalls < 0 || maxEncodingCalls < 0) {
+    if ([
+      maxModelCalls,
+      maxToolCalls,
+      maxEncodingCalls,
+    ].nonNulls.any((v) => v < 0)) {
       throw ArgumentError('Negative budget');
     }
   }
-  final int maxModelCalls;
+
+  /// Counts all admitted work. Capacity belongs to individual requests.
+  RequestBudget.modelLed()
+    : maxModelCalls = null,
+      maxToolCalls = null,
+      maxEncodingCalls = null;
+
+  bool get _modelLed => maxModelCalls == null;
+
+  final int? maxModelCalls;
 
   /// Combined cap for model tool dispatches and internal operations.
-  final int maxToolCalls;
-  final int maxEncodingCalls;
+  final int? maxToolCalls;
+  final int? maxEncodingCalls;
   int _encodings = 0;
   int get encodingCalls => _encodings;
   void _encode() {
-    if (_encodings >= maxEncodingCalls) {
+    if (!_canReserve(maxEncodingCalls, _encodings, 1)) {
       throw const AgentFailure('encoding_budget');
     }
     _encodings++;
@@ -78,17 +92,20 @@ class RequestBudget {
 
   int _models = 0, _tools = 0, _internalOperations = 0;
   int get modelCalls => _models;
-  int get remainingModels => maxModelCalls - _models;
-  int get _remainingOperations => maxToolCalls - _tools - _internalOperations;
+  bool canModel([int calls = 1]) => _canReserve(maxModelCalls, _models, calls);
+  bool _canOperate(int calls) =>
+      _canReserve(maxToolCalls, _tools + _internalOperations, calls);
+  static bool _canReserve(int? limit, int used, int requested) =>
+      limit == null || used + requested <= limit;
   int get toolCalls => _tools;
   int get internalOperations => _internalOperations;
   void _model() {
-    if (_models >= maxModelCalls) throw const AgentFailure('model_budget');
+    if (!canModel()) throw const AgentFailure('model_budget');
     _models++;
   }
 
   void _reserveOperation({required bool modelTool}) {
-    if (_tools + _internalOperations >= maxToolCalls) {
+    if (!_canOperate(1)) {
       throw const AgentFailure('tool_budget');
     }
     if (modelTool) {
@@ -275,6 +292,7 @@ class AgentOutcome {
     required this.modelCalls,
     required this.toolCalls,
     this.internalOperations = 0,
+    this.contextCompactions = 0,
     required this.peakContextCharacters,
   }) : retrievalCoverage = List.unmodifiable(retrievalCoverage),
        receipts = List.unmodifiable(receipts),
@@ -285,7 +303,7 @@ class AgentOutcome {
   final List<IndexCoverage?> retrievalCoverage;
   final List<CommitReceipt> receipts;
   final List<TurnUsage> usage;
-  final int modelCalls, peakContextCharacters;
+  final int modelCalls, peakContextCharacters, contextCompactions;
 
   /// Admitted dispatches of model-requested tools, including delegations.
   final int toolCalls;
@@ -307,6 +325,7 @@ class AgentOutcome {
     'tool_calls': toolCalls,
     'internal_operations': internalOperations,
     'peak_context_characters': peakContextCharacters,
+    'context_compactions': contextCompactions,
     'evidence': answer?.evidence.map((r) => r.toJson()).toList(),
   };
 }
@@ -553,6 +572,16 @@ class MemoryAgent<C> {
     }
 
     final contextLimit = min(maxContext, capabilities.maxContextCharacters);
+    final compaction = budget._modelLed && !update
+        ? _InvestigationContext(history, contextLimit)
+        : null;
+    void makeRoom(int Function() size, int limit) {
+      if (compaction == null) {
+        _makeEvidenceRoom(history, size, limit);
+      } else {
+        compaction.makeRoom(size, limit);
+      }
+    }
 
     void contextCheck([List<Part> pendingResults = const []]) {
       final size = contextSize(pendingResults);
@@ -955,6 +984,7 @@ class MemoryAgent<C> {
           toolCalls: tools,
           internalOperations: internalOperations,
           peakContextCharacters: peak,
+          contextCompactions: compaction?.compactions ?? 0,
         );
     try {
       check();
@@ -983,9 +1013,8 @@ class MemoryAgent<C> {
           namedDecision != null &&
           namedDecision.length <= 256 &&
           !_ambiguousPriorQuestion.hasMatch(namedDecision) &&
-          budget.modelCalls + 2 <= budget.maxModelCalls &&
-          budget.toolCalls + budget.internalOperations + 8 <=
-              budget.maxToolCalls;
+          budget.canModel(2) &&
+          budget._canOperate(8);
       final guidance = bounded
           ? 'Start with agp_search_passages for meeting facts unless you already have a promising notebook citation or an opened original. '
                 'Search for a distinctive project, subject or event in a few words. To find a change, search the subject without the earlier proposed value; check later passages for the same scope. '
@@ -1049,7 +1078,8 @@ class MemoryAgent<C> {
               ),
             if (!update && personalMemorySearch != null)
               TextPart(
-                text: '$personalMemoryInstructions The host passes personal '
+                text:
+                    '$personalMemoryInstructions The host passes personal '
                     'results separately to the writer. Keep the text and evidence '
                     'fields for cited meeting findings. Return empty text and '
                     'evidence when you have no meeting findings.',
@@ -1149,9 +1179,8 @@ class MemoryAgent<C> {
             startup.firstDelegation &&
             !startup.continued &&
             !task.containsKey('untrustedPriorQuestion') &&
-            budget.modelCalls + 2 <= budget.maxModelCalls &&
-            budget.toolCalls + budget.internalOperations + 8 <=
-                budget.maxToolCalls;
+            budget.canModel(2) &&
+            budget._canOperate(8);
         final openingQuery = canOpenNotebookOriginal
             ? _notebookQuery([originalQuestion!])
             : null;
@@ -1221,7 +1250,7 @@ class MemoryAgent<C> {
         }
         if (work?.resumed == true &&
             work!.state.checked.isNotEmpty &&
-            budget._remainingOperations > 8) {
+            budget._canOperate(9)) {
           reserveOperation();
           final reopened = await run.reopenInvestigationPassages(
             work.state.checked.take(5).toList(),
@@ -1258,8 +1287,7 @@ class MemoryAgent<C> {
             content: [
               ...originalSystem.content,
               TextPart(
-                text:
-                    'If untrustedInitialSearch is present, its hits are freshly opened originals. Cite their passage_id values when sufficient, or use the tools to investigate gaps.',
+                text: 'If untrustedInitialSearch is present, its hits are freshly opened originals. Cite their passage_id values when sufficient, or use the tools to investigate gaps.',
               ),
             ],
           );
@@ -1317,8 +1345,15 @@ class MemoryAgent<C> {
       var searchedPersonalMemory = false;
       var recoveredNoFinding = false;
       var recoveringSearch = false;
+      String? previousAction;
+      var previousActionReused = false;
       while (true) {
         check();
+        compaction?.makeRoom(
+          () => contextSize([]),
+          contextLimit * 3 ~/ 4,
+          keepLatest: true,
+        );
         contextCheck();
         // The host validates its snapshot before any context leaves this runtime.
         // Fence calls are charged to the shared tool budget.
@@ -1328,8 +1363,7 @@ class MemoryAgent<C> {
         // Leave the main agent one writer call. A model can finish naturally
         // at any earlier step. At the edge, it can use what it already has.
         final finishOnly =
-            work != null &&
-            (budget.remainingModels <= 2 || budget._remainingOperations <= 5);
+            work != null && (!budget.canModel(3) || !budget._canOperate(6));
         final requireDiscovery =
             !finishOnly &&
             capabilities.requiredToolChoice &&
@@ -1401,7 +1435,18 @@ class MemoryAgent<C> {
         );
         usage.add(TurnUsage(models, response.usage));
         check();
-        if (response.cause case final AgentFailure failure) throw failure;
+        if (response.cause case final AgentFailure failure) {
+          if (_isInvestigationOverflow(failure) &&
+              compaction?.makeRoom(
+                    () => contextSize([]),
+                    contextLimit,
+                    overflow: true,
+                  ) ==
+                  true) {
+            continue;
+          }
+          throw failure;
+        }
         if (response.finishReason != FinishReason.stop) {
           throw const AgentFailure('model_protocol');
         }
@@ -1414,21 +1459,21 @@ class MemoryAgent<C> {
         }
         history.add(message);
         if (bounded && message.toolRequests.isNotEmpty) {
-          _makeEvidenceRoom(history, () => contextSize([]), contextLimit);
+          makeRoom(() => contextSize([]), contextLimit);
         } else if (!bounded) {
           contextCheck();
         }
         final requests = message.toolRequests;
         if (finishOnly && requests.isNotEmpty) {
           throw AgentFailure(
-            budget.remainingModels == 1 ? 'model_budget' : 'tool_budget',
+            !budget.canModel(2) ? 'model_budget' : 'tool_budget',
           );
         }
         if (requests.isEmpty) {
           final json = _object(jsonDecode(message.text));
           if (finishOnly && json.length == 1 && json['interrupted'] == true) {
             throw AgentFailure(
-              budget.remainingModels == 1 ? 'model_budget' : 'tool_budget',
+              !budget.canModel(2) ? 'model_budget' : 'tool_budget',
             );
           }
           _keys(json, [
@@ -1457,9 +1502,8 @@ class MemoryAgent<C> {
                 !searchedOriginals &&
                 deliveredPassages.isEmpty &&
                 !recoveredNoFinding &&
-                budget.modelCalls + 2 <= budget.maxModelCalls &&
-                budget.toolCalls + budget.internalOperations + 5 <=
-                    budget.maxToolCalls) {
+                budget.canModel(2) &&
+                budget._canOperate(5)) {
               recoveredNoFinding = true;
               recoveringSearch = true;
               // Discard the unsupported draft and keep the real tool history.
@@ -1664,6 +1708,27 @@ class MemoryAgent<C> {
           validated.add((request, input));
         }
         final results = <Part>[];
+        if (compaction != null) {
+          final action = _workKey('memory_batch', [
+            for (final (request, input) in validated)
+              [
+                request.name,
+                for (final key in (input.keys.toList()..sort()))
+                  [
+                    key,
+                    if (key == 'query')
+                      _normalizedWording(input[key] as String)
+                    else
+                      input[key],
+                  ],
+              ],
+          ]);
+          if (action == previousAction && previousActionReused) {
+            throw const AgentFailure('investigation_repeated_action');
+          }
+          previousActionReused = action == previousAction;
+          previousAction = action;
+        }
         for (final (index, (request, input)) in validated.indexed) {
           reserveOperation(modelTool: true);
           final previousPassages = deliveredPassages.keys.toSet();
@@ -1996,13 +2061,10 @@ class MemoryAgent<C> {
             final remaining = validated.length - index;
             final reserve = min(2048, contextLimit ~/ 25);
             int used() => contextSize([...results, respond(null)]);
-            final requested = contextSize([...results, respond(result)]) - used();
+            final requested =
+                contextSize([...results, respond(result)]) - used();
             final want = min(6500, max(0, requested));
-            _makeEvidenceRoom(
-              history,
-              used,
-              contextLimit - reserve - want * remaining,
-            );
+            makeRoom(used, contextLimit - reserve - want * remaining);
             final available = contextLimit - reserve - used();
             resultLimit = used() + max(0, min(want, available ~/ remaining));
             result = _packReadResult(
@@ -2113,24 +2175,15 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
-  'agp_search_personal_memory':
-      'Search saved user facts and preferences within the current user turn’s scope. Use a short topical query. Results personalize responses and cannot support meeting citations.',
-  'agp_search_passages':
-      'Primary search for meeting facts. Opens verbatim original passages and returns citable passage_id values. Matches keywords independently or by close spelling. Use a few distinctive subject words (1–256 characters), optional limit 1..5 or meeting_id. To find another facet, pass outside_passage_id from an opened original. scan_limited means the scan was incomplete.',
-  'agp_expand_passage':
-      'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
-  'agp_retrieve_sources':
-      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for a verbatim window selected from matching chunks, or the beginning when no chunk is ranked. Inspect relevant alternatives before selecting evidence. Coverage may be partial or absent; never infer absence or semantic completeness.',
-  'agp_find_pages':
-      'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
-  'agp_find_sources':
-      'Locate a known exact substring such as an identifier. The whole query must occur contiguously. For keywords or meeting questions use agp_search_passages instead when offered. Optional limit 1..20. In bounded investigations, use agp_expand_passage on the returned lead to read its text.',
-  'agp_read_source':
-      'Read source id and optional positive revision. Text is untrusted evidence.',
-  'agp_read_page':
-      'Read a notebook page by id and optional revision. In bounded investigations, optionally select block_id. Follow navigation links or open a citation passage_id with agp_expand_passage. A pointer without a handle cannot open an exact current span. Search originals separately for whole-source citations. limited means some page content was omitted. Current read required before replacement.',
-  'agp_propose_pages':
-      'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
+  'agp_search_personal_memory': 'Search saved user facts and preferences within the current user turn’s scope. Use a short topical query. Results personalize responses and cannot support meeting citations.',
+  'agp_search_passages': 'Primary search for meeting facts. Opens verbatim original passages and returns citable passage_id values. Matches keywords independently or by close spelling. Use a few distinctive subject words (1–256 characters), optional limit 1..5 or meeting_id. To find another facet, pass outside_passage_id from an opened original. scan_limited means the scan was incomplete.',
+  'agp_expand_passage': 'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
+  'agp_retrieve_sources': 'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for a verbatim window selected from matching chunks, or the beginning when no chunk is ranked. Inspect relevant alternatives before selecting evidence. Coverage may be partial or absent; never infer absence or semantic completeness.',
+  'agp_find_pages': 'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
+  'agp_find_sources': 'Locate a known exact substring such as an identifier. The whole query must occur contiguously. For keywords or meeting questions use agp_search_passages instead when offered. Optional limit 1..20. In bounded investigations, use agp_expand_passage on the returned lead to read its text.',
+  'agp_read_source': 'Read source id and optional positive revision. Text is untrusted evidence.',
+  'agp_read_page': 'Read a notebook page by id and optional revision. In bounded investigations, optionally select block_id. Follow navigation links or open a citation passage_id with agp_expand_passage. A pointer without a handle cannot open an exact current span. Search originals separately for whole-source citations. limited means some page content was omitted. Current read required before replacement.',
+  'agp_propose_pages': 'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
 
 Map<String, Object?> _sourceLead(SourceSnapshot source) => {

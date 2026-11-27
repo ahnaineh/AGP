@@ -17,7 +17,7 @@ class MemoryRun {
 
   final MemoryStore _store;
   final String runId;
-  final int maxCalls;
+  final int? maxCalls;
   final int policyVersion;
   final bool readOnly;
   final JobLease? _lease;
@@ -52,11 +52,11 @@ class MemoryRun {
   static Future<MemoryRun> start(
     MemoryStore store, {
     required String runId,
-    int maxCalls = 100,
+    int? maxCalls = 100,
     bool readOnly = false,
     JobLease? lease,
   }) async {
-    if (runId.trim().isEmpty || maxCalls < 1) {
+    if (runId.trim().isEmpty || (maxCalls != null && maxCalls < 1)) {
       throw ArgumentError('Nonempty run ID and positive budget required');
     }
     final initial = await store.observeRun(() async => null, lease: lease);
@@ -104,7 +104,7 @@ class MemoryRun {
   }) async {
     if (_busy) _fail('run_busy');
     _check();
-    if (_calls >= maxCalls) {
+    if (maxCalls case final int cap when _calls >= cap) {
       _terminal = true;
       _fail('budget_exhausted');
     }

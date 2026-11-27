@@ -256,7 +256,7 @@ void main() {
       expect(encoder.queries, 0);
       expect(
         budget.toolCalls + budget.internalOperations,
-        lessThanOrEqualTo(budget.maxToolCalls),
+        lessThanOrEqualTo(budget.maxToolCalls!),
       );
       if (bounded) {
         expect(result.failure, contains('tool_budget'));
