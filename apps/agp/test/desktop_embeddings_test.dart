@@ -141,9 +141,9 @@ void main() {
       await tester.ensureVisible(retry);
       fixture.fail = false;
       await tester.runAsync(() async {
+        expect(await c.memory.sequence, sequence);
         await tester.tap(retry);
         await c.embeddings.waitForMaintenance();
-        expect(await c.memory.sequence, sequence);
       });
       await tester.pumpAndSettle();
       expect(c.embeddings.message, isNull);
