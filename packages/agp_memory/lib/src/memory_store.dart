@@ -968,7 +968,7 @@ ORDER BY v.page_id LIMIT ?
     final request = {
       'kind': purge ? 'delete' : 'exclude',
       'source_id': id,
-      if (expectedRevision != null) 'expected_revision': expectedRevision,
+      'expected_revision': ?expectedRevision,
     };
     final replay = await _replay(operationId, request);
     if (replay != null) return replay;
