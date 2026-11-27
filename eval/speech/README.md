@@ -1,5 +1,44 @@
 # Speech evaluation
 
+For the complete recorded-meeting pilot with existing human references, see
+[ICSI.md](ICSI.md). It uses three full audio files and separates ASR diagnostics
+from the admission guard; the user does not need to fill a reference worksheet.
+
+## Current desktop local runner
+
+Normal desktop local transcription uses Faster Whisper and Community-1. The Dart
+CLI measurements below cover the separate, legacy Whisper.cpp adapter.
+
+Run the current Python runner's deterministic controls from the repository root:
+
+```sh
+python -B eval/speech/test_local_runner.py -v
+```
+
+These tests need only Python's standard library. They do not run speech models.
+For an optional ASR-only measurement, provision an isolated environment using
+`eval/speech/requirements-local-asr.txt` and an already downloaded multilingual
+CTranslate2 model, then run:
+
+```sh
+python -B eval/speech/check_local_asr.py \
+  --model /absolute/local/model \
+  --manifest /absolute/private/cases.json \
+  --output /absolute/private/new-report.json
+```
+
+The manifest is an object with a `cases` list. Each case has a unique file-safe
+`id`, `cohort`, absolute local `wav` path, and `language` (`auto`, `en` or `ar`).
+Optional `reference` text requires `reference_kind` of `synthetic-script` or
+`human-reviewed`. Automatic Zoom transcripts are drafts, not reference gold.
+Reports contain counts and timing diagnostics, not transcript text. Optional
+`--private-words-directory` writes words into a new local directory. Keep inputs
+and word files private. This command measures ASR plus admission rules; it does
+not invoke Community-1, the Flutter app, capture, or memory retrieval.
+
+See the [local runner follow-up](results/local-runner-followup.md) for actual
+Windows ASR measurements, unresolved failures and the remaining validation work.
+
 Run from `eval/speech` against cached Dart dependencies.
 
 ```sh

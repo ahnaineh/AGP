@@ -56,4 +56,6 @@ flutter:
 hooks:
   user_defines:
     sqlite3:
-      source: system
+      source:
+        windows: sqlite3
+        default: system

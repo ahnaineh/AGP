@@ -1,0 +1,9 @@
+# ASR measurement environment, tested on Windows with Python 3.12.
+# Does not provision torch, Community-1 weights, or pyannote.audio.
+faster-whisper==1.2.1
+av==16.0.1
+ctranslate2==4.9.1
+onnxruntime==1.32.0
+numpy==2.5.5
+tokenizers==0.23.3
+huggingface-hub==2.4.0

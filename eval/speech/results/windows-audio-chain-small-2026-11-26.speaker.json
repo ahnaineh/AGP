@@ -1,0 +1,27 @@
+{
+  "scope": "Isolated MRT utterance-interval label audit; not DER or identity recognition",
+  "reference_utterances": 44,
+  "reference_speakers": 4,
+  "reference_seconds": 87.40300000000006,
+  "singly_attributed_seconds": 80.67300000000004,
+  "unknown_seconds": 6.730000000000018,
+  "ambiguous_seconds": 0.0,
+  "unassigned_reasons": {
+    "no_archived_source_seconds": 2.870000000000047,
+    "unlabeled_or_unrecognized_seconds": 2.6499999999999773,
+    "reported_overlap_seconds": 1.2099999999999937
+  },
+  "best_mapped_correct_seconds": 80.67300000000004,
+  "singly_attributed_coverage": 0.9230003546789011,
+  "agreement_on_singly_attributed_time": 1.0,
+  "agreement_including_unassigned_time": 0.9230003546789011,
+  "optimal_label_mapping": {
+    "Speaker 2": "fe016",
+    "Speaker 3": "me011",
+    "Speaker 1": "me013"
+  },
+  "reference_sha256": "56147eb45917c72b2ec4644cac4bfbb4d46dffbbc168f0fb4a2d63603099e9e4",
+  "app_report_sha256": "d57bc4e418c3afd977f054cdab1b224181406615e2f9eac4a2bce713af891295",
+  "excerpt_start_seconds": 100.0,
+  "excerpt_end_seconds": 280.0
+}

@@ -418,6 +418,17 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
         final audio = await _joinTrack(wav, group, root);
+        var packedFrames = 0;
+        final captureBreaks = <double>[];
+        for (
+          var rangeIndex = 0;
+          rangeIndex + 1 < audio.ranges.length;
+          rangeIndex++
+        ) {
+          final range = audio.ranges[rangeIndex];
+          packedFrames += range.after - range.first;
+          captureBreaks.add(packedFrames / route.format.sampleRate);
+        }
         _checkJob();
         if (routed && !identical(approvedRouter, profiles.routerSession)) {
           throw const SpeechFailure(
@@ -440,7 +451,12 @@ class DesktopSpeechRun extends ChangeNotifier {
               )
             : profile.provider.cloud
             ? await profiles.cloud.batch(profile, credential!, wav)
-            : await localSpeech(profiles.workspace, profile, wav: wav);
+            : await localSpeech(
+                profiles.workspace,
+                profile,
+                wav: wav,
+                captureBreaks: captureBreaks,
+              );
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
         sources.addAll(
           _sourceRows(id, route, 'batch', [

@@ -11,8 +11,11 @@ dev_dependencies:
   sqlite3: ^3.9.1
   lints: ^6.0.0
   test: ^1.31.0
-# Use the installed SQLite library: local verification needs no binary download.
+# Windows uses the package's checksum-verified SQLite binary.
+# Other platforms retain the installed system library.
 hooks:
   user_defines:
     sqlite3:
-      source: system
+      source:
+        windows: sqlite3
+        default: system

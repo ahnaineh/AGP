@@ -1,4 +1,4 @@
-name: Linux desktop
+name: Desktop validation
 on:
   push:
     paths: ['apps/agp/**', 'packages/**', '.github/workflows/desktop.yml']
@@ -7,6 +7,31 @@ on:
 permissions:
   contents: read
 jobs:
+  verify-windows:
+    name: Windows headless analysis and tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/agp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: '3.12'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test tool
+      - run: flutter analyze --fatal-infos
+      - run: flutter test --concurrency 1 --reporter expanded
+        env:
+          AGP_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
+      # A Windows runner/build and native capture remain separate work.
   verify:
     runs-on: ubuntu-latest
     defaults:
