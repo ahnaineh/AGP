@@ -29,3 +29,10 @@ at 720, 800 and 960 px after adjusting the compact-layout breakpoint. The first
 960 px run exposed a 0.55 px overflow, corrected before the passing rerun.
 Native Linux titles were updated, but Linux was not rebuilt during this change.
 This branding work does not change the published speech-quality measurements.
+
+Linux uses the same Flutter theme and wordmark. Native window/tray titles and
+the recording overlay use Yari branding; the release bundle includes the icon
+and `install_linux_launcher.sh`. Run that script from the extracted Linux
+bundle to add the Yari launcher and icon. The executable, application ID and
+data namespace remain unchanged on Linux. A native Linux rebuild is required;
+these packaging changes have not been executed on this Windows machine.
