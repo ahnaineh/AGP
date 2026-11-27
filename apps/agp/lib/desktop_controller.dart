@@ -2056,7 +2056,7 @@ class DesktopController extends ChangeNotifier {
         tokens = tokens.grant(investigationTokenStep);
       }
       if (continuation != null) {
-        await saveProgress(usableWork ? continuation!.work : '');
+        await saveProgress(usableWork ? continuation.work : '');
       }
       await refresh();
       await embeddings.quiesce();

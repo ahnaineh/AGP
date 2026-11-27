@@ -1,10 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
+import 'package:agp/main.dart' show AgpApp;
+import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -114,8 +120,9 @@ void main() {
                 item['role'] == 'user' &&
                 (item['content'] as String).contains('"originalQuestion"'),
           );
-          if (request.body.contains('untrustedInvestigationRecord'))
+          if (request.body.contains('untrustedInvestigationRecord')) {
             snapshots++;
+          }
           if (isChild) {
             for (final result in observed) {
               for (final hit in (result['hits'] as List? ?? []).cast<Json>()) {
@@ -361,4 +368,233 @@ void main() {
       expect(desktop.isInvestigationCheckIn(id), isFalse);
     },
   );
+  testWidgets(
+    'check-in displays attributed usage and working Continue and Stop',
+    (tester) async {
+      final output = Platform.environment['AGP_CHECK_IN_SCREENSHOTS'];
+      final boundary = GlobalKey();
+      tester.view.physicalSize = const Size(1350, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      if (output != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('Lato')
+            ..addFont(rootBundle.load('assets/fonts/Lato-Regular.ttf'));
+          await font.load();
+        });
+      }
+      Future<void> screenshot(String name) async {
+        if (output == null) return;
+        final render =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await render.toImage();
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!;
+          await Directory(output).create(recursive: true);
+          await File('$output/$name.png')
+              .writeAsBytes(data.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      var calls = 0;
+      final client = MockClient((request) async {
+        switch (++calls) {
+          case 1:
+            return reply([
+              call('memory_search', {'query': 'NQ-42 checklist'}, 'child'),
+            ], tokens: 100000);
+          case 2:
+            return reply([
+              call('agp_search_passages', {'query': 'NQ-42'}, 'original'),
+            ]);
+          case 3:
+            final hit = (results(input(request)).last['hits'] as List).first;
+            return answer(transcript, [hit['passage_id']]);
+          default:
+            return answer(
+              transcript,
+              results(input(request)).last['evidence'] as List,
+            );
+        }
+      });
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: AgpApp(controller: desktop),
+        ),
+      );
+      await tester.enterText(find.byType(TextField).last, question);
+      late Future<void> send;
+      await tester.runAsync(() async {
+        final paused = nextCheckIn(desktop);
+        await http.runWithClient(() async {
+          await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+          await paused;
+          send = Future.doWhile(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            return desktop.busy;
+          });
+        }, () => client);
+      });
+      await tester.pump();
+      expect(find.text('Still investigating. Continue?'), findsOneWidget);
+      expect(find.text('100000 reported tokens'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
+      await screenshot('01-token-check-in');
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(TextButton, 'Continue'));
+        await send;
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Still investigating. Continue?'), findsNothing);
+      expect(
+        find.textContaining('Rina owns the readiness checklist'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(calls, 4);
+      await screenshot('02-token-check-in-completed');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  test('scripted Terra compacts, pauses before dispatch, and resumes with exact evidence', () async {
+    const model = 'gpt-6.1-terra';
+    desktop.configure(SessionProvider(LiveProvider.openai, model, 'scripted'));
+    var requests = 0;
+    var issuedTokens = 0;
+    var observedCompactions = 0;
+    var resumed = false;
+    var resumedOriginals = 0;
+    var childRequests = 0;
+    var peakBytes = 0;
+    final client = MockClient((request) async {
+      expect(request.url.toString(), 'https://api.openai.com/v1/responses');
+      final wire = jsonDecode(request.body) as Json;
+      expect(wire['model'], model);
+      expect(wire['store'], isFalse);
+      requests++;
+      final bytes = request.bodyBytes.length;
+      if (bytes > peakBytes) peakBytes = bytes;
+      final messages = input(request);
+      final observations = results(messages);
+      final payloads = [
+        for (final item in messages)
+          if (item['role'] == 'user')
+            jsonDecode(item['content'] as String) as Json,
+      ];
+      final compacted = payloads
+          .where((value) => value.containsKey('untrustedInvestigationRecord'))
+          .isNotEmpty;
+      if (compacted) observedCompactions++;
+      final child = payloads
+          .where((value) => value.containsKey('originalQuestion'))
+          .firstOrNull;
+      final Map<String, Object?> result;
+      if (child == null) {
+        if (observations.isEmpty) {
+          result = call('memory_search', {
+            'query': 'NQ-42 checklist',
+          }, 'delegate');
+        } else {
+          result = message(
+            jsonEncode({
+              'text': transcript,
+              'evidence': observations.last['evidence'],
+            }),
+          );
+        }
+      } else if (!resumed) {
+        final n = ++childRequests;
+        result = call('agp_search_passages', {
+          'query': 'NQ-42 context $n',
+        }, 'find-$n');
+      } else {
+        final originals = child['untrustedResumedOriginals'] as List;
+        resumedOriginals = originals.length;
+        expect(originals.single['text'], transcript);
+        result = message(
+          jsonEncode({
+            'text': transcript,
+            'evidence': [originals.single['passage_id']],
+          }),
+        );
+      }
+      final inputTokens = (bytes / 3.5).round() + 600;
+      final outputTokens = 170 + requests % 23;
+      issuedTokens += inputTokens + outputTokens;
+      return http.Response(
+        jsonEncode({
+          'model': model,
+          'status': 'completed',
+          'output': [result],
+          'usage': {
+            'input_tokens': inputTokens,
+            'output_tokens': outputTokens,
+            'total_tokens': inputTokens + outputTokens,
+            'input_tokens_details': {'cached_tokens': 512},
+            'output_tokens_details': {'reasoning_tokens': 96},
+          },
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final paused = nextCheckIn(desktop);
+    final send = desktop.ask(question, client: client);
+    final id = await paused;
+    final firstCount = requests;
+    final atPause = issuedTokens;
+    expect(observedCompactions, greaterThan(1));
+    expect(atPause, greaterThanOrEqualTo(100000));
+    expect(desktop.investigationCheckInUsage(id)!.metered, atPause);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(requests, firstCount);
+    await desktop.close();
+    await send;
+    desktop = await DesktopController.open(directory);
+    desktop.configure(SessionProvider(LiveProvider.openai, model, 'scripted'));
+    expect(desktop.isInvestigationCheckIn(id), isTrue);
+    expect(desktop.investigationCheckInUsage(id)!.total, atPause);
+    expect(requests, firstCount);
+    resumed = true;
+    await desktop.continueInvestigation(id, client: client);
+    final turn = desktop.turns.single;
+    expect(turn.runId, id);
+    expect(turn.status.name, 'succeeded', reason: turn.reason);
+    final saved = turn.answer!;
+    final tokens = saved['investigationTokens'] as Json;
+    expect(tokens['metered'], issuedTokens);
+    expect(tokens['threshold'], atPause + 100000);
+    expect(tokens['estimated'], 0);
+    expect(requests - firstCount, 3);
+    expect((await desktop.chat.attempts(id)), hasLength(2));
+    final ref = SourceRef.fromJson((saved['evidence'] as List).single as Json);
+    expect(
+      (await readSavedExcerpt(desktop.memory, ref)).excerpt.text,
+      transcript,
+    );
+    stdout.writeln(
+      jsonEncode({
+        'test': 'scripted_terra_resume',
+        'paid_requests': 0,
+        'requests': requests,
+        'requests_before_pause': firstCount,
+        'requests_during_pause_and_reopen': 0,
+        'requests_after_continue': requests - firstCount,
+        'peak_wire_bytes': peakBytes,
+        'tokens_at_pause': atPause,
+        'tokens_on_completion': issuedTokens,
+        'requests_with_compaction_record': observedCompactions,
+        'resumed_originals': resumedOriginals,
+        'exact_citations': 1,
+        'visible_turns': 1,
+        'attempts': 2,
+      }),
+    );
+  });
 }

@@ -21,40 +21,48 @@ const _meetingReferent = 'The meeting in scope is $_otherMeeting.';
 const _question =
     'What was the first project label, latest release gate and meeting in scope?';
 
-http.Response _response(LiveProvider provider, String text) => http.Response(
-  jsonEncode(switch (provider) {
-    LiveProvider.openai => {
-      'model': _model,
-      'status': 'completed',
-      'output': [
-        {
-          'type': 'message',
-          'role': 'assistant',
+http.Response _response(LiveProvider provider, String text, {int input = 8}) =>
+    http.Response(
+      jsonEncode(switch (provider) {
+        LiveProvider.openai => {
+          'model': _model,
           'status': 'completed',
-          'content': [
-            {'type': 'output_text', 'text': text},
+          'usage': {'input_tokens': input, 'output_tokens': 2},
+          'output': [
+            {
+              'type': 'message',
+              'role': 'assistant',
+              'status': 'completed',
+              'content': [
+                {'type': 'output_text', 'text': text},
+              ],
+            },
           ],
         },
-      ],
-    },
-    LiveProvider.gemini => {
-      'modelVersion': _model,
-      'candidates': [
-        {
-          'finishReason': 'STOP',
-          'content': {
-            'role': 'model',
-            'parts': [
-              {'text': text},
-            ],
+        LiveProvider.gemini => {
+          'modelVersion': _model,
+          'usageMetadata': {
+            'promptTokenCount': input,
+            'candidatesTokenCount': 1,
+            'thoughtsTokenCount': 1,
+            'totalTokenCount': input + 2,
           },
+          'candidates': [
+            {
+              'finishReason': 'STOP',
+              'content': {
+                'role': 'model',
+                'parts': [
+                  {'text': text},
+                ],
+              },
+            },
+          ],
         },
-      ],
-    },
-    _ => throw ArgumentError.value(provider),
-  }),
-  200,
-);
+        _ => throw ArgumentError.value(provider),
+      }),
+      200,
+    );
 
 void main() {
   test(
@@ -84,6 +92,8 @@ void main() {
       final bytes = <int>[];
       var summaryCalls = 0;
       var summaryBytes = 0;
+      var expectedMetered = 0;
+      var expectedEstimate = false;
       var allHistoryBytes = 0;
       var sawOriginal = false;
       var sawClarification = false;
@@ -107,6 +117,7 @@ void main() {
           summaryBytes += size;
           if (summaryCalls == 1) {
             summaryUnavailable = true;
+            expectedEstimate = true;
             return http.Response('', 503);
           }
           if (isOpenAI) {
@@ -129,11 +140,14 @@ void main() {
               'The two meetings are $_firstMeeting and $_otherMeeting. '
                   'Initially focus on $_firstMeeting.',
           ].join(' ');
+          expectedMetered += 30;
           return _response(
             provider,
             note.isEmpty ? 'Project discussion continued.' : note,
+            input: 28,
           );
         }
+        expectedMetered += 10;
         bytes.add(size);
         if (data['currentQuestion'] == _question) {
           followUp = data;
@@ -172,7 +186,12 @@ void main() {
         };
         allHistoryBytes += utf8.encode(jsonEncode(question)).length;
         if (i == 1) desktop.setPersonalMemoryEnabled(true);
+        expectedMetered = 0;
+        expectedEstimate = false;
         await desktop.ask(question, client: openai);
+        final usage = desktop.turns.last.answer?['investigationTokens'] as Map?;
+        expect(usage?['metered'], expectedMetered);
+        expect((usage?['estimated'] as int) > 0, expectedEstimate);
         if (i == 1) {
           expect(desktop.personalMemory.knownSubmissions, isEmpty);
           expect(desktop.personalMemory.entries(), isEmpty);

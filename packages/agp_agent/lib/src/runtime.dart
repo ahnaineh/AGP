@@ -2066,7 +2066,7 @@ class MemoryAgent<C> {
             final want = min(6500, max(0, requested));
             makeRoom(used, contextLimit - reserve - want * remaining);
             final available = contextLimit - reserve - used();
-            resultLimit = used() + max(0, min(want, available ~/ remaining));
+            resultLimit = used() + max(0, min(6500, available ~/ remaining));
             result = _packReadResult(
               result,
               (value) =>

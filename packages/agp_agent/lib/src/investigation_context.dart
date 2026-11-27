@@ -14,10 +14,10 @@ class _InvestigationContext {
   Map<String, Object?> _outline(Map<String, Object?> record) {
     final observed = record['observed'];
     if (observed is! Map<String, Object?>) return record;
-    final entries = <Map>[
+    final entries = <Map<Object?, Object?>>[
       observed,
       for (final key in ['hits', 'excerpts'])
-        ...?((observed[key] as List?)?.whereType<Map>()),
+        ...?((observed[key] as List?)?.whereType<Map<Object?, Object?>>()),
     ];
     return {
       ...record,
@@ -116,7 +116,7 @@ class _InvestigationContext {
         utf8.encode(jsonEncode(carry().toJson())).length > allowance;
     for (var i = 0; i < _records.length && tooLarge(); i++) {
       final observed = _records[i]['observed'];
-      if (observed is Map && observed['compacted'] != true) {
+      if (observed is Map<Object?, Object?> && observed['compacted'] != true) {
         _records[i] = _outline(_records[i]);
       }
     }

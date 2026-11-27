@@ -373,6 +373,7 @@ class LiveModelRegistration {
       await check();
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
+    checkDeadline();
     final reservation =
         (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
     final attempt = ++_attempts;

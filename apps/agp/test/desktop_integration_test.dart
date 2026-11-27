@@ -1380,7 +1380,7 @@ void main() {
   );
 
   test(
-    'desktop interrupts runaway discovery before consuming the writer slot',
+    'desktop releases an explicit failure when discovery repeats the same action',
     () async {
       c.configure(
         SessionProvider(
@@ -1392,7 +1392,7 @@ void main() {
       var requests = 0;
       final client = MockClient((_) async {
         final n = requests++;
-        expect(requests, lessThanOrEqualTo(19));
+        expect(requests, lessThanOrEqualTo(4));
         return http.Response(
           jsonEncode({
             'model': 'explicit-model-id',
@@ -1409,9 +1409,9 @@ void main() {
         );
       });
       await c.ask('Investigate', client: client);
-      expect(requests, 19);
+      expect(requests, 4);
       expect(c.turns.single.status, RunStatus.failed);
-      expect(c.turns.single.reason, 'child_model_budget');
+      expect(c.turns.single.reason, 'child_investigation_repeated_action');
       expect(c.turns.single.encodedAnswer, isEmpty);
       expect(c.canContinueInvestigation(c.turns.single.runId), isTrue);
       client.close();
