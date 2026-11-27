@@ -514,16 +514,19 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       if (output != null) {
         await tester.runAsync(() async {
-          final font = FontLoader('Lato')
-            ..addFont(
-              Future.value(
-                File('assets/fonts/Lato-Regular.ttf')
-                    .readAsBytesSync()
-                    .buffer
-                    .asByteData(),
-              ),
-            );
-          await font.load().timeout(const Duration(seconds: 5));
+          for (final (family, path) in [
+            ('Lato', 'assets/fonts/Lato-Regular.ttf'),
+            (
+              'MaterialIcons',
+              'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
+            ),
+          ]) {
+            final font = FontLoader(family)
+              ..addFont(
+                Future.value(File(path).readAsBytesSync().buffer.asByteData()),
+              );
+            await font.load().timeout(const Duration(seconds: 5));
+          }
         });
       }
       Future<void> screenshot(String name) async {
