@@ -70,28 +70,37 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  test('session deletion purges managed WAVs and retains shared audio and tombstone', () async {
-    final first = spec('erased');
-    final shared = spec('shared');
-    library = await MediaLibrary.open(libraryRoot: root);
-    for (final segment in [first, shared]) {
-      final writer = await library!.begin(segment);
-      await writer.write(Uint8List(320));
-      await writer.finalize();
-    }
-    await library!.deleteSession(
-      first.sessionId,
-      keepAssets: {shared.identity},
-    );
-    await library!.close();
-    library = await MediaLibrary.open(libraryRoot: root);
-    expect((await library!.reconcile()).single.spec.identity, shared.identity);
-    expect(File(p.join(root.path, first.relativePath)).existsSync(), isFalse);
-    await expectLater(library!.begin(first), throwsStateError);
-    await library!.deleteSession(first.sessionId);
-    expect(await library!.reconcile(), isEmpty);
-    expect(File(p.join(root.path, shared.relativePath)).existsSync(), isFalse);
-  });
+  test(
+    'session deletion purges managed WAVs and retains shared audio and tombstone',
+    () async {
+      final first = spec('erased');
+      final shared = spec('shared');
+      library = await MediaLibrary.open(libraryRoot: root);
+      for (final segment in [first, shared]) {
+        final writer = await library!.begin(segment);
+        await writer.write(Uint8List(320));
+        await writer.finalize();
+      }
+      await library!.deleteSession(
+        first.sessionId,
+        keepAssets: {shared.identity},
+      );
+      await library!.close();
+      library = await MediaLibrary.open(libraryRoot: root);
+      expect(
+        (await library!.reconcile()).single.spec.identity,
+        shared.identity,
+      );
+      expect(File(p.join(root.path, first.relativePath)).existsSync(), isFalse);
+      await expectLater(library!.begin(first), throwsStateError);
+      await library!.deleteSession(first.sessionId);
+      expect(await library!.reconcile(), isEmpty);
+      expect(
+        File(p.join(root.path, shared.relativePath)).existsSync(),
+        isFalse,
+      );
+    },
+  );
 
   test(
     'finalize/reopen preserves PCM hash, frame metadata, anchors and gaps',

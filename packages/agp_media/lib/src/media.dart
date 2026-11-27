@@ -268,8 +268,9 @@ final class MediaLibrary {
           throw StateError('Unsafe catalog path');
         }
       }
-      lock = await File(p.join(root, '.agp-media.lock'))
-          .open(mode: FileMode.append);
+      lock = await File(
+        p.join(root, '.agp-media.lock'),
+      ).open(mode: FileMode.append);
       await lock.lock(FileLock.exclusive);
       db = MediaDatabase(
         NativeDatabase(File(p.join(root, '.agp-media.sqlite'))),

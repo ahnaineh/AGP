@@ -38,9 +38,9 @@ bool validProviderModel(LiveProvider provider, String model) {
       .hasMatch(model);
 }
 
-bool validOpenRouterPin(String pin) =>
-    RegExp(r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$')
-        .hasMatch(pin);
+bool validOpenRouterPin(String pin) => RegExp(
+  r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$',
+).hasMatch(pin);
 
 Map<String, Object> openRouterRouting(String pin) {
   if (!validOpenRouterPin(pin)) {
@@ -614,8 +614,9 @@ class LiveModelRegistration {
   bool _responseModelMatches(Object? actual) =>
       actual is String &&
       (actual == modelId ||
-          RegExp('^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$')
-              .hasMatch(actual));
+          RegExp(
+            '^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$',
+          ).hasMatch(actual));
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];
