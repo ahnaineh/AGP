@@ -44,3 +44,21 @@ apply a choice; selecting the explicit inheritance option still clears a role
 override. Settings categories use larger, labelled icon buttons and clear
 selection borders. These shared Flutter changes apply on Windows and Linux.
 Sixteen picker, toolbar and shared-connection checks pass, with clean analysis.
+
+The message composer now has a roomier rounded surface, a purple focus outline
+and a pill-shaped Send/Stop button. The model selector and Ctrl+Enter shortcut
+retain their existing behavior. Chat replies are labelled Yari and use a vector
+speech bubble based on the bubble above the wordmark's i. Meetings uses rounded
+participant cards; Settings uses a matching rounded sliders tile. All three
+icons share the lavender-to-purple palette and scale without bitmap blur.
+The toolbar switches to its compact layout sooner to fit the larger icons.
+
+Composer/icon validation: 10 widget checks pass, covering Send/Stop
+cancellation, the narrow dark reply footer, draft retention through resizing
+and navigation, compact settings, capture-toolbar controls at three widths,
+and explicit model selection. Static analysis reports no issues. An initial
+800 px toolbar overflow was corrected before the passing rerun. Linux still
+requires its native rebuild and on-device visual check.
+The Windows release compiled successfully in 106.4 seconds and was reopened.
+The actual app was visually checked for the three navigation icons, Yari reply
+label and new composer. No live provider request was made during verification.
