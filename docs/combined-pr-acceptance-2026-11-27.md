@@ -25,6 +25,10 @@ heads are #28 `2a591cb47b11155d5a8005f23bf6f68dbfa652fa`, #29
 - The PR28 ready-review finding is fixed by keeping the toolbar compact below
   960 px when capture controls are present. A regression checks visible,
   actionable Stop controls at 720, 800, and 960 px.
+- The PR30 ready-review finding is fixed in `0de2e71`: Advanced settings show
+  Retry local indexing only while the opted-in local index has an error. The
+  widget regression verifies recovery before an archive change or restart.
+  Healthy automatic indexing has no new manual controls.
 
 ## Prior Windows evidence verification
 
@@ -66,16 +70,17 @@ All build/test outputs use the existing large-volume staging area and
 
 ## Executed Linux checks
 
-The release runtime was built from `ccbbe6d274e05efa52669af0aa77b32f3018930c`.
-Commit `92d8b61` subsequently applies only Dart formatter output to six changed
-package files. Formatting used each package's declared language version (3.12
-for core packages, 3.13 for the app). No feature change follows the build.
+The final release runtime was built from `3bc7f86ffd084d07d7c01fabec4366b55b7d0c80`,
+after the final index-recovery fix and formatting. Formatting used each
+package's declared language version (3.12 for core packages, 3.13 for the app).
+Subsequent evidence/documentation commits do not change the runtime.
 
 | Check | Executed result |
 | --- | --- |
 | Python speech controls | 63 passed; no skips, no neural calls |
 | Full application suite | 281 passed, 12 optional skips; one new fixture setup failure, corrected below |
-| Final affected application suites | 22 passed: toolbar, local/cloud speech, shared connections |
+| Speech/toolbar/connection regressions | 22 passed |
+| Final embedding/recovery suite | 6 passed, 1 opt-in fixture skipped |
 | Memory | 158 passed, 2 optional skips |
 | Agent runtime | 342 passed, 8 optional skips |
 | Chat | 54 passed |
@@ -108,3 +113,29 @@ Reproduction uses the checked-in app/package tests, Python `unittest discover
 -s eval/speech -p 'test_*.py'`, the Linux capture package's `test integration_test`
 targets, and `apps/agp/tool/build_linux_release.sh`. The native replay extends
 the existing compact-reply acceptance with the idle heads-up settings path.
+
+The new index-recovery test initially checked the archive sequence after index
+activation, which legitimately advances that sequence. Its corrected assertion
+checks the unchanged sequence before the user clicks Retry; the final complete
+embedding suite passes. The first native replay cropped the Chat label too
+tightly in its OCR locator; widening the locator allowed the same binary to
+complete the replay. Those initial runs remain in the artifact directory.
+
+## Final production smoke
+
+The final release binary passed the private X11 replay with synthetic meetings:
+idle heads-up preference access, exact clipboard text, bookmark persistence and
+removal after restart, model details, both same-meeting excerpt citations,
+keyboard dismissal, a 420 px dark window and clean process exits. The private
+PipeWire graph is synthetic; this does not establish physical capture.
+
+[Idle recording preference](combined-pr-acceptance/idle-heads-up.png) ·
+[Sources in the final binary](combined-pr-acceptance/sources.png) ·
+[Native index failure/retry action](combined-pr-acceptance/index-needs-attention.png)
+
+The tar archive `agp-combined-linux-x64.tar.gz` passed its checksum check and
+runtime library resolution. SHA-256:
+`25c95784fbc58e1a3442843224f94593b059d71580ab82e94d4f0fd98f5beba3`.
+
+The stack merged with head guards: #28 `2e19335c`, #29 `120cac61`,
+#30 `2d5ae2b1`, #31 `908e7692`. Original feature branches remain present.
