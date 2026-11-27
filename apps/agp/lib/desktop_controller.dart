@@ -543,8 +543,9 @@ class DesktopController extends ChangeNotifier {
     if (_closing ||
         providerBusy ||
         configuration == null ||
-        !canRestartInvestigation(runId))
+        !canRestartInvestigation(runId)) {
       return;
+    }
     final turn = turns.firstWhere((turn) => turn.runId == runId);
     await _ask(
       turn.question,
@@ -744,8 +745,9 @@ class DesktopController extends ChangeNotifier {
         case TextAppended(:final runId, :final text):
           byRun[runId]?.encodedAnswer += text;
         case RunChanged(:final runId, :final status, :final reason):
-          if (status == RunStatus.running)
+          if (status == RunStatus.running) {
             byRun[runId]?._partialEvidence = null;
+          }
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
         case final PartialInvestigationEvidence evidence:

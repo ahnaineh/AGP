@@ -1281,7 +1281,9 @@ void main() {
       c = await DesktopController.open(dir);
       final turn = c.turns.single;
       expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-      final ref = SourceRef.fromJson((turn.answer!['evidence'] as List).single);
+      final ref = SourceRef.fromJson(
+        (turn.answer!['evidence'] as List).single as Map<String, dynamic>,
+      );
       final reopened = await readSavedExcerpt(c.memory, ref);
       expect(
         reopened.excerpt.text,

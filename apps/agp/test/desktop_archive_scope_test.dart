@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../tool/fixtures/meeting_overview.dart'
-    show message, overviewQuestion, reply;
+    show message, reply;
 
 const _target = 'Station 0 approved a tracking change.';
 const _decoy = 'Station 19 approved a tracking change.';
@@ -412,9 +412,8 @@ MockClient _overloadClient(LiveProvider provider) {
           ? (wire['input'] as List)
                 .where((item) => item['type'] == 'function_call_output')
                 .map((item) => jsonDecode(item['output'] as String))
-          : (wire['contents'] as List).last['parts'].map(
-              (part) => part['functionResponse']['response']['output'],
-            ) as Iterable;
+          : ((wire['contents'] as List).last['parts'] as List)
+                .map((part) => part['functionResponse']['response']['output']);
       final hit = batch
           .expand((result) => (result['hits'] as List? ?? []))
           .first;

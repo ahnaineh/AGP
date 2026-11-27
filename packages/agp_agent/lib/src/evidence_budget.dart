@@ -38,7 +38,6 @@ void _makeEvidenceRoom(List<Message> history, int Function() size, int limit) {
       index++;
     }
   }
-
 }
 
 Object _compactResult(Object? output, bool retainExcerpt) {
@@ -99,8 +98,9 @@ Object? _packReadResult(Object? raw, bool Function(Object?) fits) {
           // A dependent proposal only makes sense with its anchor present.
           if (!selected.whereType<Map<String, Object?>>().any(
             (item) => item['passage_id'] == anchor,
-          ))
+          )) {
             continue;
+          }
         }
         selected.add(record);
         if (!fits(packed)) selected.removeLast();
