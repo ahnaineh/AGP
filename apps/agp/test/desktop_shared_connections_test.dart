@@ -580,6 +580,77 @@ void main() {
     },
   );
 
+  testWidgets('changing a connection to speech resets its model editor', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => c.saveProviderProfile(
+        name: 'Unassigned',
+        provider: LiveProvider.openai,
+        model: '',
+        keyChange: ProfileKeyChange.keep,
+        key: '',
+      ),
+    );
+    final id = c.providerProfiles.single.id;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: c,
+              builder: (_, _) => ConnectionsPanel(c),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Models (0)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Model ID'),
+      'chat-draft',
+    );
+    await tester.runAsync(
+      () => c.saveProviderProfile(
+        id: id,
+        name: 'Unassigned',
+        provider: LiveProvider.deepgram,
+        model: '',
+        keyChange: ProfileKeyChange.keep,
+        key: '',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Models (0)'));
+    await tester.pumpAndSettle();
+    final models = find.widgetWithText(
+      DropdownButtonFormField<String>,
+      'Speech model',
+    );
+    tester.widget<DropdownButtonFormField<String>>(models).onChanged!('nova-3');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save model'));
+    await tester.tap(find.text('Save model'));
+    for (
+      var frame = 0;
+      frame < 100 && c.providerProfiles.single.models.isEmpty;
+      frame++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(c.providerProfiles.single.models.single, (
+      id: 'nova-3',
+      upstream: null,
+      capability: ModelCapability.speech,
+    ));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Settings shows shared connection and advanced inheritance', (
     tester,
   ) async {

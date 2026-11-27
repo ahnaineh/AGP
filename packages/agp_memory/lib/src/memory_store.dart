@@ -419,25 +419,27 @@ class MemoryStore {
   });
 
   /// Exact substring lookup over eligible current originals; this is not RAG.
-  Future<List<SourceSnapshot>> findSources(String text, {int limit = 20}) =>
-      _db.transaction(() async {
-        if (text.trim().isEmpty || limit < 1 || limit > 100) {
-          _fail(
-            'invalid_request',
-            'Nonempty text and a limit from 1 to 100 required',
-          );
-        }
-        final rows = await _rows(
-          'SELECT v.source_id FROM source_versions v JOIN source_heads s ON s.id=v.source_id AND s.revision=v.revision WHERE s.state=\'active\' AND instr(lower(v.content),lower(?)) > 0 ORDER BY v.recorded_at,v.source_id LIMIT ?',
-          [text, limit],
-        );
-        final results = <SourceSnapshot>[];
-        for (final row in rows) {
-          final source = await readSource(row.read<String>('source_id'));
-          if (source != null) results.add(source);
-        }
-        return results;
-      });
+  Future<List<SourceSnapshot>> findSources(
+    String text, {
+    int limit = 20,
+  }) => _db.transaction(() async {
+    if (text.trim().isEmpty || limit < 1 || limit > 100) {
+      _fail(
+        'invalid_request',
+        'Nonempty text and a limit from 1 to 100 required',
+      );
+    }
+    final rows = await _rows(
+      'SELECT v.source_id FROM source_versions v JOIN source_heads s ON s.id=v.source_id AND s.revision=v.revision WHERE s.state=\'active\' AND instr(lower(v.content),lower(?)) > 0 ORDER BY v.recorded_at,v.source_id LIMIT ?',
+      [text, limit],
+    );
+    final results = <SourceSnapshot>[];
+    for (final row in rows) {
+      final source = await readSource(row.read<String>('source_id'));
+      if (source != null) results.add(source);
+    }
+    return results;
+  });
 
   /// Bounded literal search over current page titles, headings and prose.
   /// Metadata, links and unavailable pages are not searchable content.
@@ -478,56 +480,59 @@ ORDER BY v.page_id LIMIT ?
         return List.unmodifiable(results);
       });
 
-  Future<PageSnapshot?> readPage(String id, {int? revision}) =>
-      _db.transaction(() async {
-        final heads = await _rows(
-          'SELECT revision FROM page_heads WHERE id = ?',
-          [id],
-        );
-        if (heads.isEmpty) return null;
-        final rev = revision ?? heads.single.read<int>('revision');
-        final rows = await _rows(
-          'SELECT * FROM page_versions WHERE page_id = ? AND revision = ?',
-          [id, rev],
-        );
-        if (rows.isEmpty) return null;
-        final row = rows.single;
-        final blocked = await _rows(
-          'SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=? AND s.state != \'active\' LIMIT 1',
-          [id, rev],
-        );
-        final payload = row.readNullable<String>('payload');
-        return PageSnapshot(
-          page: payload == null || blocked.isNotEmpty
-              ? null
-              : PageDraft.fromJson(_decode(payload)),
-          pageId: id,
-          revision: rev,
-          health: EvidenceHealth.values.byName(row.read<String>('health')),
-          commitSequence: row.read<int>('commit_sequence'),
-        );
-      });
+  Future<PageSnapshot?> readPage(
+    String id, {
+    int? revision,
+  }) => _db.transaction(() async {
+    final heads = await _rows('SELECT revision FROM page_heads WHERE id = ?', [
+      id,
+    ]);
+    if (heads.isEmpty) return null;
+    final rev = revision ?? heads.single.read<int>('revision');
+    final rows = await _rows(
+      'SELECT * FROM page_versions WHERE page_id = ? AND revision = ?',
+      [id, rev],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final blocked = await _rows(
+      'SELECT 1 FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=? AND s.state != \'active\' LIMIT 1',
+      [id, rev],
+    );
+    final payload = row.readNullable<String>('payload');
+    return PageSnapshot(
+      page: payload == null || blocked.isNotEmpty
+          ? null
+          : PageDraft.fromJson(_decode(payload)),
+      pageId: id,
+      revision: rev,
+      health: EvidenceHealth.values.byName(row.read<String>('health')),
+      commitSequence: row.read<int>('commit_sequence'),
+    );
+  });
 
-  Future<List<SourceRead>> pageReadSet(String id, {int? revision}) =>
-      _db.transaction(() async {
-        final snapshot = await readPage(id, revision: revision);
-        if (snapshot == null || snapshot.page == null) {
-          _fail('source_unavailable', 'Page content is unavailable');
-        }
-        final rows = await _rows(
-          'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
-          [id, snapshot.revision],
-        );
-        return rows
-            .map(
-              (r) => SourceRead(
-                sourceId: r.read<String>('id'),
-                revision: r.read<int>('revision'),
-                generation: r.read<int>('generation'),
-              ),
-            )
-            .toList(growable: false);
-      });
+  Future<List<SourceRead>> pageReadSet(
+    String id, {
+    int? revision,
+  }) => _db.transaction(() async {
+    final snapshot = await readPage(id, revision: revision);
+    if (snapshot == null || snapshot.page == null) {
+      _fail('source_unavailable', 'Page content is unavailable');
+    }
+    final rows = await _rows(
+      'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
+      [id, snapshot.revision],
+    );
+    return rows
+        .map(
+          (r) => SourceRead(
+            sourceId: r.read<String>('id'),
+            revision: r.read<int>('revision'),
+            generation: r.read<int>('generation'),
+          ),
+        )
+        .toList(growable: false);
+  });
 
   Future<void> revalidate(List<SourceRead> reads) =>
       _db.transaction(() => _validateSources(reads));
@@ -968,7 +973,7 @@ ORDER BY v.page_id LIMIT ?
     final request = {
       'kind': purge ? 'delete' : 'exclude',
       'source_id': id,
-      if (expectedRevision != null) 'expected_revision': expectedRevision,
+      'expected_revision': ?expectedRevision,
     };
     final replay = await _replay(operationId, request);
     if (replay != null) return replay;

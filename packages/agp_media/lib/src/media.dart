@@ -268,8 +268,9 @@ final class MediaLibrary {
           throw StateError('Unsafe catalog path');
         }
       }
-      lock = await File(p.join(root, '.agp-media.lock'))
-          .open(mode: FileMode.append);
+      lock = await File(
+        p.join(root, '.agp-media.lock'),
+      ).open(mode: FileMode.append);
       await lock.lock(FileLock.exclusive);
       db = MediaDatabase(
         NativeDatabase(File(p.join(root, '.agp-media.sqlite'))),
@@ -339,8 +340,9 @@ final class MediaLibrary {
     Set<String> keepAssets = const {},
     bool keepEntireSession = false,
   }) => _run(() async {
-    if (_writers.isNotEmpty)
+    if (_writers.isNotEmpty) {
       throw StateError('Stop capture before deleting audio');
+    }
     await _db.customStatement(
       'INSERT OR IGNORE INTO deleted_sessions VALUES (?)',
       [id],

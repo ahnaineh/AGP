@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "same_process_retry": true,
+  "active_chunks": 11,
+  "fixture": "synthetic meetings; isolated bundle missing an ONNX file, then restored",
+  "model": "real bundled E5, local CPU",
+  "clean_exit": true
+}

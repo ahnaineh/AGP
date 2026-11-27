@@ -2,8 +2,9 @@
 
 The Linux notebook supports explicit PipeWire capture, local WAV inspection,
 and presence offers. See [Linux notebook capture](desktop-tray.md) for use,
-limits, and verification. Windows capture, automatic joined-session detection,
-and capture-to-transcript integration remain open.
+limits, and verification. Windows capture and automatic joined-session detection
+remain open. The [Windows implementation plan](windows-plan.md) separates native
+capture work from the headless saved-audio path that has been validated.
 
 Support background detection/recording of online meetings and manual recording of in-person meetings. The Linux workflow uses app-managed PipeWire tools for capture and native playback presence hints.
 

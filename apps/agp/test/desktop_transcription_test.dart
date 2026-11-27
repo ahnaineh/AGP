@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 const _session = 'capture-1795000000000000-a1';
 const _rate = 48000;
@@ -114,8 +115,8 @@ void main() {
           engines: DesktopTranscriptionRegistry([
             whisperCppEngine(
               transport: (executable, model) {
-                expect(executable, exe.path);
-                expect(model, weights.path);
+                expect(p.equals(executable, exe.path), isTrue);
+                expect(p.equals(model, weights.path), isTrue);
                 return fake;
               },
             ),

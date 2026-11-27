@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "scope": "Three fixed complete ICSI headset-mix recordings; a pilot, not the full ICSI evaluation protocol",
+  "source": "https://groups.inf.ed.ac.uk/ami/icsi/download/",
+  "license": "CC-BY-4.0",
+  "attribution": "Janin et al., The ICSI Meeting Corpus, ICASSP 2003; ICSI and University of Edinburgh distribution",
+  "annotations": {
+    "url": "https://groups.inf.ed.ac.uk/ami/ICSICorpusAnnotations/ICSI_original_transcripts.zip",
+    "sha256": "9db98ebdd61a085b4f45f24f46e9c9f6c6f26c3c9cd41643a3b9e74362c85de7"
+  },
+  "meetings": [
+    {
+      "id": "Bmr013",
+      "url": "https://groups.inf.ed.ac.uk/ami//ICSIsignals/NXT/Bmr013.interaction.wav",
+      "sha256": "2aa0b9f72620a96a3f7099383f0f8c5c8dae681fbb814d70d0101f7f0e00f89c",
+      "frames": 46519040,
+      "sample_rate": 16000,
+      "extra_exclusions": [[0, 98]],
+      "exclusion_note": "MRT preamble says transcription begins at 1:38; the complete audio is still decoded"
+    },
+    {
+      "id": "Bmr018",
+      "url": "https://groups.inf.ed.ac.uk/ami//ICSIsignals/NXT/Bmr018.interaction.wav",
+      "sha256": "9362bd30bfb35a0a023b1add5f559a2c22382f0fb1a883e8bea9940f9bab8be7",
+      "frames": 54750336,
+      "sample_rate": 16000,
+      "extra_exclusions": []
+    },
+    {
+      "id": "Bro021",
+      "url": "https://groups.inf.ed.ac.uk/ami//ICSIsignals/NXT/Bro021.interaction.wav",
+      "sha256": "a1f8f56e529f21b15978ffae2a6a7407c9fe1a14a9051a08e3c985c01a620715",
+      "frames": 58058155,
+      "sample_rate": 16000,
+      "extra_exclusions": []
+    }
+  ]
+}

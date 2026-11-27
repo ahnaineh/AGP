@@ -51,6 +51,9 @@ Future<void> _until(bool Function() ready) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // These provider fixtures use real loopback HTTP/WebSocket servers.
+  HttpOverrides.global = null;
   late Directory root;
   late Directory media;
   late SpeechFixture fixture;
@@ -111,12 +114,12 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  Future<void> saveAudio() async {
+  Future<void> saveAudio({bool gap = false}) async {
     final library = await MediaLibrary.open(libraryRoot: media);
     try {
       for (final (index, frames, start) in [
         (1, rate * 25, 0),
-        (2, rate * 3, rate * 25),
+        (2, rate * 3, rate * (gap ? 30 : 25)),
       ]) {
         final writer = await library.begin(
           SegmentSpec(
@@ -165,6 +168,44 @@ void main() {
       await reopened.close();
     }
   }
+
+  test('local batch forwards packed gaps and archives capture-clock bounds', () async {
+    // This executable stands in for Python/model inference. It checks the
+    // host boundary independently; neural timing rejection has Python controls.
+    final interpreter = File('${root.path}/fixture-python');
+    await interpreter.writeAsString(r'''#!/usr/bin/python3
+import json, sys
+from pathlib import Path
+if sys.argv[2] == 'probe':
+    sys.exit(0)
+assert sys.argv[2] == 'transcribe'
+assert json.loads(sys.argv[8]) == [25.0]
+Path(sys.argv[7]).write_text(json.dumps([
+    {'start': 25.5, 'end': 26.0, 'text': 'Gap mapped passage', 'speaker': None}
+]))
+''');
+    final permissions = await Process.run('chmod', ['+x', interpreter.path]);
+    expect(permissions.exitCode, 0);
+    final models = await Directory('${root.path}/models').create();
+    final local = (
+      provider: SpeechProvider.local,
+      model: profiles.profile(SpeechProvider.local).model,
+      language: SpeechOption.detect,
+      python: interpreter.path,
+      whisper: models.path,
+      diarizer: models.path,
+    );
+    await profiles.validateAndSave(local, '', remember: false);
+    await saveAudio(gap: true);
+    await run.batch(id, local);
+    final source = (await memory.findSources('Gap mapped passage'))
+        .single
+        .input;
+    expect(source.startMs, 30500);
+    expect(source.endMs, 31000);
+    expect(source.speakerLabel, isNull);
+    expect(run.busy, isFalse);
+  }, skip: !Platform.isLinux);
 
   for (final (provider, key) in [
     (SpeechProvider.speechmatics, 'fixture-sm'),
