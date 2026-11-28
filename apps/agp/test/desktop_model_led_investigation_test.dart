@@ -224,6 +224,58 @@ void main() {
     },
   );
 
+  test('writer recalls compacted originals without a new child', () async {
+    var children = 0, requests = 0, overflow = 0;
+    Json? originalHandoff;
+    final client = MockClient((request) async {
+      requests++;
+      final messages = input(request);
+      final outputs = results(messages);
+      final child = messages.any(
+        (entry) =>
+            entry['role'] == 'user' &&
+            (entry['content'] as String).contains('"originalQuestion"'),
+      );
+      if (child) {
+        children++;
+        if (outputs.isEmpty) {
+          return reply([
+            call('agp_search_passages', {'query': 'NQ-42'}, 'original'),
+          ]);
+        }
+        final hit = (outputs.last['hits'] as List).single as Json;
+        return reply([
+          message(jsonEncode({'evidence': [hit['passage_id']]})),
+        ]);
+      }
+      if (requests == 1) {
+        return reply([call('memory_search', {'query': question}, 'delegate')]);
+      }
+      if (outputs.lastOrNull?['reused_handoff'] == true) {
+        expect(outputs.last['excerpts'], originalHandoff!['excerpts']);
+        expect(outputs.last['statements'], originalHandoff!['statements']);
+        return answer(transcript, outputs.last['evidence'] as List);
+      }
+      originalHandoff ??= outputs.lastOrNull;
+      if (request.body.contains(transcript)) {
+        expect(++overflow, lessThan(4));
+        return http.Response(
+          '{"error":{"code":"context_length_exceeded"}}',
+          400,
+        );
+      }
+      return reply([call('memory_search', {'query': question}, 'recall')]);
+    });
+    addTearDown(client.close);
+    await desktop.ask(question, client: client);
+    final turn = desktop.turns.single;
+    expect(turn.status.name, 'succeeded', reason: turn.reason);
+    expect(children, 2);
+    expect(overflow, greaterThan(0));
+    final ref = SourceRef.fromJson((turn.answer!['evidence'] as List).single as Json);
+    expect((await readSavedExcerpt(desktop.memory, ref)).excerpt.text, transcript);
+  });
+
   test('checks total at threshold and after overshoot, without counting subsets twice', () async {
     var requests = 0;
     final client = MockClient((request) async {
