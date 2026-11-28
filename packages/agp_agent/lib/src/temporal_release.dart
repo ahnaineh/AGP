@@ -364,8 +364,9 @@ String _gapLabel(_ClaimGap gap, String question) {
   }
   if (gap == _ClaimGap.answer) {
     final names = _QuestionClaimScope(question).names;
-    if (names.isNotEmpty)
+    if (names.isNotEmpty) {
       return 'the requested information about ${names.join(' or ')}';
+    }
   }
   return gap.label;
 }
