@@ -630,7 +630,10 @@ class AssistantAgent<C, M> {
                   text:
                       'A read-only handoff contains exact originals and '
                       'statement offers. Child prose is omitted. Do not '
-                      'delegate again for a longer summary.',
+                      'delegate again for a longer summary. For assignment questions, '
+                      'state who held which role and the latest confirmed status. '
+                      'Use an assignee gap when the originals do not establish '
+                      'a named assignment. Keep duties for other items separate.',
                 ),
               if (work != null)
                 TextPart(
@@ -1613,7 +1616,8 @@ class AssistantAgent<C, M> {
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
-              'retrieval_limitations': 'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+              'retrieval_limitations':
+                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
             if (completed case final state?) ...{

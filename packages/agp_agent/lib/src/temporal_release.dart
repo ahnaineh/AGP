@@ -27,9 +27,7 @@ String _statementInstructions({
     'For linked_location select three IDs in order: assignment naming the event, '
     'replacement pointer, matching confirmation. For occurrence, non_occurrence or event_date, '
     'cite one explicit original about the named event. Recording dates do not date events. '
-    'Gaps are strings: completion_date, event_date, occurrence, decision, assignee, answer. '
-    'Use assignee only when a named assignment is asked about and the originals do not establish one. '
-    'State later confirmed status separately from early plans. Preserve who spoke and who owned which duty. '
+    'Gaps are strings: completion_date, event_date, occurrence, decision, answer. '
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
     'Keep relevant partials. Exclude other entities. Use needs_subject_link IDs only '
     'for linked_location. Child prose and open questions guide selection only. '
@@ -429,9 +427,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(excerpt)
-              .takeWhile((candidate) => candidate.start! < start)
-              .lastOrNull;
+        : _writerStatements(
+            excerpt,
+          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -736,8 +734,10 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict)
+        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals)
+        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -1521,8 +1521,9 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(event)
-        ._classify(source, clause, anchor);
+    final classified = _TemporalStatements(
+      event,
+    )._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,

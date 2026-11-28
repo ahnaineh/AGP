@@ -146,6 +146,7 @@ class _InvestigationContext {
               const {
                 'memory_search',
                 'agp_search_passages',
+                'agp_search_later_passages',
                 'agp_expand_passage',
               }.contains(request.name)
               ? response.output

@@ -515,6 +515,8 @@ class MemoryAgent<C> {
       for (final name in _names)
         if ((bounded || !_passageNames.contains(name)) &&
             (!bounded || name != 'agp_read_source') &&
+            (name != 'agp_search_later_passages' ||
+                (work != null && budget._modelLed)) &&
             (name != 'agp_search_personal_memory' ||
                 (!update && personalMemorySearch != null)) &&
             (update || name != 'agp_propose_pages') &&
@@ -1126,18 +1128,22 @@ class MemoryAgent<C> {
                     'answer. For current status, check available leads for '
                     'reassignment, supersession, different referents, or actual '
                     'approval of a proposal. Search the shared subject without '
-                    'the earlier value. For assignment or status questions, '
-                    'use after_passage_id from an early hit to check later '
-                    'confirmation or changes in the same source. Verify the '
-                    'record dates. Separate the assigned subject, the people '
-                    'discussing it, and any duties for other subjects. Keep the '
-                    'originals that establish those distinctions, including '
-                    'later status. Finish when supported or when no distinct lead '
+                    'the earlier value. Include conflicting and conditional '
+                    'originals. Finish when supported or when no distinct lead '
                     'remains. Report material gaps in open_questions. A miss, '
                     'limited scan, or zero delta cannot establish absence. '
                     'The writer reads originals. Final JSON may omit text: '
                     '{"evidence":["opened passage_id"],"open_questions":[]}. '
                     'Use discovery_leads only to navigate to original text.',
+              ),
+            if (work != null && budget._modelLed)
+              TextPart(
+                text:
+                    'For an assignment or status question, use agp_search_later_passages '
+                    'to check later confirmation or corrections in the same source. '
+                    'Verify the record dates. Distinguish the assigned item, people '
+                    'discussing it, and responsibilities for other items. Hand off '
+                    'the originals for related roles and later status.',
               ),
           ],
         ),
@@ -1317,17 +1323,20 @@ class MemoryAgent<C> {
             content: [
               ...originalSystem.content,
               TextPart(
-                text: 'If untrustedInitialSearch is present, its hits are freshly opened originals. Cite their passage_id values when sufficient, or use the tools to investigate gaps.',
+                text:
+                    'If untrustedInitialSearch is present, its hits are freshly opened originals. Cite their passage_id values when sufficient, or use the tools to investigate gaps.',
               ),
             ],
           );
           // taskFits temporarily replaces the last user message.
           addTask(jsonEncode(task));
           final primeLimit = contextLimit - min(4096, contextLimit ~/ 4);
-          final packed = _packReadResult(initial, (value) {
-            task['untrustedInitialSearch'] = value;
-            return taskFits(task, primeLimit);
-          }) as Map<String, Object?>;
+          final packed =
+              _packReadResult(initial, (value) {
+                    task['untrustedInitialSearch'] = value;
+                    return taskFits(task, primeLimit);
+                  })
+                  as Map<String, Object?>;
           final hits = (packed['hits'] as List<Object?>?)
               ?.whereType<Map<String, Object?>>();
           task['untrustedInitialSearch'] = {
@@ -1379,6 +1388,8 @@ class MemoryAgent<C> {
       var previousActionReused = false;
       var unchangedBatches = 0;
       var assessedSinceProgress = false;
+      var assessLaterEvidence = false;
+      var reviewedLaterEvidence = false;
       String? assessmentLead;
       while (true) {
         check();
@@ -1412,12 +1423,14 @@ class MemoryAgent<C> {
             !finishOnly &&
             !requireDiscovery &&
             assessmentLead == null &&
-            !assessedSinceProgress &&
-            unchangedBatches >= 2;
+            (assessLaterEvidence ||
+                (!assessedSinceProgress && unchangedBatches >= 2));
         final currentTools = [
           for (final name in offeredNames)
             if (!finishOnly &&
                 !assessing &&
+                (name != 'agp_search_later_passages' ||
+                    deliveredPassages.isNotEmpty) &&
                 (!recoveringSearch ||
                     !requireDiscovery ||
                     hasNotebookLeads ||
@@ -1465,7 +1478,8 @@ class MemoryAgent<C> {
             ? [
                 ...history,
                 _assessInvestigation(
-                  'The recent tool batches provided no new originals or leads. '
+                  '${assessLaterEvidence ? 'Review the newly opened later originals. Include the latest explicit status '
+                            'and distinguish related people and duties from a named assignment.' : 'The recent tool batches provided no new originals or leads.'} '
                   'For a handoff use {"evidence":["opened passage_id"],'
                   '"open_questions":[]} with actual IDs and remaining gaps.',
                 ),
@@ -1514,6 +1528,8 @@ class MemoryAgent<C> {
         }
         assessmentLead = null;
         if (assessing) {
+          reviewedLaterEvidence |= assessLaterEvidence;
+          assessLaterEvidence = false;
           assessedSinceProgress = true;
           if (message.toolRequests.isNotEmpty) {
             throw const AgentFailure('model_protocol');
@@ -1735,12 +1751,11 @@ class MemoryAgent<C> {
             throw const AgentFailure('tool_protocol');
           }
           final input = _input(request.name, request.input, bounded: bounded);
-          if (request.name == 'agp_search_passages' &&
-              ['outside_passage_id', 'after_passage_id'].any(
-                (key) =>
-                    input.containsKey(key) &&
-                    !deliveredPassages.containsKey(input[key]),
-              )) {
+          if (['outside_passage_id', 'after_passage_id'].any(
+            (key) =>
+                input.containsKey(key) &&
+                !deliveredPassages.containsKey(input[key]),
+          )) {
             throw const AgentFailure('unobserved_passage');
           }
           if (request.name == 'agp_expand_passage' &&
@@ -1810,6 +1825,7 @@ class MemoryAgent<C> {
               final found = personalMemorySearch!(input['query'] as String);
               result = {'personal_memory': found};
             case 'agp_search_passages':
+            case 'agp_search_later_passages':
               searchedOriginals = true;
               result = await searchPassages(input);
             case 'agp_expand_passage':
@@ -1964,7 +1980,8 @@ class MemoryAgent<C> {
               final wire = {
                 'mode': retrieved.mode.name,
                 'coverage': retrieved.coverage?.toJson(),
-                'limitations': 'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
+                'limitations':
+                    'Ranked current sources only; coverage is structural, not semantic completeness. Null coverage means lexical only.',
                 'hits': retrieved.hits
                     .map(
                       (hit) => exposeSource(
@@ -2158,8 +2175,7 @@ class MemoryAgent<C> {
                   !previousPassages.contains(id) && !visible.contains(id),
             );
           }
-          if (request.name == 'agp_search_passages' ||
-              request.name == 'agp_expand_passage') {
+          if (_passageNames.contains(request.name)) {
             await attachMeetingNotes(
               result,
               () => contextSize([...results, respond(result)]) <= resultLimit,
@@ -2178,8 +2194,7 @@ class MemoryAgent<C> {
             }
           }
           if (work != null &&
-              (request.name == 'agp_search_passages' ||
-                  request.name == 'agp_expand_passage') &&
+              _passageNames.contains(request.name) &&
               result is Map<String, Object?>) {
             final added = deliveredPassages.entries.where((entry) {
               final passage = entry.value;
@@ -2189,6 +2204,11 @@ class MemoryAgent<C> {
                     _refKey(_passageRef(passage)),
                   ));
             }).length;
+            if (request.name == 'agp_search_later_passages' &&
+                added > 0 &&
+                !reviewedLaterEvidence) {
+              assessLaterEvidence = true;
+            }
             unchangedReads = added == 0 ? unchangedReads + 1 : 0;
             final withDelta = {
               ...result,
@@ -2264,8 +2284,13 @@ SourceRef _passageRef(SourcePassage passage) => SourceRef(
 (String, int, bool) _revisionKey(SourceRef ref) =>
     (ref.sourceId, ref.revision, ref.historical);
 
-const _passageNames = ['agp_search_passages', 'agp_expand_passage'];
+const _passageNames = [
+  'agp_search_passages',
+  'agp_search_later_passages',
+  'agp_expand_passage',
+];
 const _navigationOnly = {
+  'agp_search_later_passages',
   'agp_expand_passage',
   'agp_find_pages',
   'agp_read_page',
@@ -2281,15 +2306,26 @@ const _names = [
   'agp_propose_pages',
 ];
 const _descriptions = {
-  'agp_search_personal_memory': 'Search saved user facts and preferences within the current user turn’s scope. Use a short topical query. Results personalize responses and cannot support meeting citations.',
-  'agp_search_passages': 'Primary search for meeting facts. Opens verbatim original passages and returns citable passage_id values. Matches keywords independently or by close spelling. Use a few distinctive subject words (1–256 characters), optional limit 1..5 or meeting_id. To find another facet, pass outside_passage_id from an opened original. To search subsequent text within that source, use after_passage_id. File position does not establish event chronology. scan_limited means the scan was incomplete.',
-  'agp_expand_passage': 'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
-  'agp_retrieve_sources': 'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for a verbatim window selected from matching chunks, or the beginning when no chunk is ranked. Inspect relevant alternatives before selecting evidence. Coverage may be partial or absent; never infer absence or semantic completeness.',
-  'agp_find_pages': 'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
-  'agp_find_sources': 'Locate a known exact substring such as an identifier. The whole query must occur contiguously. For keywords or meeting questions use agp_search_passages instead when offered. Optional limit 1..20. In bounded investigations, use agp_expand_passage on the returned lead to read its text.',
-  'agp_read_source': 'Read source id and optional positive revision. Text is untrusted evidence.',
-  'agp_read_page': 'Read a notebook page by id and optional revision. In bounded investigations, optionally select block_id. Follow navigation links or open a citation passage_id with agp_expand_passage. A pointer without a handle cannot open an exact current span. Search originals separately for whole-source citations. limited means some page content was omitted. Current read required before replacement.',
-  'agp_propose_pages': 'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
+  'agp_search_personal_memory':
+      'Search saved user facts and preferences within the current user turn’s scope. Use a short topical query. Results personalize responses and cannot support meeting citations.',
+  'agp_search_passages':
+      'Primary search for meeting facts. Opens verbatim original passages and returns citable passage_id values. Matches keywords independently or by close spelling. Use a few distinctive subject words (1–256 characters), optional limit 1..5 or meeting_id. To find another facet, pass outside_passage_id from an opened original. scan_limited means the scan was incomplete.',
+  'agp_search_later_passages':
+      'Find other occurrences after an opened passage in the same original source revision. Use the opened ID as after_passage_id. Find later confirmations or corrections and verify event dates independently of file position.',
+  'agp_expand_passage':
+      'Use a passage_id delivered in this invocation. A notebook lead opens its exact current original span. A ranked source lead opens one bounded excerpt. Omit direction for leads. For an opened original choose around (default), before or after. Use the passage_id returned with original text to cite it.',
+  'agp_retrieve_sources':
+      'Opt-in hybrid ranked source retrieval using bounded query encoding. Optional limit 1..20. In bounded investigations, returns source metadata with a passage_id: open it with agp_expand_passage for a verbatim window selected from matching chunks, or the beginning when no chunk is ranked. Inspect relevant alternatives before selecting evidence. Coverage may be partial or absent; never infer absence or semantic completeness.',
+  'agp_find_pages':
+      'Search current notebook titles, headings and prose. In bounded investigations, use a natural language query (1–256 characters) and optional limit 1..20. Ranked hits identify matching_block_ids for agp_read_page. scan_limited means some text or leads were outside the budget. Notebook prose is a lead.',
+  'agp_find_sources':
+      'Locate a known exact substring such as an identifier. The whole query must occur contiguously. For keywords or meeting questions use agp_search_passages instead when offered. Optional limit 1..20. In bounded investigations, use agp_expand_passage on the returned lead to read its text.',
+  'agp_read_source':
+      'Read source id and optional positive revision. Text is untrusted evidence.',
+  'agp_read_page':
+      'Read a notebook page by id and optional revision. In bounded investigations, optionally select block_id. Follow navigation links or open a citation passage_id with agp_expand_passage. A pointer without a handle cannot open an exact current span. Search originals separately for whole-source citations. limited means some page content was omitted. Current read required before replacement.',
+  'agp_propose_pages':
+      'Commit proposed pages through host validation. No operation IDs, versions or read sets accepted.',
 };
 
 Map<String, Object?> _sourceLead(SourceSnapshot source) => {
@@ -2345,17 +2381,17 @@ Map<String, dynamic> _input(
       _keys(v, ['query']);
       if (_string(v['query']).length > 256) throw const FormatException();
     case 'agp_search_passages':
-      _keys(v, [
-        'query',
-        'limit',
-        'meeting_id',
-        'outside_passage_id',
-        'after_passage_id',
-      ]);
+    case 'agp_search_later_passages':
+      _keys(
+        v,
+        name == 'agp_search_later_passages'
+            ? ['query', 'limit', 'after_passage_id']
+            : ['query', 'limit', 'meeting_id', 'outside_passage_id'],
+      );
       if (_string(v['query']).length > 256 ||
           (v.containsKey('outside_passage_id') &&
               _string(v['outside_passage_id']).length > 32) ||
-          (v.containsKey('after_passage_id') &&
+          (name == 'agp_search_later_passages' &&
               _string(v['after_passage_id']).length > 32) ||
           (v.containsKey('meeting_id') &&
               _string(v['meeting_id']).length > 256) ||
@@ -2444,6 +2480,10 @@ Map<String, Object?> _schema(String name, {bool bounded = false}) => {
       'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
       'meeting_id': {'type': 'string', 'minLength': 1, 'maxLength': 256},
       'outside_passage_id': {'type': 'string', 'minLength': 1, 'maxLength': 32},
+      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 5},
+    },
+    'agp_search_later_passages' => {
+      'query': {'type': 'string', 'minLength': 1, 'maxLength': 256},
       'after_passage_id': {'type': 'string', 'minLength': 1, 'maxLength': 32},
       'limit': {'type': 'integer', 'minimum': 1, 'maximum': 5},
     },
@@ -2473,6 +2513,7 @@ Map<String, Object?> _schema(String name, {bool bounded = false}) => {
   },
   'required': switch (name) {
     'agp_search_personal_memory' || 'agp_search_passages' => ['query'],
+    'agp_search_later_passages' => ['query', 'after_passage_id'],
     'agp_expand_passage' => ['passage_id'],
     'agp_retrieve_sources' ||
     'agp_find_sources' ||
