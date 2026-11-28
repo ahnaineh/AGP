@@ -73,7 +73,45 @@ The introduction settles after 6.2 seconds and honors reduced motion. Compact
 windows retain the conversation space. Meetings also has a small purple
 companion that briefly waves on entry.
 
-![Actual Flutter-widget animation preview](desktop-design-review/yari-feature-tour.gif)
+The next design revision replaces that small, short-lived banner with a
+dedicated welcome page on desktop launch. A large animated stage cycles through
+Capture, Organize and Recall while the page is open; the user can select a
+feature, pause motion, open chat, inspect meetings or open recording setup.
+The Yari wordmark returns to Home without discarding a chat draft. Compact
+windows scroll instead of hiding the introduction. Motion stops when leaving
+Home and respects the system's reduced-motion preference. Existing Chat and
+Meetings navigation and shortcuts remain available in the toolbar.
+
+![Dedicated animated welcome page, rendered from Flutter](desktop-design-review/yari-animated-home.gif)
+
+Revision validation: four welcome interaction checks pass, including launch,
+return navigation with a preserved draft, compact-window access, reduced
+motion and pause/resume after the former six-second cutoff. Three toolbar and
+four existing chat/settings/navigation checks also pass. Static analysis is
+clean. The actual Flutter widgets were rendered across a complete animation
+cycle for visual review. Native Linux launch validation remains deferred.
+The Windows release rebuilt in 125.3 seconds and was reopened successfully on
+the welcome page. The large animated preview, feature tabs and companion were
+inspected in the running Windows app. This launch was no longer blocked by
+Application Control; no Windows security settings were changed by the agent.
+
+The desktop pointer can now be a small Yari creature. Its fingertip marks the
+real click position and a short press animation plays on mouse-down. A
+translucent cursor annotation leaves the underlying button hover, clicks, text
+focus and wheel events available. The visual cursor hides when leaving the
+view, including during a drag, and does not cover the app's hit-testing surface.
+Home includes a session-level Creature pointer toggle to restore the normal
+cursor. Click motion follows the reduced-motion setting. The operating-system
+title bar and other applications keep their normal pointer behavior.
+Two pointer interaction tests pass, including dragging off a button without
+clicking, ordinary-pointer restoration, text-field focus and wheel scrolling.
+The final Windows release rebuilt in 120.2 seconds and reopened with the
+Creature pointer toggle enabled. Its presence was confirmed in the live app;
+the click pose below is an actual-widget render with a synthetic mouse gesture.
+
+![Yari creature pointer pressing a feature](desktop-design-review/yari-creature-cursor.png)
+
+![Earlier compact welcome preview](desktop-design-review/yari-feature-tour.gif)
 
 This is an offscreen render of the actual widgets, not a native Windows launch.
 The visual renderer and four navigation/chat checks pass after keeping the

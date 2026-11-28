@@ -201,6 +201,8 @@ class WorkspaceFrame extends StatelessWidget {
     required this.navigate,
     required this.settings,
     required this.importText,
+    this.home,
+    this.homeSelected = false,
     this.record,
     required this.child,
   });
@@ -209,6 +211,8 @@ class WorkspaceFrame extends StatelessWidget {
   final ValueChanged<bool> navigate;
   final VoidCallback settings;
   final VoidCallback? importText;
+  final VoidCallback? home;
+  final bool homeSelected;
   final Widget? record;
   final Widget child;
 
@@ -226,11 +230,25 @@ class WorkspaceFrame extends StatelessWidget {
       final toolbarSelection = Theme.of(context).brightness == Brightness.dark
           ? const Color(0xff4A3262)
           : const Color(0xffEBDDF8);
-      final brand = Semantics(
+      final wordmark = Semantics(
         label: 'Yari',
         image: true,
         child: const YariWordmark(width: 104),
       );
+      final brand = home == null
+          ? wordmark
+          : Tooltip(
+              message: 'Yari home',
+              child: Semantics(
+                button: true,
+                selected: homeSelected,
+                child: InkWell(
+                  onTap: home,
+                  borderRadius: BorderRadius.circular(12),
+                  child: wordmark,
+                ),
+              ),
+            );
 
       Widget destination(
         String label,
@@ -263,7 +281,7 @@ class WorkspaceFrame extends StatelessWidget {
           'Chat',
           const YariIcon(YariSymbol.chat),
           () => navigate(false),
-          selected: !settingsSelected && !library,
+          selected: !homeSelected && !settingsSelected && !library,
           shortcut: 'Ctrl+1',
         ),
         destination(
