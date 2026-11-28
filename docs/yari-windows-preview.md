@@ -36,11 +36,3 @@ and `install_linux_launcher.sh`. Run that script from the extracted Linux
 bundle to add the Yari launcher and icon. The executable, application ID and
 data namespace remain unchanged on Linux. A native Linux rebuild is required;
 these packaging changes have not been executed on this Windows machine.
-
-Typography now uses bundled Manrope Regular, Semibold and Bold, with its SIL
-Open Font License included. Chat and model-role selectors open searchable
-choice lists with selected-state checkmarks. Searching or cancelling does not
-apply a choice; selecting the explicit inheritance option still clears a role
-override. Settings categories use larger, labelled icon buttons and clear
-selection borders. These shared Flutter changes apply on Windows and Linux.
-Sixteen picker, toolbar and shared-connection checks pass, with clean analysis.

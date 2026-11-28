@@ -27,7 +27,6 @@ import 'desktop_meeting_picker.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_workspace.dart';
-import 'yari_choice_field.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
@@ -1800,25 +1799,55 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  Widget _modelMenu() => YariChoiceField<ProviderRoute>(
-    label: 'Choose chat model',
-    valueLabel: c.configuration?.modelId ?? 'Choose a model',
-    compact: true,
-    selectedValue: c.providerRoute(ProviderRole.chat),
-    options: [
-      for (final route in c.readyRoutes(ProviderRole.chat))
-        YariOption(route, c.routeLabel(route)),
-    ],
-    onChanged: c.busy || c.changingProvider
-        ? null
-        : (route) {
-            if (c.connectionAuthorized(route.connectionId)) {
-              act(() => c.assignProviderRole(ProviderRole.chat, route));
-            }
-          },
-    footerLabel: 'Connection settings',
-    onFooter: _openConnections,
-  );
+  Widget _modelMenu() {
+    final current = c.configuration;
+    return PopupMenuButton<Object>(
+      enabled: !c.busy && !c.changingProvider,
+      position: PopupMenuPosition.under,
+      tooltip: 'Choose chat model',
+      onSelected: (route) {
+        if (route == 'settings') {
+          _openConnections();
+        } else {
+          final picked = route as ProviderRoute;
+          if (c.connectionAuthorized(picked.connectionId)) {
+            act(() => c.assignProviderRole(ProviderRole.chat, picked));
+          }
+        }
+      },
+      itemBuilder: (_) => [
+        for (final route in c.readyRoutes(ProviderRole.chat))
+          CheckedPopupMenuItem(
+            value: route,
+            checked: route == c.providerRoute(ProviderRole.chat),
+            child: Text(c.routeLabel(route)),
+          ),
+        if (c.readyRoutes(ProviderRole.chat).isNotEmpty)
+          const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'settings',
+          child: const Text('Connection settings'),
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.hub_outlined, size: 16),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                current?.modelId ?? 'Choose a model',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _saveCitedNote(SavedTurn turn, String answer, SourceRef ref) =>
       saveCitedAssistantNote(
