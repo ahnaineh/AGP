@@ -139,22 +139,24 @@ final class ChatStore {
     });
   }
 
-  Future<T> _mutate<T>(WriterToken token, Future<T> Function() action) =>
-      _db.transaction(() async {
-        // A conditional write locks and checks the fence atomically, even when
-        // another connection is concurrently taking over.
-        final changed = await _db.customUpdate(
-          'UPDATE writer SET epoch=epoch WHERE id=1 AND epoch=? AND owner=? AND store_id=?',
-          variables: [
-            Variable(token.epoch),
-            Variable(token.owner),
-            Variable(token.storeId),
-          ],
-          updates: {},
-        );
-        if (changed != 1) throw const ChatConflict('Stale writer epoch');
-        return action();
-      });
+  Future<T> _mutate<T>(
+    WriterToken token,
+    Future<T> Function() action,
+  ) => _db.transaction(() async {
+    // A conditional write locks and checks the fence atomically, even when
+    // another connection is concurrently taking over.
+    final changed = await _db.customUpdate(
+      'UPDATE writer SET epoch=epoch WHERE id=1 AND epoch=? AND owner=? AND store_id=?',
+      variables: [
+        Variable(token.epoch),
+        Variable(token.owner),
+        Variable(token.storeId),
+      ],
+      updates: {},
+    );
+    if (changed != 1) throw const ChatConflict('Stale writer epoch');
+    return action();
+  });
 
   Future<void> createConversation(
     WriterToken writer, {
@@ -616,10 +618,11 @@ AND e.sequence > COALESCE((
     );
     if (rows.isEmpty) return null;
     return ChatEventData.decode(
-      'partialInvestigationEvidence',
-      rows.single.read<String>('payload'),
-      rows.single.read<int>('payload_version'),
-    ) as PartialInvestigationEvidence;
+          'partialInvestigationEvidence',
+          rows.single.read<String>('payload'),
+          rows.single.read<int>('payload_version'),
+        )
+        as PartialInvestigationEvidence;
   }
 
   /// Cancellation blocks new work. It never revokes an existing dispatch permit.
@@ -833,35 +836,36 @@ AND e.sequence > COALESCE((
   /// Recovery is explicit and idempotent. Queued work remains queued. All active
   /// attempts from older epochs become interrupted; their unresolved reservations
   /// and those on terminal runs become unknown. Current active work is untouched.
-  Future<RecoveryReport> recoverInterrupted(WriterToken writer) =>
-      _mutate(writer, () async {
-        final rows = await _rows(
-          "SELECT id FROM runs WHERE status IN ('running','cancelRequested') AND owner_epoch < ? ORDER BY id",
-          [writer.epoch],
-        );
-        final interrupted = <String>[];
-        for (final row in rows) {
-          final current = await run(row.read<String>('id'));
-          await _status(
-            writer,
-            current,
-            RunStatus.interrupted,
-            'previous writer interrupted; no automatic retry',
-          );
-          interrupted.add(current.id);
-        }
-        final pending = await _rows(
-          "SELECT o.id FROM operations o JOIN runs r ON r.id=o.run_id WHERE o.dispatch_status IS NOT NULL AND o.receipt_id IS NULL AND (r.owner_epoch < ? OR r.status IN ('succeeded','failed','cancelled','interrupted')) ORDER BY o.id",
-          [writer.epoch],
-        );
-        for (final row in pending) {
-          await _unknown(writer, row.read<String>('id'));
-        }
-        return RecoveryReport(
-          interrupted,
-          pending.map((r) => r.read<String>('id')).toList(),
-        );
-      });
+  Future<RecoveryReport> recoverInterrupted(
+    WriterToken writer,
+  ) => _mutate(writer, () async {
+    final rows = await _rows(
+      "SELECT id FROM runs WHERE status IN ('running','cancelRequested') AND owner_epoch < ? ORDER BY id",
+      [writer.epoch],
+    );
+    final interrupted = <String>[];
+    for (final row in rows) {
+      final current = await run(row.read<String>('id'));
+      await _status(
+        writer,
+        current,
+        RunStatus.interrupted,
+        'previous writer interrupted; no automatic retry',
+      );
+      interrupted.add(current.id);
+    }
+    final pending = await _rows(
+      "SELECT o.id FROM operations o JOIN runs r ON r.id=o.run_id WHERE o.dispatch_status IS NOT NULL AND o.receipt_id IS NULL AND (r.owner_epoch < ? OR r.status IN ('succeeded','failed','cancelled','interrupted')) ORDER BY o.id",
+      [writer.epoch],
+    );
+    for (final row in pending) {
+      await _unknown(writer, row.read<String>('id'));
+    }
+    return RecoveryReport(
+      interrupted,
+      pending.map((r) => r.read<String>('id')).toList(),
+    );
+  });
 
   /// Append metadata for an already committed meeting source. A stable event
   /// ID makes identical retries safe; a changed payload conflicts.
@@ -982,8 +986,9 @@ AND e.sequence > COALESCE((
         payload,
       ],
     );
-    final seq = (await _one('SELECT last_insert_rowid() AS seq'))
-        .read<int>('seq');
+    final seq = (await _one(
+      'SELECT last_insert_rowid() AS seq',
+    )).read<int>('seq');
     await _write(
       'UPDATE branches SET head_sequence=?,version=version+1 WHERE id=?',
       [seq, branchId],
