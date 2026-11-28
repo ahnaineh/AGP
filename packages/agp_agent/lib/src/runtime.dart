@@ -1681,6 +1681,38 @@ class MemoryAgent<C> {
               excerpts.add(excerpt);
             }
           }
+          if (bounded &&
+              startup != null &&
+              work != null &&
+              budget._modelLed &&
+              excerpts.isNotEmpty) {
+            // The shortlist may omit an opened passage that answers a
+            // different part of the question. Give the writer a small
+            // recent sample after the shortlist, within its usual envelope.
+            var contextLeft = 1600;
+            var additional = 0;
+            for (final delivered
+                in deliveredPassages.values.toList().reversed) {
+              if (additional == 2) break;
+              final ref = _passageRef(delivered);
+              if (delivered.text.length > contextLeft ||
+                  excerpts.any((excerpt) {
+                    final existing = excerpt.source;
+                    return _revisionKey(existing) == _revisionKey(ref) &&
+                        existing.startUtf16! <= ref.startUtf16! &&
+                        existing.endUtf16! >= ref.endUtf16!;
+                  })) {
+                continue;
+              }
+              check();
+              reserveOperation();
+              final original = await run.openCitedPassage(ref);
+              if (original == null || original.text != delivered.text) continue;
+              excerpts.add(EvidenceExcerpt._fromPassage(ref, original));
+              contextLeft -= original.text.length;
+              additional++;
+            }
+          }
           check();
           reserveOperation();
           await run.finish();
@@ -1721,7 +1753,9 @@ class MemoryAgent<C> {
           return outcome(
             answer: MemoryAnswer(
               text,
-              evidence.values.map((entry) => entry.$1).toList(),
+              bounded
+                  ? excerpts.map((excerpt) => excerpt.source).toList()
+                  : evidence.values.map((entry) => entry.$1).toList(),
               excerpts: excerpts,
               personalContext: personalResults.values.toList(),
               relatedMeetingNotes: {

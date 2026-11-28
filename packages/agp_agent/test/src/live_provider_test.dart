@@ -182,7 +182,13 @@ void main() {
             'call_id': 'call-1',
             'output': '{"found":true}',
           });
-          return http.Response(jsonEncode(openai([message('done')])), 200);
+          return http.Response(
+            jsonEncode(openai([
+              {...message('Checking the original.'), 'phase': 'commentary'},
+              {...message('done'), 'phase': 'final_answer'},
+            ])),
+            200,
+          );
         }),
       );
       final first = await registration.generate(

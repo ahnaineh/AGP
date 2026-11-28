@@ -258,6 +258,70 @@ void main() {
     },
   );
 
+  test('writer can cite opened context omitted from the shortlist', () async {
+    const role = 'Rina owns the dispatch checklist for the two field units.';
+    await desktop.importTranscript(
+      meeting: Meeting(
+        id: 'dispatch',
+        title: 'Dispatch readiness',
+        startedAt: DateTime.utc(2031, 1, 2),
+        timezone: 'UTC',
+      ),
+      sourceId: 'dispatch-original',
+      revision: 1,
+      text: role,
+    );
+
+    var calls = 0;
+    final client = MockClient((request) async {
+      final outputs = results(input(request));
+      switch (++calls) {
+        case 1:
+          return reply([call('memory_search', {'query': question}, 'delegate')]);
+        case 2:
+          return reply([
+            call('agp_search_passages', {'query': 'NQ-42 spare'}, 'spare'),
+            call('agp_search_passages', {
+              'query': 'dispatch',
+              'meeting_id': 'dispatch',
+            }, 'dispatch'),
+          ]);
+        case 3:
+          final spare = (outputs.first['hits'] as List).first as Json;
+          final dispatch = (outputs.last['hits'] as List).single as Json;
+          expect(dispatch['text'], role);
+          // The investigator saw both originals and picked only the first.
+          return answer('', [spare['passage_id']]);
+        case 4:
+          final excerpts = (outputs.single['excerpts'] as List).cast<Json>();
+          final offers = (excerpts.last['parts'] as List).whereType<List>();
+          final roleOffer = offers.singleWhere((part) => part[1] == role);
+          return reply([
+            message(jsonEncode({
+              'claims': [
+                {'kind': 'paraphrase', 'evidence': [roleOffer[0]]},
+              ],
+              'gaps': ['assignee'],
+            })),
+          ]);
+        default:
+          throw StateError('Unexpected extra provider request');
+      }
+    });
+    addTearDown(client.close);
+
+    await desktop.ask(question, client: client);
+    final turn = desktop.turns.single;
+    expect(turn.status.name, 'succeeded', reason: turn.reason);
+    expect(calls, 4);
+    final saved = turn.answer!;
+    expect(saved['text'], contains(role));
+    expect(saved['text'], contains('a named assignee'));
+    final ref = SourceRef.fromJson((saved['evidence'] as List).single as Json);
+    expect(ref.sourceId, 'dispatch-original');
+    expect((await readSavedExcerpt(desktop.memory, ref)).excerpt.text, role);
+  });
+
   test('writer recalls compacted originals without a new child', () async {
     var children = 0, requests = 0, overflow = 0;
     Json? originalHandoff;

@@ -844,10 +844,12 @@ class LiveModelRegistration {
     if (d['error'] != null || !_responseModelMatches(d['model'])) {
       throw const AgentFailure('provider_status');
     }
-    final items = d['output'] as List;
+    final items = (d['output'] as List).cast<Map<String, dynamic>>();
+    final hasAnswer = items.any((item) =>
+        item['type'] == 'function_call' ||
+        (item['type'] == 'message' && item['phase'] == 'final_answer'));
     final parts = <Part>[];
-    for (final raw in items) {
-      final item = raw as Map<String, dynamic>;
+    for (final item in items) {
       switch (item['type']) {
         case 'reasoning':
           if (item['encrypted_content'] is! String ||
@@ -874,6 +876,9 @@ class LiveModelRegistration {
                       item['status'] == 'incomplete'))) {
             throw const AgentFailure('provider_status');
           }
+          // Keep preambles in the provider continuation, outside the
+          // structured answer or tool request that consumers parse.
+          if (hasAnswer && item['phase'] == 'commentary') continue;
           for (final c in item['content'] as List) {
             if (c['type'] != 'output_text') {
               throw const AgentFailure('provider_unsupported_part');

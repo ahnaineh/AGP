@@ -899,9 +899,20 @@ class AssistantAgent<C, M> {
                 ? [
                     ...history,
                     _assessInvestigation(
+                      'Original question: ${jsonEncode(query)}. '
                       'Write the final reply using the exact originals and '
-                      'statement offers already present. Follow the existing '
-                      'reply format.',
+                      'statement offers already present. Select evidence for '
+                      'each subquestion separately before adding any supporting '
+                      'context. For an attribution question, select a statement '
+                      'naming the person and the specific action or duty. '
+                      'For a requested comparison, cite the original that '
+                      'explains how the people or subjects are related. '
+                      'State any unresolved part using a gap. Report a separate '
+                      'documented role even when the main assignment is unknown. '
+                      'For surrounding context, prioritize an agreed duty or '
+                      'condition that explains the distinction over incidental '
+                      'proposals or background. Keep status and conditions '
+                      'distinct. Follow the existing reply format.',
                     ),
                   ]
                 : assessmentLead != null
@@ -1645,10 +1656,25 @@ class AssistantAgent<C, M> {
                 for (final excerpt in excerpts) excerpt.source.toJson(),
               ],
             };
-            final offerReserve = fits(originalResult)
+            final flexibleHandoff = markStatements && work != null &&
+                budget._modelLed;
+            final offerReserve = flexibleHandoff
+                ? min(1536, resultBudget ~/ 5)
+                : fits(originalResult)
                 ? 0
                 : min(768, resultBudget ~/ 10);
-            for (final excerpt in excerpts) {
+            final needsPacking = !fits(originalResult) ||
+                jsonEncode(originalResult).length > resultBudget - offerReserve;
+            // Prefer carrying several distinct originals when a wide
+            // context expansion would otherwise consume the handoff.
+            // Keep the investigation’s priority within each size tier.
+            final packingOrder = needsPacking && flexibleHandoff
+                ? [
+                    ...excerpts.where((excerpt) => excerpt.text.length <= 1000),
+                    ...excerpts.where((excerpt) => excerpt.text.length > 1000),
+                  ]
+                : excerpts;
+            for (final excerpt in packingOrder) {
               wireExcerpts.add(withProvenance(excerpt, excerpt.toJson()));
               wireEvidence.add(excerpt.source.toJson());
               if (!fits(result) ||
@@ -1726,6 +1752,9 @@ class AssistantAgent<C, M> {
             for (final (index, statement) in _interleaveStatements(
               excerpts,
               prioritizeRevisions: _asksCurrentDecision(query),
+              question: markStatements && work != null && budget._modelLed
+                  ? query
+                  : null,
             )) {
               if (count == _maxOfferedStatements) break;
               final id = 'st_${statementScope}_${offeredStatements.length + 1}';

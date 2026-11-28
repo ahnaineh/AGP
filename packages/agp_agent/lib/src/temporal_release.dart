@@ -29,7 +29,7 @@ String _statementInstructions({
     'cite one explicit original about the named event. Recording dates do not date events. '
     'Gaps are strings: completion_date, event_date, occurrence, decision, answer. '
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
-    'Keep relevant partials. Exclude other entities. Use needs_subject_link IDs only '
+    'Keep relevant partials. Exclude unrelated entities. Use needs_subject_link IDs only '
     'for linked_location. Child prose and open questions guide selection only. '
     '${_asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
     'Conversation JSON: {"text":"reply","evidence":[]}.';
@@ -1295,7 +1295,15 @@ final _explicitRevision = RegExp(
 Iterable<(int, _TemporalStatement)> _interleaveStatements(
   List<EvidenceExcerpt> excerpts, {
   required bool prioritizeRevisions,
+  String? question,
 }) sync* {
+  final terms = question == null
+      ? const <String>{}
+      : _scopeTokens(question)
+            .where((term) =>
+                !_scopeFunctionWords.contains(term) &&
+                (term.length >= 4 || _scopeDigits.hasMatch(term)))
+            .toSet();
   // Keep report and decision statements available when many generic lines
   // compete for space. Interleave excerpts so one long excerpt cannot fill it.
   final pending = excerpts.map((excerpt) {
@@ -1329,7 +1337,33 @@ Iterable<(int, _TemporalStatement)> _interleaveStatements(
         other.add(line);
       }
     }
-    return [...datedOrTyped, ...revisions, ...other].iterator;
+    final ordered = [...datedOrTyped, ...revisions, ...other];
+    if (terms.isEmpty) return ordered.iterator;
+    final scores = <int, int>{};
+    final ranked = ordered.indexed.map((entry) {
+      final start = entry.$2.start!;
+      final lineStart = start == 0
+          ? 0
+          : excerpt.text.lastIndexOf('\n', start - 1) + 1;
+      final score = scores.putIfAbsent(lineStart, () {
+        final lineEnd = excerpt.text.indexOf('\n', lineStart);
+        final line = excerpt.text.substring(
+          lineStart,
+          lineEnd < 0 ? excerpt.text.length : lineEnd,
+        );
+        // Adjacent sentences in the same original line often share a
+        // referent. This only orders offers and cannot authorize a claim.
+        return _scopeTokens(line).toSet().intersection(terms).fold(
+          0,
+          (score, term) => score + (_scopeDigits.hasMatch(term) ? 4 : 1),
+        );
+      });
+      return (index: entry.$1, statement: entry.$2, score: score);
+    }).toList()..sort((a, b) {
+      final relevance = b.score.compareTo(a.score);
+      return relevance == 0 ? a.index.compareTo(b.index) : relevance;
+    });
+    return ranked.map((entry) => entry.statement).iterator;
   }).toList();
   var advanced = true;
   while (advanced) {
