@@ -92,12 +92,6 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../assets/branding/yari-icon.png"
-  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/icons"
-  RENAME org.agp.notebook.png COMPONENT Runtime)
-install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../tool/install_linux_launcher.sh"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
-
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
