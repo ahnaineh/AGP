@@ -439,6 +439,9 @@ _ReleasedTemporal _releaseClaims(
   }
   for (final facet in requested) {
     if (supported.contains(facet)) {
+      // A generic follow-up can retain a writer's explicit ambiguity about
+      // which role the user meant, even when a related role was recorded.
+      if (scope.recordSubject == null) continue;
       gaps.remove(facet);
       if (facet == _ClaimGap.signer || facet == _ClaimGap.owner) {
         if (_gapLabel(_ClaimGap.assignee, requestedQuestion) == facet.label) {

@@ -96,7 +96,7 @@ final _whereWhenSubject = RegExp(
   caseSensitive: false,
 );
 final _ownerSubject = RegExp(
-  r'\b(?:who (?:owns|will own)|who is responsible for) (?:the )?([^,;?]+)'
+  r'^\s*(?:who (?:owns|will own)|who is responsible for) (?:the )?([^,;?]+)'
   r'(?=[,;?]|$)',
   caseSensitive: false,
 );
@@ -126,6 +126,10 @@ String? _recordQuestionSubject(String question) {
   final subject = _recordLabel(wording);
   return _usableRecordLabel(subject) &&
           !_scopeFunctionWords.contains(subject) &&
+          (subject.contains(' ') ||
+              _requestedScopeNames(
+                question,
+              ).any((name) => _recordLabel(name) == subject)) &&
           subject.split(' ').length <= 8
       ? subject
       : null;
