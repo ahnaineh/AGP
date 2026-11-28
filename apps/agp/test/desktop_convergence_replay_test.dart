@@ -156,7 +156,7 @@ void main() {
               message(
                 jsonEncode({
                   if (!lean)
-                    'text': List.filled(
+                    'text': List<String>.filled(
                       18,
                       'Check the exact originals, scope, conditional language and missing details.',
                     ).join(' '),
