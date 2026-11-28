@@ -1,6 +1,6 @@
 # Windows app and browser audio capture
 
-Implementation checkpoint: 2026-11-28. Branch: `codex/yari-animated-home`.
+Implementation checkpoint: 2026-11-27. Branch: `codex/windows-meeting-capture`.
 
 Yari now opens the shared recording host on Windows. The host depends on a small
 audio backend contract; its Linux adapter retains PipeWire's route and lifetime
@@ -30,9 +30,8 @@ Application-specific real-call validation is required before claiming support.
 Application presence can offer a recording, but does not prove that the user
 joined a meeting. An open Zoom window never starts capture by itself. This
 implementation requires an explicit start. It stops on the user's command,
-selected-process exit, device failure, queue overflow or invalid timestamps or
-PCM framing. An explicit Windows audio discontinuity is persisted as a gap;
-subsequent valid audio continues recording. Quiet audio does not stop recording. Leaving a meeting while its
+selected-process exit, device failure, queue overflow or invalid clock/audio
+continuity. Quiet audio does not stop recording. Leaving a meeting while its
 application remains open requires the user to stop recording; provider session
 adapters or browser integration are still needed for verified call-end events.
 
@@ -45,12 +44,6 @@ acquisition thread. The shared archive writer serializes both tracks, rolls
 bounded WAV segments, stores QPC anchors and retains a validated prefix when
 the next packet or source fails. Timestamp errors are not trusted anchors.
 Discontinuities remain unknown-duration gaps rather than fabricated silence.
-Each gap and the following QPC anchor are committed to the current segment's
-catalog metadata before later PCM is accepted. This avoids creating a separate
-tiny WAV for every glitch. Live or pending automatic transcription is stopped
-for that recording on the first gap. Manual saved-audio transcription uses the
-existing gap boundaries. The UI warns during capture and reports the gap count
-after stop. A gap does not mean the missing sound was recovered.
 
 Process selections use PID plus creation time, checked again at start, with an
 open process handle retained during capture. Microphone selections use the
@@ -92,56 +85,13 @@ count. That extra comparison was removed; discontinuity detection now uses the
 explicit WASAPI flag. A regression test feeds continuous converted packets
 whose device positions advance at a different rate and verifies all PCM is
 retained without an invented gap. Explicit discontinuity and invalid timestamp
-tests continue to pass. The live follow-up below supersedes the pending status.
-
-## Live Windows follow-up: 2026-11-28
-
-The user opened a solo Zoom meeting (one participant, camera off). In the first
-Yari attempt, the microphone stopped on an explicit discontinuity after 480
-frames (0.01 seconds); playback was then stopped at 15,360 frames (0.32 seconds)
-by the host. This reproduced the reported failure. It was not a successful
-meeting recording or a transcription-quality test.
-
-An isolated real native-to-Flutter-to-archive diagnostic separately passed:
-151,680 frames (3.16 seconds) in four segments, reopened without errors. Its
-input was generated silence, with no microphone or meeting capture.
-
-Metadata-only probes during the Zoom meeting measured:
-
-| Native acquisition | Probe window | Retained PCM | Explicit gaps after first packet |
-| --- | --- | --- | --- |
-| Original microphone path | 5 seconds | 3.04 seconds | 159 |
-| Timer-driven microphone with audio-thread scheduling | 30 seconds | 29.80 seconds | 11 |
-| Zoom playback, concurrent with the revised microphone probe | 30 seconds | 29.94 seconds | 0 |
-
-PCM duration excludes activation delay and lost audio; it is not a measurement
-of complete wall-clock meeting coverage. Buffer enlargement, scheduling and
-native-format conversion alone did not eliminate microphone loss. The retained
-implementation uses shared timer-driven microphone capture with a 100 ms
-endpoint buffer and frequent draining, plus MMCSS scheduling. Process loopback
-keeps its event-driven path. Empty-success packets are not assigned clocks.
-No driver or Windows privacy/security settings were changed. Occasional genuine
-microphone gaps remain; the archive now marks them and continues recording
-rather than ending the whole meeting. The actual rebuilt-app retry is still
-required before claiming the reported immediate-stop problem is resolved.
-
-Local checks: 20 capture/route/controller checks, two transcription-gap checks,
-and all 47 media tests including crash recovery pass. App and media static
-analysis pass. The native diagnostic builds with warnings treated as errors.
-`yari_audio_validation --probe microphone|zoom [seconds]` prints metadata only;
-`--verify` also fails on any post-start gap, clock error or insufficient frames.
-These live probes deliberately retain no meeting PCM. No PR or review threads
-exist for this branch at the current review checkpoint. Linux runtime and a
-real remote participant's speech remain untested in this follow-up.
+tests continue to pass. Real Zoom validation of the corrected build is pending.
 
 ## Primary references
 
 - [Microsoft application loopback sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
 - [WASAPI packet clocks and flags](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer)
 - [Endpoint loopback scope](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
-- [Shared timer-driven capture sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/Win7Samples/multimedia/audio/CaptureSharedTimerDriven/WASAPICapture.cpp)
-- [Buffer duration and scheduling requirements](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize)
-- [Windows audio-thread scheduling](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service)
 
 The implementation deliberately uses selected-process loopback rather than
 silently widening its scope to endpoint loopback.

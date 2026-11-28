@@ -46,7 +46,6 @@ class LinuxAudioBackend implements DesktopAudioBackend {
     required String epochId,
     required int startFrame,
     AudioPcmTap? onPcm,
-    void Function(int frame)? onDiscontinuity,
   }) async {
     final selected = _targets[target.id];
     if (selected == null) {

@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:agp/desktop_audio.dart';
 import 'package:agp/desktop_audio_windows.dart';
-import 'package:agp/desktop_capture.dart';
-import 'package:agp/desktop_capture_host.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,10 +16,7 @@ void main() {
   late Map<int, int> reads;
   var next = 0;
   bool reject = false;
-  bool live = false;
-  final stopped = <int>{};
   final calls = <String>[];
-  final gaps = <int>[];
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('yari-capture-test-');
     library = await MediaLibrary.open(libraryRoot: directory);
@@ -30,26 +25,11 @@ void main() {
     reads = {};
     next = 0;
     reject = false;
-    live = false;
-    stopped.clear();
     calls.clear();
-    gaps.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call.method);
           switch (call.method) {
-            case 'discover':
-              return {
-                'processLoopback': true,
-                'targets': [
-                  {
-                    'id': 'process:42:100',
-                    'kind': 'playbackStream',
-                    'label': 'Fixture',
-                    'application': '',
-                  },
-                ],
-              };
             case 'start':
               if (reject) throw PlatformException(code: 'targetUnavailable');
               reads[++next] = 0;
@@ -60,13 +40,11 @@ void main() {
               reads[handle] = read + 1;
               return {
                 'ready': true,
-                'finished': read > 0 && (!live || stopped.contains(handle)),
+                'finished': read > 0,
                 'error': '',
                 'packets': read == 0 ? packets : <Map<String, Object>>[],
               };
             case 'stop':
-              stopped.add(call.arguments as int);
-              return null;
             case 'release':
               return null;
           }
@@ -100,7 +78,6 @@ void main() {
         segmentFrames: maxFrames,
         epochId: 'initial',
         startFrame: 0,
-        onDiscontinuity: gaps.add,
       );
 
   test('native PCM rolls into durable segments with QPC anchors and survives reopen', () async {
@@ -127,45 +104,15 @@ void main() {
   });
 
   test(
-    'a discontinuity is marked durably while later PCM keeps recording',
+    'a discontinuity preserves the validated prefix and marks an unknown gap',
     () async {
       packets = [packet(2), packet(2, position: 99, flags: 1)];
       final result = await (await start('playback', maxFrames: 20)).completed;
-      expect(result.issue, isNull);
-      expect(result.discontinuities, 1);
-      expect(result.savedFrames, 4);
-      expect(result.savedSegments, 1);
-      expect(gaps, [2]);
-      await library.close();
-      library = await MediaLibrary.open(libraryRoot: directory);
+      expect(result.issue, AudioCaptureIssue.discontinuity);
+      expect(result.savedFrames, 2);
       final catalog = await library.reconcileCatalog();
-      final gap = catalog.segments.single.spec.gaps.single;
-      expect(gap.beforeFrame, 2);
-      expect(gap.reason, 'discontinuity');
-      expect(gap.durationMicroseconds, isNull);
-      expect(catalog.segments.single.spec.anchors, hasLength(2));
-      expect(catalog.tracks.single.gap, isNull);
-    },
-  );
-
-  test(
-    'a gap at rollover belongs to the next segment without fake PCM',
-    () async {
-      packets = [
-        packet(2, flags: 1),
-        packet(2, position: 90, flags: 1),
-        packet(1, position: 92),
-      ];
-      final result = await (await start('playback')).completed;
-      expect(result.issue, isNull);
-      expect(result.savedFrames, 5);
-      expect(result.discontinuities, 1);
-      final segments = (await library.reconcileCatalog()).segments.toList()
-        ..sort((a, b) => a.spec.startFrame.compareTo(b.spec.startFrame));
-      expect(segments.map((s) => s.frames), [2, 2, 1]);
-      expect(segments[0].spec.gaps, isEmpty);
-      expect(segments[1].spec.gaps.single.beforeFrame, 2);
-      expect(gaps, [2]);
+      expect(catalog.tracks.single.gap?.reason, 'discontinuity');
+      expect(catalog.tracks.single.gap?.durationMicroseconds, isNull);
     },
   );
 
@@ -182,33 +129,6 @@ void main() {
       expect(result.issue, isNull);
       expect(result.savedFrames, 1440);
       expect((await library.reconcileCatalog()).tracks.single.gap, isNull);
-    },
-  );
-
-  test(
-    'the meeting remains recording after a gap and stops only on request',
-    () async {
-      live = true;
-      packets = [packet(480), packet(480, position: 960, flags: 1)];
-      final host = await DesktopCaptureHost.open(
-        await Directory('${directory.path}/host').create(),
-        backend: backend,
-      );
-      try {
-        await host.refresh();
-        await host.saveRoutes(host.targets);
-        await host.controls.startManual();
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        expect(host.controls.state, DesktopCaptureState.recording);
-        expect(host.activeMeetingId, isNotNull);
-        await host.controls.stop();
-        expect(host.controls.state, DesktopCaptureState.idle);
-        final catalog = await host.inspectMedia();
-        expect(catalog!.segments.single.frames, 960);
-        expect(catalog.segments.single.spec.gaps.single.beforeFrame, 480);
-      } finally {
-        await host.close();
-      }
     },
   );
 

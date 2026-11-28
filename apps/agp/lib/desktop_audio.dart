@@ -50,10 +50,8 @@ class AudioCaptureResult {
     required this.savedFrames,
     required this.savedSegments,
     this.issue,
-    this.discontinuities = 0,
   });
   final int savedFrames, savedSegments;
-  final int discontinuities;
   final AudioCaptureIssue? issue;
 }
 
@@ -78,6 +76,5 @@ abstract interface class DesktopAudioBackend {
     required String epochId,
     required int startFrame,
     AudioPcmTap? onPcm,
-    void Function(int frame)? onDiscontinuity,
   });
 }
