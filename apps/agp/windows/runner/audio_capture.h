@@ -26,6 +26,8 @@ struct AudioBatch {
   std::vector<AudioPacket> packets;
   std::string error;
   bool ready = false, finished = false;
+  uint32_t buffer_frames = 0;
+  uint64_t event_timeouts = 0;
 };
 std::vector<AudioTarget> DiscoverAudioTargets();
 bool ProcessLoopbackSupported();
@@ -59,6 +61,8 @@ class AudioRecorder {
   std::deque<AudioPacket> packets_;
   size_t bytes_ = 0;
   bool ready_ = false, finished_ = false;
+  uint32_t buffer_frames_ = 0;
+  uint64_t event_timeouts_ = 0;
   std::string error_;
 };
 }  // namespace yari

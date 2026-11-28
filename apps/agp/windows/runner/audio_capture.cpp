@@ -2,6 +2,7 @@
 
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
+#include <avrt.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <wrl.h>
@@ -182,6 +183,7 @@ AudioBatch AudioRecorder::Drain() {
   std::lock_guard<std::mutex> lock(mutex_);
   AudioBatch result;
   result.ready = ready_; result.finished = finished_; result.error = error_;
+  result.buffer_frames = buffer_frames_; result.event_timeouts = event_timeouts_;
   // Keep any one platform message below one second of stereo PCM16.
   size_t taken = 0;
   while (!packets_.empty() && taken < 192000) {
@@ -204,6 +206,13 @@ void AudioRecorder::Run() {
 }
 
 HRESULT AudioRecorder::Capture() {
+  // Register only this acquisition thread; restore its scheduling on exit.
+  // Disk, Flutter and analysis work stay on ordinary-priority threads.
+  DWORD task_index = 0;
+  struct AudioScheduling {
+    HANDLE value;
+    ~AudioScheduling() { if (value) AvRevertMmThreadCharacteristics(value); }
+  } scheduling{AvSetMmThreadCharacteristicsW(L"Audio", &task_index)};
   ComPtr<IAudioClient> client;
   HANDLE process = nullptr;
   struct Handle { HANDLE value; ~Handle() { if(value) CloseHandle(value); } } held{nullptr};
@@ -233,14 +242,24 @@ HRESULT AudioRecorder::Capture() {
   format.wFormatTag = WAVE_FORMAT_PCM; format.nChannels = 2;
   format.nSamplesPerSec = 48000; format.wBitsPerSample = 16;
   format.nBlockAlign = 4; format.nAvgBytesPerSec = 192000;
-  const DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
-      (target_.microphone ? 0 : AUDCLNT_STREAMFLAGS_LOOPBACK);
-  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, &format, nullptr);
+  const DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY |
+      (target_.microphone ? 0 : AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_LOOPBACK);
+  // Timer-driven microphone capture reserves 100 ms of endpoint capacity.
+  // The loop drains frequently; this capacity does not impose a 100 ms wait.
+  const REFERENCE_TIME buffer_duration = target_.microphone ? 1000000 : 0;
+  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, buffer_duration, 0,
+      &format, nullptr);
   if (FAILED(hr)) return hr;
+  UINT32 buffer_frames = 0;
+  hr = client->GetBufferSize(&buffer_frames);
+  if (FAILED(hr)) return hr;
+  { std::lock_guard<std::mutex> lock(mutex_); buffer_frames_ = buffer_frames; }
   Handle event{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
   if (!event.value) return HRESULT_FROM_WIN32(GetLastError());
-  hr = client->SetEventHandle(event.value);
-  if (FAILED(hr)) return hr;
+  if (!target_.microphone) {
+    hr = client->SetEventHandle(event.value);
+    if (FAILED(hr)) return hr;
+  }
   ComPtr<IAudioCaptureClient> capture;
   hr = client->GetService(IID_PPV_ARGS(&capture));
   if (FAILED(hr)) return hr;
@@ -248,7 +267,11 @@ HRESULT AudioRecorder::Capture() {
   if (FAILED(hr)) return hr;
   { std::lock_guard<std::mutex> lock(mutex_); ready_ = true; }
   while (!stop_) {
-    WaitForSingleObject(event.value, 20);
+    const DWORD wait = WaitForSingleObject(event.value, target_.microphone ? 5 : 20);
+    if (wait == WAIT_FAILED) { hr = HRESULT_FROM_WIN32(GetLastError()); break; }
+    if (wait == WAIT_TIMEOUT) {
+      std::lock_guard<std::mutex> lock(mutex_); ++event_timeouts_;
+    }
     if (process && WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
       std::lock_guard<std::mutex> lock(mutex_); error_ = "targetUnavailable"; break;
     }
@@ -260,6 +283,8 @@ HRESULT AudioRecorder::Capture() {
       UINT64 position = 0, qpc = 0;
       hr = capture->GetBuffer(&data, &frames, &packet_flags, &position, &qpc);
       if (FAILED(hr)) break;
+      // Empty-success does not initialize timestamps or contain a packet.
+      if (hr == AUDCLNT_S_BUFFER_EMPTY || frames == 0) break;
       AudioPacket packet;
       packet.flags = packet_flags; packet.qpc = qpc; packet.position = position;
       packet.pcm.resize(static_cast<size_t>(frames) * format.nBlockAlign, 0);

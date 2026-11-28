@@ -56,15 +56,18 @@ Future<void> runAudioSelfTest(String outputPath) async {
     final frames = catalog.segments.fold(0, (n, s) => n + (s.frames ?? 0));
     final passed =
         result.issue == null &&
+        result.discontinuities == 0 &&
         frames >= 48000 * 3 &&
         catalog.segments.length >= 3 &&
-        catalog.tracks.every((t) => t.gap == null);
+        catalog.tracks.every((t) => t.gap == null) &&
+        catalog.segments.every((s) => s.spec.gaps.isEmpty);
     report.addAll({
       'passed': passed,
       'framesAfterReopen': frames,
       'durationSeconds': frames / 48000,
       'savedSegments': result.savedSegments,
       'issue': result.issue?.name,
+      'discontinuities': result.discontinuities,
       'packetMetadata': packets,
     });
     code = passed ? 0 : 1;

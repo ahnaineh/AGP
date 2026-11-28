@@ -23,6 +23,7 @@ class _Backend implements DesktopAudioBackend {
     required String epochId,
     required int startFrame,
     AudioPcmTap? onPcm,
+    void Function(int frame)? onDiscontinuity,
   }) => throw UnimplementedError();
 }
 

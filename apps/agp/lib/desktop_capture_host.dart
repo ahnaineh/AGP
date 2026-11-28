@@ -472,6 +472,15 @@ final class DesktopCaptureHost extends ChangeNotifier {
           format: format,
           onPcm: (frame, pcm) =>
               speech?.addPcm(track, epoch, format, frame, pcm),
+          onDiscontinuity: (_) {
+            recording.hadIssue = true;
+            speech?.captureGap();
+            if (leg.gapTracks.add(track)) {
+              controls.reportIssue(
+                'An audio gap was detected. Recording continues and the gap is marked in saved audio.',
+              );
+            }
+          },
           segmentFrames: _segmentFrames,
           epochId: epoch,
           startFrame: recording.frames[track] ?? 0,
@@ -578,9 +587,14 @@ final class DesktopCaptureHost extends ChangeNotifier {
         .map((result) => result.issue)
         .whereType<AudioCaptureIssue>()
         .toSet();
-    if (issues.isEmpty) return null;
+    final gaps = results.fold(0, (sum, result) => sum + result.discontinuities);
+    if (issues.isEmpty && gaps == 0) return null;
     recording.hadIssue = true;
-    return issues.map(_issueMessage).join(' ');
+    return [
+      ...issues.map(_issueMessage),
+      if (gaps > 0)
+        '$gaps audio gaps marked in the saved recording. Review the audio before transcribing.',
+    ].join(' ');
   }
 
   Future<void> close() => _closeFuture ??= _close();
@@ -619,6 +633,7 @@ final class _CaptureLeg {
 
   final String epoch;
   final Map<String, AudioRecording> tracks;
+  final Set<String> gapTracks = {};
   bool stopping = false;
   Future<List<AudioCaptureResult>>? results;
 }

@@ -70,6 +70,7 @@ class WindowsAudioBackend implements DesktopAudioBackend {
     required String epochId,
     required int startFrame,
     AudioPcmTap? onPcm,
+    void Function(int frame)? onDiscontinuity,
   }) async {
     if (format.sampleRate != 48000 || format.channels != 2) {
       throw const AudioCaptureException(AudioCaptureIssue.routeUnverified);
@@ -122,6 +123,7 @@ class WindowsAudioBackend implements DesktopAudioBackend {
         initialPackets,
         onPcm,
         onPacketDiagnostic,
+        onDiscontinuity,
       );
     } catch (error) {
       if (handle != null) {
@@ -165,6 +167,7 @@ class _WindowsRecording implements AudioRecording {
     this.initialPackets,
     this.onPcm,
     this.onPacketDiagnostic,
+    this.onDiscontinuity,
   ) {
     completed = _record();
   }
@@ -176,6 +179,7 @@ class _WindowsRecording implements AudioRecording {
   final List<Map<Object?, Object?>> initialPackets;
   final AudioPcmTap? onPcm;
   final void Function(Map<Object?, Object?> metadata)? onPacketDiagnostic;
+  final void Function(int frame)? onDiscontinuity;
   @override
   late final Future<AudioCaptureResult> completed;
   @override
@@ -198,6 +202,8 @@ class _WindowsRecording implements AudioRecording {
   Future<AudioCaptureResult> _record() async {
     SegmentWriter? sink;
     var savedFrames = 0, savedSegments = 0, segmentWritten = 0;
+    var discontinuities = 0;
+    MediaGap? pendingGap;
     AudioCaptureIssue? issue;
     Future<void> publish() async {
       if (sink == null) return;
@@ -216,13 +222,6 @@ class _WindowsRecording implements AudioRecording {
         'frames': (packet['pcm'] as Uint8List).length ~/ 4,
       });
       final flags = packet['flags'] as int;
-      // A first-packet discontinuity has no preceding audio to bridge.
-      // Device positions are not archive PCM offsets. In particular, comparing
-      // them with converted 48 kHz packet lengths can falsely report loss.
-      // WASAPI supplies an explicit discontinuity flag; keep that boundary.
-      if (capturedFrames > 0 && (flags & 1) != 0) {
-        throw const AudioCaptureException(AudioCaptureIssue.discontinuity);
-      }
       if ((flags & 4) != 0) {
         throw const AudioCaptureException(AudioCaptureIssue.timestampError);
       }
@@ -230,6 +229,33 @@ class _WindowsRecording implements AudioRecording {
       final frameSize = initial.format.bytesPerFrame;
       if (pcm.length % frameSize != 0) {
         throw const AudioCaptureException(AudioCaptureIssue.discontinuity);
+      }
+      if (pcm.isEmpty) return;
+      // Keep real loss visible without ending the whole meeting. Device
+      // counters are not converted PCM offsets; use WASAPI's explicit flag.
+      if (capturedFrames > 0 && (flags & 1) != 0) {
+        final frame = initial.startFrame + capturedFrames;
+        final gap = MediaGap(beforeFrame: frame, reason: 'discontinuity');
+        if (sink == null) {
+          pendingGap = gap;
+        } else {
+          await queue.run(
+            () => sink!.markGap(
+              gap,
+              anchor: TimelineAnchor(
+                frame: frame,
+                clockId: 'windows-qpc',
+                microseconds: (packet['qpc'] as int) ~/ 10,
+              ),
+            ),
+          );
+        }
+        discontinuities++;
+        try {
+          onDiscontinuity?.call(frame);
+        } catch (_) {
+          // Monitoring cannot invalidate the durable audio path.
+        }
       }
       for (var offset = 0; offset < pcm.length;) {
         if (sink == null) {
@@ -255,8 +281,10 @@ class _WindowsRecording implements AudioRecording {
                         initial.format.sampleRate,
               ),
             ],
+            gaps: pendingGap == null ? const [] : [pendingGap!],
           );
           sink = await queue.run(() => library.begin(spec));
+          pendingGap = null;
         }
         final count = min(
           pcm.length - offset,
@@ -330,6 +358,7 @@ class _WindowsRecording implements AudioRecording {
       savedFrames: savedFrames,
       savedSegments: savedSegments,
       issue: issue,
+      discontinuities: discontinuities,
     );
   }
 }

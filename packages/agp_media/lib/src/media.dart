@@ -268,9 +268,8 @@ final class MediaLibrary {
           throw StateError('Unsafe catalog path');
         }
       }
-      lock = await File(
-        p.join(root, '.agp-media.lock'),
-      ).open(mode: FileMode.append);
+      lock = await File(p.join(root, '.agp-media.lock'))
+          .open(mode: FileMode.append);
       await lock.lock(FileLock.exclusive);
       db = MediaDatabase(
         NativeDatabase(File(p.join(root, '.agp-media.sqlite'))),
@@ -540,12 +539,45 @@ final class MediaLibrary {
 }
 
 final class SegmentWriter {
-  SegmentWriter._(this._library, this.spec, this._handle);
+  SegmentWriter._(this._library, this._spec, this._handle);
   final MediaLibrary _library;
-  final SegmentSpec spec;
+  SegmentSpec _spec;
+  SegmentSpec get spec => _spec;
   final RandomAccessFile _handle;
   int _bytes = 0;
   bool _done = false;
+
+  /// Persist a gap at the current write boundary before accepting more PCM.
+  /// The marker never inserts samples or invents a missing duration.
+  Future<void> markGap(MediaGap gap, {required TimelineAnchor anchor}) =>
+      _library._run(() async {
+        if (_done) throw StateError('Writer closed');
+        final frame = spec.startFrame + _bytes ~/ spec.format.bytesPerFrame;
+        if (gap.beforeFrame != frame ||
+            anchor.frame != frame ||
+            spec.gaps.length >= 4096 ||
+            spec.gaps.any((prior) => prior.beforeFrame == frame)) {
+          throw ArgumentError('Gap must mark the current PCM boundary once');
+        }
+        final updated = SegmentSpec(
+          sessionId: spec.sessionId,
+          trackId: spec.trackId,
+          epochId: spec.epochId,
+          segmentId: spec.segmentId,
+          relativePath: spec.relativePath,
+          format: spec.format,
+          startFrame: spec.startFrame,
+          maxFrames: spec.maxFrames,
+          anchors: [...spec.anchors, anchor],
+          gaps: [...spec.gaps, gap],
+        );
+        await _handle.flush();
+        await _library._db.customStatement(
+          'UPDATE assets SET metadata = ? WHERE identity = ?',
+          [jsonEncode(updated.toJson()), spec.identity],
+        );
+        _spec = updated;
+      });
 
   /// A chunk is at most 1 MiB, must contain whole interleaved frames.
   Future<void> write(Uint8List pcm) => _library._run(() async {
