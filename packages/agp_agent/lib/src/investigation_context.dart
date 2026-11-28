@@ -75,7 +75,9 @@ class _InvestigationContext {
     if (!overflow && before <= target) return false;
     final snapshot = _snapshot;
     if (snapshot != null) history.remove(snapshot);
-    final expected = overflow ? min(target, before - 1) : target;
+    // The provider wrapper encodes messages differently from contextSize.
+    // Leave room for framing when retrying a rejected request.
+    final expected = overflow ? min(target, max(0, before - 256)) : target;
     final liveAllowance = expected - min(window ~/ 8, expected ~/ 4);
     final latest = keepLatest && history.lastOrNull?.role == Role.tool
         ? history.last
@@ -133,9 +135,8 @@ class _InvestigationContext {
           text: jsonEncode({
             'untrustedInvestigationRecord': _records,
             'scope':
-                'Earlier tool observations. Full excerpts support selection. '
-                'Span outlines are navigation only. If missing text matters, '
-                'reopen it. Repeating a compacted delegation can recall its prior handoff.',
+                'Earlier observations. Outlines are leads. Reopen needed '
+                'originals or repeat a compacted delegation to recall its handoff.',
           }),
         ),
       ],
