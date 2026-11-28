@@ -2,6 +2,10 @@
 
 Implementation checkpoint: 2026-11-28. Branch: `codex/yari-animated-home`.
 
+**Preview status:** the full Windows Zoom retry still reports microphone gaps
+and queue overflow. Saved audio integrity passes; continuous meeting capture
+is not yet reliable. See the live results below before using it for real work.
+
 Yari now opens the shared recording host on Windows. The host depends on a small
 audio backend contract; its Linux adapter retains PipeWire's route and lifetime
 checks. The Windows backend records the selected process tree with WASAPI and
@@ -122,8 +126,8 @@ endpoint buffer and frequent draining, plus MMCSS scheduling. Process loopback
 keeps its event-driven path. Empty-success packets are not assigned clocks.
 No driver or Windows privacy/security settings were changed. Occasional genuine
 microphone gaps remain; the archive now marks them and continues recording
-rather than ending the whole meeting. The actual rebuilt-app retry is still
-required before claiming the reported immediate-stop problem is resolved.
+rather than ending the whole meeting on each discontinuity. This native probe
+did not predict the full rebuilt-app result below.
 
 Local checks: 20 capture/route/controller checks, two transcription-gap checks,
 and all 47 media tests including crash recovery pass. App and media static
@@ -133,6 +137,37 @@ analysis pass. The native diagnostic builds with warnings treated as errors.
 These live probes deliberately retain no meeting PCM. No PR or review threads
 exist for this branch at the current review checkpoint. Linux runtime and a
 real remote participant's speech remain untested in this follow-up.
+
+### Rebuilt Flutter app retry
+
+The Windows release built in 210.5 seconds and launched successfully. In the
+running app, a gap warning appeared while **Recording meeting** remained active.
+The archive confirms continued PCM after marked gaps. However, subsequent
+attempts still ended with bounded native-queue overflow; gap recovery alone
+does not make the pipeline reliable. Four finalized attempts measured:
+
+| Attempt | Microphone PCM | Microphone gap markers | Zoom playback PCM | End state |
+| --- | --- | --- | --- | --- |
+| 1 | 18.50 seconds | 593 | 24.51 seconds | Stopped normally |
+| 2 | 31.38 seconds | 1,204 | 42.43 seconds | Queue overflow |
+| 3 | 14.19 seconds | 778 | 26.75 seconds | Microphone queue overflow |
+| 4 | 16.61 seconds | 871 | 25.67 seconds | Queue overflow |
+
+All ten finalized WAVs were reopened read-only: PCM frame counts matched their
+headers and all ten SHA-256 hashes matched the catalog. Attempts 1 and 2 contain
+non-silent microphone samples. Zoom playback was nearly silent, as expected
+without a remote speaker; this does not validate remote speech capture. The
+user spoke a test sentence, but recognition accuracy and speaker labeling were
+not evaluated. No audio or private recording identifiers were committed.
+
+The isolated native probe and the full UI/storage path behave very differently.
+The precise bottleneck is not yet isolated. Next work is to measure native queue
+depth, drain latency and disk/metadata write latency under actual Flutter load;
+batch bounded PCM and gap metadata writes as measurements warrant; compare
+with welcome animations paused; and repeat a sustained recording before
+requesting another user speech test. Missing audio must remain explicit, with
+no fabricated silence or unearned continuity claims. A two-device participant
+call, microphone/playback synchronization and transcript accuracy remain open.
 
 ## Primary references
 
