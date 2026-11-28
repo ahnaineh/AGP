@@ -32,7 +32,6 @@ import 'yari_icons.dart';
 import 'yari_meeting_companion.dart';
 import 'desktop_audio_self_test.dart';
 import 'yari_feature_tour.dart';
-import 'yari_creature_cursor.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
@@ -93,14 +92,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     );
     await speech.load();
     await speech.migrateCredentials(controller);
-    runApp(
-      AgpApp(
-        controller: controller,
-        capture: capture,
-        speech: speech,
-        showWelcome: true,
-      ),
-    );
+    runApp(AgpApp(controller: controller, capture: capture, speech: speech));
   } catch (_) {
     runApp(
       MaterialApp(
@@ -148,28 +140,24 @@ class AgpApp extends StatelessWidget {
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
-    this.showWelcome = false,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
-  final bool showWelcome;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Yari',
     debugShowCheckedModeBanner: false,
     theme: workspaceTheme(Brightness.light),
     darkTheme: workspaceTheme(Brightness.dark),
-    builder: (context, child) => YariCreatureCursor(child: child!),
     home: DesktopShell(
       controller: controller,
       capture: capture,
       speech: speech,
       headsUp: headsUp,
       onCalendarDraft: onCalendarDraft,
-      showWelcome: showWelcome,
     ),
   );
 }
@@ -182,14 +170,12 @@ class DesktopShell extends StatefulWidget {
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
-    this.showWelcome = false,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
-  final bool showWelcome;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -199,7 +185,7 @@ class _DesktopShellState extends State<DesktopShell>
   final question = TextEditingController();
   final _questionFocus = FocusNode();
   var _bookmarksOnly = false;
-  late bool _showWelcome;
+  var _showFeatureTour = true;
   static const _conversationPage = 40;
   int _visibleTurnCount = _conversationPage;
   List<String>? _readingTimeline;
@@ -215,21 +201,13 @@ class _DesktopShellState extends State<DesktopShell>
   bool _settingsVisited = false;
   final _settingsKey = GlobalKey<DesktopSettingsPageState>();
   void _navigate(bool meetings) => setState(() {
-    _showWelcome = false;
     _settingsOpen = false;
     _showMeetings = meetings;
     if (meetings) _evidence = null;
   });
   void _openSettings() => setState(() {
-    _showWelcome = false;
     _settingsOpen = true;
     _settingsVisited = true;
-    _evidence = null;
-  });
-  void _openHome() => setState(() {
-    _showWelcome = true;
-    _settingsOpen = false;
-    _showMeetings = false;
     _evidence = null;
   });
 
@@ -245,7 +223,6 @@ class _DesktopShellState extends State<DesktopShell>
   @override
   void initState() {
     super.initState();
-    _showWelcome = widget.showWelcome;
     WidgetsBinding.instance.addObserver(this);
     _chatScroll.addListener(_pageConversation);
     c.noteSuggestions.addListener(_onNoteSuggestions);
@@ -473,8 +450,6 @@ class _DesktopShellState extends State<DesktopShell>
             autofocus: true,
             skipTraversal: true,
             child: WorkspaceFrame(
-              home: widget.showWelcome ? _openHome : null,
-              homeSelected: _showWelcome,
               library: _showMeetings,
               navigate: _navigate,
               settingsSelected: _settingsOpen,
@@ -487,19 +462,10 @@ class _DesktopShellState extends State<DesktopShell>
                 fit: StackFit.expand,
                 children: [
                   Visibility(
-                    visible: !_settingsOpen && !_showMeetings && !_showWelcome,
+                    visible: !_settingsOpen && !_showMeetings,
                     maintainState: true,
                     child: _chat(),
                   ),
-                  if (_showWelcome)
-                    YariFeatureTour(
-                      onClose: () => _navigate(false),
-                      onExplore: () => _navigate(true),
-                      onRecord: widget.capture == null
-                          ? null
-                          : () => _showCapture(widget.capture!),
-                      onImport: c.busy ? null : _import,
-                    ),
                   if (!_settingsOpen && _showMeetings) _meetings(),
                   if (_settingsVisited)
                     Visibility(
@@ -816,7 +782,6 @@ class _DesktopShellState extends State<DesktopShell>
     if (imported == true && mounted) {
       setState(() {
         hits = null;
-        _showWelcome = false;
         _settingsOpen = false;
         _showMeetings = true;
       });
@@ -1595,6 +1560,17 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             ),
             const Divider(height: 1),
+            if (_showFeatureTour &&
+                !_bookmarksOnly &&
+                MediaQuery.sizeOf(context).width >= 600 &&
+                MediaQuery.sizeOf(context).height >= 680)
+              YariFeatureTour(
+                onClose: () => setState(() => _showFeatureTour = false),
+                onExplore: () {
+                  setState(() => _showFeatureTour = false);
+                  _navigate(true);
+                },
+              ),
             Expanded(
               child: _bookmarksOnly && items.isEmpty
                   ? const Center(child: Text('No bookmarked answers'))

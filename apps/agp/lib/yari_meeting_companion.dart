@@ -41,14 +41,14 @@ class _YariMeetingCompanionState extends State<YariMeetingCompanion>
       child: AnimatedBuilder(
         animation: _hello,
         builder: (context, _) =>
-            CustomPaint(painter: YariCompanionPainter(_hello.value)),
+            CustomPaint(painter: _CompanionPainter(_hello.value)),
       ),
     ),
   );
 }
 
-class YariCompanionPainter extends CustomPainter {
-  const YariCompanionPainter(this.progress);
+class _CompanionPainter extends CustomPainter {
+  const _CompanionPainter(this.progress);
   final double progress;
   @override
   void paint(Canvas canvas, Size size) {
@@ -131,6 +131,6 @@ class YariCompanionPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(YariCompanionPainter oldDelegate) =>
+  bool shouldRepaint(_CompanionPainter oldDelegate) =>
       oldDelegate.progress != progress;
 }
