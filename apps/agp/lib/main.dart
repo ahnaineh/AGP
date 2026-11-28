@@ -29,9 +29,6 @@ import 'desktop_notes.dart';
 import 'desktop_workspace.dart';
 import 'yari_choice_field.dart';
 import 'yari_icons.dart';
-import 'yari_meeting_companion.dart';
-import 'desktop_audio_self_test.dart';
-import 'yari_feature_tour.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
@@ -45,15 +42,7 @@ import 'desktop_transcription_engines.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
-Future<void> main(List<String> arguments) async {
-  const diagnostic = '--audio-self-test=';
-  final request = arguments.where((a) => a.startsWith(diagnostic)).firstOrNull;
-  if (Platform.isWindows && request != null) {
-    await runAudioSelfTest(request.substring(diagnostic.length));
-    return;
-  }
-  await launchDesktop();
-}
+Future<void> main() => launchDesktop();
 
 Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -68,7 +57,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     );
     final DesktopCaptureHost? capture;
     try {
-      capture = (Platform.isLinux || Platform.isWindows)
+      capture = Platform.isLinux
           ? await DesktopCaptureHost.open(
               controller.directory,
               notes: controller.notes,
@@ -185,7 +174,6 @@ class _DesktopShellState extends State<DesktopShell>
   final question = TextEditingController();
   final _questionFocus = FocusNode();
   var _bookmarksOnly = false;
-  var _showFeatureTour = true;
   static const _conversationPage = 40;
   int _visibleTurnCount = _conversationPage;
   List<String>? _readingTimeline;
@@ -917,18 +905,7 @@ class _DesktopShellState extends State<DesktopShell>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 17, 24, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Meetings library',
-                  style: theme.textTheme.headlineSmall,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const YariMeetingCompanion(),
-            ],
-          ),
+          child: Text('Meetings library', style: theme.textTheme.headlineSmall),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -1560,17 +1537,6 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             ),
             const Divider(height: 1),
-            if (_showFeatureTour &&
-                !_bookmarksOnly &&
-                MediaQuery.sizeOf(context).width >= 600 &&
-                MediaQuery.sizeOf(context).height >= 680)
-              YariFeatureTour(
-                onClose: () => setState(() => _showFeatureTour = false),
-                onExplore: () {
-                  setState(() => _showFeatureTour = false);
-                  _navigate(true);
-                },
-              ),
             Expanded(
               child: _bookmarksOnly && items.isEmpty
                   ? const Center(child: Text('No bookmarked answers'))

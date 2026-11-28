@@ -27,7 +27,5 @@ Thumbs.db
 .dart_tool/
 build/
 coverage/
-# Locally rendered previews (selected review assets live under docs/).
-/output/
 *.sqlite-wal
 *.sqlite-shm

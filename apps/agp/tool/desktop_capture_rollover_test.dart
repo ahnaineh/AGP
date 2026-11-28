@@ -2,8 +2,7 @@ import 'dart:io';
 
 import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_capture_host.dart';
-import 'package:agp/desktop_audio.dart';
-import 'package:agp_capture_linux/agp_capture_linux.dart' show LinuxCapture;
+import 'package:agp_capture_linux/agp_capture_linux.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,7 +42,7 @@ void main() {
     addTearDown(host.close);
     await host.refresh();
     final mic = host.targets.single;
-    expect(mic.kind, AudioRouteKind.microphone);
+    expect(mic.kind, CaptureTargetKind.microphone);
     expect(host.controls.canStart, isFalse);
     await host.saveRoutes([mic]);
     await host.controls.startManual();
@@ -74,7 +73,7 @@ void main() {
     );
     addTearDown(reopened.close);
     await reopened.refresh();
-    expect(reopened.selectedTargets.single.id, mic.id);
+    expect(reopened.selectedTargets.single.nodeSerial, mic.nodeSerial);
     final catalog = (await reopened.inspectMedia())!;
     expect(
       catalog.segments.map((entry) => entry.spec.sessionId).toSet(),

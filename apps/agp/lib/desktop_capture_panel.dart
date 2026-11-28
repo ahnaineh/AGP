@@ -1,5 +1,4 @@
-import 'desktop_audio.dart';
-
+import 'package:agp_capture_linux/agp_capture_linux.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -207,10 +206,8 @@ class _CaptureError extends StatelessWidget {
 }
 
 String _routeSummary(DesktopCaptureHost host) {
-  if (!host.hasProbed) return 'Checking ${host.backendName} audio routes…';
-  if (!host.audioAvailable) {
-    return '${host.backendName} audio routes are unavailable.';
-  }
+  if (!host.hasProbed) return 'Checking PipeWire audio routes…';
+  if (!host.audioAvailable) return 'PipeWire audio routes are unavailable.';
   if (host.needsReselection) {
     return 'A saved audio route is unavailable. Review Audio routes.';
   }
@@ -220,9 +217,9 @@ String _routeSummary(DesktopCaptureHost host) {
       .join('  •  ');
 }
 
-String _routeName(AudioRouteKind kind) => switch (kind) {
-  AudioRouteKind.microphone => 'Microphone',
-  AudioRouteKind.playbackStream => 'App playback',
+String _routeName(CaptureTargetKind kind) => switch (kind) {
+  CaptureTargetKind.microphone => 'Microphone',
+  CaptureTargetKind.playbackStream => 'App playback',
 };
 
 final class _RouteDialog extends StatefulWidget {
@@ -241,8 +238,11 @@ final class _RouteDialogState extends State<_RouteDialog> {
   bool _saving = false;
   String? _error;
 
-  bool _same(AudioTarget a, AudioTarget? b) =>
-      a.kind == b?.kind && a.id == b?.id && a.channels == b?.channels;
+  bool _same(CaptureTarget a, CaptureTarget? b) =>
+      a.kind == b?.kind &&
+      a.nodeSerial == b?.nodeSerial &&
+      a.serverCookie == b?.serverCookie &&
+      a.channels == b?.channels;
 
   Future<void> _save() async {
     setState(() {
@@ -276,14 +276,14 @@ final class _RouteDialogState extends State<_RouteDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save. Browser audio can include other tabs in that browser process tree.',
+                  'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
                 ),
                 if (host.needsReselection)
                   const _CaptureError(
                     'A saved route is unavailable. Review both choices before saving.',
                   ),
                 if (_error case final error?) _CaptureError(error),
-                for (final kind in AudioRouteKind.values) ...[
+                for (final kind in CaptureTargetKind.values) ...[
                   const SizedBox(height: 16),
                   Builder(
                     builder: (context) {
@@ -303,7 +303,7 @@ final class _RouteDialogState extends State<_RouteDialog> {
                               : (targets.isEmpty ? 'No route available' : null),
                         ),
                         child: DropdownButtonHideUnderline(
-                          child: DropdownButton<AudioTarget>(
+                          child: DropdownButton<CaptureTarget>(
                             isExpanded: true,
                             value: selected,
                             hint: const Text('None'),
@@ -314,7 +314,7 @@ final class _RouteDialogState extends State<_RouteDialog> {
                                   value: target,
                                   child: Text(
                                     '${target.label} · ${target.channels == 1 ? 'mono' : 'stereo'}'
-                                    '',
+                                    ' · #${target.nodeSerial}',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -463,7 +463,7 @@ final class _MediaDialogState extends State<_MediaDialog> {
   }
 
   String _trackLabel(String track) {
-    final kind = AudioRouteKind.values
+    final kind = CaptureTargetKind.values
         .where((kind) => kind.name == track)
         .firstOrNull;
     return kind == null ? track : _routeName(kind);
