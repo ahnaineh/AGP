@@ -530,9 +530,14 @@ class LiveModelRegistration {
           'http_status': response.statusCode,
         });
         final overflow = _isContextOverflow(response);
+        final billingInactive =
+            data?['error'] is Map &&
+            (data!['error'] as Map)['code'] == 'billing_not_active';
         throw AgentFailure(switch (response.statusCode) {
           400 || 413 || 422 when overflow => 'provider_context_overflow',
           401 || 403 => 'provider_auth',
+          429 when billingInactive =>
+            'provider_billing_not_active',
           429 => 'provider_rate_limit',
           _ => 'provider_http',
         });

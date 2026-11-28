@@ -51,13 +51,24 @@ MockClient scripted(LiveProvider provider, List<Script> steps) {
               request.headers['x-goog-api-key'] != secret) {
       throw StateError('Wrong selected provider registration');
     }
-    final dynamic last = openai
-        ? (body['input'] as List<Object?>).last
-        : (body['contents'] as List<Object?>).last;
+    final messages = (body[openai ? 'input' : 'contents'] as List)
+        .cast<Map<String, dynamic>>();
+    final last = messages.last;
+    final String? text = openai
+        ? last['content'] as String?
+        : last['parts'][0]['text'] as String?;
+    final dynamic payload =
+        text?.startsWith('Assess the material already available') == true
+        ? messages.lastWhere(
+            (message) => openai
+                ? message['type'] == 'function_call_output'
+                : message['parts'][0]['functionResponse'] != null,
+          )
+        : last;
     final Object input = openai
-        ? (last['content'] ?? last['output']) as String
-        : (last['parts'][0]['text'] ??
-                  last['parts'][0]['functionResponse']['response']['output'])
+        ? (payload['content'] ?? payload['output']) as String
+        : (payload['parts'][0]['text'] ??
+                  payload['parts'][0]['functionResponse']['response']['output'])
               as Object;
     final result = steps[index++](
       input is String ? input : jsonEncode(input),

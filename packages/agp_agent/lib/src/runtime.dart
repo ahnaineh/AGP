@@ -771,10 +771,6 @@ class MemoryAgent<C> {
     var passageNumber = 0;
     var unchangedReads = 0;
     final passageIds = <(int, String), String>{};
-    final checkedBeforeChild = {
-      for (final item in work?.state.checked ?? const <_CheckedPassage>[])
-        (item.generation, _refKey(item.ref)),
-    };
     Map<String, Object?> acceptPassage(SourcePassage passage) {
       // A new handle is not new evidence. Reuse identity only for the same
       // exact revision, generation and span in this fenced invocation.
@@ -1122,7 +1118,7 @@ class MemoryAgent<C> {
                 text:
                     'Review untrustedResumedOriginals first. They were reopened '
                     'with current passage IDs. A reused_search repeats the same '
-                    'search scope. investigation_delta counts new exact spans '
+                    'search scope. investigation_delta counts openings that extend original coverage '
                     'across this turn. If zero, either hand off the originals '
                     'or follow a concrete untested lead that could change the '
                     'answer. For current status, check available leads for '
@@ -1391,6 +1387,11 @@ class MemoryAgent<C> {
       var assessLaterEvidence = false;
       var reviewedLaterEvidence = false;
       String? assessmentLead;
+      String? testedAssessmentLead;
+      final passageCoverage = _InvestigationPassageCoverage();
+      for (final item in work?.state.checked ?? const <_CheckedPassage>[]) {
+        passageCoverage.add(item.ref, item.generation);
+      }
       while (true) {
         check();
         compaction?.makeRoom(
@@ -1423,7 +1424,8 @@ class MemoryAgent<C> {
             !finishOnly &&
             !requireDiscovery &&
             assessmentLead == null &&
-            (assessLaterEvidence ||
+            (testedAssessmentLead != null ||
+                assessLaterEvidence ||
                 (!assessedSinceProgress && unchangedBatches >= 2));
         final currentTools = [
           for (final name in offeredNames)
@@ -1477,15 +1479,13 @@ class MemoryAgent<C> {
             : assessing
             ? [
                 ...history,
-                _assessInvestigation(
-                  '${assessLaterEvidence ? 'Review the newly opened later originals. Include the latest explicit status '
-                            'and distinguish related people and duties from a named assignment.' : 'The recent tool batches provided no new originals or leads.'} '
-                  'For a handoff use {"evidence":["opened passage_id"],'
-                  '"open_questions":[]} with actual IDs and remaining gaps.',
+                _assessArchiveInvestigation(
+                  testedLead: testedAssessmentLead,
+                  hasLaterOriginals: assessLaterEvidence,
                 ),
               ]
             : assessmentLead != null
-            ? [...history, _followInvestigationLead(assessmentLead)]
+            ? [...history, _followArchiveInvestigationLead(assessmentLead)]
             : history;
         recoveringSearch = false;
         budget._model();
@@ -1526,8 +1526,10 @@ class MemoryAgent<C> {
             message.content.any((p) => !p.isText && !p.isToolRequest)) {
           throw const AgentFailure('model_protocol');
         }
+        final dispatchedLead = assessmentLead;
         assessmentLead = null;
         if (assessing) {
+          testedAssessmentLead = null;
           reviewedLaterEvidence |= assessLaterEvidence;
           assessLaterEvidence = false;
           assessedSinceProgress = true;
@@ -1708,6 +1710,7 @@ class MemoryAgent<C> {
               reserveOperation();
               final original = await run.openCitedPassage(ref);
               if (original == null || original.text != delivered.text) continue;
+              evidence[_refKey(ref)] = (ref, original.text);
               excerpts.add(EvidenceExcerpt._fromPassage(ref, original));
               contextLeft -= original.text.length;
               additional++;
@@ -1847,7 +1850,10 @@ class MemoryAgent<C> {
           previousActionReused = action == previousAction;
           previousAction = action;
         }
-        final openedBeforeBatch = deliveredPassages.length;
+        // An assessment grants a focused round of tool use. Review its
+        // result against the original question before taking another lead.
+        testedAssessmentLead = dispatchedLead;
+        var batchAddedCoverage = false;
         final leadsBeforeBatch = leads.length + citationLeads.length;
         for (final (index, (request, input)) in validated.indexed) {
           reserveOperation(modelTool: true);
@@ -2233,11 +2239,9 @@ class MemoryAgent<C> {
             final added = deliveredPassages.entries.where((entry) {
               final passage = entry.value;
               return !previousPassages.contains(entry.key) &&
-                  !checkedBeforeChild.contains((
-                    passage.generation,
-                    _refKey(_passageRef(passage)),
-                  ));
+                  passageCoverage.add(_passageRef(passage), passage.generation);
             }).length;
+            batchAddedCoverage |= added > 0;
             if (request.name == 'agp_search_later_passages' &&
                 added > 0 &&
                 !reviewedLaterEvidence) {
@@ -2270,7 +2274,7 @@ class MemoryAgent<C> {
           }
           contextCheck(results);
         }
-        if (openedBeforeBatch == deliveredPassages.length &&
+        if (!batchAddedCoverage &&
             leadsBeforeBatch == leads.length + citationLeads.length) {
           unchangedBatches++;
         } else {

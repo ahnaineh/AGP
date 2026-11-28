@@ -360,6 +360,34 @@ void main() {
     );
   }
 
+  test('reports inactive billing without retrying or exposing provider text', () async {
+    var requests = 0;
+    final registration = register(
+      MockClient((_) async {
+        requests++;
+        return http.Response(
+          '{"error":{"code":"billing_not_active","message":"PRIVATE DETAIL"}}',
+          429,
+        );
+      }),
+    );
+    await expectLater(
+      registration.generate(ModelRequest(messages: [])),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'provider_billing_not_active',
+        ),
+      ),
+    );
+    expect(requests, 1);
+    expect(
+      File('${dir.path}/journal').readAsStringSync(),
+      isNot(contains('PRIVATE DETAIL')),
+    );
+  });
+
   test('request and byte limits reject before further dispatch', () async {
     var n = 0;
     final registration = register(

@@ -113,6 +113,7 @@ class SavedTurn {
     return switch (code) {
       'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
       'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+      'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
       'provider_rate_limit' => 'The provider rate limit was reached. Wait before explicitly sending again.',
       'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
       'deadline' || 'provider_timeout' =>

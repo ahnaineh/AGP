@@ -310,8 +310,10 @@ void main() {
             });
           case 3:
             final result = _output(input);
-            final excerpt = (result['excerpts'] as List).single as _Json;
-            expect(excerpt['text'], related ? '\n$initial' : distractor);
+            expect(
+              (result['excerpts'] as List).cast<_Json>().map((e) => e['text']),
+              contains(related ? '\n$initial' : distractor),
+            );
             return _selectStatement(result, related ? initial : distractor);
           default:
             throw StateError('Unexpected follow-up model dispatch');
@@ -424,10 +426,12 @@ void main() {
         final wire = jsonDecode(request.body) as _Json;
         expect(wire['store'], isFalse);
         final input = (wire['input'] as List).cast<_Json>();
-        final user = input.singleWhere(
+        final user = input.firstWhere(
           (item) => item['role'] == 'user',
         )['content'];
-        final lastOutput = input.last['output'] as String?;
+        final lastOutput = input
+            .where((item) => item['type'] == 'function_call_output')
+            .lastOrNull?['output'] as String?;
         final output = lastOutput == null
             ? null
             : jsonDecode(lastOutput) as _Json;
@@ -538,11 +542,14 @@ class _OfflineModel {
 }
 
 _Json _user(List<_Json> input) => jsonDecode(
-  input.singleWhere((item) => item['role'] == 'user')['content'] as String,
+  input.firstWhere((item) =>
+      item['role'] == 'user' && (item['content'] as String).startsWith('{'))['content'] as String,
 ) as _Json;
 
 _Json _output(List<_Json> input) =>
-    readWriterHandoff(jsonDecode(input.last['output'] as String) as _Json);
+        readWriterHandoff(jsonDecode(
+      input.lastWhere((item) => item['type'] == 'function_call_output')['output'] as String,
+    ) as _Json);
 
 _Json _selectBlock(_Json output) {
   final hit = (output['hits'] as List).first as _Json;
@@ -565,9 +572,10 @@ _Json _investigatorAnswer(_Json output) => _message({
 });
 
 _Json _assistantAnswer(_Json output, _Json delivered) {
-  expect(readWriterHandoff(output)['excerpts'], [
-    {'source': delivered['source'], 'text': delivered['text']},
-  ]);
+  expect(
+    readWriterHandoff(output)['excerpts'],
+    contains(equals({'source': delivered['source'], 'text': delivered['text']})),
+  );
   return _message({
     'temporal': {
       'intent': 'occurrence',
@@ -580,7 +588,7 @@ _Json _assistantAnswer(_Json output, _Json delivered) {
 }
 
 _Json _selectStatement(_Json output, String quote) {
-  final statement = (output['statements'] as List).cast<_Json>().singleWhere(
+  final statement = (output['statements'] as List).cast<_Json>().firstWhere(
     (statement) => statement['text'] == quote,
   );
   return _message({

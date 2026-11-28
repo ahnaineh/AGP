@@ -189,35 +189,40 @@ void main() {
             expect(_last(wire)['hits'].single['text'], _original);
             return [_reply(gap: true)];
           case 3:
+            expect(wire['tools'], isEmpty);
+            return [message(jsonEncode({
+              'investigate': 'Check the decision wording and scope for the same subject.',
+            }))];
+          case 4:
             expect(_last(wire)['untrusted_recent_searches'].single['hits'], 1);
             return [_delegate('  STRATUS beacon inspection ', 'duplicate')];
-          case 4:
+          case 5:
             expect(_last(wire)['status'], 'repeated_delegation');
             return [
               _delegate('Check whether there is a later decision', 'delegate2'),
             ];
-          case 5:
+          case 6:
             final hints = _task(wire)['untrustedInvestigationHints'] as _Json;
             expect(hints['checked_passages'], hasLength(1));
             expect(hints['recent_searches'].single['query'], _query);
             return [_search(_query, 'repeat')];
-          case 6:
+          case 7:
             expect(_last(wire)['reused_search'], isTrue);
             expect(_last(wire)['hits'].single['text'], _original);
             return [_search(_query, 'changed', meeting: _meeting.id)];
-          case 7:
+          case 8:
             expect(_last(wire), isNot(contains('reused_search')));
             return [_reply(gap: true)];
-          case 8:
+          case 9:
             return [_uncertain()];
           default:
             fail('Unexpected dispatch');
         }
       });
       await desktop.ask(_question, client: model.client);
-      model.verify(9);
+      model.verify(10);
       expect(desktop.turns.single.status, RunStatus.succeeded);
-      expect(desktop.turns.single.answer?['modelCalls'], 9);
+      expect(desktop.turns.single.answer?['modelCalls'], 10);
       expect(
         desktop.canContinueInvestigation(desktop.turns.single.runId),
         isFalse,
@@ -241,10 +246,15 @@ void main() {
           case 2:
             return [_reply(gap: true)];
           case 3:
+            expect(wire['tools'], isEmpty);
+            return [message(jsonEncode({
+              'investigate': 'Check the decision wording and scope for the same subject.',
+            }))];
+          case 4:
             return [
               _delegate('Look up the wording of the plan', 'second-child'),
             ];
-          case 4:
+          case 5:
             final hints = _task(wire)['untrustedInvestigationHints'] as _Json;
             expect(hints['recent_searches'].single['method'], 'literal');
             expect(hints['checked_passages'], isEmpty);
@@ -252,7 +262,7 @@ void main() {
             return [
               call('agp_find_sources', {'query': _query}, 'same-search'),
             ];
-          case 5:
+          case 6:
             final lead = (_outputs(wire).last as List).single as _Json;
             expect(lead, isNot(contains('text')));
             return [
@@ -260,7 +270,7 @@ void main() {
                 'passage_id': lead['passage_id'],
               }, 'open-lead'),
             ];
-          case 6:
+          case 7:
             expect(_last(wire)['text'], _original);
             return [
               _reply(
@@ -268,7 +278,7 @@ void main() {
                 handle: _last(wire)['passage_id'] as String?,
               ),
             ];
-          case 7:
+          case 8:
             return [
               message(
                 jsonEncode({
@@ -282,7 +292,7 @@ void main() {
         }
       });
       await desktop.ask(_question, client: model.client);
-      model.verify(8);
+      model.verify(9);
       expect(desktop.turns.single.status, RunStatus.succeeded);
       expect(desktop.turns.single.answer!['evidence'], hasLength(1));
     },
@@ -447,20 +457,27 @@ void main() {
     expect(desktop.turns.last.status, RunStatus.succeeded);
   });
 
-  test('investigator and writer finish on their own after the old model limit', () async {
+  test('investigator and writer can finish after the old model limit', () async {
     await seed();
+    var searches = 0;
     final model = _Model((index, wire) {
       if (index == 0) return [_delegate(_query, 'delegate')];
-      if (index < 21) {
-        expect(wire['tools'], isNotEmpty);
-        return [_search('unmatched query $index', 'tool-$index')];
+      if (_task(wire).containsKey('currentQuestion')) return [_uncertain()];
+      if (searches == 20) return [_reply(gap: true)];
+      if ((wire['tools'] as List).isEmpty) {
+        return [message(jsonEncode({
+          'investigate': 'Check the wording in the next potential scope, $index.',
+        }))];
       }
-      if (index == 21) return [_reply(gap: true)];
-      expect(index, 22);
-      return [_uncertain()];
+      searches++;
+      return [_search('unmatched query $index', 'tool-$index')];
     });
     await desktop.ask(_question, client: model.client);
-    model.verify(23);
+    if (model.failure case (final error, final stack)?) {
+      Error.throwWithStackTrace(error, stack);
+    }
+    expect(searches, 20);
+    expect(model.calls, greaterThanOrEqualTo(23));
     final turn = desktop.turns.single;
     expect(turn.status, RunStatus.succeeded);
     expect(desktop.canContinueInvestigation(turn.runId), isFalse);

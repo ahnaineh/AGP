@@ -195,6 +195,7 @@ bool investigationMayRetry(InvestigationTurnStatus turn) {
     'provider_context_overflow',
     'investigation_repeated_action',
     'provider_rate_limit',
+    'provider_billing_not_active',
     'encoding_budget',
     'provider_timeout',
     'provider_protocol_or_transport',

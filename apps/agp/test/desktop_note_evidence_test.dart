@@ -144,7 +144,9 @@ class _Replay {
           expect(request.body, isNot(contains(privateText)));
         }
       }
-      Object? output() => jsonDecode(input.last['output'] as String);
+      Object? output() => jsonDecode(
+        input.lastWhere((item) => item['type'] == 'function_call_output')['output'] as String,
+      );
       final step = requests++;
       if (step == 0) {
         return openAiResponse(

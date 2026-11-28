@@ -271,6 +271,18 @@ void main() {
       revision: 1,
       text: role,
     );
+    const note = 'I checked the unsigned copy of the dispatch checklist.';
+    desktop.notes.addUser(
+      'dispatch',
+      'dispatch-note',
+      note,
+      passage: SourceRef(
+        sourceId: 'dispatch-original',
+        revision: 1,
+        startUtf16: 0,
+        endUtf16: role.length,
+      ),
+    );
 
     var calls = 0;
     final client = MockClient((request) async {
@@ -290,9 +302,17 @@ void main() {
           final spare = (outputs.first['hits'] as List).first as Json;
           final dispatch = (outputs.last['hits'] as List).single as Json;
           expect(dispatch['text'], role);
+          expect(
+            (dispatch['untrusted_related_notes'] as List).single['text'],
+            note,
+          );
           // The investigator saw both originals and picked only the first.
           return answer('', [spare['passage_id']]);
         case 4:
+          expect(
+            (outputs.single['untrusted_related_notes'] as List).single['text'],
+            note,
+          );
           final excerpts = (outputs.single['excerpts'] as List).cast<Json>();
           final offers = (excerpts.last['parts'] as List).whereType<List>();
           final roleOffer = offers.singleWhere((part) => part[1] == role);
@@ -585,7 +605,7 @@ void main() {
           }),
         );
       }
-      final inputTokens = (bytes / 3.5).round() + 600;
+      final inputTokens = (bytes / 12).round() + 200;
       final outputTokens = 170 + requests % 23;
       issuedTokens += inputTokens + outputTokens;
       return http.Response(

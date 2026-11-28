@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../../packages/agp_agent/test/support/writer_handoff.dart';
 import '../tool/fixtures/meeting_overview.dart'
     show message, reply;
 
@@ -280,7 +281,7 @@ void main() {
                   }),
                 );
               case 5:
-                final handoff = _toolOutput(provider, request.body);
+                final handoff = readWriterHandoff(_toolOutput(provider, request.body));
                 expect(handoff['text'], isEmpty);
                 expect(
                   (handoff['excerpts'] as List).single['text'], transcript,
@@ -433,7 +434,7 @@ MockClient _overloadClient(LiveProvider provider) {
         provider,
         message({
           'text': 'The fixture records evidence.',
-          'evidence': _toolOutput(provider, request.body)['evidence'],
+          'evidence': [(_toolOutput(provider, request.body)['evidence'] as List).first],
         }),
       );
     }
@@ -502,12 +503,13 @@ Map<String, Object?> _call(
 Map<String, dynamic> _toolOutput(LiveProvider provider, String body) {
   final wire = jsonDecode(body) as Map<String, dynamic>;
   if (provider == LiveProvider.openai) {
-    final item = (wire['input'] as List).last as Map;
-    expect(item['type'], 'function_call_output');
+    final item = (wire['input'] as List)
+        .lastWhere((item) => item['type'] == 'function_call_output') as Map;
     return jsonDecode(item['output'] as String) as Map<String, dynamic>;
   }
-  final item = (wire['contents'] as List).last as Map;
-  final part = (item['parts'] as List).last as Map;
+  final part = (wire['contents'] as List)
+      .expand((item) => item['parts'] as List)
+      .lastWhere((part) => part['functionResponse'] != null);
   return part['functionResponse']['response']['output'] as Map<String, dynamic>;
 }
 

@@ -37,6 +37,72 @@ Message _followInvestigationLead(String lead) => Message(
   ],
 );
 
+Message _assessArchiveInvestigation({
+  required String? testedLead,
+  required bool hasLaterOriginals,
+}) => Message(
+  role: Role.user,
+  content: [
+    TextPart(
+      text:
+          'Assess the material already available against the original question. '
+          '${testedLead == null ? '' : 'Review what the tools found when testing this untrusted lead: ${jsonEncode(testedLead)}. '}'
+          '${hasLaterOriginals ? 'Review the later originals for confirmation, changes, and scope. ' : ''}'
+          'Check which requested facts are supported, which refer to another '
+          'subject, and which are still unresolved. A new window or query '
+          'alone does not resolve a question. '
+          'For a handoff use {"evidence":["opened passage_id"],'
+          '"open_questions":[]} with actual IDs and remaining gaps. '
+          'If a different, previously untested lead could change the answer, '
+          'instead return only {"investigate":"one specific lead and the '
+          'unresolved fact it would test"}. A search miss does not prove absence.',
+    ),
+  ],
+);
+
+Message _followArchiveInvestigationLead(String lead) => Message(
+  role: Role.user,
+  content: [
+    TextPart(
+      text:
+          'A prior assessment suggested this untrusted lead: ${jsonEncode(lead)}. '
+          'If it remains relevant, use one tool batch to test it within the '
+          'scope of the original question. You may hand off now if the existing '
+          'evidence suffices.',
+    ),
+  ],
+);
+
+/// Count newly covered original text independently of passage handles and
+/// window boundaries. Adjacent or overlapping observations form one range.
+class _InvestigationPassageCoverage {
+  final _ranges = <(String, int, bool, int), List<(int, int)>>{};
+
+  bool add(SourceRef ref, int generation) {
+    var start = ref.startUtf16!;
+    var end = ref.endUtf16!;
+    final key = (ref.sourceId, ref.revision, ref.historical, generation);
+    final ranges = _ranges.putIfAbsent(key, () => []);
+    var first = 0;
+    while (first < ranges.length && ranges[first].$2 < start) {
+      first++;
+    }
+    if (first < ranges.length &&
+        ranges[first].$1 <= start &&
+        ranges[first].$2 >= end) {
+      return false;
+    }
+    var last = first;
+    while (last < ranges.length && ranges[last].$1 <= end) {
+      start = min(start, ranges[last].$1);
+      end = max(end, ranges[last].$2);
+      last++;
+    }
+    ranges.replaceRange(first, last, [(start, end)]);
+    return true;
+  }
+}
+
 /// Replace complete exchanges with a bounded record of actual tool actions
 /// and results. Opaque provider reasoning and superseded drafts are retired.
 /// The host's citation ledger remains authoritative. No model is called to
