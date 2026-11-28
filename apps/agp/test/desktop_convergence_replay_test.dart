@@ -44,6 +44,7 @@ void main() {
           : 'VX-73 is allocated to Mira. The checklist is pending.';
       final later = switch (scenario) {
         'reversal' => 'VX-73 correction: the allocation was for VX-74. VX-73 remains unallocated. Nila owns its checklist.',
+        'redirect' => 'VX-74 is assigned to Sorin. VX-73 was proposed for Sorin only. The approved VX-73 assignee is Davi.',
         'conflicting' => 'VX-73 remains allocated only if the access check passes. Mira disputes the allocation. No resolution is recorded.',
         _ => null,
       };
@@ -224,7 +225,29 @@ void main() {
         expect(exact, isNotNull);
       }
       final answerText = turn.answer!['text'] as String;
-      if (later != null) expect(answerText, contains(later.split('.').first));
+      final requiredText = switch (scenario) {
+        'ordinary' => ['allocated to Mira', 'checklist is pending'],
+        'reversal' => [
+          'allocation was for VX-74',
+          'remains unallocated',
+          'Nila owns its checklist',
+        ],
+        'conflicting' => [
+          'only if the access check passes',
+          'disputes the allocation',
+          'No resolution',
+        ],
+        'redirect' => ['approved VX-73 assignee is Davi'],
+        'missing' => ['unallocated spare', 'couldn’t verify'],
+        _ => throw StateError('Unknown fixture'),
+      };
+      for (final text in requiredText) {
+        expect(answerText, contains(text));
+      }
+      if (scenario == 'redirect') {
+        expect(answerText, isNot(contains('VX-74 is assigned')));
+      }
+      expect(answerText, isNot(contains('Imani')));
       if (scenario == 'missing') {
         expect(answerText, contains('couldn’t verify'));
       }
