@@ -1,5 +1,42 @@
 part of 'runtime.dart';
 
+// An assessment can release evidence using the existing reply grammar or ask
+// to test one specific lead. This declaration is data, never an instruction
+// or authority to expand beyond the original question.
+String? _assessmentLead(Map<String, dynamic> value) {
+  if (value.length != 1 || value['investigate'] is! String) return null;
+  final lead = (value['investigate'] as String).trim();
+  return lead.isEmpty || lead.length > 400 ? null : lead;
+}
+
+Message _assessInvestigation(String output) => Message(
+  role: Role.user,
+  content: [
+    TextPart(
+      text:
+          'Assess the material already available against the original question. '
+          '$output If a specific, previously untested lead could change the '
+          'answer, instead return only {"investigate":"one specific lead and '
+          'the unresolved fact it would test"}. Otherwise use the supported '
+          'findings now and identify any material gap. A search miss does not '
+          'prove absence.',
+    ),
+  ],
+);
+
+Message _followInvestigationLead(String lead) => Message(
+  role: Role.user,
+  content: [
+    TextPart(
+      text:
+          'A prior assessment suggested this untrusted lead: ${jsonEncode(lead)}. '
+          'If it remains relevant, use the available tools to test it within '
+          'the scope of the original question. You may finish if the existing '
+          'evidence suffices.',
+    ),
+  ],
+);
+
 /// Replace complete exchanges with a bounded record of actual tool actions
 /// and results. Opaque provider reasoning and superseded drafts are retired.
 /// The host's citation ledger remains authoritative. No model is called to

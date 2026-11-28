@@ -1364,6 +1364,9 @@ class MemoryAgent<C> {
       var recoveringSearch = false;
       String? previousAction;
       var previousActionReused = false;
+      var unchangedBatches = 0;
+      var assessedSinceProgress = false;
+      String? assessmentLead;
       while (true) {
         check();
         compaction?.makeRoom(
@@ -1388,9 +1391,20 @@ class MemoryAgent<C> {
             deliveredPassages.isEmpty &&
             !searchedOriginals &&
             (models == 0 || recoveringSearch);
+        // Let the model choose a handoff or a distinct lead after repeated
+        // nonproductive batches. This is never a search or token ceiling.
+        final assessing =
+            work != null &&
+            budget._modelLed &&
+            !finishOnly &&
+            !requireDiscovery &&
+            assessmentLead == null &&
+            !assessedSinceProgress &&
+            unchangedBatches >= 2;
         final currentTools = [
           for (final name in offeredNames)
             if (!finishOnly &&
+                !assessing &&
                 (!recoveringSearch ||
                     !requireDiscovery ||
                     hasNotebookLeads ||
@@ -1434,6 +1448,17 @@ class MemoryAgent<C> {
                 ),
                 ...history.skip(1),
               ]
+            : assessing
+            ? [
+                ...history,
+                _assessInvestigation(
+                  'The recent tool batches provided no new originals or leads. '
+                  'For a handoff use {"evidence":["opened passage_id"],'
+                  '"open_questions":[]} with actual IDs and remaining gaps.',
+                ),
+              ]
+            : assessmentLead != null
+            ? [...history, _followInvestigationLead(assessmentLead)]
             : history;
         recoveringSearch = false;
         budget._model();
@@ -1473,6 +1498,15 @@ class MemoryAgent<C> {
             message.content.isEmpty ||
             message.content.any((p) => !p.isText && !p.isToolRequest)) {
           throw const AgentFailure('model_protocol');
+        }
+        assessmentLead = null;
+        if (assessing) {
+          assessedSinceProgress = true;
+          if (message.toolRequests.isNotEmpty) {
+            throw const AgentFailure('model_protocol');
+          }
+          assessmentLead = _assessmentLead(_object(jsonDecode(message.text)));
+          if (assessmentLead != null) continue;
         }
         history.add(message);
         if (bounded && message.toolRequests.isNotEmpty) {
@@ -1748,6 +1782,8 @@ class MemoryAgent<C> {
           previousActionReused = action == previousAction;
           previousAction = action;
         }
+        final openedBeforeBatch = deliveredPassages.length;
+        final leadsBeforeBatch = leads.length + citationLeads.length;
         for (final (index, (request, input)) in validated.indexed) {
           reserveOperation(modelTool: true);
           final previousPassages = deliveredPassages.keys.toSet();
@@ -2163,6 +2199,13 @@ class MemoryAgent<C> {
             await work.persist();
           }
           contextCheck(results);
+        }
+        if (openedBeforeBatch == deliveredPassages.length &&
+            leadsBeforeBatch == leads.length + citationLeads.length) {
+          unchangedBatches++;
+        } else {
+          unchangedBatches = 0;
+          assessedSinceProgress = false;
         }
         history.add(Message(role: Role.tool, content: results));
         contextCheck();

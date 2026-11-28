@@ -103,7 +103,7 @@ void main() {
       var calls = 0, childSearches = 0, failedRequests = 0, snapshots = 0;
       final delegationCount = 6;
       final childRoundLimit = 111;
-      var delegations = 0;
+      var delegations = 0, childAssessments = 0, writerAssessments = 0;
       String? handle;
       Json? source;
       var forceOverflow = true;
@@ -122,6 +122,36 @@ void main() {
           );
           if (request.body.contains('untrustedInvestigationRecord')) {
             snapshots++;
+          }
+          final isAssessment = request.body.contains(
+            'Assess the material already available',
+          );
+          if (isAssessment) {
+            expect(jsonDecode(request.body)['tools'], isEmpty);
+            if (isChild) {
+              childAssessments++;
+              if (delegations == 1 && childSearches < childRoundLimit) {
+                return reply([
+                  message(
+                    jsonEncode({
+                      'investigate':
+                          'The next checklist context may identify the owner.',
+                    }),
+                  ),
+                ]);
+              }
+            } else {
+              writerAssessments++;
+              if (delegations < delegationCount) {
+                return reply([
+                  message(
+                    jsonEncode({
+                      'investigate': 'Find the separate readiness detail for the next checklist.',
+                    }),
+                  ),
+                ]);
+              }
+            }
           }
           if (isChild) {
             for (final result in observed) {
@@ -192,6 +222,8 @@ void main() {
       expect(saved['contextCompactions'], greaterThan(2));
       expect(snapshots, greaterThan(2));
       expect(failedRequests, 1);
+      expect(childAssessments, greaterThan(0));
+      expect(writerAssessments, delegationCount);
       expect((await desktop.chat.attempts(id)), hasLength(1));
       final evidence = SourceRef.fromJson(
         (saved['evidence'] as List).single as Json,

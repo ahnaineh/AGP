@@ -838,6 +838,8 @@ class AssistantAgent<C, M> {
         }
       }
       var writingRepair = false;
+      var assessHandoff = false;
+      String? assessmentLead;
       String? delegationBackstop;
       String? previouslyRepeatedDelegation;
       final delegationResults = <String, Map<String, Object?>>{};
@@ -859,6 +861,11 @@ class AssistantAgent<C, M> {
                 : !budget._canOperate(3)
                 ? 'tool_budget'
                 : null);
+        final assessing =
+            assessHandoff &&
+            backstop == null &&
+            !writingRepair &&
+            !repairingPersonalCitations;
         budget._model();
         models++;
         pendingTurn = models;
@@ -884,8 +891,19 @@ class AssistantAgent<C, M> {
                       ],
                     ),
                   ]
+                : assessing
+                ? [
+                    ...history,
+                    _assessInvestigation(
+                      'Write the final reply using the exact originals and '
+                      'statement offers already present. Follow the existing '
+                      'reply format.',
+                    ),
+                  ]
+                : assessmentLead != null
+                ? [...history, _followInvestigationLead(assessmentLead)]
                 : history,
-            toolNames: writingRepair || backstop != null
+            toolNames: writingRepair || backstop != null || assessing
                 ? const []
                 : [
                     for (final n in _delegationNames)
@@ -915,6 +933,9 @@ class AssistantAgent<C, M> {
                     overflow: true,
                   ) ==
                   true) {
+            // An overflow can retire the handoff that prompted assessment.
+            // Restore normal discovery so that the model can recall it.
+            assessHandoff = false;
             continue;
           }
           throw failure;
@@ -929,6 +950,15 @@ class AssistantAgent<C, M> {
         }
         // Reject changed context before dispatching any child, too.
         await fence();
+        assessHandoff = false;
+        assessmentLead = null;
+        if (assessing) {
+          if (message.toolRequests.isNotEmpty) {
+            throw const AgentFailure('model_protocol');
+          }
+          assessmentLead = _assessmentLead(_object(jsonDecode(message.text)));
+          if (assessmentLead != null) continue;
+        }
         history.add(message);
         if (message.toolRequests.isNotEmpty) {
           if (startupEnabled && !updatesAllowed) {
@@ -1582,7 +1612,8 @@ class AssistantAgent<C, M> {
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
-              'retrieval_limitations': 'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+              'retrieval_limitations':
+                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
             if (completed case final state?) ...{
@@ -1769,6 +1800,12 @@ class AssistantAgent<C, M> {
             if (!fits(result)) result.remove('investigation_delta');
           }
           respond(result);
+          if (work != null &&
+              budget._modelLed &&
+              !updatesAllowed &&
+              completed != null) {
+            assessHandoff = true;
+          }
           if (delegateKey != null) delegationResults[delegateKey] = result;
           offeredChildPersonalMemory |= personalHandoff.isNotEmpty;
           if (completed case final state?) {
