@@ -304,8 +304,9 @@ class AssistantAgent<C, M> {
       reserveOperation();
       final snapshot = await store.observeRun(() async => null);
       String? scopedMeetingId;
+      final numberedMeetingTitle = _requestedMeetingLocator(scopeQuestion);
       final requestedMeetingTitle = startupEnabled
-          ? _requestedMeetingLocator(scopeQuestion) ??
+          ? numberedMeetingTitle ??
                 (_asksCurrentStatus(scopeQuestion)
                     ? _explicitCurrentMeetingTitle(scopeQuestion)
                     : null)
@@ -1511,7 +1512,8 @@ class AssistantAgent<C, M> {
           final task = <String, Object?>{
             'originalQuestion': query,
             if (claimScope.active) 'requestedSubjectNames': claimScope.names,
-            'requestedMeetingId': ?scopedMeetingId,
+            if (numberedMeetingTitle == null)
+              'requestedMeetingId': ?scopedMeetingId,
             if (priorQuestion != null)
               'untrustedPriorQuestion': priorQuestion.text
             else ...{
