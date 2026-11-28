@@ -458,6 +458,7 @@ void main() {
   });
 
   test('investigator and writer can finish after the old model limit', () async {
+    desktop.investigationTokenStep = 200000;
     await seed();
     var searches = 0;
     final model = _Model((index, wire) {
