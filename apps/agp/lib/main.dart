@@ -27,12 +27,6 @@ import 'desktop_meeting_picker.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_workspace.dart';
-import 'yari_choice_field.dart';
-import 'yari_icons.dart';
-import 'yari_meeting_companion.dart';
-import 'desktop_audio_self_test.dart';
-import 'yari_feature_tour.dart';
-import 'yari_creature_cursor.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
@@ -46,30 +40,18 @@ import 'desktop_transcription_engines.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
-Future<void> main(List<String> arguments) async {
-  const diagnostic = '--audio-self-test=';
-  final request = arguments.where((a) => a.startsWith(diagnostic)).firstOrNull;
-  if (Platform.isWindows && request != null) {
-    await runAudioSelfTest(request.substring(diagnostic.length));
-    return;
-  }
-  await launchDesktop();
-}
+Future<void> main() => launchDesktop();
 
 Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final support = await getApplicationSupportDirectory();
-    // Product branding can change without moving an existing Windows archive.
-    final workspaceSupport = Platform.isWindows
-        ? p.join(p.dirname(support.path), 'agp')
-        : support.path;
     final controller = await DesktopController.open(
-      Directory(p.join(workspaceSupport, 'workspace-v1')),
+      Directory(p.join(support.path, 'workspace-v1')),
     );
     final DesktopCaptureHost? capture;
     try {
-      capture = (Platform.isLinux || Platform.isWindows)
+      capture = Platform.isLinux
           ? await DesktopCaptureHost.open(
               controller.directory,
               notes: controller.notes,
@@ -93,14 +75,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     );
     await speech.load();
     await speech.migrateCredentials(controller);
-    runApp(
-      AgpApp(
-        controller: controller,
-        capture: capture,
-        speech: speech,
-        showWelcome: true,
-      ),
-    );
+    runApp(AgpApp(controller: controller, capture: capture, speech: speech));
   } catch (_) {
     runApp(
       MaterialApp(
@@ -126,7 +101,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                       ),
                       const SizedBox(height: 8),
                       const SelectableText(
-                        'Close any other Yari window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
+                        'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
                       ),
                     ],
                   ),
@@ -148,28 +123,24 @@ class AgpApp extends StatelessWidget {
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
-    this.showWelcome = false,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
-  final bool showWelcome;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Yari',
+    title: 'AGP',
     debugShowCheckedModeBanner: false,
     theme: workspaceTheme(Brightness.light),
     darkTheme: workspaceTheme(Brightness.dark),
-    builder: (context, child) => YariCreatureCursor(child: child!),
     home: DesktopShell(
       controller: controller,
       capture: capture,
       speech: speech,
       headsUp: headsUp,
       onCalendarDraft: onCalendarDraft,
-      showWelcome: showWelcome,
     ),
   );
 }
@@ -182,14 +153,12 @@ class DesktopShell extends StatefulWidget {
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
-    this.showWelcome = false,
   });
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
-  final bool showWelcome;
   @override
   State<DesktopShell> createState() => _DesktopShellState();
 }
@@ -199,7 +168,6 @@ class _DesktopShellState extends State<DesktopShell>
   final question = TextEditingController();
   final _questionFocus = FocusNode();
   var _bookmarksOnly = false;
-  late bool _showWelcome;
   static const _conversationPage = 40;
   int _visibleTurnCount = _conversationPage;
   List<String>? _readingTimeline;
@@ -215,21 +183,13 @@ class _DesktopShellState extends State<DesktopShell>
   bool _settingsVisited = false;
   final _settingsKey = GlobalKey<DesktopSettingsPageState>();
   void _navigate(bool meetings) => setState(() {
-    _showWelcome = false;
     _settingsOpen = false;
     _showMeetings = meetings;
     if (meetings) _evidence = null;
   });
   void _openSettings() => setState(() {
-    _showWelcome = false;
     _settingsOpen = true;
     _settingsVisited = true;
-    _evidence = null;
-  });
-  void _openHome() => setState(() {
-    _showWelcome = true;
-    _settingsOpen = false;
-    _showMeetings = false;
     _evidence = null;
   });
 
@@ -245,7 +205,6 @@ class _DesktopShellState extends State<DesktopShell>
   @override
   void initState() {
     super.initState();
-    _showWelcome = widget.showWelcome;
     WidgetsBinding.instance.addObserver(this);
     _chatScroll.addListener(_pageConversation);
     c.noteSuggestions.addListener(_onNoteSuggestions);
@@ -473,8 +432,6 @@ class _DesktopShellState extends State<DesktopShell>
             autofocus: true,
             skipTraversal: true,
             child: WorkspaceFrame(
-              home: widget.showWelcome ? _openHome : null,
-              homeSelected: _showWelcome,
               library: _showMeetings,
               navigate: _navigate,
               settingsSelected: _settingsOpen,
@@ -487,19 +444,10 @@ class _DesktopShellState extends State<DesktopShell>
                 fit: StackFit.expand,
                 children: [
                   Visibility(
-                    visible: !_settingsOpen && !_showMeetings && !_showWelcome,
+                    visible: !_settingsOpen && !_showMeetings,
                     maintainState: true,
                     child: _chat(),
                   ),
-                  if (_showWelcome)
-                    YariFeatureTour(
-                      onClose: () => _navigate(false),
-                      onExplore: () => _navigate(true),
-                      onRecord: widget.capture == null
-                          ? null
-                          : () => _showCapture(widget.capture!),
-                      onImport: c.busy ? null : _import,
-                    ),
                   if (!_settingsOpen && _showMeetings) _meetings(),
                   if (_settingsVisited)
                     Visibility(
@@ -816,7 +764,6 @@ class _DesktopShellState extends State<DesktopShell>
     if (imported == true && mounted) {
       setState(() {
         hits = null;
-        _showWelcome = false;
         _settingsOpen = false;
         _showMeetings = true;
       });
@@ -952,18 +899,7 @@ class _DesktopShellState extends State<DesktopShell>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 17, 24, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Meetings library',
-                  style: theme.textTheme.headlineSmall,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const YariMeetingCompanion(),
-            ],
-          ),
+          child: Text('Meetings library', style: theme.textTheme.headlineSmall),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -1606,13 +1542,6 @@ class _DesktopShellState extends State<DesktopShell>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Image.asset(
-                              'assets/branding/yari-icon.png',
-                              width: 72,
-                              height: 72,
-                              semanticLabel: 'Yari',
-                            ),
-                            const SizedBox(height: 16),
                             Text(
                               'Ask your meetings',
                               style: Theme.of(context).textTheme.headlineMedium,
@@ -1717,160 +1646,102 @@ class _DesktopShellState extends State<DesktopShell>
     ),
   );
 
-  Widget _composer() => ListenableBuilder(
-    listenable: _questionFocus,
-    builder: (context, _) {
-      final colors = Theme.of(context).colorScheme;
-      final focused = _questionFocus.hasFocus;
-      return Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: focused
-                  ? colors.primary.withValues(alpha: .65)
-                  : colors.outlineVariant,
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: focused ? .10 : .035),
-                blurRadius: focused ? 28 : 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(27),
-            child: Material(
-              color: colors.surfaceContainerLowest,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(
-                        LogicalKeyboardKey.enter,
-                        control: true,
-                      ): c.canStopAnswer
-                          ? c.cancel
-                          : _send,
-                    },
-                    child: TextField(
-                      controller: question,
-                      focusNode: _questionFocus,
-                      minLines: 2,
-                      maxLines: 5,
-                      maxLength: 4000,
-                      textInputAction: TextInputAction.newline,
-                      style: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(height: 1.65),
-                      buildCounter:
-                          (
-                            context, {
-                            required currentLength,
-                            required isFocused,
-                            maxLength,
-                          }) => currentLength >= 3600
-                          ? Text('$currentLength/$maxLength')
-                          : null,
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: const EdgeInsets.fromLTRB(
-                          24,
-                          22,
-                          24,
-                          12,
-                        ),
-                        hintText: 'Ask Yari about your meetings…',
-                        hintStyle: TextStyle(
-                          color: colors.onSurfaceVariant.withValues(alpha: .8),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                    child: LayoutBuilder(
-                      builder: (context, size) => Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _modelMenu(),
-                            ),
-                          ),
-                          if (size.maxWidth >= 600) ...[
-                            Text(
-                              'Ctrl + Enter to send',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                            const SizedBox(width: 18),
-                          ],
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 108,
-                            height: 48,
-                            child: ListenableBuilder(
-                              listenable: question,
-                              builder: (context, _) {
-                                final stopping = c.canStopAnswer;
-                                return Tooltip(
-                                  message: stopping
-                                      ? 'Stop answer (Ctrl+Enter)'
-                                      : 'Send (Ctrl+Enter)',
-                                  child: FilledButton.icon(
-                                    key: const ValueKey('composer-send-stop'),
-                                    style: FilledButton.styleFrom(
-                                      shape: const StadiumBorder(),
-                                      backgroundColor: colors.primary,
-                                      foregroundColor: colors.onPrimary,
-                                      disabledBackgroundColor: colors.primary
-                                          .withValues(alpha: .12),
-                                      disabledForegroundColor: colors.primary
-                                          .withValues(alpha: .5),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-                                      ),
-                                    ),
-                                    onPressed: stopping
-                                        ? c.cancel
-                                        : c.canSend(question.text)
-                                        ? _send
-                                        : null,
-                                    icon: Icon(
-                                      stopping
-                                          ? Icons.stop_rounded
-                                          : Icons.arrow_upward_rounded,
-                                      size: 20,
-                                    ),
-                                    label: Text(stopping ? 'Stop' : 'Send'),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  Widget _composer() {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 18),
+      child: Material(
+        color: colors.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
         ),
-      );
-    },
-  );
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                    c.canStopAnswer ? c.cancel : _send,
+              },
+              child: TextField(
+                controller: question,
+                focusNode: _questionFocus,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 4000,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => currentLength >= 3600
+                    ? Text('$currentLength/$maxLength')
+                    : null,
+                decoration: InputDecoration(
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: colors.primary),
+                  ),
+                  filled: false,
+                  contentPadding: const EdgeInsets.fromLTRB(18, 13, 18, 10),
+                  hintText: 'Ask a question or follow up',
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            ColoredBox(
+              color: colors.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _modelMenu(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 104,
+                      height: 44,
+                      child: ListenableBuilder(
+                        listenable: question,
+                        builder: (context, _) {
+                          final stopping = c.canStopAnswer;
+                          return Tooltip(
+                            message: stopping
+                                ? 'Stop answer (Ctrl+Enter)'
+                                : 'Send (Ctrl+Enter)',
+                            child: FilledButton.icon(
+                              key: const ValueKey('composer-send-stop'),
+                              onPressed: stopping
+                                  ? c.cancel
+                                  : c.canSend(question.text)
+                                  ? _send
+                                  : null,
+                              icon: Icon(
+                                stopping ? Icons.stop : Icons.arrow_upward,
+                                size: 18,
+                              ),
+                              label: Text(stopping ? 'Stop' : 'Send'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _recordingActivity(_RecordingEvents group) {
     final newest = group.events.last;
@@ -1917,25 +1788,55 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  Widget _modelMenu() => YariChoiceField<ProviderRoute>(
-    label: 'Choose chat model',
-    valueLabel: c.configuration?.modelId ?? 'Choose a model',
-    compact: true,
-    selectedValue: c.providerRoute(ProviderRole.chat),
-    options: [
-      for (final route in c.readyRoutes(ProviderRole.chat))
-        YariOption(route, c.routeLabel(route)),
-    ],
-    onChanged: c.busy || c.changingProvider
-        ? null
-        : (route) {
-            if (c.connectionAuthorized(route.connectionId)) {
-              act(() => c.assignProviderRole(ProviderRole.chat, route));
-            }
-          },
-    footerLabel: 'Connection settings',
-    onFooter: _openConnections,
-  );
+  Widget _modelMenu() {
+    final current = c.configuration;
+    return PopupMenuButton<Object>(
+      enabled: !c.busy && !c.changingProvider,
+      position: PopupMenuPosition.under,
+      tooltip: 'Choose chat model',
+      onSelected: (route) {
+        if (route == 'settings') {
+          _openConnections();
+        } else {
+          final picked = route as ProviderRoute;
+          if (c.connectionAuthorized(picked.connectionId)) {
+            act(() => c.assignProviderRole(ProviderRole.chat, picked));
+          }
+        }
+      },
+      itemBuilder: (_) => [
+        for (final route in c.readyRoutes(ProviderRole.chat))
+          CheckedPopupMenuItem(
+            value: route,
+            checked: route == c.providerRoute(ProviderRole.chat),
+            child: Text(c.routeLabel(route)),
+          ),
+        if (c.readyRoutes(ProviderRole.chat).isNotEmpty)
+          const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'settings',
+          child: const Text('Connection settings'),
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.hub_outlined, size: 16),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                current?.modelId ?? 'Choose a model',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _saveCitedNote(SavedTurn turn, String answer, SourceRef ref) =>
       saveCitedAssistantNote(
@@ -2164,9 +2065,13 @@ class _DesktopShellState extends State<DesktopShell>
           const SizedBox(height: 22),
           Row(
             children: [
-              const YariIcon(YariSymbol.chat, size: 22),
+              Icon(
+                Icons.notes_rounded,
+                color: theme.colorScheme.primary,
+                size: 19,
+              ),
               const SizedBox(width: 8),
-              Text('Yari', style: theme.textTheme.titleSmall),
+              Text('Assistant', style: theme.textTheme.titleSmall),
               const SizedBox(width: 12),
               const Expanded(child: Divider()),
             ],

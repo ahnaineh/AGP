@@ -207,23 +207,6 @@ class DesktopSpeechRun extends ChangeNotifier {
     }
   }
 
-  /// Never send later PCM as continuous speech across a capture discontinuity.
-  /// Manual saved-audio transcription reads the persisted gap boundaries.
-  void captureGap() {
-    if (_config == null) return;
-    _config = null;
-    for (final track in _connections.values) {
-      track.abort();
-    }
-    _connections.clear();
-    if (_recording case final id?) {
-      onRecordingState?.call(id, RecordingTranscription.retry);
-    }
-    _report(
-      'Audio gap detected. Automatic transcription stopped for this recording. Review saved audio before transcribing.',
-    );
-  }
-
   void _profilesChanged() {
     if (_config == null || profiles.automatic == _config) return;
     for (final track in _connections.values) {

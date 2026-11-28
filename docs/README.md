@@ -1,4 +1,4 @@
-# Yari documentation
+# AGP documentation
 
 [Project README](../README.md) · [Implementation roadmap](roadmap.md)
 
@@ -6,7 +6,7 @@ Latest Windows work: [validation checkpoint](windows-validation-checkpoint.md)
 and [completed/pending checks](validation-status.md). Linux validation remains
 required and explicitly deferred by the user.
 
-**Yari is the product name. AGP remains the repository and internal package identifier.** The application will capture online or in-person meetings, transcribe them, maintain useful understanding over time, and answer questions with traceable evidence. Future capabilities include evolving live insights and authorized actions in other applications.
+**AGP is a private repository placeholder, not the product name.** The application will capture online or in-person meetings, transcribe them, maintain useful understanding over time, and answer questions with traceable evidence. Future capabilities include evolving live insights and authorized actions in other applications.
 
 This repository contains **application design documentation, draft memory artifacts, a pure Dart memory foundation and a controlled agent runtime**. It does not yet contain the complete desktop application. Memory is one subsystem; it has the most detailed research so far. Capture, transcription, desktop lifecycle and integrations still need substantial design and validation.
 

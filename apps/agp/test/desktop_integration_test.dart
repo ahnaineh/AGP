@@ -1808,7 +1808,7 @@ void main() {
       expect(c.providerProfiles.single.modelId, 'saved-model');
       expect(c.configuration, isNull);
       await tap('Chat');
-      expect(find.text('Ask Yari about your meetings…'), findsOneWidget);
+      expect(find.text('Ask a question or follow up'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1826,7 +1826,7 @@ void main() {
 
       final composer = find.widgetWithText(
         TextField,
-        'Ask Yari about your meetings…',
+        'Ask a question or follow up',
       );
       expect(composer, findsOneWidget);
       expect(find.text('Meetings library'), findsNothing);

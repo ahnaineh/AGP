@@ -15,12 +15,7 @@ constexpr char kWatcher[] = "org.kde.StatusNotifierWatcher";
 constexpr char kWatcherPath[] = "/StatusNotifierWatcher";
 constexpr char kIdleIcon[] = "audio-input-microphone";
 constexpr char kRecordingIcon[] = "media-record";
-constexpr char kTitle[] = "Yari";
-const char* idle_icon() {
-  GtkIconTheme* theme = gtk_icon_theme_get_default();
-  return theme != nullptr && gtk_icon_theme_has_icon(theme, "org.agp.notebook")
-             ? "org.agp.notebook" : kIdleIcon;
-}
+constexpr char kTitle[] = "AGP Meeting notebook";
 }  // namespace
 
 struct CaptureTray {
@@ -449,7 +444,8 @@ void MakeNotes(CaptureTray* tray, GtkWidget* content) {
 
 void MakeOverlay(CaptureTray* tray) {
   tray->overlay = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
-  gtk_window_set_title(tray->overlay, "Yari Meeting capture");
+  gtk_window_set_title(tray->overlay, "AGP Meeting capture");
+  gtk_window_set_icon_name(tray->overlay, kIdleIcon);
   gtk_window_set_keep_above(tray->overlay, TRUE);
   gtk_window_set_type_hint(tray->overlay, GDK_WINDOW_TYPE_HINT_UTILITY);
   gtk_window_set_skip_taskbar_hint(tray->overlay, TRUE);
@@ -474,17 +470,17 @@ void MakeOverlay(CaptureTray* tray) {
       margin-right: 2px;
     }
     .agp-capture button {
-      border-radius: 12px;
+      border-radius: 6px;
       padding: 5px 9px;
       min-height: 22px;
     }
     .agp-capture .capture-follow-ups {
       color: @theme_text_color;
-      background: mix(@theme_base_color, #a46ae0, 0.26);
-      border-color: mix(@theme_base_color, #a46ae0, 0.46);
+      background: mix(@theme_base_color, #3c9f90, 0.26);
+      border-color: mix(@theme_base_color, #3c9f90, 0.46);
     }
     .agp-capture .capture-follow-ups:hover {
-      background: mix(@theme_base_color, #a46ae0, 0.36);
+      background: mix(@theme_base_color, #3c9f90, 0.36);
     }
     .agp-capture .capture-follow-ups:focus {
       outline: 2px solid @theme_text_color;
@@ -673,7 +669,7 @@ void MakeIndicator(CaptureTray* tray) {
   GtkWidget* open = append("Open notebook");
   tray->manual = append("Start meeting");
   tray->tray_stop = append("Stop capture");
-  GtkWidget* quit = append("Quit Yari");
+  GtkWidget* quit = append("Quit AGP");
   g_signal_connect_swapped(open, "activate",
                            G_CALLBACK(+[](CaptureTray* self) { self->ShowNotebook(); }), tray);
   g_signal_connect_swapped(tray->manual, "activate",
@@ -686,7 +682,7 @@ void MakeIndicator(CaptureTray* tray) {
 
   constexpr int kApplicationStatus = 0;
   constexpr int kActive = 1;
-  tray->indicator = make("agp-notebook", idle_icon(), kApplicationStatus);
+  tray->indicator = make("agp-notebook", kIdleIcon, kApplicationStatus);
   set_title(tray->indicator, kTitle);
   set_menu(tray->indicator, GTK_MENU(tray->menu));
   g_signal_connect(tray->indicator, "connection-changed",
@@ -733,7 +729,7 @@ void Update(CaptureTray* tray, FlValue* args) {
                        : *error ? "Meeting capture needs attention"
                        : "Meeting capture idle";
   if (tray->indicator != nullptr) {
-    tray->set_icon(tray->indicator, recording || stopping ? kRecordingIcon : idle_icon());
+    tray->set_icon(tray->indicator, recording || stopping ? kRecordingIcon : kIdleIcon);
     gtk_menu_item_set_label(GTK_MENU_ITEM(tray->tray_status), status);
     gtk_widget_set_sensitive(tray->manual, ReadBool(args, "canStart"));
     gtk_widget_set_sensitive(tray->tray_stop, ReadBool(args, "canStop"));

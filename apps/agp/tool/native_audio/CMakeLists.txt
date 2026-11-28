@@ -1,8 +1,0 @@
-cmake_minimum_required(VERSION 3.14)
-project(yari_audio_validation LANGUAGES CXX)
-add_executable(yari_audio_validation audio_validation.cpp ../../windows/runner/audio_capture.cpp)
-target_compile_features(yari_audio_validation PRIVATE cxx_std_17)
-target_compile_definitions(yari_audio_validation PRIVATE UNICODE _UNICODE NOMINMAX)
-target_compile_options(yari_audio_validation PRIVATE /W4 /WX /EHsc)
-target_include_directories(yari_audio_validation PRIVATE ../../windows/runner)
-target_link_libraries(yari_audio_validation PRIVATE ole32 propsys mmdevapi winmm avrt)

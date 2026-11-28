@@ -126,7 +126,7 @@ def run(binary, output, runtime):
     app = daemon = None
     try:
         app = launch("01-onboarding")
-        wait(lambda: screen.window("Yari"), "AGP window", seconds=120)
+        wait(lambda: screen.window("AGP Meeting notebook"), "AGP window", seconds=120)
         screen.click("Connect provider")
         screen.see("No saved profiles")
         screen.click("Add profile")

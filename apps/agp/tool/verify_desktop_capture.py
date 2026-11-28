@@ -23,8 +23,8 @@ from PIL import ImageChops, ImageGrab, ImageOps
 
 
 REMOTE = "agp-desktop-test"
-NOTEBOOK = "Yari"
-OVERLAY = "Yari Meeting capture"
+NOTEBOOK = "AGP Meeting notebook"
+OVERLAY = "AGP Meeting capture"
 
 
 def wait(condition, description, seconds=15):

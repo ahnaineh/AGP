@@ -259,45 +259,6 @@ Path(sys.argv[7]).write_text(json.dumps([
     );
   }
 
-  test(
-    'a capture gap prevents later live PCM and incomplete transcript commits',
-    () async {
-      final p = profile(SpeechProvider.deepgram);
-      await profiles.validateAndSave(p, 'fixture-dg', remember: false);
-      profiles.setDispatch(SpeechDispatch.live);
-      run.startCapture(id);
-      run.addPcm('microphone', 'initial', format, 0, Uint8List(rate * 4 ~/ 10));
-      await _until(() => fixture.audioBytes > 0);
-      run.captureGap();
-      final before = fixture.audioBytes;
-      run.addPcm(
-        'microphone',
-        'initial',
-        format,
-        rate ~/ 10,
-        Uint8List(rate * 4),
-      );
-      run.endCapture(id, true);
-      await run.wait();
-      expect(fixture.audioBytes, before);
-      expect(fixture.streams, 1);
-      expect(await memory.findSources('Cedar budget'), isEmpty);
-    expect(run.status, contains('Automatic transcription stopped'));
-    },
-  );
-
-  test('a capture gap cancels pending automatic batch transmission', () async {
-    final p = profile(SpeechProvider.deepgram);
-    await profiles.validateAndSave(p, 'fixture-dg', remember: false);
-    profiles.setDispatch(SpeechDispatch.automatic);
-    run.startCapture(id);
-    run.captureGap();
-    run.endCapture(id, true);
-    await run.wait();
-    expect(fixture.batches, 0);
-    expect(run.status, contains('Review saved audio'));
-  });
-
   test('network gap reconnects, preserves WAVs and permits explicit batch recovery', () async {
     fixture.disconnectFirst = true;
     final p = profile(SpeechProvider.deepgram);
