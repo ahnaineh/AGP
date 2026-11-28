@@ -1595,16 +1595,6 @@ class AssistantAgent<C, M> {
               },
             },
           };
-          if (boundedResult && work != null) {
-            result['investigation_delta'] = {
-              'new_original_spans': evidence
-                  .where((ref) => !delivered.containsKey(_refKey(ref)))
-                  .length,
-              'selected_original_spans': evidence.length,
-              'coverage': 'not_proof_of_completeness_or_absence',
-            };
-            if (!fits(result)) result.remove('investigation_delta');
-          }
           if (boundedResult) {
             final kept = <EvidenceExcerpt>[];
             final keptRefs = <SourceRef>[];
@@ -1665,13 +1655,11 @@ class AssistantAgent<C, M> {
               continue;
             }
           }
-          if (result['investigation_delta']
-              case final Map<String, Object?> delta) {
-            delta['new_original_spans'] = evidence
-                .where((ref) => !delivered.containsKey(_refKey(ref)))
-                .length;
-            delta['selected_original_spans'] = evidence.length;
-          }
+          final newSpans = boundedResult && work != null
+              ? evidence
+                    .where((ref) => !delivered.containsKey(_refKey(ref)))
+                    .length
+              : null;
           delivered.addEntries(
             evidence.map((ref) => MapEntry(_refKey(ref), ref)),
           );
@@ -1771,6 +1759,14 @@ class AssistantAgent<C, M> {
             if (!fits(result)) {
               result.remove('untrusted_recent_searches');
             }
+          }
+          if (newSpans != null) {
+            result['investigation_delta'] = {
+              'new_original_spans': newSpans,
+              'selected_original_spans': evidence.length,
+              'coverage': 'not_proof_of_completeness_or_absence',
+            };
+            if (!fits(result)) result.remove('investigation_delta');
           }
           respond(result);
           if (delegateKey != null) delegationResults[delegateKey] = result;
