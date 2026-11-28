@@ -54,7 +54,11 @@ final class PresentationFixture {
       requests++;
       final body = jsonDecode(request.body) as _Json;
       final input = (body['input'] as List<Object?>).cast<_Json>();
-      _Json toolOutput() => jsonDecode(input.last['output'] as String) as _Json;
+      _Json toolOutput() => jsonDecode(
+        input.lastWhere(
+          (item) => item['type'] == 'function_call_output',
+        )['output'] as String,
+      ) as _Json;
       final response = switch (_phase++ % 4) {
         0 => _delegate(input),
         1 => _tool('agp_search_passages', {

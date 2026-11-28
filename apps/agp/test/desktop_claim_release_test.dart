@@ -54,8 +54,11 @@ void main() {
         try {
           final body = jsonDecode(request.body) as _Json;
           final input = (body['input'] as List).cast<_Json>();
-          _Json toolOutput() =>
-              jsonDecode(input.last['output'] as String) as _Json;
+          _Json toolOutput() => jsonDecode(
+            input.lastWhere(
+              (item) => item['type'] == 'function_call_output',
+            )['output'] as String,
+          ) as _Json;
           final reply = switch (requests++) {
             0 => call('memory_search', {
               'query': 'Loom inspection',

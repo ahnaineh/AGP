@@ -310,11 +310,13 @@ void main() {
           return answer('', [spare['passage_id']]);
         case 4:
           expect(
-            (outputs.single['untrusted_related_notes'] as List).single['text'],
+            (outputs.single['untrusted_related_notes'] as List<dynamic>)
+                .single['text'],
             note,
           );
           final excerpts = (outputs.single['excerpts'] as List).cast<Json>();
-          final offers = (excerpts.last['parts'] as List).whereType<List>();
+          final offers = (excerpts.last['parts'] as List<dynamic>)
+              .whereType<List<dynamic>>();
           final roleOffer = offers.singleWhere((part) => part[1] == role);
           return reply([
             message(jsonEncode({

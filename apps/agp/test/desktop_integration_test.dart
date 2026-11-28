@@ -409,17 +409,21 @@ void main() {
             );
             expect(request.headers['x-goog-api-key'], 'OFFLINE-ONLY-SECRET');
           }
-          final tools = body['tools'] as List<dynamic>;
+          final tools = body['tools'] as List<dynamic>? ?? [];
           String userText() => provider == LiveProvider.openai
               ? (body['input'] as List).last['content'] as String
               : (body['contents'] as List).last['parts'][0]['text'] as String;
           Map<String, dynamic> lastToolOutput() =>
               (provider == LiveProvider.openai
                       ? jsonDecode(
-                          (body['input'] as List).last['output'] as String,
+                          (body['input'] as List).lastWhere(
+                            (item) => item['type'] == 'function_call_output',
+                          )['output'] as String,
                         )
                       : (body['contents'] as List)
-                            .last['parts'][0]['functionResponse']['response']['output'])
+                            .expand((item) => item['parts'] as List)
+                            .lastWhere((part) => part['functionResponse'] != null)
+                            ['functionResponse']['response']['output'])
                   as Map<String, dynamic>;
           if (requests == 1) {
             final context = jsonDecode(userText()) as Map;
@@ -449,7 +453,7 @@ void main() {
             );
             expect(request.body, isNot(contains(planningSource)));
           }
-          final declarations = provider == LiveProvider.openai
+          final declarations = tools.isEmpty || provider == LiveProvider.openai
               ? tools
               : (tools.single as Map<String, dynamic>)['functionDeclarations']
                     as List<dynamic>;
@@ -457,10 +461,13 @@ void main() {
             declarations.cast<Map<String, dynamic>>().map(
               (tool) => tool['name'],
             ),
-            n == 0 || n == 4
+            n == 4
+                ? <String>[]
+                : n == 0
                 ? ['memory_search']
                 : [
                     'agp_search_passages',
+                    if (n > 1) 'agp_search_later_passages',
                     'agp_expand_passage',
                     'agp_find_sources',
                     'agp_find_pages',
@@ -534,9 +541,13 @@ void main() {
             } else {
               expect(output['investigation_id'], investigationId);
             }
-            expect(readWriterHandoff(output)['excerpts'], [
-              {'source': passage['source'], 'text': passage['text']},
-            ]);
+            expect(
+              readWriterHandoff(output)['excerpts'],
+              contains(equals({
+                'source': passage['source'],
+                'text': passage['text'],
+              })),
+            );
           }
           final Object item = switch (n) {
             0 => call('memory_search', {
@@ -1391,9 +1402,10 @@ void main() {
         ),
       );
       var requests = 0;
-      final client = MockClient((_) async {
+      final client = MockClient((request) async {
         final n = requests++;
-        expect(requests, lessThanOrEqualTo(4));
+        final tools = (jsonDecode(request.body) as Map)['tools'] as List<dynamic>;
+        expect(requests, lessThanOrEqualTo(5));
         return http.Response(
           jsonEncode({
             'model': 'explicit-model-id',
@@ -1401,6 +1413,8 @@ void main() {
             'output': [
               n == 0
                   ? call('memory_search', {'query': 'Investigate'}, 'delegate')
+                  : tools.isEmpty
+                  ? message('{"investigate":"Try the missing term once more."}')
                   : call('agp_search_passages', {
                       'query': 'missing',
                     }, 'find-$n'),
@@ -1410,7 +1424,7 @@ void main() {
         );
       });
       await c.ask('Investigate', client: client);
-      expect(requests, 4);
+      expect(requests, 5);
       expect(c.turns.single.status, RunStatus.failed);
       expect(c.turns.single.reason, 'child_investigation_repeated_action');
       expect(c.turns.single.encodedAnswer, isEmpty);

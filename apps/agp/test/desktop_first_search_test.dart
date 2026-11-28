@@ -75,7 +75,10 @@ void main() {
             final json = jsonDecode(request.body) as Json;
             final input = (json['input'] as List).cast<Json>();
             final task = jsonDecode(
-              input.lastWhere((i) => i['role'] == 'user')['content'] as String,
+              input.lastWhere(
+                (i) => i['role'] == 'user' &&
+                    (i['content'] as String).startsWith('{'),
+              )['content'] as String,
             ) as Json;
             final outputs = [
               for (final i in input)
@@ -83,6 +86,16 @@ void main() {
                   jsonDecode(i['output'] as String) as Json,
             ];
             if (task.containsKey('currentQuestion')) {
+              if (multi &&
+                  outputs.length == 1 &&
+                  (json['tools'] as List<dynamic>).isEmpty) {
+                return openAiResponse(
+                  message(jsonEncode({
+                    'investigate':
+                        'Check a second archive lead for the requested original target.',
+                  })),
+                );
+              }
               if (outputs.isEmpty || (multi && outputs.length == 1)) {
                 child++;
                 return openAiResponse(

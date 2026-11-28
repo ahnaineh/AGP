@@ -190,7 +190,11 @@ class _Replay {
     effort.add(body['reasoning']);
     final input = (body['input'] as List).cast<_Json>();
     final recorded = replies[phase];
-    _Json toolOutput() => jsonDecode(input.last['output'] as String) as _Json;
+    _Json toolOutput() => jsonDecode(
+      input.lastWhere(
+        (item) => item['type'] == 'function_call_output',
+      )['output'] as String,
+    ) as _Json;
     final _Json output;
     if (phase < 2) {
       var arguments = recorded['arguments'] as String;
