@@ -71,8 +71,10 @@ For each entry:
   project and topic for an explicit subject area. Use global for an
   unqualified claim. Never combine the scope and label.
 - label is empty for global. For project or topic, copy just the name
-  from the user's wording, with the same spelling. Existing global entries
-  may omit label, which also means empty.
+  from the user's wording. If the user uses a singular or plural form of
+  the same saved topic, reuse that candidate's label and key. Keep the
+  user's exact spelling in the quote. Existing global entries may omit
+  label, which also means empty.
 - key is a stable lowercase hyphenated property name, independent of
   the value (e.g. page-size). Reuse the matching key in the same scope and
   label even when the value changes.
@@ -117,6 +119,7 @@ return {"proposals":[]}.
     String response, {
     required String userText,
     required Set<String> visibleIds,
+    Set<String> visibleTopicLabels = const {},
   }) {
     if (response.length > maxResponse) throw const FormatException();
     final decoded = jsonDecode(response);
@@ -180,9 +183,17 @@ return {"proposals":[]}.
             throw const FormatException();
           }
           final start = userText.indexOf(quote);
+          final direct = mentionsPersonalMemoryScope(quote, label);
+          final alternate =
+              scope == PersonalMemoryScope.topic &&
+                  visibleTopicLabels.contains(label)
+              ? personalTopicScopeAlternate(label)
+              : null;
           if (start < 0 ||
               (label.isNotEmpty &&
-                  !mentionsPersonalMemoryScope(quote, label))) {
+                  !direct &&
+                  (alternate == null ||
+                      !mentionsPersonalMemoryScope(quote, alternate)))) {
             throw const FormatException();
           }
           return PersonalMemoryProposal._(
@@ -299,3 +310,32 @@ bool mentionsPersonalMemoryScope(String text, String label) {
     ' ${words.join(' ')} ',
   );
 }
+
+/// A bounded English inflection for the final word of a multiword topic.
+/// Named projects continue to use exact labels.
+String? personalTopicScopeAlternate(String label) {
+  final words = personalMemoryWords(label).toList();
+  if (words.length < 2) return null;
+  final head = words.removeLast();
+  if (!_englishTopicWord.hasMatch(head) ||
+      head.endsWith('ss') ||
+      head.endsWith('us') ||
+      head.endsWith('is')) {
+    return null;
+  }
+  final alternate = switch (head) {
+    _ when head.endsWith('ies') => '${head.substring(0, head.length - 3)}y',
+    _ when RegExp(r'(?:ch|sh|x|zz)es$').hasMatch(head) => head.substring(
+      0,
+      head.length - 2,
+    ),
+    _ when head.endsWith('s') => head.substring(0, head.length - 1),
+    _ when RegExp(r'[^aeiou]y$').hasMatch(head) =>
+      '${head.substring(0, head.length - 1)}ies',
+    _ when RegExp(r'(?:ch|sh|x|zz)$').hasMatch(head) => '${head}es',
+    _ => '${head}s',
+  };
+  return [...words, alternate].join(' ');
+}
+
+final _englishTopicWord = RegExp(r'^[a-z]{4,}$');

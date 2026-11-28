@@ -162,7 +162,8 @@ class MemoryRun {
   );
 
   /// With [outsideMeeting], sample distinct other eligible meetings that
-  /// name the query's complete subject phrase, newest recordings first.
+  /// name the query's complete subject phrase or an explicit
+  /// [outsideMeetingAliases] phrase, newest recordings first.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
@@ -173,6 +174,7 @@ class MemoryRun {
     SourcePassage? outside,
     SourcePassage? after,
     SourcePassage? outsideMeeting,
+    List<String> outsideMeetingAliases = const [],
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
@@ -189,6 +191,7 @@ class MemoryRun {
             meetingId: meetingId,
             includeNotebook: outsideMeeting == null && includeNotebook,
             outsideMeetingId: outsideMeeting?.meetingId,
+            outsideMeetingAliases: outsideMeetingAliases,
             decisionTopic: decisionTopic,
             rankingIntent: rankingIntent,
             outside: outside,

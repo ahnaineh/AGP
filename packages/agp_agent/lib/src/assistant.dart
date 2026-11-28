@@ -1775,6 +1775,7 @@ class AssistantAgent<C, M> {
               (excerpt) => MapEntry(_refKey(excerpt.source), excerpt),
             ),
           );
+          if (currentStatus) claimScope.readAliases(deliveredExcerpts.values);
           final personalHandoff = <Map<String, Object?>>[];
           for (final entry in answer.personalContext) {
             personalHandoff.add(entry);

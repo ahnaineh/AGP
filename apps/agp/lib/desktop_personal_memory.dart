@@ -284,7 +284,7 @@ class DesktopPersonalMemory {
     final allowScopedFallback =
         !forSynthesis && asksOwnPersonalPreference(userTurn);
     final scopedCandidates = <PersonalMemoryEntry>[];
-    final scopes = _scopes(userTurn, topicInflection: !forSynthesis);
+    final scopes = _scopes(userTurn);
     for (final row in _db.select(
       '''
       SELECT * FROM entries AS e WHERE (status = 'current' OR (? AND status = 'conflict'))
@@ -298,17 +298,15 @@ class DesktopPersonalMemory {
       final entry = PersonalMemoryEntry(row);
       final scoped = entry.scope != PersonalMemoryScope.global;
       final label = _labelKey(entry.label);
-      final exactScope =
-          scoped &&
-          scopes.any((mention) => mention.label == label && mention.exact);
       if (scoped &&
-          !exactScope &&
-          (forSynthesis ||
-              entry.scope != PersonalMemoryScope.topic ||
-              !scopes.any((mention) => mention.label == label))) {
+          !scopes.any(
+            (mention) =>
+                mention.label == label &&
+                (mention.exact || entry.scope == PersonalMemoryScope.topic),
+          )) {
         continue;
       }
-      if (allowScopedFallback && exactScope) {
+      if (allowScopedFallback && scoped) {
         scopedCandidates.add(entry);
       }
       final entryTerms = _relevantTerms(
@@ -344,7 +342,7 @@ class DesktopPersonalMemory {
       final label = _labelKey(proposal.label);
       if (!mentions.any(
         (mention) =>
-            mention.exact &&
+            (mention.exact || proposal.scope == PersonalMemoryScope.topic) &&
             mention.label == label &&
             mention.start >= proposal.start &&
             mention.end <= proposal.start + proposal.quote.length,
@@ -357,7 +355,6 @@ class DesktopPersonalMemory {
   List<_ScopeMention> _scopes(
     String text, {
     Iterable<String> additionalLabels = const [],
-    bool topicInflection = false,
   }) {
     // Scope recognition uses the user turn and the complete label vocabulary.
     // An ineligible value or an unrelated search term cannot expose a shorter
@@ -368,13 +365,13 @@ class DesktopPersonalMemory {
       ))
         ..._scopeSpellings(
           row['label'] as String,
-          topic: topicInflection && row['scope'] == 'topic',
+          topic: row['scope'] == 'topic',
         ),
       for (final label in additionalLabels) ..._scopeSpellings(label),
     };
     final forgotten = {
       for (final row in _db.select(
-        "SELECT fingerprint FROM forgotten WHERE fingerprint LIKE 'scope:%'",
+        "SELECT fingerprint FROM forgotten WHERE fingerprint LIKE 'scope:%' OR fingerprint LIKE 'scope-alias:%' OR fingerprint LIKE 'scope-exact:%'",
       ))
         row['fingerprint'] as String,
     };
@@ -409,15 +406,33 @@ class DesktopPersonalMemory {
         final end = i + length;
         if (end > words.length) continue;
         final label = words.sublist(i, end).join(' ');
-        if (forgotten.contains(_scopeFingerprint(label, length))) {
-          // No saved value or label text is retained solely for shadowing.
-          // Recognize the spelling from the current user turn.
+        final exact =
+            forgotten.contains(_scopeFingerprint(label, length)) ||
+            forgotten.contains(
+              _scopeFingerprint(label, length, type: 'scope-exact'),
+            );
+        final alias =
+            forgotten.contains(
+              _scopeFingerprint(label, length, type: 'scope-alias'),
+            ) ||
+            // Old rows did not record whether the label was a topic. Treat
+            // inflection as a shadow only, with lower priority than a live
+            // exact label. No deleted label text can be recovered here.
+            (length > 1 &&
+                _scopeSpellings(label, topic: true)
+                    .skip(1)
+                    .any(
+                      (spelling) => forgotten.contains(
+                        _scopeFingerprint(spelling.$1, length),
+                      ),
+                    ));
+        if (exact || alias) {
           matches.add((
-            label: label,
+            label: exact ? label : '',
             start: tokens[i].start,
             end: tokens[end - 1].end,
             words: length,
-            exact: true,
+            exact: exact,
           ));
         }
       }
@@ -440,9 +455,16 @@ class DesktopPersonalMemory {
 
   void _rememberScope(PersonalMemoryEntry entry) {
     if (entry.scope == PersonalMemoryScope.global) return;
-    for (final (spelling, _, _) in _scopeSpellings(entry.label)) {
+    for (final (spelling, _, exact) in _scopeSpellings(
+      entry.label,
+      topic: entry.scope == PersonalMemoryScope.topic,
+    )) {
       _rememberFingerprint(
-        _scopeFingerprint(spelling, spelling.split(' ').length),
+        _scopeFingerprint(
+          spelling,
+          spelling.split(' ').length,
+          type: exact ? 'scope-exact' : 'scope-alias',
+        ),
       );
     }
   }
@@ -745,25 +767,13 @@ Iterable<(String, String, bool)> _scopeSpellings(
   final normalized = words.join(' ');
   yield (normalized, normalized, true);
 
-  // Keep existing multiword topic inflection. Project labels are exact.
-  if (!topic || words.length < 2) return;
-  final head = words.removeLast();
-  if (!_englishTopicWord.hasMatch(head) ||
-      head.endsWith('ss') ||
-      head.endsWith('us') ||
-      head.endsWith('is')) {
-    return;
+  if (personalTopicScopeAlternate(normalized) case final alias? when topic) {
+    yield (alias, normalized, false);
   }
-  final alternate = head.endsWith('s')
-      ? head.substring(0, head.length - 1)
-      : '${head}s';
-  yield ([...words, alternate].join(' '), normalized, false);
 }
 
-String _scopeFingerprint(String label, int words) =>
-    'scope:$words:${sha256.convert(utf8.encode(label))}';
-
-final _englishTopicWord = RegExp(r'^[a-z]{4,}$');
+String _scopeFingerprint(String label, int words, {String type = 'scope'}) =>
+    '$type:$words:${sha256.convert(utf8.encode(label))}';
 
 String _slot(PersonalMemoryScope scope, String label, String key) =>
     _fingerprint('slot', scope, label, key);

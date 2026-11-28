@@ -199,18 +199,31 @@ List<String> _requestedScopeNames(String question) {
 
 final class _QuestionClaimScope {
   _QuestionClaimScope(String question, {this.meetingId})
-    : names = _requestedScopeNames(question);
+    : names = _requestedScopeNames(question),
+      recordSubject = _recordQuestionSubject(question);
 
   final String? meetingId;
 
   final List<String> names;
-  bool get active => names.isNotEmpty;
+  final String? recordSubject;
+  Map<String, _RecordAlias> aliases = const {};
+
+  void readAliases(Iterable<EvidenceExcerpt> excerpts) {
+    if (recordSubject case final subject?) {
+      aliases = _evidencedRecordAliases(subject, excerpts);
+    }
+  }
+
+  bool namesRecord(String subject) =>
+      subject == recordSubject || aliases.containsKey(subject);
+  bool get active => names.isNotEmpty || recordSubject != null;
 
   bool _matches(String text) {
     final wording = ' ${_scopeTokens(text).join(' ')} ';
-    return names.any(
-      (name) => wording.contains(' ${_scopeTokens(name).join(' ')} '),
-    );
+    return [
+      ...names,
+      ...aliases.keys,
+    ].any((name) => wording.contains(' ${_scopeTokens(name).join(' ')} '));
   }
 
   bool _hasCompetingVariant(String text) {
@@ -259,9 +272,22 @@ final class _QuestionClaimScope {
   }
 
   bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
-    if (meetingId != null) return excerpt._meetingId == meetingId;
+    if (meetingId != null &&
+        (excerpt._meetingId != meetingId || recordSubject == null)) {
+      return excerpt._meetingId == meetingId;
+    }
     if (!active) return true;
     final clause = _claimClause(statement);
+    if (_bindRecord(statement, excerpt) case final fact?
+        when recordSubject != null) {
+      return namesRecord(fact.subject) &&
+          !clause.split(_scopeContrast).any((part) {
+            final other = _recordFact(part.trim());
+            return other != null &&
+                !const {'it', 'they', 'this', 'that'}.contains(other.subject) &&
+                !namesRecord(other.subject);
+          });
+    }
     if (_hasCompetingVariant(clause)) return false;
     if (_matches(clause) || _matches(statement.quote)) {
       // A separate attributed assertion about an alternate subject is not
@@ -273,31 +299,40 @@ final class _QuestionClaimScope {
           );
     }
 
-    final start = statement.start ?? excerpt.text.indexOf(statement.quote);
-    if (start < 0 ||
-        _speakerPrefix(statement.quote) != null ||
-        !_scopeReference.hasMatch(clause) ||
-        _scopeNames(clause).isNotEmpty) {
+    if (!_scopeReference.hasMatch(clause) || _scopeNames(clause).isNotEmpty) {
       return false;
     }
-
-    // A definite reference can inherit the immediately preceding verified
-    // statement in the same speaker turn. A chapter header, next speaker, or
-    // distant mention cannot bind it to the requested entity.
-    final preceding = _writerStatements(excerpt)
-        .where(
-          (line) =>
-              line.start != null && line.start! + line.quote.length <= start,
-        )
-        .lastOrNull;
+    final preceding = _previousClaimStatement(statement, excerpt);
     if (preceding == null) return false;
-    final between = excerpt.text.substring(
-      preceding.start! + preceding.quote.length,
-      start,
-    );
-    return between.trim().isEmpty &&
-        !_scopeAnaphoraBreak.hasMatch(between) &&
-        _matches(preceding.quote) &&
-        !_hasCompetingVariant(preceding.quote);
+    if (recordSubject != null) {
+      final fact = _recordFact(_claimClause(preceding));
+      return fact != null && namesRecord(fact.subject);
+    }
+    return _matches(preceding.quote) && !_hasCompetingVariant(preceding.quote);
   }
+}
+
+_TemporalStatement? _previousClaimStatement(
+  _TemporalStatement statement,
+  EvidenceExcerpt excerpt,
+) {
+  final start = statement.start;
+  if (start == null || _speakerPrefix(statement.quote) != null) return null;
+  // A definite reference can inherit the immediately preceding verified
+  // statement in the same speaker turn. A chapter header, next speaker, or
+  // distant mention cannot bind it to the requested entity.
+  final preceding = _writerStatements(excerpt)
+      .where(
+        (line) =>
+            line.start != null && line.start! + line.quote.length <= start,
+      )
+      .lastOrNull;
+  if (preceding == null) return null;
+  final between = excerpt.text.substring(
+    preceding.start! + preceding.quote.length,
+    start,
+  );
+  return between.trim().isEmpty && !_scopeAnaphoraBreak.hasMatch(between)
+      ? preceding
+      : null;
 }

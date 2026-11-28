@@ -13,6 +13,7 @@ import 'personal_memory.dart';
 
 part 'archive_scope.dart';
 part 'claim_scope.dart';
+part 'record_binding.dart';
 part 'assistant.dart';
 part 'answer_presentation.dart';
 part 'investigation.dart';
@@ -1594,12 +1595,16 @@ class MemoryAgent<C> {
             if (startup == null && text.trim().isNotEmpty) {
               throw const AgentFailure('missing_evidence');
             }
+            final scopedPersonalLookup =
+                searchedPersonalMemory &&
+                asksOwnPersonalPreference(originalQuestion ?? '');
             final personalOnlyMiss =
                 capabilities.requiredToolChoice &&
                 searchedPersonalMemory &&
                 tools == 1 &&
                 personalResults.isEmpty;
             if (startup != null &&
+                !scopedPersonalLookup &&
                 (work == null || requireDiscovery || personalOnlyMiss) &&
                 (requireDiscovery ||
                     text.trim().isNotEmpty ||
@@ -1724,17 +1729,21 @@ class MemoryAgent<C> {
                     passage.meetingId == selectedMeetings.single &&
                     evidence.containsKey(_refKey(_passageRef(passage))),
               );
-              final subject = _sharedStatusSubject(
-                originalQuestion,
-                task?['untrustedPriorQuestion'] as String?,
-                startup!.investigationQuery,
-                excerpts,
-              );
+              final subject =
+                  _recordQuestionSubject(originalQuestion) ??
+                  _sharedStatusSubject(
+                    originalQuestion,
+                    task?['untrustedPriorQuestion'] as String?,
+                    startup!.investigationQuery,
+                    excerpts,
+                  );
               if (subject != null) {
+                final aliases = _evidencedRecordAliases(subject, excerpts);
                 reserveOperation();
                 final found = await run.searchPassages(
                   subject,
                   outsideMeeting: anchor,
+                  outsideMeetingAliases: aliases.keys.take(3).toList(),
                   limit: 2,
                 );
                 check();

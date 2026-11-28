@@ -68,6 +68,10 @@ Future<void> synthesizePersonalMemory({
     message.text,
     userText: source.text,
     visibleIds: candidates.map((entry) => entry.id.toString()).toSet(),
+    visibleTopicLabels: {
+      for (final entry in candidates)
+        if (entry.scope == PersonalMemoryScope.topic) entry.label,
+    },
   );
   if (!await sourceIsLive() || cancel.isCancelled) return;
   store.verifyProposalScopes(source.text, proposals);

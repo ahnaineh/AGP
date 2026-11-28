@@ -156,11 +156,18 @@ extension PassageSearch on MemoryStore {
     SourcePassage? outside,
     SourcePassage? after,
     String? outsideMeetingId,
+    List<String> outsideMeetingAliases = const [],
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
         limit < 1 ||
         limit > 5 ||
+        (outsideMeetingAliases.isNotEmpty &&
+            (outsideMeetingId == null ||
+                outsideMeetingAliases.length > 3 ||
+                outsideMeetingAliases.any(
+                  (alias) => alias.length > 80 || _passageTerms(alias).isEmpty,
+                ))) ||
         (outsideMeetingId != null &&
             (meetingId != null ||
                 after != null ||
@@ -176,16 +183,20 @@ extension PassageSearch on MemoryStore {
     // For a cross-meeting subject check, require the same complete phrase.
     // Fuzzy matches and individual matching words are only navigation leads.
     const separator = r'[^\p{L}\p{N}]';
-    final subject = outsideMeetingId == null
-        ? null
-        : RegExp(
-            '(?:^|$separator)'
-            '${_passageWord.allMatches(query).map((m) => RegExp.escape(m[0]!)).join(r'[ \t_/-]+')}'
-            '(?=\$|$separator)',
-            unicode: true,
-            caseSensitive: false,
-          );
-    bool namesSubject(String text) => subject?.hasMatch(text) ?? true;
+    final subjects = <(RegExp, List<String>)>[
+      if (outsideMeetingId != null)
+        for (final label in [query, ...outsideMeetingAliases])
+          (
+            RegExp(
+              '(?:^|$separator)'
+              '${_passageWord.allMatches(label).map((m) => RegExp.escape(m[0]!)).join(r'[ \t_/-]+')}'
+              '(?=\$|$separator)',
+              unicode: true,
+              caseSensitive: false,
+            ),
+            _passageTerms(label),
+          ),
+    ];
     final decision =
         outside == null && after == null && limit > 1 && decisionTopic != null
         ? _DecisionPassages.forTopic(decisionTopic)
@@ -241,14 +252,22 @@ extension PassageSearch on MemoryStore {
         final source = raw.substring(0, end);
         related?.consider(row, source, sourceLimited);
         decision?.consider(row, source, sourceLimited);
-        if (!namesSubject(source)) continue;
-        final lexical = _rankPassages(
-          row,
-          source,
-          sourceLimited,
-          terms,
-          tokenScores,
-        ).where((window) => namesSubject(window.passage.text));
+        final matchingSubjects = subjects
+            .where((subject) => subject.$1.hasMatch(source))
+            .toList();
+        if (subjects.isNotEmpty && matchingSubjects.isEmpty) continue;
+        final lexical = subjects.isEmpty
+            ? _rankPassages(row, source, sourceLimited, terms, tokenScores)
+            : matchingSubjects.expand(
+                (subject) => _rankPassages(
+                  row,
+                  source,
+                  sourceLimited,
+                  subject.$2,
+                  // Scores are scoped to the phrase's own term list.
+                  outsideMeetingAliases.isEmpty ? tokenScores : {},
+                ).where((window) => subject.$1.hasMatch(window.passage.text)),
+              );
         matches.addAll(
           modifiers.isEmpty
               ? lexical
@@ -438,9 +457,9 @@ extension PassageSearch on MemoryStore {
           final overlap = _notebookTermMatches(passage.text, terms).length;
           // Within the same relevant block, prefer originals that contribute
           // additional vocabulary when query coverage ties.
-          final novelty = _passageVocabulary(passage.text)
-              .difference(lexicalVocabulary)
-              .length;
+          final novelty = _passageVocabulary(
+            passage.text,
+          ).difference(lexicalVocabulary).length;
           if (overlap > bestOverlap ||
               (overlap == bestOverlap && novelty > bestNovelty)) {
             best = passage;
@@ -528,21 +547,19 @@ extension PassageSearch on MemoryStore {
     }
     // Include one code unit of lookahead for exact citations so a delimiter
     // at the edge can be checked against the source. Keep the UTF-8 byte cap.
-    final rows = await _rows(
-      '$_sourcePassageRows AND s.id = ? AND s.revision = ?',
-      [
-        math.min(
-          _maxPassageSourceBytes,
+    final rows =
+        await _rows('$_sourcePassageRows AND s.id = ? AND s.revision = ?', [
           math.min(
-                end + (withContext ? _passageWidth : 1),
-                _maxPassageSourceBytes,
-              ) *
-              3,
-        ),
-        ref.sourceId,
-        ref.revision,
-      ],
-    );
+            _maxPassageSourceBytes,
+            math.min(
+                  end + (withContext ? _passageWidth : 1),
+                  _maxPassageSourceBytes,
+                ) *
+                3,
+          ),
+          ref.sourceId,
+          ref.revision,
+        ]);
     if (rows.isEmpty) return null;
     final row = rows.single;
     final (text, limited) = _passageContent(row);

@@ -257,8 +257,29 @@ _ReleasedTemporal _releaseClaims(
   }
 
   final lines = <String>{};
-  final supportedQuotes = <String>[];
+  final supported = <_ClaimGap>{};
   final refs = <SourceRef>[];
+  final requested = _requestedRecordFacets(
+    requestedQuestion,
+    current: currentStatus || scope.recordSubject != null,
+  );
+  final scopedRecords = _CurrentRecordRelease(
+    scope: scope,
+    originals: delivered,
+    requested: currentStatus ? requested : const {},
+    offered: offered,
+  );
+  final excerptsToRelease =
+      <
+        String,
+        ({
+          _TemporalStatement line,
+          bool paraphrase,
+          bool report,
+          String? proposed,
+        })
+      >{};
+  var withheld = false;
   final peers = <String, List<_TemporalStatement>>{};
   var selectionCount = 0;
   for (final claim in claims) {
@@ -332,69 +353,101 @@ _ReleasedTemporal _releaseClaims(
     }
     if (linked) {
       lines.add(_releaseLinkedLocation(question, statements, delivered));
+      supported.add(_ClaimGap.location);
       refs.addAll(statements.map((line) => line.source));
       continue;
     }
     for (final (index, line) in statements.indexed) {
       final excerpt = delivered[_refKey(line.source)]!;
       if (status == null && !scope.supports(line, excerpt)) {
+        withheld = true;
+        continue;
+      }
+      excerptsToRelease.putIfAbsent(
+        ids[index] as String,
+        () => (
+          line: line,
+          paraphrase: paraphrase,
+          report: report,
+          proposed: proposed,
+        ),
+      );
+    }
+  }
+  final selections = scopedRecords.reconcile(excerptsToRelease.keys.toSet());
+  for (final entry in selections.entries) {
+    final id = entry.key;
+    final selection = excerptsToRelease[id];
+    final line = selection?.line ?? scopedRecords.candidates[id]!.line;
+    final paraphrase = selection?.paraphrase ?? false;
+    final report = selection?.report ?? true;
+    final proposed = selection?.proposed;
+    final excerpt = delivered[_refKey(line.source)]!;
+    final qualification =
+        paraphrase ||
+            (report && currentStatus) ||
+            onPresentationEvidence != null
+        ? _followingClaimQualification(line, excerpt, continuity: currentStatus)
+        : null;
+    final quote =
+        qualification != null && scope.allowsExpandedQuote(qualification)
+        ? qualification
+        : line.quote;
+    if (entry.value case final retained?) {
+      lines.add(retained.text);
+    } else if (paraphrase) {
+      if (qualification != null && !scope.allowsExpandedQuote(qualification)) {
         if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
         continue;
       }
-      final qualification =
-          paraphrase ||
-              (report && currentStatus) ||
-              onPresentationEvidence != null
-          ? _followingClaimQualification(
-              line,
-              excerpt,
-              continuity: currentStatus,
-            )
-          : null;
-      final quote =
-          qualification != null && scope.allowsExpandedQuote(qualification)
-          ? qualification
-          : line.quote;
-      if (paraphrase) {
-        if (qualification != null &&
-            !scope.allowsExpandedQuote(qualification)) {
-          if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
-          continue;
-        }
-        final verified = _ordinaryParaphrase(line, excerpt, qualification);
-        lines.add(proposed == verified ? proposed! : verified);
-      } else {
-        final recorded = datedRecords ? excerpt._recordedAt : null;
-        final label = recorded == null
-            ? 'Original excerpt'
-            : 'Excerpt recorded ${recorded.toUtc().toIso8601String().split('T').first} UTC';
-        lines.add(report ? '$label: “$quote”' : line.render());
-      }
-      supportedQuotes.add(quote);
-      refs.add(line.source);
-      if (onPresentationEvidence != null &&
-          scope.allowsExpandedQuote(quote) &&
-          excerpt.text.contains(quote)) {
-        onPresentationEvidence(ids[index] as String, (
-          source: line.source,
-          quote: quote,
-          meetingId: excerpt._meetingId,
-          qualified:
-              qualification != null || line.quote != offered[ids[index]]!.quote,
-        ));
-      }
+      final verified = _ordinaryParaphrase(line, excerpt, qualification);
+      lines.add(proposed == verified ? proposed! : verified);
+    } else {
+      final recorded = datedRecords ? excerpt._recordedAt : null;
+      final label = recorded == null
+          ? 'Original excerpt'
+          : 'Excerpt recorded ${recorded.toUtc().toIso8601String().split('T').first} UTC';
+      lines.add(report ? '$label: “$quote”' : line.render());
+    }
+    final fact = _bindRecord(line, excerpt);
+    if (entry.value case final retained?) {
+      supported.addAll(retained.facets);
+    } else if (fact != null &&
+        (scope.recordSubject == null || scope.namesRecord(fact.subject))) {
+      supported.addAll(fact.values.keys);
+      if (fact.emptyOwner) supported.remove(_ClaimGap.owner);
+    }
+    refs.add(line.source);
+    if (scope.aliases[fact?.subject] case final alias?) {
+      lines.add('Alias in the original record: “${alias.wording}”');
+      refs.add(alias.source);
+    }
+    if (onPresentationEvidence != null &&
+        entry.value == null &&
+        scope.allowsExpandedQuote(quote) &&
+        excerpt.text.contains(quote)) {
+      onPresentationEvidence(id, (
+        source: line.source,
+        quote: quote,
+        meetingId: excerpt._meetingId,
+        qualified: qualification != null || line.quote != offered[id]!.quote,
+      ));
     }
   }
-  // An omitted role has no evidentiary support when none of the selected
-  // statements even discusses that role. Specific model gaps handle cases
-  // where the record mentions the role but leaves the person unresolved.
-  if (_signerQuestion.hasMatch(requestedQuestion) &&
-      !supportedQuotes.any(_signingEvidence.hasMatch)) {
-    gaps.add(_ClaimGap.signer);
+  if (withheld && lines.isEmpty && gaps.isEmpty && requested.isEmpty) {
+    gaps.add(_ClaimGap.answer);
   }
-  if (_ownerQuestion.hasMatch(requestedQuestion) &&
-      !supportedQuotes.any(_ownershipEvidence.hasMatch)) {
-    gaps.add(_ClaimGap.owner);
+  for (final facet in requested) {
+    if (supported.contains(facet)) {
+      gaps.remove(facet);
+      if (facet == _ClaimGap.signer || facet == _ClaimGap.owner) {
+        if (_gapLabel(_ClaimGap.assignee, requestedQuestion) == facet.label) {
+          gaps.remove(_ClaimGap.assignee);
+        }
+      }
+    } else {
+      gaps.add(facet);
+    }
   }
   if (gaps.isNotEmpty) {
     lines.add(
@@ -418,15 +471,6 @@ final _ownerQuestion = RegExp(
   r'\b(?:who (?:owns|owned|will own|(?:is|was) (?:the owner|responsible)|has (?:ownership|responsibility))|(?:identify|name) (?:the )?owner)\b',
   caseSensitive: false,
 );
-final _signingEvidence = RegExp(
-  r'\b(?:sign(?:ed|s|er|atory|ature)|sign[ -]off)\b',
-  caseSensitive: false,
-);
-final _ownershipEvidence = RegExp(
-  r'\b(?:own(?:s|ed|er|ership)|responsib(?:le|ility)|assigned|led by|leads)\b',
-  caseSensitive: false,
-);
-
 String _gapLabel(_ClaimGap gap, String question) {
   if (gap == _ClaimGap.assignee) {
     final signer = _signerQuestion.hasMatch(question);
