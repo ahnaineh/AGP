@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/main.dart';
-import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +27,7 @@ void main() {
       'reversal',
       'missing',
       'conflicting',
+      'mixed',
       'redirect',
     ])
       for (final adaptive in [false, true]) (scenario, adaptive),
@@ -37,14 +37,26 @@ void main() {
     ) async {
       late DesktopController desktop;
       late Directory dir;
-      const subject = 'VX-73';
-      const question = 'What is the VX-73 assignment and checklist status?';
-      final early = scenario == 'missing'
-          ? 'VX-73 is an unallocated spare. The checklist owner is not recorded.'
-          : 'VX-73 is allocated to Mira. The checklist is pending.';
+      const assignment =
+          'Mara: The Waterfront orientation was scheduled for Reed Hall.';
+      const pointer =
+          'The confirmed replacement is recorded in the venue log under reference Beacon 17.';
+      const confirmation = 'Beacon 17 is confirmed for Tuesday at Mica Studio.';
+      final redirect = scenario == 'redirect';
+      final subject = redirect ? 'Waterfront orientation' : 'VX-73';
+      final question = redirect
+          ? 'Where is the Waterfront orientation now?'
+          : 'What is the VX-73 assignment and checklist status?';
+      final early = switch (scenario) {
+        'missing' =>
+          'VX-73 is an unallocated spare. The checklist owner is not recorded.',
+        'redirect' => '$assignment That booking was cancelled. $pointer',
+        _ => 'VX-73 is allocated to Mira. The checklist is pending.',
+      };
       final later = switch (scenario) {
         'reversal' => 'VX-73 correction: the allocation was for VX-74. VX-73 remains unallocated. Nila owns its checklist.',
-        'redirect' => 'VX-74 is assigned to Sorin. VX-73 was proposed for Sorin only. The approved VX-73 assignee is Davi.',
+        'redirect' => confirmation,
+        'mixed' => 'VX-74 is assigned to Sorin. VX-73 was proposed for Sorin only. The approved VX-73 assignee is Davi.',
         'conflicting' => 'VX-73 remains allocated only if the access check passes. Mira disputes the allocation. No resolution is recorded.',
         _ => null,
       };
@@ -106,7 +118,9 @@ void main() {
         );
         if (child) {
           for (final result in outputs) {
-            for (final hit in (result['hits'] as List? ?? []).cast<Json>()) {
+            for (final hit
+                in (result['hits'] as List? ?? const <Object?>[])
+                    .cast<Json>()) {
               final span = jsonEncode(hit['source']);
               final handle = hit['passage_id'] as String;
               if (handleBySpan.containsKey(span) &&
@@ -128,7 +142,7 @@ void main() {
             searches++;
             return respond([
               call('agp_search_passages', {
-                'query': subject,
+                'query': redirect ? 'Beacon 17' : subject,
                 'meeting_id': 'later',
               }, 'later-$searches'),
             ]);
@@ -177,17 +191,28 @@ void main() {
           message(
             jsonEncode({
               'claims': [
-                for (final offer
-                    in (handoff['statements'] as List).cast<Json>().take(6))
-                  if (scenario != 'redirect' ||
-                      (offer['text'] as String).contains('approved VX-73') ||
-                      (offer['text'] as String).contains(
-                        'checklist is pending',
-                      ))
-                    {
-                      'kind': 'report',
-                      'evidence': [offer['id']],
-                    },
+                if (redirect)
+                  {
+                    'kind': 'linked_location',
+                    'evidence': [
+                      for (final text in [assignment, pointer, confirmation])
+                        (handoff['statements'] as List).cast<Json>().firstWhere(
+                          (offer) => offer['text'] == text,
+                        )['id'],
+                    ],
+                  }
+                else
+                  for (final offer
+                      in (handoff['statements'] as List).cast<Json>().take(6))
+                    if (scenario != 'mixed' ||
+                        (offer['text'] as String).contains('approved VX-73') ||
+                        (offer['text'] as String).contains(
+                          'checklist is pending',
+                        ))
+                      {
+                        'kind': 'report',
+                        'evidence': [offer['id']],
+                      },
               ],
               'gaps': [if (scenario == 'missing') 'answer'],
             }),
@@ -242,14 +267,15 @@ void main() {
           'disputes the allocation',
           'No resolution',
         ],
-        'redirect' => ['approved VX-73 assignee is Davi'],
+        'mixed' => ['approved VX-73 assignee is Davi'],
+        'redirect' => ['Mica Studio is the confirmed replacement location'],
         'missing' => ['unallocated spare', 'couldn’t verify'],
         _ => throw StateError('Unknown fixture'),
       };
       for (final text in requiredText) {
         expect(answerText, contains(text));
       }
-      if (scenario == 'redirect') {
+      if (scenario == 'mixed') {
         expect(answerText, isNot(contains('VX-74 is assigned')));
       }
       expect(answerText, isNot(contains('Imani')));
