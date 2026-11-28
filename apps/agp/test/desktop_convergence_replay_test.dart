@@ -179,10 +179,15 @@ void main() {
               'claims': [
                 for (final offer
                     in (handoff['statements'] as List).cast<Json>().take(6))
-                  {
-                    'kind': 'report',
-                    'evidence': [offer['id']],
-                  },
+                  if (scenario != 'redirect' ||
+                      (offer['text'] as String).contains('approved VX-73') ||
+                      (offer['text'] as String).contains(
+                        'checklist is pending',
+                      ))
+                    {
+                      'kind': 'report',
+                      'evidence': [offer['id']],
+                    },
               ],
               'gaps': [if (scenario == 'missing') 'answer'],
             }),
