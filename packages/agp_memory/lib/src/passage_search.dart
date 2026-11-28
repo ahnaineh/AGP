@@ -155,11 +155,17 @@ extension PassageSearch on MemoryStore {
     String? rankingIntent,
     SourcePassage? outside,
     SourcePassage? after,
+    String? outsideMeetingId,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
         limit < 1 ||
         limit > 5 ||
+        (outsideMeetingId != null &&
+            (meetingId != null ||
+                after != null ||
+                includeNotebook ||
+                decisionTopic != null)) ||
         (meetingId != null &&
             (meetingId.trim().isEmpty || meetingId.length > 256))) {
       _fail('invalid_request', 'Invalid passage search query, scope or limit');
@@ -167,6 +173,19 @@ extension PassageSearch on MemoryStore {
     final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
+    // For a cross-meeting subject check, require the same complete phrase.
+    // Fuzzy matches and individual matching words are only navigation leads.
+    const separator = r'[^\p{L}\p{N}]';
+    final subject = outsideMeetingId == null
+        ? null
+        : RegExp(
+            '(?:^|$separator)'
+            '${_passageWord.allMatches(query).map((m) => RegExp.escape(m[0]!)).join(r'[ \t_/-]+')}'
+            '(?=\$|$separator)',
+            unicode: true,
+            caseSensitive: false,
+          );
+    bool namesSubject(String text) => subject?.hasMatch(text) ?? true;
     final decision =
         outside == null && after == null && limit > 1 && decisionTopic != null
         ? _DecisionPassages.forTopic(decisionTopic)
@@ -194,12 +213,14 @@ extension PassageSearch on MemoryStore {
       final rows = await _rows(
         '$_sourcePassageRows'
         '${meetingId == null ? '' : 'AND s.meeting_id = ? '}'
+        '${outsideMeetingId == null ? '' : 'AND s.meeting_id != ? '}'
         '${cursor == null ? '' : 'AND s.id > ? '}'
         '${after == null ? '' : 'AND s.id = ? '}'
         'ORDER BY s.id LIMIT ?',
         [
           _maxPassageSourceBytes,
           ?meetingId,
+          ?outsideMeetingId,
           ?cursor,
           ?after?.source.sourceId,
           pageSize,
@@ -220,13 +241,14 @@ extension PassageSearch on MemoryStore {
         final source = raw.substring(0, end);
         related?.consider(row, source, sourceLimited);
         decision?.consider(row, source, sourceLimited);
+        if (!namesSubject(source)) continue;
         final lexical = _rankPassages(
           row,
           source,
           sourceLimited,
           terms,
           tokenScores,
-        );
+        ).where((window) => namesSubject(window.passage.text));
         matches.addAll(
           modifiers.isEmpty
               ? lexical
@@ -250,6 +272,10 @@ extension PassageSearch on MemoryStore {
       );
     }
     matches.sort((a, b) {
+      if (outsideMeetingId != null) {
+        final date = b.passage.recordedAt.compareTo(a.passage.recordedAt);
+        if (date != 0) return date;
+      }
       final score = b.score.compareTo(a.score);
       if (score != 0) return score;
       if (after != null) return b.matchStart.compareTo(a.matchStart);
@@ -263,8 +289,16 @@ extension PassageSearch on MemoryStore {
     final hits = [...decisionPassages];
     final lexicalHits = <SourcePassage, _RankedWindow>{};
     final excluded = [?outside];
+    final matchedMeetings = <String?>{};
     for (final candidate in matches) {
-      if (hits.length == limit) break;
+      if (outsideMeetingId != null &&
+          !matchedMeetings.add(candidate.passage.meetingId)) {
+        continue;
+      }
+      if (hits.length == limit) {
+        if (outsideMeetingId != null) scanLimited = true;
+        break;
+      }
       if (_overlapsPassage(candidate.passage, excluded) ||
           _overlapsPassage(candidate.passage, hits)) {
         continue;

@@ -393,3 +393,138 @@ when you have reviewed the selected originals and have no remaining gaps.
 Return an empty text and no evidence if no finding
 can be supported. Do not return private reasoning or prose in open_questions.
 ''';
+
+// These flags describe checked material. None establishes archive completeness.
+enum _CurrentStatusReview { scoped, checked, limited, multipleMeetings }
+
+final _meetingQuestion = RegExp(
+  r'\b(?:in|during|at|from|according to) (?:the |that |this |our )?'
+  r'(?:[\p{L}\p{N}’ -]+ )?'
+  r'(?:meeting|standup|stand-up|kickoff|session|call|workshop|transcript|'
+  r'review|briefing|minutes)\b|'
+  r'\b(?:did|does) (?:the |that |this |our )?[\p{L}\p{N}’ -]*'
+  r'(?:meeting|standup|stand-up|kickoff|session|call|workshop|transcript|'
+  r'review|briefing|minutes) (?:record|say|report|decide|approve|confirm|mention)\b',
+  unicode: true,
+  caseSensitive: false,
+);
+
+final _leadingMeetingTitle = RegExp(
+  r'^\s*(?:in|during|at|from|according to) (?:the )?([^,?!]{1,120}),',
+  caseSensitive: false,
+);
+
+String? _explicitCurrentMeetingTitle(String question) =>
+    _leadingMeetingTitle.firstMatch(question)?[1]?.trim();
+
+bool _explicitMeetingQuestion(String question) =>
+    _requestedMeetingLocator(question) != null ||
+    _meetingQuestion.hasMatch(question);
+
+final _statusFacet = RegExp(
+  r'\b(?:what (?:has )?changed|latest|up.to.date|status|who owns|'
+  r'who is (?:the owner|responsible|assigned)|who has (?:ownership|responsibility))\b',
+  caseSensitive: false,
+);
+
+bool _asksCurrentStatus(String question) =>
+    _asksCurrentDecision(question) || _statusFacet.hasMatch(question);
+
+const _statusQueryWords = {
+  'now',
+  'current',
+  'currently',
+  'still',
+  'latest',
+  'status',
+  'changed',
+  'change',
+  'owner',
+  'owns',
+  'ownership',
+  'responsible',
+  'assigned',
+  'signed',
+  'confirmed',
+  'decided',
+  'happened',
+  'pending',
+  'today',
+  'update',
+  'updates',
+  'everything',
+  'anything',
+  'across',
+  'meetings',
+  'mean',
+  'meant',
+};
+
+String? _sharedStatusSubject(
+  String question,
+  String? prior,
+  String delegation,
+  List<EvidenceExcerpt> selected,
+) {
+  final words = _scopeTokens(question);
+  final names = _requestedScopeNames(question);
+  // A focused follow-up can carry its earlier user subject. Model delegation
+  // can disambiguate that wording, but may not supply a subject on its own.
+  if (!words.any(
+        (word) =>
+            !_scopeFunctionWords.contains(word) &&
+            !_statusQueryWords.contains(word),
+      ) &&
+      prior != null) {
+    return _sharedStatusSubject(prior, null, delegation, selected);
+  }
+  final originals = selected
+      .map((excerpt) => ' ${_scopeTokens(excerpt.text).join(' ')} ')
+      .toList();
+  final focus = ' ${_scopeTokens(delegation).join(' ')} ';
+  final candidates = <String>[];
+  for (var start = 0; start < words.length; start++) {
+    for (var end = start; end < min(words.length, start + 6); end++) {
+      final word = words[end];
+      if (_scopeFunctionWords.contains(word) ||
+          _statusQueryWords.contains(word)) {
+        break;
+      }
+      final phrase = words.sublist(start, end + 1).join(' ');
+      if (!originals.any((text) => text.contains(' $phrase '))) break;
+      if (phrase.length < 3) continue;
+      if (names.isNotEmpty &&
+          !names.any(
+            (name) => ' $phrase '.contains(' ${_scopeTokens(name).join(' ')} '),
+          )) {
+        continue;
+      }
+      candidates.add(phrase);
+    }
+  }
+  int length(String phrase) => phrase.split(' ').length;
+  candidates.sort((a, b) {
+    final focused =
+        (focus.contains(' $b ') ? 1 : 0) - (focus.contains(' $a ') ? 1 : 0);
+    if (focused != 0) return focused;
+    final specificity = length(b).compareTo(length(a));
+    return specificity == 0 ? a.compareTo(b) : specificity;
+  });
+  // One lowercase generic word can match unrelated meetings. Leave the answer
+  // scoped if a full named subject or a shared multiword subject is unavailable.
+  final distinctTerms = words
+      .where(
+        (word) =>
+            !_scopeFunctionWords.contains(word) &&
+            !_statusQueryWords.contains(word),
+      )
+      .toSet();
+  return candidates
+      .where(
+        (part) =>
+            length(part) > 1 ||
+            (names.isNotEmpty && distinctTerms.length == 1) ||
+            (_scopeDigits.hasMatch(part) && part.contains('-')),
+      )
+      .firstOrNull;
+}

@@ -14,7 +14,11 @@ const _currentDecisionInstructions =
     'A later suggestion does not replace a decision. If accounts conflict '
     'and the originals do not resolve them, state the disagreement. If a final '
     'decision is unverified, say what the originals do establish and name the gap. '
-    'Cite the IDs supporting the operative terms or disagreement. If decisive '
+    'Treat current_status_review as search scope, not a finding. Read newer '
+    'and earlier records together. Cite the operative terms, preserving each '
+    'independent requested fact that remains in force. Cite an earlier fact and '
+    'the later statement that preserves it when both are needed. Report what '
+    'changed separately from what stayed in effect. If decisive '
     'text has no selectable ID, seek a selectable passage or explain the limit. ';
 
 String _statementInstructions({
@@ -28,11 +32,20 @@ String _statementInstructions({
     'replacement pointer, matching confirmation. For occurrence, non_occurrence or event_date, '
     'cite one explicit original about the named event. Recording dates do not date events. '
     'Gaps are strings: completion_date, event_date, occurrence, decision, answer. '
+    '${_asksCurrentStatus(question)
+        ? _facetGaps
+        : _signerQuestion.hasMatch(question)
+        ? 'Use signer for a missing signer. '
+        : ''}'
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
     'Keep relevant partials. Exclude unrelated entities. Use needs_subject_link IDs only '
     'for linked_location. Child prose and open questions guide selection only. '
-    '${_asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
+    '${_asksCurrentStatus(question) && !_explicitMeetingQuestion(question) ? _currentDecisionInstructions : ''}'
     'Conversation JSON: {"text":"reply","evidence":[]}.';
+
+const _facetGaps =
+    'Account for each requested facet with evidence or a gap. '
+    'There are also specific gaps: location, time, signer, owner, assignee. ';
 
 const _maxSelectedStatements = 6;
 const _maxOfferedStatements = 48;
@@ -183,7 +196,11 @@ enum _ClaimGap {
   completionDate('completion_date', 'the requested completion date'),
   occurrence('occurrence', 'whether the event occurred'),
   decision('decision', 'the operative decision'),
+  signer('signer', 'who signed'),
+  owner('owner', 'who owns the requested item'),
   assignee('assignee', 'a named assignee'),
+  location('location', 'the requested location'),
+  time('time', 'the requested time'),
   answer('answer', 'the full answer');
 
   const _ClaimGap(this.wireName, this.label);
@@ -220,7 +237,15 @@ _ReleasedTemporal _releaseClaims(
   Map<String, EvidenceExcerpt> delivered,
   _QuestionClaimScope scope, {
   _OnPresentationEvidence? onPresentationEvidence,
+  String? currentQuestion,
 }) {
+  final requestedQuestion = currentQuestion ?? question;
+  final currentStatus =
+      _asksCurrentStatus(requestedQuestion) &&
+      !_explicitMeetingQuestion(requestedQuestion);
+  final datedRecords =
+      currentStatus &&
+      delivered.values.map((e) => e._meetingId).nonNulls.toSet().length > 1;
   _keys(value, ['claims', 'gaps']);
   final claims = value['claims'] as List<Object?>;
   final gaps = (value['gaps'] as List<Object?>).map(_parseClaimGap).toSet();
@@ -230,6 +255,7 @@ _ReleasedTemporal _releaseClaims(
   }
 
   final lines = <String>{};
+  final supportedQuotes = <String>[];
   final refs = <SourceRef>[];
   final peers = <String, List<_TemporalStatement>>{};
   var selectionCount = 0;
@@ -313,9 +339,20 @@ _ReleasedTemporal _releaseClaims(
         if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
         continue;
       }
-      final qualification = paraphrase || onPresentationEvidence != null
-          ? _followingClaimQualification(line, excerpt)
+      final qualification =
+          paraphrase ||
+              (report && currentStatus) ||
+              onPresentationEvidence != null
+          ? _followingClaimQualification(
+              line,
+              excerpt,
+              continuity: currentStatus,
+            )
           : null;
+      final quote =
+          qualification != null && scope.allowsExpandedQuote(qualification)
+          ? qualification
+          : line.quote;
       if (paraphrase) {
         if (qualification != null &&
             !scope.allowsExpandedQuote(qualification)) {
@@ -325,10 +362,14 @@ _ReleasedTemporal _releaseClaims(
         final verified = _ordinaryParaphrase(line, excerpt, qualification);
         lines.add(proposed == verified ? proposed! : verified);
       } else {
-        lines.add(report ? 'Original excerpt: “${line.quote}”' : line.render());
+        final recorded = datedRecords ? excerpt._recordedAt : null;
+        final label = recorded == null
+            ? 'Original excerpt'
+            : 'Excerpt recorded ${recorded.toUtc().toIso8601String().split('T').first} UTC';
+        lines.add(report ? '$label: “$quote”' : line.render());
       }
+      supportedQuotes.add(quote);
       refs.add(line.source);
-      final quote = qualification ?? line.quote;
       if (onPresentationEvidence != null &&
           scope.allowsExpandedQuote(quote) &&
           excerpt.text.contains(quote)) {
@@ -342,9 +383,20 @@ _ReleasedTemporal _releaseClaims(
       }
     }
   }
+  // An omitted role has no evidentiary support when none of the selected
+  // statements even discusses that role. Specific model gaps handle cases
+  // where the record mentions the role but leaves the person unresolved.
+  if (_signerQuestion.hasMatch(requestedQuestion) &&
+      !supportedQuotes.any(_signingEvidence.hasMatch)) {
+    gaps.add(_ClaimGap.signer);
+  }
+  if (_ownerQuestion.hasMatch(requestedQuestion) &&
+      !supportedQuotes.any(_ownershipEvidence.hasMatch)) {
+    gaps.add(_ClaimGap.owner);
+  }
   if (gaps.isNotEmpty) {
     lines.add(
-      'I couldn’t verify ${gaps.map((gap) => _gapLabel(gap, question)).join(' or ')} '
+      'I couldn’t verify ${gaps.map((gap) => _gapLabel(gap, gap == _ClaimGap.assignee ? requestedQuestion : question)).toSet().join(' or ')} '
       'from the original passages available for this answer.',
     );
   }
@@ -356,7 +408,31 @@ final _completionSubject = RegExp(
   caseSensitive: false,
 );
 
+final _signerQuestion = RegExp(
+  r'\b(?:who (?:signed|will sign|signs)|whose signature|(?:the|a) sign(?:er|atory))\b',
+  caseSensitive: false,
+);
+final _ownerQuestion = RegExp(
+  r'\b(?:who (?:owns|will own|is (?:the owner|responsible)|has (?:ownership|responsibility))|(?:the|an?) owner)\b',
+  caseSensitive: false,
+);
+final _signingEvidence = RegExp(
+  r'\b(?:sign(?:ed|s|er|atory|ature)|sign[ -]off)\b',
+  caseSensitive: false,
+);
+final _ownershipEvidence = RegExp(
+  r'\b(?:own(?:s|ed|er|ership)|responsib(?:le|ility)|assigned|led by|leads)\b',
+  caseSensitive: false,
+);
+
 String _gapLabel(_ClaimGap gap, String question) {
+  if (gap == _ClaimGap.assignee) {
+    final signer = _signerQuestion.hasMatch(question);
+    final owner = _ownerQuestion.hasMatch(question);
+    if (signer != owner) {
+      return signer ? _ClaimGap.signer.label : _ClaimGap.owner.label;
+    }
+  }
   if (_completionSubject.firstMatch(question.trim()) case final match?
       when gap == _ClaimGap.completionDate) {
     final subject = match[1]!;
@@ -448,12 +524,14 @@ String _ordinaryParaphrase(
 
 String? _followingClaimQualification(
   _TemporalStatement line,
-  EvidenceExcerpt excerpt,
-) => _immediateQualification(
+  EvidenceExcerpt excerpt, {
+  bool continuity = false,
+}) => _immediateQualification(
   line.quote,
   excerpt,
   hearsay: false,
   offset: line.start,
+  continuity: continuity,
 );
 
 final _originalAssignment = RegExp(
@@ -777,6 +855,12 @@ final _qualificationCue = RegExp(
   r"(?:I|we) (?:cannot|can['’]t|could not|couldn['’]t) confirm\b)",
   caseSensitive: false,
 );
+final _continuityCue = RegExp(
+  r'^(?:the )?(?:timing|time|date|schedule|slot|location|scope|conditions?) '
+  r'(?:is|are|was|were|remain(?:s|ed)?) '
+  r'(?:unchanged|the same|still in effect)\b',
+  caseSensitive: false,
+);
 final _clarificationPrefix = RegExp(r'^to be clear,\s*', caseSensitive: false);
 
 _TemporalStatement? _presentStatement(
@@ -814,6 +898,7 @@ String? _immediateQualification(
   EvidenceExcerpt excerpt, {
   required bool hearsay,
   int? offset,
+  bool continuity = false,
 }) {
   final original = excerpt.text;
   final start = offset ?? original.indexOf(quote);
@@ -844,8 +929,10 @@ String? _immediateQualification(
   if (acrossLine && speaker == null) return null;
   final clause = next.substring(speaker?.end ?? 0);
   final clarification = _clarificationPrefix.firstMatch(clause);
+  final wording = clause.substring(clarification?.end ?? 0);
   if (!(hearsay && clarification != null) &&
-      !_qualificationCue.hasMatch(clause.substring(clarification?.end ?? 0))) {
+      !_qualificationCue.hasMatch(wording) &&
+      !(continuity && !acrossLine && _continuityCue.hasMatch(wording))) {
     return null;
   }
 

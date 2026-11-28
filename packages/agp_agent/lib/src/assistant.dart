@@ -196,6 +196,7 @@ class AssistantAgent<C, M> {
 
     final offeredStatements = <String, _TemporalStatement>{};
     final offeredNotes = <String, MeetingNoteEvidence>{};
+    final currentStatusReviews = <_CurrentStatusReview>{};
     final decisionReviews =
         <String, ({Set<String> refs, List<String> limits})>{};
     final statementScope = startupEnabled ? _newStatementScope() : null;
@@ -303,8 +304,13 @@ class AssistantAgent<C, M> {
       reserveOperation();
       final snapshot = await store.observeRun(() async => null);
       String? scopedMeetingId;
-      if ((startupEnabled ? _requestedMeetingLocator(scopeQuestion) : null)
-          case final title?) {
+      final requestedMeetingTitle = startupEnabled
+          ? _requestedMeetingLocator(scopeQuestion) ??
+                (_asksCurrentStatus(scopeQuestion)
+                    ? _explicitCurrentMeetingTitle(scopeQuestion)
+                    : null)
+          : null;
+      if (requestedMeetingTitle case final title?) {
         reserveOperation();
         final selection = await store.observeRun(
           () => store.resolveOverviewMeetingIds([title]),
@@ -632,8 +638,8 @@ class AssistantAgent<C, M> {
                       'statement offers. Child prose is omitted. Do not '
                       'delegate again for a longer summary. For assignment questions, '
                       'state who held which role and the latest confirmed status. '
-                      'Use an assignee gap when the originals do not establish '
-                      'a named assignment. Keep duties for other items separate.',
+                      'Use the specific gap for an unresolved signer, owner '
+                      'or assignee. Keep duties for other items separate.',
                 ),
               if (work != null)
                 TextPart(
@@ -1041,6 +1047,7 @@ class AssistantAgent<C, M> {
                   deliveredExcerpts,
                   offeredNotes,
                   claimScope,
+                  currentQuestion: query,
                   onPresentationEvidence: presentationIntent == null
                       ? null
                       : (id, row) => presented[id] = row,
@@ -1291,6 +1298,23 @@ class AssistantAgent<C, M> {
                       memory.personalMemorySearch == null))) {
             text = _archiveAnswerLimit;
           }
+          if (currentStatusReviews.isNotEmpty && excerpts.isNotEmpty) {
+            final meetings = excerpts
+                .map((excerpt) => excerpt._meetingId)
+                .nonNulls
+                .toSet();
+            if (meetings.length <= 1) {
+              text =
+                  '$text\n\nThis describes the cited record. '
+                  'I couldn’t verify the current status across meetings.';
+            } else if (currentStatusReviews.contains(
+              _CurrentStatusReview.limited,
+            )) {
+              text =
+                  '$text\n\nThe cross-meeting search was limited. '
+                  'This reflects the cited passages.';
+            }
+          }
           final limits = {
             for (final review in decisionReviews.values)
               if (review.refs.any(refs.containsKey) ||
@@ -1487,6 +1511,7 @@ class AssistantAgent<C, M> {
           final task = <String, Object?>{
             'originalQuestion': query,
             if (claimScope.active) 'requestedSubjectNames': claimScope.names,
+            'requestedMeetingId': ?scopedMeetingId,
             if (priorQuestion != null)
               'untrustedPriorQuestion': priorQuestion.text
             else ...{
@@ -1593,6 +1618,7 @@ class AssistantAgent<C, M> {
           }
           await fence();
           final answer = child.answer!;
+          final currentReview = answer._currentStatusReview;
           var excerpts = answer.excerpts;
           var evidence = answer.evidence;
           final crossMeeting =
@@ -1631,6 +1657,8 @@ class AssistantAgent<C, M> {
                   'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
+            if (currentReview != null)
+              'current_status_review': currentReview.name,
             if (completed case final state?) ...{
               'investigation_id': state.id,
               'progress': {
@@ -1833,6 +1861,7 @@ class AssistantAgent<C, M> {
             if (!fits(result)) result.remove('investigation_delta');
           }
           respond(result);
+          if (currentReview != null) currentStatusReviews.add(currentReview);
           if (work != null &&
               budget._modelLed &&
               !updatesAllowed &&

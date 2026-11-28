@@ -40,6 +40,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
   Map<String, MeetingNoteEvidence> offeredNotes,
   _QuestionClaimScope scope, {
   _OnPresentationEvidence? onPresentationEvidence,
+  String? currentQuestion,
 }) {
   _keys(value, ['claims', 'gaps']);
   final claims = (value['claims'] as List<Object?>).map(_object).toList();
@@ -52,6 +53,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
       originals,
       scope,
       onPresentationEvidence: onPresentationEvidence,
+      currentQuestion: currentQuestion,
     );
     return (text: original.text, refs: original.refs, notes: []);
   }
@@ -99,6 +101,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
           originals,
           scope,
           onPresentationEvidence: onPresentationEvidence,
+          currentQuestion: currentQuestion,
         );
   return (
     text: [

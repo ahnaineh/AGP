@@ -70,6 +70,7 @@ Future<void> synthesizePersonalMemory({
     visibleIds: candidates.map((entry) => entry.id.toString()).toSet(),
   );
   if (!await sourceIsLive() || cancel.isCancelled) return;
+  store.verifyProposalScopes(source.text, proposals);
   store.apply(
     proposals,
     submissionId: source.submissionId,

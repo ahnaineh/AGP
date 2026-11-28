@@ -161,6 +161,8 @@ class MemoryRun {
     }),
   );
 
+  /// With [outsideMeeting], sample distinct other eligible meetings that
+  /// name the query's complete subject phrase, newest recordings first.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
@@ -170,17 +172,23 @@ class MemoryRun {
     String? rankingIntent,
     SourcePassage? outside,
     SourcePassage? after,
+    SourcePassage? outsideMeeting,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
         if (outside != null) _requireObservedPassage(outside);
         if (after != null) _requireObservedPassage(after);
+        if (outsideMeeting != null) {
+          _requireObservedPassage(outsideMeeting);
+          if (outsideMeeting.meetingId == null) _fail('invalid_request');
+        }
         return _observe(
           () => _store.searchPassages(
             query,
             limit: limit,
             meetingId: meetingId,
-            includeNotebook: includeNotebook,
+            includeNotebook: outsideMeeting == null && includeNotebook,
+            outsideMeetingId: outsideMeeting?.meetingId,
             decisionTopic: decisionTopic,
             rankingIntent: rankingIntent,
             outside: outside,

@@ -338,7 +338,7 @@ void main() {
     expect(calls, 4);
     final saved = turn.answer!;
     expect(saved['text'], contains(role));
-    expect(saved['text'], contains('a named assignee'));
+    expect(saved['text'], contains('who owns the requested item'));
     final ref = SourceRef.fromJson((saved['evidence'] as List).single as Json);
     expect(ref.sourceId, 'dispatch-original');
     expect((await readSavedExcerpt(desktop.memory, ref)).excerpt.text, role);

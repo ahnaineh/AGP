@@ -264,11 +264,26 @@ class MeetingNoteEvidence {
 
 class MemoryAnswer {
   MemoryAnswer(
+    String text,
+    List<SourceRef> evidence, {
+    List<EvidenceExcerpt> excerpts = const [],
+    List<Map<String, Object?>> personalContext = const [],
+    List<MeetingNoteEvidence> relatedMeetingNotes = const [],
+  }) : this._(
+         text,
+         evidence,
+         excerpts: excerpts,
+         personalContext: personalContext,
+         relatedMeetingNotes: relatedMeetingNotes,
+       );
+
+  MemoryAnswer._(
     this.text,
     List<SourceRef> evidence, {
     List<EvidenceExcerpt> excerpts = const [],
     List<Map<String, Object?>> personalContext = const [],
     List<MeetingNoteEvidence> relatedMeetingNotes = const [],
+    this._currentStatusReview,
   }) : personalContext = List.unmodifiable(personalContext),
        relatedMeetingNotes = List.unmodifiable(relatedMeetingNotes),
        evidence = List.unmodifiable(evidence),
@@ -279,6 +294,7 @@ class MemoryAnswer {
   final List<EvidenceExcerpt> excerpts;
   final List<Map<String, Object?>> personalContext;
   final List<MeetingNoteEvidence> relatedMeetingNotes;
+  final _CurrentStatusReview? _currentStatusReview;
 }
 
 class AgentOutcome {
@@ -491,6 +507,12 @@ class MemoryAgent<C> {
     final work = startup?.work;
     final task = startup?.task;
     final originalQuestion = task?['originalQuestion'] as String?;
+    final requestedMeetingId = task?['requestedMeetingId'] as String?;
+    final reviewCurrentStatus =
+        originalQuestion != null &&
+        _asksCurrentStatus(originalQuestion) &&
+        !_explicitMeetingQuestion(originalQuestion) &&
+        requestedMeetingId == null;
     final namedDecision = originalQuestion == null
         ? null
         : _namedDecisionTopic(
@@ -839,7 +861,7 @@ class MemoryAgent<C> {
       bool initial = false,
     }) async {
       final limit = input['limit'] as int? ?? 3;
-      final meetingId = input['meeting_id'] as String?;
+      final meetingId = requestedMeetingId ?? input['meeting_id'] as String?;
       final outside = deliveredPassages[input['outside_passage_id']];
       final after = deliveredPassages[input['after_passage_id']];
       final searchQuery = input['query'] as String;
@@ -1135,8 +1157,10 @@ class MemoryAgent<C> {
             if (work != null && budget._modelLed)
               TextPart(
                 text:
-                    'For an assignment or status question, use agp_search_later_passages '
-                    'to check later confirmation or corrections in the same source. '
+                    'Use agp_search_later_passages for later evidence in the same source. '
+                    'A same-source miss says nothing about other meetings. '
+                    'For a distinct cross-meeting lead, search the shared subject '
+                    'without the earlier value or a meeting_id. '
                     'Verify the record dates. Distinguish the assigned item, people '
                     'discussing it, and responsibilities for other items. Hand off '
                     'the originals for related roles and later status.',
@@ -1683,6 +1707,75 @@ class MemoryAgent<C> {
               excerpts.add(excerpt);
             }
           }
+          _CurrentStatusReview? currentReview;
+          final crossMeetingOriginals = <SourcePassage>[];
+          if (bounded &&
+              reviewCurrentStatus &&
+              excerpts.any((excerpt) => excerpt._meetingId != null)) {
+            final selectedMeetings = excerpts
+                .map((e) => e._meetingId)
+                .nonNulls
+                .toSet();
+            currentReview = selectedMeetings.length > 1
+                ? _CurrentStatusReview.multipleMeetings
+                : _CurrentStatusReview.scoped;
+            if (selectedMeetings.length == 1 && budget._canOperate(5)) {
+              final anchor = deliveredPassages.values.firstWhere(
+                (passage) =>
+                    passage.meetingId == selectedMeetings.single &&
+                    evidence.containsKey(_refKey(_passageRef(passage))),
+              );
+              final subject = _sharedStatusSubject(
+                originalQuestion,
+                task?['untrustedPriorQuestion'] as String?,
+                startup!.investigationQuery,
+                excerpts,
+              );
+              if (subject != null) {
+                reserveOperation();
+                final found = await run.searchPassages(
+                  subject,
+                  outsideMeeting: anchor,
+                  limit: 2,
+                );
+                check();
+                currentReview = found.scanLimited
+                    ? _CurrentStatusReview.limited
+                    : _CurrentStatusReview.checked;
+                final otherMeetings = <EvidenceExcerpt>[];
+                for (final hit in found.hits) {
+                  final ref = _passageRef(hit);
+                  reserveOperation();
+                  final original = await run.openCitedPassage(ref);
+                  if (original == null || original.text != hit.text) {
+                    throw const AgentFailure('unread_evidence');
+                  }
+                  evidence[_refKey(ref)] = (ref, original.text);
+                  otherMeetings.add(
+                    EvidenceExcerpt._fromPassage(ref, original),
+                  );
+                  crossMeetingOriginals.add(original);
+                  onPassage?.call(original);
+                  work?.checked(original);
+                }
+                // Lead with newer records. Keep the original shortlist and
+                // older context for unchanged terms and other material facts.
+                excerpts.insertAll(
+                  0,
+                  otherMeetings.where(
+                    (excerpt) =>
+                        excerpt._recordedAt!.isAfter(anchor.recordedAt),
+                  ),
+                );
+                excerpts.addAll(
+                  otherMeetings.where(
+                    (excerpt) =>
+                        !excerpt._recordedAt!.isAfter(anchor.recordedAt),
+                  ),
+                );
+              }
+            }
+          }
           if (bounded &&
               startup != null &&
               work != null &&
@@ -1729,7 +1822,10 @@ class MemoryAgent<C> {
             for (final item in startup.investigation.checked) {
               checked[_refKey(item.ref)] = item;
             }
-            for (final passage in deliveredPassages.values) {
+            for (final passage in [
+              ...deliveredPassages.values,
+              ...crossMeetingOriginals,
+            ]) {
               final ref = _passageRef(passage);
               checked.remove(_refKey(ref));
               checked[_refKey(ref)] = (
@@ -1754,12 +1850,13 @@ class MemoryAgent<C> {
             );
           }
           return outcome(
-            answer: MemoryAnswer(
+            answer: MemoryAnswer._(
               text,
               bounded
                   ? excerpts.map((excerpt) => excerpt.source).toList()
                   : evidence.values.map((entry) => entry.$1).toList(),
               excerpts: excerpts,
+              currentStatusReview: currentReview,
               personalContext: personalResults.values.toList(),
               relatedMeetingNotes: {
                 for (final notes in deliveredMeetingNotes.values)
