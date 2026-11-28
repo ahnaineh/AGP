@@ -35,7 +35,8 @@ String _statementInstructions({
         ? 'Use signer for a missing signer. '
         : ''}'
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
-    'Keep relevant partials. Exclude unrelated entities. Use needs_subject_link IDs only '
+    '${_recordQuestionSubject(question) == null ? 'Keep relevant partials. Exclude unrelated entities. ' : 'Select each supported field for the named subject. Keep relevant partials. '}'
+    'Use needs_subject_link IDs only '
     'for linked_location. Child prose and open questions guide selection only. '
     '${currentStatus || _asksCurrentDecision(question) ? _currentDecisionInstructions : ''}'
     '${currentStatus ? _currentStatusInstructions : ''}'
@@ -49,7 +50,7 @@ const _currentStatusInstructions =
 
 const _facetGaps =
     'Account for each requested facet with evidence or a gap. '
-    'There are also specific gaps: location, time, signer, owner, assignee. ';
+    'Specific gaps include location, time, quantity, capacity, signer, owner, supervisor, assignee. ';
 
 const _maxSelectedStatements = 6;
 const _maxOfferedStatements = 48;
@@ -202,6 +203,9 @@ enum _ClaimGap {
   decision('decision', 'the operative decision'),
   signer('signer', 'who signed'),
   owner('owner', 'who owns the requested item'),
+  supervisor('supervisor', 'who supervises it'),
+  capacity('capacity', 'the requested capacity'),
+  quantity('quantity', 'the agreed quantity'),
   assignee('assignee', 'a named assignee'),
   location('location', 'the requested location'),
   time('time', 'the requested time'),
@@ -263,10 +267,19 @@ _ReleasedTemporal _releaseClaims(
     requestedQuestion,
     current: currentStatus || scope.recordSubject != null,
   );
-  final scopedRecords = _CurrentRecordRelease(
+  if (scope.recordSubject == null) {
+    requested.removeAll({
+      _ClaimGap.quantity,
+      _ClaimGap.capacity,
+      _ClaimGap.supervisor,
+    });
+  }
+  final scopedRecords = _RecordRelease(
     scope: scope,
     originals: delivered,
-    requested: currentStatus ? requested : const {},
+    requested: requested,
+    current: currentStatus,
+    historicalOptions: _asksRecordOptions(requestedQuestion),
     offered: offered,
   );
   final excerptsToRelease =
@@ -374,15 +387,151 @@ _ReleasedTemporal _releaseClaims(
       );
     }
   }
-  final selections = scopedRecords.reconcile(excerptsToRelease.keys.toSet());
-  for (final entry in selections.entries) {
-    final id = entry.key;
-    final selection = excerptsToRelease[id];
-    final line = selection?.line ?? scopedRecords.candidates[id]!.line;
-    final paraphrase = selection?.paraphrase ?? false;
-    final report = selection?.report ?? true;
-    final proposed = selection?.proposed;
+  final renderedRecords = <(_ClaimGap, String)>{};
+  bool renderRecord(
+    _RecordOffer row, {
+    String? selectedId,
+    bool timeOnly = false,
+  }) {
+    final fact = row.fact;
+    final line = row.line;
+    final facets = scopedRecords.surviving(row);
+    if (timeOnly) facets.retainAll({_ClaimGap.time});
     final excerpt = delivered[_refKey(line.source)]!;
+    final qualified = _followingClaimQualification(
+      line,
+      excerpt,
+      continuity: currentStatus,
+    );
+    final quote = qualified != null && scope.allowsExpandedQuote(qualified)
+        ? qualified
+        : line.quote;
+    if (scopedRecords.historicalOptions &&
+        facets.isNotEmpty &&
+        (row.rejection != null ||
+            fact.state == _RecordState.rejected ||
+            fact.state == _RecordState.proposed)) {
+      final lead = row.rejection != null || fact.state == _RecordState.rejected
+          ? 'The option was rejected.'
+          : 'The record describes a proposal.';
+      final option =
+          fact.state == _RecordState.rejected &&
+              _recordRejection.hasMatch(_claimClause(line))
+          ? _previousClaimStatement(line, excerpt)?.quote ?? line.quote
+          : line.quote;
+      lines.add('$lead “$option”');
+    } else if (facets.isEmpty) {
+      return false;
+    } else if (_recordCondition.hasMatch(quote)) {
+      if (facets.length != fact.values.length) return false;
+      lines.add('The record gives a condition: “$quote”');
+    } else if (fact.state == _RecordState.planned) {
+      if (facets.length != fact.values.length) return false;
+      lines.add('The record describes this plan: “$quote”');
+    } else if (!timeOnly &&
+        facets.length == fact.values.length &&
+        (fact.emptyOwner ||
+            _recordActor.hasMatch(_claimClause(line)) ||
+            (fact.changesField &&
+                _recordMovement.hasMatch(_claimClause(line)) &&
+                !_claimClause(line).toLowerCase().contains(' from ')))) {
+      lines.add(line.quote);
+    } else {
+      for (final facet in facets) {
+        final value = fact.values[facet]!;
+        if (!renderedRecords.add((facet, value))) continue;
+        lines.add(switch (facet) {
+          _ClaimGap.location =>
+            currentStatus && fact.changesField
+                ? 'The record confirms the move to $value.'
+                : currentStatus
+                ? 'The recorded location is $value.'
+                : 'The location was $value.',
+          _ClaimGap.time =>
+            timeOnly ||
+                    (currentStatus &&
+                        fact.values.containsKey(_ClaimGap.location) &&
+                        !facets.contains(_ClaimGap.location))
+                ? 'Previously recorded time: $value.'
+                : 'The recorded time is $value.',
+          _ClaimGap.capacity =>
+            value.endsWith(' limit')
+                ? 'The record lists a $value.'
+                : 'The recorded capacity is $value.',
+          _ClaimGap.quantity => 'The agreed quantity was $value.',
+          _ClaimGap.owner => '$value is listed as the owner.',
+          _ClaimGap.signer => '$value signed.',
+          _ClaimGap.supervisor => '$value is listed as the supervisor.',
+          _ => throw StateError('Unsupported record field'),
+        });
+      }
+    }
+    if (qualified != null &&
+        currentStatus &&
+        scope.allowsExpandedQuote(qualified)) {
+      final offset = qualified.indexOf(line.quote);
+      if (offset >= 0) {
+        final continuation = qualified
+            .substring(offset + line.quote.length)
+            .trim();
+        if (_timingUnchanged.hasMatch(continuation)) lines.add(continuation);
+      }
+    }
+    supported.addAll(facets);
+    refs.add(line.source);
+    if (row.rejection case final rejection?) refs.add(rejection.source);
+    if (scope.aliases[fact.subject] case final alias?) {
+      lines.add('The record identifies the alternate name: “${alias.wording}”');
+      refs.add(alias.source);
+    }
+    // The optional presentation consumes originals, not projected fields.
+    // Do not pass through a compound sentence containing an obsolete field.
+    if (selectedId != null &&
+        onPresentationEvidence != null &&
+        facets.length == fact.values.length &&
+        row.rejection == null &&
+        scope.allowsExpandedQuote(quote) &&
+        excerpt.text.contains(quote)) {
+      onPresentationEvidence(selectedId, (
+        source: line.source,
+        quote: quote,
+        meetingId: excerpt._meetingId,
+        qualified:
+            qualified != null || line.quote != offered[selectedId]!.quote,
+      ));
+    }
+    return true;
+  }
+
+  for (final entry in excerptsToRelease.entries) {
+    final id = entry.key;
+    final selection = entry.value;
+    final line = selection.line;
+    final paraphrase = selection.paraphrase;
+    final report = selection.report;
+    final proposed = selection.proposed;
+    final excerpt = delivered[_refKey(line.source)]!;
+    final historicalWithdrawal =
+        paraphrase &&
+        requested.contains(_ClaimGap.location) &&
+        _withdrawnAssignment.hasMatch(_claimClause(line)) &&
+        _scopedWithdrawal(line, excerpt, scope);
+    if (scopedRecords.active &&
+        (report || paraphrase) &&
+        !historicalWithdrawal) {
+      final row = scopedRecords.candidates[id];
+      if (row == null) {
+        withheld = true;
+        continue;
+      }
+      withheld |= !renderRecord(row, selectedId: id);
+      final operative = scopedRecords.explicitReplacement(row) ?? row;
+      if (operative != row) renderRecord(operative);
+      if (scopedRecords.unchangedTime(operative) case final prior?) {
+        renderRecord(prior, timeOnly: true);
+      }
+      continue;
+    }
     final qualification =
         paraphrase ||
             (report && currentStatus) ||
@@ -393,9 +542,7 @@ _ReleasedTemporal _releaseClaims(
         qualification != null && scope.allowsExpandedQuote(qualification)
         ? qualification
         : line.quote;
-    if (entry.value case final retained?) {
-      lines.add(retained.text);
-    } else if (paraphrase) {
+    if (paraphrase) {
       if (qualification != null && !scope.allowsExpandedQuote(qualification)) {
         if (gaps.isEmpty) gaps.add(_ClaimGap.answer);
         continue;
@@ -410,9 +557,7 @@ _ReleasedTemporal _releaseClaims(
       lines.add(report ? '$label: “$quote”' : line.render());
     }
     final fact = _bindRecord(line, excerpt);
-    if (entry.value case final retained?) {
-      supported.addAll(retained.facets);
-    } else if (fact != null &&
+    if (fact != null &&
         (scope.recordSubject == null || scope.namesRecord(fact.subject))) {
       supported.addAll(fact.values.keys);
       if (fact.emptyOwner) supported.remove(_ClaimGap.owner);
@@ -423,7 +568,6 @@ _ReleasedTemporal _releaseClaims(
       refs.add(alias.source);
     }
     if (onPresentationEvidence != null &&
-        entry.value == null &&
         scope.allowsExpandedQuote(quote) &&
         excerpt.text.contains(quote)) {
       onPresentationEvidence(id, (
@@ -467,7 +611,7 @@ final _completionSubject = RegExp(
 );
 
 final _signerQuestion = RegExp(
-  r'\b(?:who (?:signed|will sign|signs)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
+  r'\b(?:who (?:signed|will sign|signs|countersigned|countersigns)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
   caseSensitive: false,
 );
 final _ownerQuestion = RegExp(
@@ -486,6 +630,10 @@ String _gapLabel(_ClaimGap gap, String question) {
       when gap == _ClaimGap.completionDate) {
     final subject = match[1]!;
     if (_eventLabel(subject)) return 'a completion date for the $subject';
+  }
+  if (gap == _ClaimGap.signer &&
+      RegExp(r'\bcountersign', caseSensitive: false).hasMatch(question)) {
+    return 'who countersigned';
   }
   if (gap == _ClaimGap.answer) {
     final names = _QuestionClaimScope(question).names;
@@ -521,6 +669,18 @@ final _awaiting = RegExp(
 
 // Only perform local transformations with a known reading. Keep first-person
 // wording and multi-speaker qualifications in their full original form.
+bool _scopedWithdrawal(
+  _TemporalStatement line,
+  EvidenceExcerpt excerpt,
+  _QuestionClaimScope scope,
+) {
+  final previous = _previousClaimStatement(line, excerpt);
+  final subject = previous == null
+      ? null
+      : _originalAssignment.firstMatch(_claimClause(previous))?[1];
+  return subject != null && scope.namesRecord(_recordLabel(subject));
+}
+
 String _ordinaryParaphrase(
   _TemporalStatement line,
   EvidenceExcerpt excerpt,

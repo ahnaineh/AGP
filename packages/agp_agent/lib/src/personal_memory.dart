@@ -20,6 +20,8 @@ const personalMemoryReplyInstructions =
     'applies, say so. For a question only about saved preferences, answer '
     'from the supplied personal memory directly. Use a matching project '
     'exception for that project and a relevant general value as the default. '
+    'A value marked corrected was the previous preference. Use it only for '
+    'the explicitly requested history and describe it in the past tense. '
     'Meeting transcripts do not establish personal preferences or their absence. '
     'Put personal memory and preferences from the current message in the '
     'reply text. For a reply based only on these preferences, output '
@@ -239,6 +241,28 @@ final _ownPreferenceQuestion = RegExp(
   r'\b(?:what|which|how)\b[^.!?]{0,72}\bdo i\s+'
   r'(?:(?:generally|normally|typically|usually)\s+)?(?:prefer|like|favor)\b',
 );
+
+/// History is a separate capability from ordinary current-memory search.
+bool asksPersonalPreferenceHistory(String text) {
+  final question = normalizePersonalMemory(text);
+  return question.endsWith('?') && _pastPreference.hasMatch(question);
+}
+
+bool isImplicitPreferenceHistory(String text) =>
+    _implicitPastPreference.hasMatch(normalizePersonalMemory(text));
+
+const _pastPreferenceForm =
+    r'(?:what|which|how)((?: [\w-]+){0,4}) (?:did|had) i '
+    r'(?:use|prefer(?:red)?|like[d]?|favou?r(?:ed)?) (?:before|previously|earlier)';
+String? preferenceHistoryProperty(String text) {
+  final property = _pastPreference
+      .firstMatch(normalizePersonalMemory(text))?[1]
+      ?.trim();
+  return const {'', 'one', 'kind', 'type'}.contains(property) ? null : property;
+}
+
+final _pastPreference = RegExp(r'^' + _pastPreferenceForm + r'\b');
+final _implicitPastPreference = RegExp(r'^' + _pastPreferenceForm + r'\s*\?$');
 
 /// Strong self-preference wording takes precedence over generic correction
 /// syntax. Artifact edits remain owned by their local action router.

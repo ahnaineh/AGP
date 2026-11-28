@@ -94,10 +94,19 @@ _ArchiveClaimRelease _releaseArchiveClaims(
     for (final claim in claims)
       if (claim['kind'] != 'note_report') claim,
   ];
-  final original = sourceClaims.isEmpty && gaps.isEmpty
+  final recordQuestion = currentQuestion ?? question;
+  final typedRecord =
+      scope.recordSubject != null &&
+      _requestedRecordFacets(recordQuestion, current: true).isNotEmpty;
+  // An attributed note can be shown alongside an answer. It cannot fill a
+  // transcript field on its own or conceal that the original is missing.
+  final original = sourceClaims.isEmpty && gaps.isEmpty && !typedRecord
       ? null
       : _releaseClaims(
-          {'claims': sourceClaims, 'gaps': gaps},
+          {
+            'claims': sourceClaims,
+            'gaps': sourceClaims.isEmpty && gaps.isEmpty ? ['answer'] : gaps,
+          },
           question,
           statements,
           originals,

@@ -256,10 +256,72 @@ class DesktopPersonalMemory {
   List<PersonalMemoryEntry> synthesisCandidates(String userText) =>
       _rank(userText, userText, limit: 8, forSynthesis: true);
 
-  List<Map<String, Object?>> search(String query, {required String userTurn}) {
+  List<Map<String, Object?>> search(String query, {required String userTurn}) =>
+      _contexts(_rank(query, userTurn, limit: 5));
+
+  int? recallSubject(String userTurn) {
+    if (!asksOwnPersonalPreference(userTurn)) return null;
+    final matches = _rank(userTurn, userTurn, limit: 2);
+    return matches.length == 1 ? matches.single.id : null;
+  }
+
+  List<Map<String, Object?>> previousPreference(
+    String userTurn, {
+    required int? conversationSubject,
+  }) {
+    final PersonalMemoryEntry? current;
+    if (conversationSubject != null && isImplicitPreferenceHistory(userTurn)) {
+      final anchor = _db.select('SELECT slot FROM entries WHERE id = ?', [
+        conversationSubject,
+      ]).firstOrNull;
+      if (anchor == null) return const [];
+      final slot = _entriesForSlot(anchor['slot'] as String);
+      if (slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
+        return const [];
+      }
+      current = slot
+          .where((entry) => entry.status == PersonalMemoryStatus.current)
+          .firstOrNull;
+    } else {
+      final matches = _rank(
+        userTurn,
+        userTurn,
+        limit: 2,
+      ).where((entry) => entry.scope != PersonalMemoryScope.global).toList();
+      current = matches.length == 1 ? matches.single : null;
+    }
+    final property = preferenceHistoryProperty(userTurn);
+    if (property != null && current != null) {
+      final propertyWords = _relevantTerms(property);
+      final subjectWords = _relevantTerms('${current.title} ${current.key}');
+      if (propertyWords.isNotEmpty &&
+          !propertyWords.any(
+            (word) =>
+                subjectWords.contains(word) ||
+                subjectWords.contains(personalTopicScopeAlternate(word)),
+          )) {
+        return const [];
+      }
+    }
+    final predecessor = current?.supersedes;
+    if (current == null || predecessor == null) return const [];
+    final previous = _entriesForSlot(current.subjectId)
+        .where(
+          (entry) =>
+              entry.id == predecessor &&
+              entry.status == PersonalMemoryStatus.superseded,
+        )
+        .firstOrNull;
+    return previous == null ? const [] : _contexts([previous], corrected: true);
+  }
+
+  List<Map<String, Object?>> _contexts(
+    Iterable<PersonalMemoryEntry> entries, {
+    bool corrected = false,
+  }) {
     final result = <Map<String, Object?>>[];
-    for (final entry in _rank(query, userTurn, limit: 5)) {
-      final item = entry.toContext();
+    for (final entry in entries) {
+      final item = {...entry.toContext(), if (corrected) 'status': 'corrected'};
       if (jsonEncode([...result, item]).length > 2200) break;
       result.add(item);
     }

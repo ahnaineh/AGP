@@ -440,8 +440,10 @@ bool _asksCurrentStatus(String question) {
   // A leading record frame is handled separately by the scope resolver.
   final start = _leadingMeetingTitle.firstMatch(question)?.end ?? 0;
   final request = question.substring(start);
-  return !_asksForTentativeTerms.hasMatch(request) &&
-      _currentStatusQuestion.hasMatch(request);
+  return !_asksRecordOptions(request) &&
+      (_currentStatusQuestion.hasMatch(request) ||
+          (_recordQuestionSubject(request) != null &&
+              _currentDecisionQuestion.hasMatch(request)));
 }
 
 const _crossMeetingStatusLead =

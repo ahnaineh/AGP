@@ -1061,7 +1061,7 @@ class AssistantAgent<C, M> {
                       : (id, row) => presented[id] = row,
                 )
               : null;
-          final release = archiveRelease != null
+          var release = archiveRelease != null
               ? (text: archiveRelease.text, refs: archiveRelease.refs)
               : legacyTimeline
               ? _temporalReply(value['temporal'], query, deliveredExcerpts)
@@ -1135,7 +1135,16 @@ class AssistantAgent<C, M> {
               selected.add(statement!);
             }
           }
+          final typedLegacy =
+              !claimReply &&
+              startupEnabled &&
+              searchedArchive &&
+              claimScope.recordSubject != null &&
+              _requestedRecordFacets(query, current: true).isNotEmpty &&
+              !_occurrenceQuestion.hasMatch(query) &&
+              !_dateQuestion.hasMatch(query);
           final needsTimeline =
+              !typedLegacy &&
               release == null &&
               startupEnabled &&
               (priorQuestion != null ||
@@ -1173,6 +1182,42 @@ class AssistantAgent<C, M> {
             );
             if (matching.isEmpty) throw const AgentFailure('unread_evidence');
             refs.addEntries(matching);
+          }
+          if (typedLegacy) {
+            // Compatibility replies still go through the same release gate.
+            // Source refs authorize offered statements within the cited span.
+            final ids = usesStatementIds
+                ? evidence.cast<String>().toSet()
+                : offeredStatements.entries
+                      .where(
+                        (entry) =>
+                            refs.containsKey(_refKey(entry.value.source)),
+                      )
+                      .map((entry) => entry.key)
+                      .take(_maxSelectedStatements)
+                      .toSet();
+            final grounded = _releaseClaims(
+              {
+                'claims': [
+                  if (ids.isNotEmpty)
+                    {'kind': 'report', 'evidence': ids.toList()},
+                ],
+                'gaps': [if (ids.isEmpty) 'answer'],
+              },
+              scopeQuestion,
+              offeredStatements,
+              deliveredExcerpts,
+              claimScope,
+              currentQuestion: query,
+              currentStatus: currentStatus,
+            );
+            release = grounded;
+            text = grounded.text;
+            refs
+              ..clear()
+              ..addEntries(
+                grounded.refs.map((ref) => MapEntry(_refKey(ref), ref)),
+              );
           }
           final legacyScope = claimScope;
           final legacyQuotes = <String>[];
@@ -1775,7 +1820,7 @@ class AssistantAgent<C, M> {
               (excerpt) => MapEntry(_refKey(excerpt.source), excerpt),
             ),
           );
-          if (currentStatus) claimScope.readAliases(deliveredExcerpts.values);
+          claimScope.readAliases(deliveredExcerpts.values);
           final personalHandoff = <Map<String, Object?>>[];
           for (final entry in answer.personalContext) {
             personalHandoff.add(entry);

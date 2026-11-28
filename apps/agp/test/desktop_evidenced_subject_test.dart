@@ -211,9 +211,8 @@ void main() {
     },
   );
 
-  test(
-    'exclusive owner belongs to the actual subject; decoy alias stays local',
-    () async {
+  for (final decoy in [false, true]) {
+    test('Sable shuttle owner and location, decoy=$decoy', () async {
       final answer = await archive(
         {
           'anchor':
@@ -223,22 +222,27 @@ void main() {
         },
         subject: 'Sable shuttle',
         question: 'Where and when is the Sable shuttle now, and who owns it?',
-        writerChoices: ['poster (also called Atlas)'],
+        writerChoices: [
+          decoy ? 'poster (also called Atlas)' : 'belongs exclusively',
+        ],
         excludedOffers: ['Gate 91'],
-        expectedCitations: {'anchor'},
+        expectedCitations: decoy ? {} : {'anchor'},
       );
       expect(
         answer['text'],
         allOf(
-          contains('Gate 3 belongs exclusively to Mireya'),
+          decoy ? isNot(contains('Gate 3')) : contains('Gate 3'),
+          decoy ? isNot(contains('Mireya')) : contains('Mireya'),
           contains('the requested time'),
-          isNot(contains('who owns the requested item')),
+          decoy
+              ? contains('who owns the requested item')
+              : isNot(contains('who owns the requested item')),
           isNot(contains('Gate 88')),
           isNot(contains('Gate 91')),
         ),
       );
-    },
-  );
+    });
+  }
 
   test('topic inflection correction and deletion constrain every outgoing context', () async {
     const provider = LiveProvider.openai;

@@ -221,7 +221,7 @@ final class _QuestionClaimScope {
   bool _matches(String text) {
     final wording = ' ${_scopeTokens(text).join(' ')} ';
     return [
-      ...names,
+      if (recordSubject case final subject?) subject else ...names,
       ...aliases.keys,
     ].any((name) => wording.contains(' ${_scopeTokens(name).join(' ')} '));
   }

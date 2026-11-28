@@ -2210,13 +2210,47 @@ class DesktopController extends ChangeNotifier {
                     },
                   ),
           );
+      final previousPreference = asksPersonalPreferenceHistory(question);
+      int? historySubject() {
+        if (!previousPreference ||
+            personalRevision == null ||
+            !isImplicitPreferenceHistory(question)) {
+          return null;
+        }
+        final prior = context.history.lastOrNull;
+        if (prior == null || !asksOwnPersonalPreference(prior.request.text)) {
+          return null;
+        }
+        final saved = turns
+            .where((turn) => turn.runId == prior.request.runId)
+            .firstOrNull
+            ?.answer;
+        if (saved?['personalRecallSubject'] case final int subject) {
+          return subject;
+        }
+        // Earlier app versions kept personal recall out of portable chat but
+        // saved no subject ID. Revalidate only a prior explicit own-preference
+        // question with an uncited, withheld reply and one live saved subject.
+        if (saved case {'automaticContext': false, 'evidence': []}
+            when saved['noteEvidence'] == null) {
+          return personalMemory.recallSubject(prior.request.text);
+        }
+        return null;
+      }
+
+      final conversationSubject = historySubject();
+      final recalledSubject = previousPreference || personalRevision == null
+          ? null
+          : personalMemory.recallSubject(context.current.text);
       var recalledPersonalMemory = false;
       List<Map<String, Object?>> searchPersonalMemory(String query) {
         checkPersonalMemory();
-        final matches = personalMemory.search(
-          query,
-          userTurn: context.current.text,
-        );
+        final matches = previousPreference
+            ? personalMemory.previousPreference(
+                context.current.text,
+                conversationSubject: conversationSubject,
+              )
+            : personalMemory.search(query, userTurn: context.current.text);
         recalledPersonalMemory |= matches.isNotEmpty;
         return matches;
       }
@@ -2320,6 +2354,8 @@ class DesktopController extends ChangeNotifier {
           'investigationTokens': tokens.toJson(),
           // Recall can be paraphrased, including when it came from a child
           // tool call. Keep the reply visible but out of replay and compaction.
+          if (recalledPersonalMemory && recalledSubject != null)
+            'personalRecallSubject': recalledSubject,
           if (recalledPersonalMemory || noteEvidence.wasDelivered)
             'automaticContext': false
           else if (result.toolCalls == 0)
@@ -2351,7 +2387,7 @@ class DesktopController extends ChangeNotifier {
         );
         published = true;
         _activeRunId = null;
-        if (usePersonalMemory && retryRunId == null) {
+        if (usePersonalMemory && !previousPreference && retryRunId == null) {
           await _learnPersonalMemory(
             ai: ai,
             config: providerForRole(ProviderRole.memory)!,
