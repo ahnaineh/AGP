@@ -157,13 +157,10 @@ class _InvestigationContext {
       changed = true;
     }
 
-    // Provider overflow can be caused by a message whose opaque state is
-    // larger on the provider than on the wire. Always retire an exchange
-    // (or shrink the prior snapshot) before retrying.
-    if (!changed && !overflow) {
-      if (snapshot != null) history.add(snapshot);
-      return false;
-    }
+    // The snapshot can consume room needed for current tool responses even
+    // when there is no complete older exchange left to retire. Repack it
+    // against the current budget, including after provider overflow.
+    if (!changed && snapshot == null) return false;
     final allowance = min(window ~/ 4, max(0, expected - size()));
     Message carry() => Message(
       role: Role.user,

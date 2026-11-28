@@ -142,6 +142,8 @@ void main() {
               }
             } else {
               writerAssessments++;
+              final excerpts = (observed.last['excerpts'] as List).cast<Json>();
+              expect(excerpts.any((excerpt) => excerpt['parts'] is List), isTrue);
               if (delegations < delegationCount) {
                 return reply([
                   message(
@@ -289,7 +291,7 @@ void main() {
         return answer(transcript, outputs.last['evidence'] as List);
       }
       originalHandoff ??= outputs.lastOrNull;
-      if (request.body.contains(transcript)) {
+      if ((outputs.lastOrNull?['excerpts'] as List?)?.isNotEmpty == true) {
         expect(++overflow, lessThan(4));
         return http.Response(
           '{"error":{"code":"context_length_exceeded"}}',
@@ -474,7 +476,8 @@ void main() {
       final observations = results(messages);
       final payloads = [
         for (final item in messages)
-          if (item['role'] == 'user')
+          if (item['role'] == 'user' &&
+              (item['content'] as String).startsWith('{'))
             jsonDecode(item['content'] as String) as Json,
       ];
       final compacted = payloads
@@ -498,6 +501,10 @@ void main() {
             }),
           );
         }
+      } else if (!resumed && (wire['tools'] as List).isEmpty) {
+        result = message(jsonEncode({
+          'investigate': 'Check another readiness entry against the checklist.',
+        }));
       } else if (!resumed) {
         final n = ++childRequests;
         result = call('agp_search_passages', {

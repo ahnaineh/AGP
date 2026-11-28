@@ -149,7 +149,8 @@ class AssistantAgent<C, M> {
     final markStatements =
         startupEnabled &&
         compactTemporalEvidence &&
-        (priorQuestion != null ||
+        ((budget._modelLed && !allowUpdates) ||
+            priorQuestion != null ||
             _authorizationQuestion.hasMatch(query) ||
             _needsTemporalReply(query, '', true));
     final updatesAllowed =
@@ -1612,8 +1613,7 @@ class AssistantAgent<C, M> {
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
-              'retrieval_limitations':
-                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+              'retrieval_limitations': 'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
             if (completed case final state?) ...{
