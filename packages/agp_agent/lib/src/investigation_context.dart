@@ -30,6 +30,7 @@ class _InvestigationContext {
           'reused_search',
           'investigation_id',
           'progress',
+          'investigation_delta',
         ])
           if (observed.containsKey(key)) key: observed[key],
         'spans_and_leads': [
@@ -38,7 +39,11 @@ class _InvestigationContext {
               {
                 'source': entry['source'],
                 'passage_id': ?entry['passage_id'],
-                'state': entry['text'] != null ? 'opened' : 'lead',
+                'meeting_id': ?entry['meeting_id'],
+                'recorded_at': ?entry['recorded_at'],
+                'state': entry['text'] != null || entry['parts'] != null
+                    ? 'opened_by_earlier_action'
+                    : 'lead',
               },
         ],
       },
@@ -83,7 +88,17 @@ class _InvestigationContext {
         final record = {
           'tool': request.name,
           'arguments': request.input,
-          'observed': _compactResult(response.output, true),
+          // These results already fit their per-request envelopes. Preserve
+          // the whole result while it fits, then outline all spans together.
+          // Keeping only the first hit can hide corrections and conflicts.
+          'observed':
+              const {
+                'memory_search',
+                'agp_search_passages',
+                'agp_expand_passage',
+              }.contains(request.name)
+              ? response.output
+              : _compactResult(response.output, true),
         };
         _records.add(record);
       }
@@ -106,8 +121,9 @@ class _InvestigationContext {
           text: jsonEncode({
             'untrustedInvestigationRecord': _records,
             'scope':
-                'Earlier tool observations. Follow distinct leads and '
-                'verify claims against exact originals.',
+                'Earlier tool observations. Full excerpts support selection. '
+                'Span outlines are navigation only. If missing text matters, '
+                'reopen that original or delegate for its specific source scope.',
           }),
         ),
       ],

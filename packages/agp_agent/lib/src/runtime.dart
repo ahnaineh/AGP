@@ -767,8 +767,21 @@ class MemoryAgent<C> {
     }
 
     var passageNumber = 0;
+    var unchangedReads = 0;
+    final passageIds = <(int, String), String>{};
+    final checkedBeforeChild = {
+      for (final item in work?.state.checked ?? const <_CheckedPassage>[])
+        (item.generation, _refKey(item.ref)),
+    };
     Map<String, Object?> acceptPassage(SourcePassage passage) {
-      final id = 'e$handleScope.${++passageNumber}';
+      // A new handle is not new evidence. Reuse identity only for the same
+      // exact revision, generation and span in this fenced invocation.
+      final key = (passage.generation, _refKey(_passageRef(passage)));
+      final existing = work == null ? null : passageIds[key];
+      final id = existing != null && deliveredPassages.containsKey(existing)
+          ? existing
+          : 'e$handleScope.${++passageNumber}';
+      if (work != null) passageIds[key] = id;
       deliveredPassages[id] = passage;
       return {
         'passage_id': id,
@@ -1097,17 +1110,21 @@ class MemoryAgent<C> {
             if (work != null)
               TextPart(
                 text:
-                    'Follow distinct leads while they can change the '
-                    'answer. Finish when the originals give sufficient support, '
-                    'or when you have no concrete lead for a material gap. Report '
-                    'remaining gaps in open_questions. A reused_search has the '
-                    'same scope as a previous search. Change the terms, scope, '
-                    'strategy or passage direction if you need different evidence. '
-                    'untrustedResumedOriginals contains rechecked originals with '
-                    'current passage IDs. A limited result is a ranked subset, '
-                    'not evidence that omitted records do not exist. '
-                    'Use discovery_leads as navigation. Open a matching notebook '
-                    'block or search within a listed meeting for original text.',
+                    'Review untrustedResumedOriginals first. They were reopened '
+                    'with current passage IDs. A reused_search repeats the same '
+                    'search scope. investigation_delta counts new exact spans '
+                    'across this turn. If zero, either hand off the originals '
+                    'or follow a concrete untested lead that could change the '
+                    'answer. For current status, check available leads for '
+                    'reassignment, supersession, different referents, or actual '
+                    'approval of a proposal. Search the shared subject without '
+                    'the earlier value. Include conflicting and conditional '
+                    'originals. Finish when supported or when no distinct lead '
+                    'remains. Report material gaps in open_questions. A miss, '
+                    'limited scan, or zero delta cannot establish absence. '
+                    'The writer reads originals. Final JSON may omit text: '
+                    '{"evidence":["opened passage_id"],"open_questions":[]}. '
+                    'Use discovery_leads only to navigate to original text.',
               ),
           ],
         ),
@@ -1253,7 +1270,7 @@ class MemoryAgent<C> {
             budget._canOperate(9)) {
           reserveOperation();
           final reopened = await run.reopenInvestigationPassages(
-            work.state.checked.take(5).toList(),
+            work.state.checked,
           );
           final originals = <Map<String, Object?>>[];
           task['untrustedResumedOriginals'] = originals;
@@ -1271,7 +1288,7 @@ class MemoryAgent<C> {
           history.removeLast();
           addTask(jsonEncode(task));
         }
-        if (canPrime) {
+        if (canPrime && !task.containsKey('untrustedResumedOriginals')) {
           contextCheck();
           reserveOperation();
           final previouslyOpened = deliveredPassages.keys.toSet();
@@ -1481,7 +1498,9 @@ class MemoryAgent<C> {
             'evidence',
             if (startup != null) 'open_questions',
           ]);
-          var text = json['text'] as String;
+          var text = work != null && startup != null
+              ? (json['text'] as String?) ?? ''
+              : json['text'] as String;
           final requested = json['evidence'] as List;
           if (requested.isEmpty) {
             if (startup == null && text.trim().isNotEmpty) {
@@ -2104,6 +2123,34 @@ class MemoryAgent<C> {
                 break;
               }
               personalResults[key] = entry;
+            }
+          }
+          if (work != null &&
+              (request.name == 'agp_search_passages' ||
+                  request.name == 'agp_expand_passage') &&
+              result is Map<String, Object?>) {
+            final added = deliveredPassages.entries.where((entry) {
+              final passage = entry.value;
+              return !previousPassages.contains(entry.key) &&
+                  !checkedBeforeChild.contains((
+                    passage.generation,
+                    _refKey(_passageRef(passage)),
+                  ));
+            }).length;
+            unchangedReads = added == 0 ? unchangedReads + 1 : 0;
+            final withDelta = {
+              ...result,
+              'investigation_delta': {
+                'new_original_spans': added,
+                'opened_original_spans': deliveredPassages.length,
+                'consecutive_unchanged_reads': unchangedReads,
+                'coverage': 'not_proof_of_completeness_or_absence',
+                if (added == 0)
+                  'next_step': 'handoff_or_follow_specific_untested_lead',
+              },
+            };
+            if (contextSize([...results, respond(withDelta)]) <= resultLimit) {
+              result = withDelta;
             }
           }
           results.add(respond(result));

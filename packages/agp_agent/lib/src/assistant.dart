@@ -624,13 +624,25 @@ class AssistantAgent<C, M> {
                 ),
               ),
               TextPart(text: _assistantStartupInstructions),
+              if (work != null && budget._modelLed)
+                TextPart(
+                  text:
+                      'A read-only handoff contains exact originals and '
+                      'statement offers. Child prose is omitted. Do not '
+                      'delegate again for a longer summary.',
+                ),
               if (work != null)
                 TextPart(
                   text:
                       'Finish when the originals support an answer or the '
                       'investigation has no distinct lead for the remaining '
-                      'question. Explain what could not be verified. Pursue '
-                      'another delegation only for a concrete new lead or scope. '
+                      'question. Use the exact originals and statement offers '
+                      'to answer now when they suffice. Keep any superseding '
+                      'correction, subject boundary, condition, or unresolved '
+                      'conflict in the answer. State what remains unverified. '
+                      'investigation_delta counts new spans and says nothing '
+                      'about completeness. Delegate again only for a specific '
+                      'untested lead that could change the answer. '
                       'A repeated_delegation outcome refers to evidence already '
                       'in this turn. Previously checked spans are leads until '
                       'opened and verified by the current investigation.',
@@ -1569,6 +1581,16 @@ class AssistantAgent<C, M> {
               },
             },
           };
+          if (boundedResult && work != null) {
+            result['investigation_delta'] = {
+              'new_original_spans': evidence
+                  .where((ref) => !delivered.containsKey(_refKey(ref)))
+                  .length,
+              'selected_original_spans': evidence.length,
+              'coverage': 'not_proof_of_completeness_or_absence',
+            };
+            if (!fits(result)) result.remove('investigation_delta');
+          }
           if (boundedResult) {
             final kept = <EvidenceExcerpt>[];
             final keptRefs = <SourceRef>[];
@@ -1603,7 +1625,7 @@ class AssistantAgent<C, M> {
             if (limited) result['result_limited'] = true;
             excerpts = kept;
             evidence = keptRefs;
-            if (!limited && answer.text.isNotEmpty) {
+            if (!budget._modelLed && !limited && answer.text.isNotEmpty) {
               result['text'] = answer.text;
               if (!fits(result) ||
                   jsonEncode(result).length > resultBudget - offerReserve) {
@@ -1628,6 +1650,13 @@ class AssistantAgent<C, M> {
               respond({'status': 'result_limited'});
               continue;
             }
+          }
+          if (result['investigation_delta']
+              case final Map<String, Object?> delta) {
+            delta['new_original_spans'] = evidence
+                .where((ref) => !delivered.containsKey(_refKey(ref)))
+                .length;
+            delta['selected_original_spans'] = evidence.length;
           }
           delivered.addEntries(
             evidence.map((ref) => MapEntry(_refKey(ref), ref)),

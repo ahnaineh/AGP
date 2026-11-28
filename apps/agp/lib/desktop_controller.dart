@@ -2167,6 +2167,7 @@ class DesktopController extends ChangeNotifier {
               maxHistoryTurns: 16,
               maxEvidenceChecks: 64,
             ),
+            loadContinuation: retryRunId != null,
             compaction: compactionRegistration == null
                 ? null
                 : ChatCompaction(

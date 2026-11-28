@@ -100,6 +100,66 @@ void main() {
     });
   });
 
+  test('retry loads an eligible prefix without calling a summarizer', () async {
+    for (var i = 1; i <= 3; i++) {
+      await start(i);
+      await answer(i);
+    }
+    await start(4);
+    final saved = await assemble(
+      4,
+      (_) async => 'Quartz identifies the launch.',
+    );
+    expect(saved.continuation, isNotNull);
+    final loaded = await assembler.assemble(
+      writer: writer,
+      branchId: 'branch',
+      runId: 'r4',
+      limits: limits,
+      loadContinuation: true,
+    );
+    expect(loaded.continuation!.text, saved.continuation!.text);
+    expect(
+      loaded.continuation!.throughSequence,
+      saved.continuation!.throughSequence,
+    );
+    await loaded.ensureCurrent();
+  });
+
+  test('resuming a covered failed turn retires the stale summary', () async {
+    await start(1);
+    await chat.finish(
+      writer,
+      'r1',
+      RunStatus.failed,
+      reason: 'cancelled search',
+    );
+    for (var i = 2; i <= 3; i++) {
+      await start(i);
+      await answer(i);
+    }
+    await start(4);
+    final stale = await assemble(4, (_) async => 'The first search failed.');
+    expect(stale.continuation, isNotNull);
+    await answer(4);
+    expect(
+      await chat.resumeReadOnlyRun(writer, 'r1', expectedAttempt: 1),
+      isTrue,
+    );
+    await chat.completeText(writer, 'r1', [
+      'Now answered.',
+    ], isCancelled: () => false);
+    await start(5);
+    final loaded = await assembler.assemble(
+      writer: writer,
+      branchId: 'branch',
+      runId: 'r5',
+      loadContinuation: true,
+    );
+    expect(loaded.continuation, isNull);
+    expect(loaded.history.first.assistantText, 'Now answered.');
+  });
+
   test(
     'preserves a completed prefix across reopen and invalidates it on deletion',
     () async {

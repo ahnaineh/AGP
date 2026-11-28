@@ -296,6 +296,8 @@ final class ChatContextAssembler {
     required String runId,
     ContextLimits? limits,
     ChatCompaction? compaction,
+    // Loading a valid prefix does not authorize a new summarizer dispatch.
+    bool loadContinuation = false,
     Iterable<ContextSourceRef> freshEvidenceRefs = const [],
     bool Function()? isCancelled,
   }) async {
@@ -307,7 +309,7 @@ final class ChatContextAssembler {
       branchId: checkedId(branchId),
       runId: checkedId(runId),
       limits: bounds,
-      includeContinuation: compaction != null,
+      includeContinuation: loadContinuation || compaction != null,
       checkCancellation: checkCancellation,
     );
     checkCancellation();
@@ -422,7 +424,8 @@ final class ChatContextAssembler {
       if (!await _allEligible(continuation._references, eligible)) {
         continuation = null;
       } else if (_continuationBytes(continuation) > bounds.maxBytes - used ||
-          _jsonBytes(continuation.text) > compaction!.maxSummaryBytes) {
+          _jsonBytes(continuation.text) >
+              (compaction?.maxSummaryBytes ?? 4096)) {
         preserveSaved = true;
         continuation = null;
       }
