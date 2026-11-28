@@ -98,7 +98,6 @@ class _InvestigationWork {
   bool resumed = false;
   var state = _Investigation(_newInvestigationId(), [], {});
   final outcomes = <String, Object?>{};
-  final completedDelegations = <String>{};
   final notebooks = <String, NotebookStartup>{};
   final recentSearches = <String, Map<String, Object?>>{};
   final leads = <String, Map<String, Object?>>{};

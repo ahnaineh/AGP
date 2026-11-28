@@ -643,8 +643,9 @@ class AssistantAgent<C, M> {
                       'investigation_delta counts new spans and says nothing '
                       'about completeness. Delegate again only for a specific '
                       'untested lead that could change the answer. '
-                      'A repeated_delegation outcome refers to evidence already '
-                      'in this turn. Previously checked spans are leads until '
+                      'A repeated_delegation outcome refers to a prior handoff. '
+                      'Recall the same scope if compaction omitted needed text. '
+                      'Previously checked spans are leads until '
                       'opened and verified by the current investigation.',
                 ),
               TextPart(
@@ -839,6 +840,7 @@ class AssistantAgent<C, M> {
       var writingRepair = false;
       String? delegationBackstop;
       String? previouslyRepeatedDelegation;
+      final delegationResults = <String, Map<String, Object?>>{};
       while (true) {
         check();
         compaction?.makeRoom(
@@ -1358,15 +1360,27 @@ class AssistantAgent<C, M> {
                   ],
                   input['investigation_id'],
                 ]);
-          if (delegateKey != null &&
-              work!.completedDelegations.contains(delegateKey)) {
+          if (delegationResults[delegateKey] case final previousResult?) {
             if (compaction != null &&
                 batch.length == 1 &&
                 previouslyRepeatedDelegation == delegateKey) {
               throw const AgentFailure('investigation_repeated_action');
             }
             previouslyRepeatedDelegation = delegateKey;
-            respond({'status': 'repeated_delegation'});
+            // If compaction retired the writer's originals, recall the
+            // already-fenced handoff with the same citation and offer IDs.
+            // Recalling evidence never starts another child.
+            final recalled = {...previousResult, 'reused_handoff': true};
+            if (previousResult['excerpts'] case final List<Object?> excerpts
+                when excerpts.isNotEmpty &&
+                    compaction?.retainsFullResult(previousResult) == false &&
+                    fits(recalled)) {
+              respond(recalled);
+              // Follow-up compaction can recognize the recalled copy too.
+              delegationResults[delegateKey!] = recalled;
+            } else {
+              respond({'status': 'repeated_delegation'});
+            }
             continue;
           }
           previouslyRepeatedDelegation = null;
@@ -1759,7 +1773,7 @@ class AssistantAgent<C, M> {
             }
           }
           respond(result);
-          if (delegateKey != null) work!.completedDelegations.add(delegateKey);
+          if (delegateKey != null) delegationResults[delegateKey] = result;
           offeredChildPersonalMemory |= personalHandoff.isNotEmpty;
           if (completed case final state?) {
             decisionReviews[state.id] = (

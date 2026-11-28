@@ -50,6 +50,18 @@ class _InvestigationContext {
     };
   }
 
+  bool retainsFullResult(Map<String, Object?> result) =>
+      _records.any((record) => identical(record['observed'], result)) ||
+      history.any(
+        (message) =>
+            message.role == Role.tool &&
+            message.content.any(
+              (part) =>
+                  part.isToolResponse &&
+                  identical(part.toolResponse!.output, result),
+            ),
+      );
+
   Message? _snapshot;
   int compactions = 0;
 
@@ -123,7 +135,7 @@ class _InvestigationContext {
             'scope':
                 'Earlier tool observations. Full excerpts support selection. '
                 'Span outlines are navigation only. If missing text matters, '
-                'reopen that original or delegate for its specific source scope.',
+                'reopen it. Repeating a compacted delegation can recall its prior handoff.',
           }),
         ),
       ],
