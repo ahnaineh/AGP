@@ -4,38 +4,38 @@ ThemeData workspaceTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xffA46AE0),
+        seedColor: const Color(0xff087568),
         brightness: brightness,
       ).copyWith(
-        primary: dark ? const Color(0xffD9B8FF) : const Color(0xff8450BD),
-        onPrimary: dark ? const Color(0xff29143F) : Colors.white,
-        surface: dark ? const Color(0xff1C1625) : const Color(0xffFCFAFF),
-        surfaceContainerLowest: dark ? const Color(0xff16101E) : Colors.white,
+        primary: dark ? const Color(0xff80dbc9) : const Color(0xff00685b),
+        onPrimary: dark ? const Color(0xff0b2823) : Colors.white,
+        surface: dark ? const Color(0xff171d20) : const Color(0xfffbfcfc),
+        surfaceContainerLowest: dark ? const Color(0xff14191b) : Colors.white,
         surfaceContainerLow: dark
-            ? const Color(0xff241C30)
-            : const Color(0xffF6F0FC),
+            ? const Color(0xff1e2528)
+            : const Color(0xfff4f7f7),
         surfaceContainer: dark
-            ? const Color(0xff2B2138)
-            : const Color(0xffF0E7F8),
+            ? const Color(0xff232b2e)
+            : const Color(0xffebf0f0),
         surfaceContainerHigh: dark
-            ? const Color(0xff342744)
-            : const Color(0xffE9DEF4),
+            ? const Color(0xff2a3538)
+            : const Color(0xffe3ebeb),
         surfaceContainerHighest: dark
-            ? const Color(0xff403151)
-            : const Color(0xffE1D2F0),
-        onSurface: dark ? const Color(0xffF4ECFC) : const Color(0xff352443),
+            ? const Color(0xff354448)
+            : const Color(0xffd8e4e4),
+        onSurface: dark ? const Color(0xffe7eeee) : const Color(0xff19272b),
         onSurfaceVariant: dark
-            ? const Color(0xffCCBBD8)
-            : const Color(0xff786386),
+            ? const Color(0xffafc0c2)
+            : const Color(0xff4e6267),
         secondaryContainer: dark
-            ? const Color(0xff432A5D)
-            : const Color(0xffEDE0FB),
+            ? const Color(0xff233d38)
+            : const Color(0xffdeeee9),
         onSecondaryContainer: dark
-            ? const Color(0xffE3C7FF)
-            : const Color(0xff65408B),
+            ? const Color(0xffa6e5d6)
+            : const Color(0xff12584d),
         outlineVariant: dark
-            ? const Color(0xff503D61)
-            : const Color(0xffE6DBEE),
+            ? const Color(0xff39494d)
+            : const Color(0xffd5dfe0),
         error: dark ? const Color(0xffffb2aa) : const Color(0xffa63835),
         errorContainer: dark
             ? const Color(0xff522d2c)
@@ -44,7 +44,7 @@ ThemeData workspaceTheme(Brightness brightness) {
             ? const Color(0xffffc6bf)
             : const Color(0xff842522),
       );
-  final radius = BorderRadius.circular(14);
+  final radius = BorderRadius.circular(7);
   final buttonShape = RoundedRectangleBorder(borderRadius: radius);
   final keyboard = WidgetStateProperty.resolveWith<Color?>((states) {
     if (states.contains(WidgetState.focused)) {
@@ -151,7 +151,7 @@ ThemeData workspaceTheme(Brightness brightness) {
       backgroundColor: scheme.surfaceContainerLowest,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: scheme.outlineVariant),
       ),
       titleTextStyle: TextStyle(
@@ -198,20 +198,31 @@ class WorkspaceFrame extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
       // Keep capture controls on their own row until the complete toolbar fits.
-      final compact = size.maxWidth < (record == null ? 760 : 1040);
+      final compact = size.maxWidth < (record == null ? 720 : 960);
       final toolbar = Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xff20172B)
-          : const Color(0xffFFFFFF);
-      final toolbarInk = Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xffF0E3FF)
-          : const Color(0xff543768);
-      final toolbarSelection = Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xff4A3262)
-          : const Color(0xffEBDDF8);
-      final brand = Semantics(
-        label: 'Yari',
-        image: true,
-        child: const YariWordmark(width: 104),
+          ? const Color(0xff11191b)
+          : const Color(0xff183437);
+      const toolbarInk = Color(0xffeaf5f3);
+      const toolbarSelection = Color(0xff3b5858);
+      final brand = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.graphic_eq_rounded,
+            color: Color(0xff9fe6d2),
+            size: 24,
+          ),
+          const SizedBox(width: 8),
+          const Text(
+            'AGP',
+            style: TextStyle(
+              color: toolbarInk,
+              fontWeight: FontWeight.w700,
+              fontSize: 21,
+              letterSpacing: -.65,
+            ),
+          ),
+        ],
       );
 
       Widget destination(
@@ -227,7 +238,7 @@ class WorkspaceFrame extends StatelessWidget {
             style: TextButton.styleFrom(
               foregroundColor: toolbarInk,
               backgroundColor: selected ? toolbarSelection : null,
-              disabledForegroundColor: const Color(0xffB3A2BE),
+              disabledForegroundColor: const Color(0xff9eafae),
               padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
             ),
             onPressed: onPressed,
@@ -274,7 +285,7 @@ class WorkspaceFrame extends StatelessWidget {
           Material(
             color: toolbar,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 12 : 24, 10, 20, 10),
+              padding: EdgeInsets.fromLTRB(compact ? 12 : 20, 7, 12, 7),
               child: compact
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -433,34 +444,4 @@ class MeetingShortcut extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Displays the supplied artwork unchanged, framing its central wordmark.
-class YariWordmark extends StatelessWidget {
-  const YariWordmark({super.key, this.width = 104});
-  final double width;
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: ColoredBox(
-      color: Colors.white,
-      child: SizedBox(
-        width: width,
-        height: width * .49,
-        child: ClipRect(
-          child: OverflowBox(
-            maxWidth: width * 2.20,
-            maxHeight: width * 2.20 * 2 / 3,
-            child: Image.asset(
-              'assets/branding/yari-wordmark.png',
-              width: width * 2.20,
-              height: width * 2.20 * 2 / 3,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

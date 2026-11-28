@@ -95,7 +95,7 @@ class ExtensionImporter {
       zip = await readBounded(file.openRead(), _zipLimit);
     } on FileSystemException {
       throw const IntegrationFailure(
-        'Yari could not read the selected ZIP file.',
+        'AGP could not read the selected ZIP file.',
       );
     }
     final Uint8List manifest;

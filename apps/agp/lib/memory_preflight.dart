@@ -5,7 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'memory_schemas.dart';
 
-/// Runs before Drift can migrate or set user_version. Yari v1–7 stores
+/// Runs before Drift can migrate or set user_version. AGP v1–7 stores
 /// have application_id=0, so ownership requires their complete schema signature.
 /// The desktop workspace lock must already be held. This opens existing files
 /// read-only; rejection does not claim, migrate, or otherwise write the database.
@@ -26,7 +26,7 @@ void validateMemoryOwnership(File file) {
         expected.execute(sql);
       }
       if (!mapEquals(actual, _signature(expected))) {
-        throw StateError('This is not an Yari memory database');
+        throw StateError('This is not an AGP memory database');
       }
     } finally {
       expected.close();

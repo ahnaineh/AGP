@@ -44,7 +44,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/transcribe_local.py
-    - assets/branding/
     - assets/fonts/Lato-LICENSE.txt
   fonts:
     - family: Lato

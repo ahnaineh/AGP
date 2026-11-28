@@ -1,5 +1,3 @@
-See the [Yari Windows preview](../../docs/yari-windows-preview.md) for the new Windows runner and branding.
-
 # AGP Linux desktop checkpoint
 
 This is the application host for the existing pure-Dart AGP services, not a mock dashboard. It supports explicit transcript import, a canonical meeting/evidence browser, lexical search and user-triggered remote-provider investigations with durable results. The full application roadmap remains in force; this adds an integration track, not a reduced product scope.

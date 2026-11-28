@@ -15,7 +15,7 @@ constexpr char kWatcher[] = "org.kde.StatusNotifierWatcher";
 constexpr char kWatcherPath[] = "/StatusNotifierWatcher";
 constexpr char kIdleIcon[] = "audio-input-microphone";
 constexpr char kRecordingIcon[] = "media-record";
-constexpr char kTitle[] = "Yari";
+constexpr char kTitle[] = "AGP Meeting notebook";
 }  // namespace
 
 struct CaptureTray {
@@ -444,7 +444,7 @@ void MakeNotes(CaptureTray* tray, GtkWidget* content) {
 
 void MakeOverlay(CaptureTray* tray) {
   tray->overlay = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
-  gtk_window_set_title(tray->overlay, "Yari Meeting capture");
+  gtk_window_set_title(tray->overlay, "AGP Meeting capture");
   gtk_window_set_icon_name(tray->overlay, kIdleIcon);
   gtk_window_set_keep_above(tray->overlay, TRUE);
   gtk_window_set_type_hint(tray->overlay, GDK_WINDOW_TYPE_HINT_UTILITY);
@@ -669,7 +669,7 @@ void MakeIndicator(CaptureTray* tray) {
   GtkWidget* open = append("Open notebook");
   tray->manual = append("Start meeting");
   tray->tray_stop = append("Stop capture");
-  GtkWidget* quit = append("Quit Yari");
+  GtkWidget* quit = append("Quit AGP");
   g_signal_connect_swapped(open, "activate",
                            G_CALLBACK(+[](CaptureTray* self) { self->ShowNotebook(); }), tray);
   g_signal_connect_swapped(tray->manual, "activate",

@@ -1,6 +1,6 @@
-# Yari
+# AGP
 
-A personal, context-aware meeting assistant in development. Yari is the product name; AGP remains the repository and internal package identifier.
+A personal, context-aware meeting assistant in development. AGP is the repository placeholder name; the product name is undecided.
 
 The goal is to capture meetings, transcribe them, maintain evidence-linked memory over time, and answer questions about what was discussed, agreed, changed or left unresolved. The planned desktop application uses Flutter, with reusable application logic in Dart.
 
