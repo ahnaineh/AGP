@@ -1157,10 +1157,9 @@ class MemoryAgent<C> {
             if (work != null && budget._modelLed)
               TextPart(
                 text:
-                    'Use agp_search_later_passages for later evidence in the same source. '
-                    'A same-source miss says nothing about other meetings. '
-                    'For a distinct cross-meeting lead, search the shared subject '
-                    'without the earlier value or a meeting_id. '
+                    'For an assignment or status question, use agp_search_later_passages '
+                    'to check later confirmation or corrections in the same source. '
+                    '${reviewCurrentStatus ? _crossMeetingStatusLead : ''}'
                     'Verify the record dates. Distinguish the assigned item, people '
                     'discussing it, and responsibilities for other items. Hand off '
                     'the originals for related roles and later status.',

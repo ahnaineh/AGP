@@ -196,7 +196,7 @@ class AssistantAgent<C, M> {
 
     final offeredStatements = <String, _TemporalStatement>{};
     final offeredNotes = <String, MeetingNoteEvidence>{};
-    final currentStatusReviews = <_CurrentStatusReview>{};
+    final currentStatusReviews = <String, _CurrentStatusReview>{};
     final decisionReviews =
         <String, ({Set<String> refs, List<String> limits})>{};
     final statementScope = startupEnabled ? _newStatementScope() : null;
@@ -320,6 +320,11 @@ class AssistantAgent<C, M> {
         );
         scopedMeetingId = selection.value?.single;
       }
+      final currentStatus =
+          startupEnabled &&
+          _asksCurrentStatus(query) &&
+          !_explicitMeetingQuestion(scopeQuestion) &&
+          scopedMeetingId == null;
       final claimScope = _QuestionClaimScope(
         scopeQuestion,
         meetingId: scopedMeetingId,
@@ -629,6 +634,7 @@ class AssistantAgent<C, M> {
                 text: _statementInstructions(
                   compact: markStatements,
                   question: query,
+                  currentStatus: currentStatus,
                 ),
               ),
               TextPart(text: _assistantStartupInstructions),
@@ -1049,6 +1055,7 @@ class AssistantAgent<C, M> {
                   offeredNotes,
                   claimScope,
                   currentQuestion: query,
+                  currentStatus: currentStatus,
                   onPresentationEvidence: presentationIntent == null
                       ? null
                       : (id, row) => presented[id] = row,
@@ -1299,8 +1306,14 @@ class AssistantAgent<C, M> {
                       memory.personalMemorySearch == null))) {
             text = _archiveAnswerLimit;
           }
-          if (currentStatusReviews.isNotEmpty && excerpts.isNotEmpty) {
-            final meetings = excerpts
+          final reviewedCitations = excerpts
+              .where(
+                (excerpt) =>
+                    currentStatusReviews.containsKey(_refKey(excerpt.source)),
+              )
+              .toList();
+          if (reviewedCitations.isNotEmpty) {
+            final meetings = reviewedCitations
                 .map((excerpt) => excerpt._meetingId)
                 .nonNulls
                 .toSet();
@@ -1308,8 +1321,10 @@ class AssistantAgent<C, M> {
               text =
                   '$text\n\nThis describes the cited record. '
                   'I couldn’t verify the current status across meetings.';
-            } else if (currentStatusReviews.contains(
-              _CurrentStatusReview.limited,
+            } else if (reviewedCitations.any(
+              (excerpt) =>
+                  currentStatusReviews[_refKey(excerpt.source)] ==
+                  _CurrentStatusReview.limited,
             )) {
               text =
                   '$text\n\nThe cross-meeting search was limited. '
@@ -1686,14 +1701,15 @@ class AssistantAgent<C, M> {
                 for (final excerpt in excerpts) excerpt.source.toJson(),
               ],
             };
-            final flexibleHandoff = markStatements && work != null &&
-                budget._modelLed;
+            final flexibleHandoff =
+                markStatements && work != null && budget._modelLed;
             final offerReserve = flexibleHandoff
                 ? min(1536, resultBudget ~/ 5)
                 : fits(originalResult)
                 ? 0
                 : min(768, resultBudget ~/ 10);
-            final needsPacking = !fits(originalResult) ||
+            final needsPacking =
+                !fits(originalResult) ||
                 jsonEncode(originalResult).length > resultBudget - offerReserve;
             // Prefer carrying several distinct originals when a wide
             // context expansion would otherwise consume the handoff.
@@ -1863,7 +1879,14 @@ class AssistantAgent<C, M> {
             if (!fits(result)) result.remove('investigation_delta');
           }
           respond(result);
-          if (currentReview != null) currentStatusReviews.add(currentReview);
+          if (currentReview != null) {
+            for (final excerpt in excerpts) {
+              final key = _refKey(excerpt.source);
+              if (currentStatusReviews[key] != _CurrentStatusReview.limited) {
+                currentStatusReviews[key] = currentReview;
+              }
+            }
+          }
           if (work != null &&
               budget._modelLed &&
               !updatesAllowed &&

@@ -526,6 +526,84 @@ void main() {
     },
   );
 
+  for (final (question, expectsReview) in [
+    ('What did the status report say about Talon dispatch?', false),
+    ('Where did the owner say Talon dispatch would go?', false),
+    ('Where is Talon dispatch in the review process now?', true),
+  ]) {
+    testWidgets('archive status intent: $question', (tester) async {
+      await mount(tester);
+      const first = 'Talon dispatch is scheduled for dock C.';
+      const correction = 'Talon dispatch has moved to dock F.';
+      await tester.runAsync(() async {
+        await seed('original', 'Status report', 1, first);
+        await seed('correction', 'Dispatch correction', 2, correction);
+      });
+
+      var calls = 0;
+      await send(
+        tester,
+        question,
+        MockClient((request) async {
+          final outputs = results(input(request));
+          switch (++calls) {
+            case 1:
+              return reply([
+                call('memory_search', {'query': 'Talon dispatch'}, 'child'),
+              ]);
+            case 2:
+              return reply([
+                call('agp_search_passages', {
+                  'query': 'Talon dispatch',
+                  'meeting_id': 'original',
+                }, 'original'),
+              ]);
+            case 3:
+              return reply([
+                message(
+                  jsonEncode({
+                    'evidence': [outputs.last['hits'].single['passage_id']],
+                  }),
+                ),
+              ]);
+            case 4:
+              final handoff = outputs.last;
+              expect(
+                handoff['current_status_review'],
+                expectsReview ? 'checked' : isNull,
+              );
+              final offers = writerOffers(handoff);
+              expect(
+                offers.map((offer) => offer['text']),
+                expectsReview ? contains(correction) : [first],
+              );
+              return reply([
+                message(
+                  jsonEncode({
+                    'claims': [
+                      report([
+                        offers.firstWhere(
+                          (offer) =>
+                              offer['text'] ==
+                              (expectsReview ? correction : first),
+                        )['id'],
+                      ]),
+                    ],
+                    'gaps': <String>[],
+                  }),
+                ),
+              ]);
+          }
+          throw StateError('Unexpected provider dispatch');
+        }),
+      );
+      final answer = desktop.turns.last.answer!['text'];
+      expect(answer, contains(expectsReview ? correction : first));
+      expect(answer, isNot(contains('who owns the requested item')));
+      expect(calls, 4);
+    });
+  }
+
   for (final (question, scoped) in [
     ('How many Juniper kits did the standup approve, and who signed?', true),
     (

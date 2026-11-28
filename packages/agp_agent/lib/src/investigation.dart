@@ -397,14 +397,17 @@ can be supported. Do not return private reasoning or prose in open_questions.
 // These flags describe checked material. None establishes archive completeness.
 enum _CurrentStatusReview { scoped, checked, limited, multipleMeetings }
 
+const _meetingRecordWords =
+    r'(?:meeting|standup|stand-up|kickoff|workshop|transcript|briefing|minutes)';
+
 final _meetingQuestion = RegExp(
   r'\b(?:in|during|at|from|according to) (?:the |that |this |our )?'
   r'(?:[\p{L}\p{N}’ -]+ )?'
-  r'(?:meeting|standup|stand-up|kickoff|session|call|workshop|transcript|'
-  r'review|briefing|minutes)\b|'
+  '$_meetingRecordWords'
+  r'(?=\s*[,?!]|$)|'
   r'\b(?:did|does) (?:the |that |this |our )?[\p{L}\p{N}’ -]*'
-  r'(?:meeting|standup|stand-up|kickoff|session|call|workshop|transcript|'
-  r'review|briefing|minutes) (?:record|say|report|decide|approve|confirm|mention)\b',
+  '$_meetingRecordWords'
+  r' (?:record|say|report|decide|approve|confirm|mention)\b',
   unicode: true,
   caseSensitive: false,
 );
@@ -419,16 +422,32 @@ String? _explicitCurrentMeetingTitle(String question) =>
 
 bool _explicitMeetingQuestion(String question) =>
     _requestedMeetingLocator(question) != null ||
-    _meetingQuestion.hasMatch(question);
+    _meetingQuestion.hasMatch(question.trim());
 
-final _statusFacet = RegExp(
-  r'\b(?:what (?:has )?changed|latest|up.to.date|status|who owns|'
-  r'who is (?:the owner|responsible|assigned)|who has (?:ownership|responsibility))\b',
+final _currentStatusQuestion = RegExp(
+  r'^\s*(?:'
+  r'(?:what|which|where|when|who|how)\b[^.!?\n]*?'
+  r'\b(?:is|are|does|do|has|have|will)\b[^.!?\n]*?'
+  r'\b(?:current(?:ly)?|still|now|latest|up[ -]to[ -]date|in effect)\b|'
+  r'(?:what|which) (?:is|are) (?:the )?(?:status|latest)\b|'
+  r'what (?:has|have) changed\b|'
+  r'who (?:owns|is (?:the owner|responsible)|has (?:ownership|responsibility))\b'
+  r')',
   caseSensitive: false,
 );
 
-bool _asksCurrentStatus(String question) =>
-    _asksCurrentDecision(question) || _statusFacet.hasMatch(question);
+bool _asksCurrentStatus(String question) {
+  // A leading record frame is handled separately by the scope resolver.
+  final start = _leadingMeetingTitle.firstMatch(question)?.end ?? 0;
+  final request = question.substring(start);
+  return !_asksForTentativeTerms.hasMatch(request) &&
+      _currentStatusQuestion.hasMatch(request);
+}
+
+const _crossMeetingStatusLead =
+    'A same-source miss says nothing about other meetings. '
+    'For a distinct cross-meeting lead, search the shared subject without '
+    'the earlier value or a meeting_id. ';
 
 const _statusQueryWords = {
   'now',
