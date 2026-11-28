@@ -27,7 +27,9 @@ String _statementInstructions({
     'For linked_location select three IDs in order: assignment naming the event, '
     'replacement pointer, matching confirmation. For occurrence, non_occurrence or event_date, '
     'cite one explicit original about the named event. Recording dates do not date events. '
-    'Gaps are strings: completion_date, event_date, occurrence, decision, answer. '
+    'Gaps are strings: completion_date, event_date, occurrence, decision, assignee, answer. '
+    'Use assignee only when a named assignment is asked about and the originals do not establish one. '
+    'State later confirmed status separately from early plans. Preserve who spoke and who owned which duty. '
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
     'Keep relevant partials. Exclude other entities. Use needs_subject_link IDs only '
     'for linked_location. Child prose and open questions guide selection only. '
@@ -183,6 +185,7 @@ enum _ClaimGap {
   completionDate('completion_date', 'the requested completion date'),
   occurrence('occurrence', 'whether the event occurred'),
   decision('decision', 'the operative decision'),
+  assignee('assignee', 'a named assignee'),
   answer('answer', 'the full answer');
 
   const _ClaimGap(this.wireName, this.label);
@@ -363,13 +366,28 @@ String _gapLabel(_ClaimGap gap, String question) {
   }
   if (gap == _ClaimGap.answer) {
     final names = _QuestionClaimScope(question).names;
-    if (names.isNotEmpty) return 'the requested information about ${names.join(' or ')}';
+    if (names.isNotEmpty)
+      return 'the requested information about ${names.join(' or ')}';
   }
   return gap.label;
 }
 
 String _claimClause(_TemporalStatement line) =>
     line.quote.substring(_speakerPrefix(line.quote)?.end ?? 0);
+
+String? _claimSpeaker(_TemporalStatement line, EvidenceExcerpt excerpt) {
+  final start = line.start;
+  if (start == null) return null;
+  // Use the last verified line separator rather than a sentence boundary.
+  final prefix = excerpt.text.substring(0, start);
+  final separator = _speakerLineBreak.allMatches(prefix).lastOrNull;
+  final turnStart = separator?.end ?? 0;
+  if (turnStart == 0 && !excerpt._statementEdges.startsLine) return null;
+  return _speakerPrefix(excerpt.text, turnStart)?[1];
+}
+
+final _firstPerson = RegExp(r'\b(?:I|we|my|our)\b', caseSensitive: false);
+final _speakerLineBreak = RegExp(r'[\r\n\x85\u2028\u2029]');
 
 final _requestReport = RegExp(r'^We requested (an? [^.!?]+) for ([^.!?]+)\.$');
 final _awaiting = RegExp(
@@ -385,8 +403,10 @@ String _ordinaryParaphrase(
   String? qualification,
 ) {
   if (qualification != null) return 'Original excerpt: “$qualification”';
-  final speaker = _speakerPrefix(line.quote)?[1];
   final clause = _claimClause(line);
+  final speaker =
+      _speakerPrefix(line.quote)?[1] ??
+      (_firstPerson.hasMatch(clause) ? _claimSpeaker(line, excerpt) : null);
   if (line.status == _TemporalStatus.reportedSpeech || clause.contains('\n')) {
     return 'Original excerpt: “${line.quote}”';
   }
@@ -409,9 +429,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(
-            excerpt,
-          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
+        : _writerStatements(excerpt)
+              .takeWhile((candidate) => candidate.start! < start)
+              .lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -644,7 +664,8 @@ _ReleasedTemporal _renderTimeline(
   // with its own date is not a conflicting report.
   final byEvent = <String?, List<_TemporalStatement>>{};
   for (final line in peers) {
-    if (scope._hasCompetingVariant(line.quote) || _reportedSpeech.hasMatch(line.quote)) {
+    if (scope._hasCompetingVariant(line.quote) ||
+        _reportedSpeech.hasMatch(line.quote)) {
       continue;
     }
     if ((line.status == _TemporalStatus.occurred ||
@@ -715,10 +736,8 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict)
-        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals)
-        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -1502,9 +1521,8 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(
-      event,
-    )._classify(source, clause, anchor);
+    final classified = _TemporalStatements(event)
+        ._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,

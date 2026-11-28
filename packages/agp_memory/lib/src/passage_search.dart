@@ -144,6 +144,8 @@ extension PassageSearch on MemoryStore {
   /// A named [decisionTopic] can prioritize one original proposal window and
   /// one change window within the same scan and hit limit. With [outside],
   /// both lexical and notebook results skip overlaps with that original.
+  /// [after] restricts lexical matches to the same revision and to text past
+  /// the observed passage. Source position is not an event date.
   Future<PassageSearchResult> searchPassages(
     String query, {
     int limit = 3,
@@ -152,6 +154,7 @@ extension PassageSearch on MemoryStore {
     String? decisionTopic,
     String? rankingIntent,
     SourcePassage? outside,
+    SourcePassage? after,
   }) => _db.transaction(() async {
     if (query.trim().isEmpty ||
         query.length > 256 ||
@@ -164,7 +167,8 @@ extension PassageSearch on MemoryStore {
     final terms = _passageTerms(query);
     if (terms.isEmpty) return PassageSearchResult._([], scanLimited: false);
 
-    final decision = outside == null && limit > 1 && decisionTopic != null
+    final decision =
+        outside == null && after == null && limit > 1 && decisionTopic != null
         ? _DecisionPassages.forTopic(decisionTopic)
         : null;
     final related = decision == null ? null : _RelatedProposals(decisionTopic!);
@@ -191,8 +195,15 @@ extension PassageSearch on MemoryStore {
         '$_sourcePassageRows'
         '${meetingId == null ? '' : 'AND s.meeting_id = ? '}'
         '${cursor == null ? '' : 'AND s.id > ? '}'
+        '${after == null ? '' : 'AND s.id = ? '}'
         'ORDER BY s.id LIMIT ?',
-        [_maxPassageSourceBytes, ?meetingId, ?cursor, pageSize],
+        [
+          _maxPassageSourceBytes,
+          ?meetingId,
+          ?cursor,
+          ?after?.source.sourceId,
+          pageSize,
+        ],
       );
       for (final row in rows) {
         if (sourcesLeft == 0 || charactersLeft == 0) {
@@ -230,9 +241,18 @@ extension PassageSearch on MemoryStore {
       }
       if (rows.length < pageSize) break;
     }
+    if (after != null) {
+      matches.removeWhere(
+        (candidate) =>
+            candidate.passage.source.revision != after.source.revision ||
+            candidate.passage.generation != after.generation ||
+            candidate.matchStart < after.end,
+      );
+    }
     matches.sort((a, b) {
       final score = b.score.compareTo(a.score);
       if (score != 0) return score;
+      if (after != null) return b.matchStart.compareTo(a.matchStart);
       final date = b.passage.recordedAt.compareTo(a.passage.recordedAt);
       if (date != 0) return date;
       final id = a.passage.source.sourceId.compareTo(b.passage.source.sourceId);
@@ -255,6 +275,7 @@ extension PassageSearch on MemoryStore {
 
     SourcePassage? notebookPassage;
     if (includeNotebook &&
+        after == null &&
         limit > math.max(1, decisionPassages.length) &&
         meetingId == null &&
         terms.length > 1 &&
@@ -309,6 +330,7 @@ extension PassageSearch on MemoryStore {
       final relatedAnchor = identical(selected, proposal?.anchor);
       final opening = ranked.withContext([
         ...excluded,
+        ?after,
         for (var j = 0; j < hits.length; j++)
           if (j != i) hits[j],
       ], pivot: relatedAnchor ? proposalPivot : null);

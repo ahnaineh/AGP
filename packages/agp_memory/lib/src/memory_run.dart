@@ -169,10 +169,12 @@ class MemoryRun {
     String? decisionTopic,
     String? rankingIntent,
     SourcePassage? outside,
+    SourcePassage? after,
   }) =>
       _call('search_passages', () {
         if (!readOnly) _fail('policy_denied');
         if (outside != null) _requireObservedPassage(outside);
+        if (after != null) _requireObservedPassage(after);
         return _observe(
           () => _store.searchPassages(
             query,
@@ -182,6 +184,7 @@ class MemoryRun {
             decisionTopic: decisionTopic,
             rankingIntent: rankingIntent,
             outside: outside,
+            after: after,
           ),
         );
       }).then((result) {

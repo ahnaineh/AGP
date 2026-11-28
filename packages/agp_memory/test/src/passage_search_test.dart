@@ -95,6 +95,40 @@ void main() {
   );
 
   test(
+    'anchored search opens only later text from the observed revision',
+    () async {
+      final original =
+          'Ari: The gate permit proposal is pending.\n'
+          '${'Routine unrelated notes.\n' * 80}'
+          'Bea: The gate permit was rejected when the route moved.\n';
+      await store.ingest(source('route', original));
+      await store.ingest(
+        source('different', 'Ari: The gate permit was approved.'),
+      );
+      final run = await MemoryRun.start(
+        store,
+        runId: 'ordered',
+        readOnly: true,
+      );
+      final anchor = (await run.searchPassages(
+        'proposal pending',
+        limit: 1,
+      )).hits.single;
+      final later = (await run.searchPassages(
+        'gate permit',
+        after: anchor,
+      )).hits.single;
+      expect(later.source.sourceId, 'route');
+      expect(later.source.revision, 1);
+      expect(later.start, greaterThanOrEqualTo(anchor.end));
+      expect(later.text, contains('was rejected'));
+      expect(later.text, original.substring(later.start, later.end));
+      expect(run.hasPassageEvidence(later.source), isTrue);
+      await run.finish();
+    },
+  );
+
+  test(
     'ranked chunk opening prefers complete matching lines and stays fenced',
     () async {
       const first =
