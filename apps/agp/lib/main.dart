@@ -28,7 +28,6 @@ import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_workspace.dart';
 import 'yari_choice_field.dart';
-import 'yari_icons.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
@@ -1659,160 +1658,102 @@ class _DesktopShellState extends State<DesktopShell>
     ),
   );
 
-  Widget _composer() => ListenableBuilder(
-    listenable: _questionFocus,
-    builder: (context, _) {
-      final colors = Theme.of(context).colorScheme;
-      final focused = _questionFocus.hasFocus;
-      return Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: focused
-                  ? colors.primary.withValues(alpha: .65)
-                  : colors.outlineVariant,
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: focused ? .10 : .035),
-                blurRadius: focused ? 28 : 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(27),
-            child: Material(
-              color: colors.surfaceContainerLowest,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(
-                        LogicalKeyboardKey.enter,
-                        control: true,
-                      ): c.canStopAnswer
-                          ? c.cancel
-                          : _send,
-                    },
-                    child: TextField(
-                      controller: question,
-                      focusNode: _questionFocus,
-                      minLines: 2,
-                      maxLines: 5,
-                      maxLength: 4000,
-                      textInputAction: TextInputAction.newline,
-                      style: Theme.of(context).textTheme.bodyLarge
-                          ?.copyWith(height: 1.65),
-                      buildCounter:
-                          (
-                            context, {
-                            required currentLength,
-                            required isFocused,
-                            maxLength,
-                          }) => currentLength >= 3600
-                          ? Text('$currentLength/$maxLength')
-                          : null,
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: const EdgeInsets.fromLTRB(
-                          24,
-                          22,
-                          24,
-                          12,
-                        ),
-                        hintText: 'Ask Yari about your meetings…',
-                        hintStyle: TextStyle(
-                          color: colors.onSurfaceVariant.withValues(alpha: .8),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                    child: LayoutBuilder(
-                      builder: (context, size) => Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _modelMenu(),
-                            ),
-                          ),
-                          if (size.maxWidth >= 600) ...[
-                            Text(
-                              'Ctrl + Enter to send',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                            const SizedBox(width: 18),
-                          ],
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 108,
-                            height: 48,
-                            child: ListenableBuilder(
-                              listenable: question,
-                              builder: (context, _) {
-                                final stopping = c.canStopAnswer;
-                                return Tooltip(
-                                  message: stopping
-                                      ? 'Stop answer (Ctrl+Enter)'
-                                      : 'Send (Ctrl+Enter)',
-                                  child: FilledButton.icon(
-                                    key: const ValueKey('composer-send-stop'),
-                                    style: FilledButton.styleFrom(
-                                      shape: const StadiumBorder(),
-                                      backgroundColor: colors.primary,
-                                      foregroundColor: colors.onPrimary,
-                                      disabledBackgroundColor: colors.primary
-                                          .withValues(alpha: .12),
-                                      disabledForegroundColor: colors.primary
-                                          .withValues(alpha: .5),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-                                      ),
-                                    ),
-                                    onPressed: stopping
-                                        ? c.cancel
-                                        : c.canSend(question.text)
-                                        ? _send
-                                        : null,
-                                    icon: Icon(
-                                      stopping
-                                          ? Icons.stop_rounded
-                                          : Icons.arrow_upward_rounded,
-                                      size: 20,
-                                    ),
-                                    label: Text(stopping ? 'Stop' : 'Send'),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  Widget _composer() {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 18),
+      child: Material(
+        color: colors.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
         ),
-      );
-    },
-  );
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                    c.canStopAnswer ? c.cancel : _send,
+              },
+              child: TextField(
+                controller: question,
+                focusNode: _questionFocus,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 4000,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => currentLength >= 3600
+                    ? Text('$currentLength/$maxLength')
+                    : null,
+                decoration: InputDecoration(
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: colors.primary),
+                  ),
+                  filled: false,
+                  contentPadding: const EdgeInsets.fromLTRB(18, 13, 18, 10),
+                  hintText: 'Ask a question or follow up',
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            ColoredBox(
+              color: colors.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _modelMenu(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 104,
+                      height: 44,
+                      child: ListenableBuilder(
+                        listenable: question,
+                        builder: (context, _) {
+                          final stopping = c.canStopAnswer;
+                          return Tooltip(
+                            message: stopping
+                                ? 'Stop answer (Ctrl+Enter)'
+                                : 'Send (Ctrl+Enter)',
+                            child: FilledButton.icon(
+                              key: const ValueKey('composer-send-stop'),
+                              onPressed: stopping
+                                  ? c.cancel
+                                  : c.canSend(question.text)
+                                  ? _send
+                                  : null,
+                              icon: Icon(
+                                stopping ? Icons.stop : Icons.arrow_upward,
+                                size: 18,
+                              ),
+                              label: Text(stopping ? 'Stop' : 'Send'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _recordingActivity(_RecordingEvents group) {
     final newest = group.events.last;
@@ -2106,9 +2047,13 @@ class _DesktopShellState extends State<DesktopShell>
           const SizedBox(height: 22),
           Row(
             children: [
-              const YariIcon(YariSymbol.chat, size: 22),
+              Icon(
+                Icons.notes_rounded,
+                color: theme.colorScheme.primary,
+                size: 19,
+              ),
               const SizedBox(width: 8),
-              Text('Yari', style: theme.textTheme.titleSmall),
+              Text('Assistant', style: theme.textTheme.titleSmall),
               const SizedBox(width: 12),
               const Expanded(child: Divider()),
             ],

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'yari_icons.dart';
-
 ThemeData workspaceTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
@@ -216,7 +214,7 @@ class WorkspaceFrame extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
       // Keep capture controls on their own row until the complete toolbar fits.
-      final compact = size.maxWidth < (record == null ? 860 : 1040);
+      final compact = size.maxWidth < (record == null ? 760 : 1040);
       final toolbar = Theme.of(context).brightness == Brightness.dark
           ? const Color(0xff20172B)
           : const Color(0xffFFFFFF);
@@ -234,7 +232,7 @@ class WorkspaceFrame extends StatelessWidget {
 
       Widget destination(
         String label,
-        Widget icon,
+        IconData icon,
         VoidCallback? onPressed, {
         bool selected = false,
         String? shortcut,
@@ -249,7 +247,7 @@ class WorkspaceFrame extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
             ),
             onPressed: onPressed,
-            icon: size.maxWidth < 480 ? null : icon,
+            icon: size.maxWidth < 480 ? null : Icon(icon, size: 17),
             label: Text(label),
           ),
         );
@@ -261,21 +259,21 @@ class WorkspaceFrame extends StatelessWidget {
       final destinations = [
         destination(
           'Chat',
-          const YariIcon(YariSymbol.chat),
+          Icons.chat_bubble_outline,
           () => navigate(false),
           selected: !settingsSelected && !library,
           shortcut: 'Ctrl+1',
         ),
         destination(
           'Meetings',
-          const YariIcon(YariSymbol.meetings),
+          Icons.calendar_today_outlined,
           () => navigate(true),
           selected: !settingsSelected && library,
           shortcut: 'Ctrl+2',
         ),
         destination(
           'Settings',
-          const YariIcon(YariSymbol.settings),
+          Icons.tune,
           settings,
           selected: settingsSelected,
           shortcut: 'Ctrl+,',
@@ -283,7 +281,7 @@ class WorkspaceFrame extends StatelessWidget {
       ];
       final import = destination(
         'Import text',
-        const Icon(Icons.note_add_outlined, size: 19),
+        Icons.note_add_outlined,
         importText,
       );
 
