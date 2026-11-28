@@ -161,7 +161,7 @@ void main() {
                       'Check the exact originals, scope, conditional language and missing details.',
                     ).join(' '),
                   'evidence': handles,
-                  'open_questions': [],
+                  'open_questions': <String>[],
                 }),
               ),
             ]);
