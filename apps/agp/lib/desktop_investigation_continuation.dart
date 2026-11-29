@@ -95,11 +95,14 @@ class DesktopInvestigationContinuation {
     this.firstInterruption,
     this.awaitingCheckIn = false,
     this.tokens,
+    this.recordAsOf,
+    this.writerRoute,
   });
 
   final String origin, attempt, work;
   final DateTime writtenAt;
-  final DateTime? firstInterruption;
+  final DateTime? firstInterruption, recordAsOf;
+  final String? writerRoute;
   final bool awaitingCheckIn;
   final InvestigationTokens? tokens;
 
@@ -115,17 +118,21 @@ class DesktopInvestigationContinuation {
         firstInterruption: firstInterruption ?? when,
         awaitingCheckIn: awaitingCheckIn,
         tokens: tokens,
+        recordAsOf: recordAsOf,
+        writerRoute: writerRoute,
       );
 
-  DesktopInvestigationContinuation withoutWork() =>
+  DesktopInvestigationContinuation withoutWork({bool keepCheckIn = true}) =>
       DesktopInvestigationContinuation(
         origin: origin,
         attempt: attempt,
         writtenAt: writtenAt,
         work: '',
         firstInterruption: firstInterruption,
-        awaitingCheckIn: awaitingCheckIn,
+        awaitingCheckIn: keepCheckIn && awaitingCheckIn,
         tokens: tokens,
+        recordAsOf: recordAsOf,
+        writerRoute: writerRoute,
       );
 
   Map<String, Object?> toJson() => {
@@ -136,6 +143,8 @@ class DesktopInvestigationContinuation {
     if (firstInterruption != null)
       'firstInterruption': firstInterruption!.toUtc().toIso8601String(),
     'work': work,
+    'recordAsOf': ?recordAsOf?.toUtc().toIso8601String(),
+    'writerRoute': ?writerRoute,
     if (awaitingCheckIn) 'awaitingCheckIn': true,
     if (tokens != null) 'tokens': tokens!.toJson(),
   };
@@ -152,6 +161,12 @@ class DesktopInvestigationContinuation {
         }
         when _runId.hasMatch(origin) && _runId.hasMatch(attempt)) {
       final interrupted = value['firstInterruption'];
+      final asOf = value['recordAsOf'];
+      final route = value['writerRoute'];
+      if ((asOf != null && asOf is! String) ||
+          (route != null && route is! String)) {
+        return null;
+      }
       if (interrupted != null && interrupted is! String) return null;
       return DesktopInvestigationContinuation(
         origin: origin,
@@ -162,6 +177,8 @@ class DesktopInvestigationContinuation {
             ? InvestigationTokens.decode(value['tokens'])
             : null,
         work: work,
+        recordAsOf: asOf == null ? null : DateTime.parse(asOf as String),
+        writerRoute: route as String?,
         firstInterruption: interrupted == null
             ? null
             : DateTime.parse(interrupted as String),

@@ -8,6 +8,16 @@ const _workSearchLimit = 32;
 String _workKey(String method, List<Object?> scope) =>
     sha256.convert(utf8.encode(jsonEncode([method, ...scope]))).toString();
 
+/// Whether this local checkpoint is a writer retry rather than an investigation.
+bool hasSavedInvestigationWriter(String saved) {
+  if (saved.isEmpty || utf8.encode(saved).length > _workBytes) return false;
+  try {
+    return _object(jsonDecode(saved))['writer'] is Map;
+  } on FormatException {
+    return false;
+  }
+}
+
 /// Preflight for the desktop action label. The assistant also validates the
 /// conversation and question binding against the actual request before use.
 Future<bool> hasUsableInvestigationWork(MemoryStore store, String saved) async {
@@ -23,9 +33,13 @@ Future<bool> hasUsableInvestigationWork(MemoryStore store, String saved) async {
         sequence: await store.sequence,
         epoch: await store.investigationRevisionEpoch(),
         question: wire['question'] as String,
+        writerTurn: wire['writer_turn'] as String?,
         save: (_) async {},
         saved: saved,
       );
+      if (hasSavedInvestigationWriter(saved) && work.writer == null) {
+        return false;
+      }
       await work.revalidate(store);
       return work.resumed;
     });
@@ -48,6 +62,7 @@ class _InvestigationWork {
     required this.epoch,
     required this.question,
     required this.save,
+    this.writerTurn,
     String? saved,
   }) {
     if (saved == null || utf8.encode(saved).length > _workBytes) return;
@@ -79,6 +94,11 @@ class _InvestigationWork {
               recentSearches[item.key] = _object(item.value);
             }
           }
+          if (writerTurn != null &&
+              entry['writer_turn'] == writerTurn &&
+              entry['writer'] != null) {
+            writer = _object(entry['writer']);
+          }
           final savedOutcomes = _object(entry['outcomes']);
           if (savedOutcomes.length <= _workSearchLimit) {
             outcomes.addAll(savedOutcomes);
@@ -94,6 +114,8 @@ class _InvestigationWork {
 
   final String scope, archive, question;
   final int policy, sequence, epoch;
+  final String? writerTurn;
+  Map<String, Object?>? writer;
   final Future<void> Function(String) save;
   bool resumed = false;
   var state = _Investigation(_newInvestigationId(), [], {});
@@ -109,7 +131,9 @@ class _InvestigationWork {
       if (exact?.generation == checked.generation) current.add(checked);
     }
     state = _Investigation(state.id, current, state.openQuestions);
-    resumed = current.isNotEmpty || outcomes.isNotEmpty || leads.isNotEmpty;
+    resumed = writer != null
+        ? await _WriterHandoff.reopen(store, writer!) != null
+        : current.isNotEmpty || outcomes.isNotEmpty || leads.isNotEmpty;
   }
 
   void recordLead(Map<String, Object?> lead) {
@@ -155,6 +179,7 @@ class _InvestigationWork {
         sequence: sequence,
       ),
       'outcomes': outcomes,
+      if (writer != null) ...{'writer_turn': writerTurn, 'writer': writer},
       if (recentSearches.isNotEmpty)
         'recent_searches': {
           for (final entry in recentSearches.entries)
@@ -165,6 +190,10 @@ class _InvestigationWork {
     var encoded = encode();
     while (utf8.encode(encoded).length > _workBytes && outcomes.isNotEmpty) {
       outcomes.remove(outcomes.keys.first);
+      encoded = encode();
+    }
+    if (utf8.encode(encoded).length > _workBytes && writer != null) {
+      writer = null;
       encoded = encode();
     }
     await save(encoded);

@@ -19,6 +19,8 @@ part 'assistant.dart';
 part 'answer_presentation.dart';
 part 'investigation.dart';
 part 'investigation_work.dart';
+part 'writer_handoff.dart';
+part 'archive_claim_context.dart';
 part 'investigation_context.dart';
 part 'evidence_budget.dart';
 part 'meeting_overview.dart';
@@ -170,6 +172,7 @@ class EvidenceExcerpt {
     this._statementEdges, [
     this._meetingId,
     this._recordedAt,
+    this._generation,
   ]);
 
   EvidenceExcerpt._fromPassage(SourceRef ref, SourcePassage passage)
@@ -179,6 +182,7 @@ class EvidenceExcerpt {
         passage.statementEdges,
         passage.meetingId,
         passage.recordedAt,
+        passage.generation,
       );
 
   final SourceRef source;
@@ -186,6 +190,7 @@ class EvidenceExcerpt {
   final SourceStatementEdges _statementEdges;
   final String? _meetingId;
   final DateTime? _recordedAt;
+  final int? _generation;
 
   /// Returns null if the exact original or a valid scalar-aligned span is absent.
   static EvidenceExcerpt? fromSource(SourceRef ref, SourceSnapshot original) {
@@ -1824,8 +1829,20 @@ class MemoryAgent<C> {
             // recent sample after the shortlist, within its usual envelope.
             var contextLeft = 1600;
             var additional = 0;
-            for (final delivered
-                in deliveredPassages.values.toList().reversed) {
+            final recent = deliveredPassages.values.toList().reversed;
+            final contextual = recent
+                .where((passage) {
+                  final excerpt = EvidenceExcerpt._fromPassage(
+                    _passageRef(passage),
+                    passage,
+                  );
+                  return _assignmentContext(
+                    originalQuestion!,
+                    excerpt,
+                  ).isNotEmpty;
+                })
+                .take(1);
+            for (final delivered in {...contextual, ...recent}) {
               if (additional == 2) break;
               final ref = _passageRef(delivered);
               if (delivered.text.length > contextLeft ||

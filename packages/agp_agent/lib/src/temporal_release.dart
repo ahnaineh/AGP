@@ -276,6 +276,7 @@ _ReleasedTemporal _releaseClaims(
       >{};
   var withheld = false;
   final peers = <String, List<_TemporalStatement>>{};
+  final linkedContext = <String, List<String>>{};
   var selectionCount = 0;
   for (final claim in claims) {
     final item = _object(claim);
@@ -368,9 +369,18 @@ _ReleasedTemporal _releaseClaims(
           paraphrase &&
           _scopedWithdrawal(line, excerpt, scope) &&
           _withdrawnAssignment.hasMatch(_claimClause(line));
-      if (status == null &&
-          !provedWithdrawal &&
-          !scope.supports(line, excerpt)) {
+      final id = ids[index] as String;
+      final inScope = status != null || scope.supports(line, excerpt);
+      if (paraphrase || report) {
+        final context = _linkedArchiveContext(
+          line,
+          excerpt,
+          scope,
+          delivered.values,
+        );
+        if (context.isNotEmpty) linkedContext[id] = context;
+      }
+      if (!inScope && !linkedContext.containsKey(id) && !provedWithdrawal) {
         withheld = true;
         continue;
       }
@@ -552,6 +562,11 @@ _ReleasedTemporal _releaseClaims(
     final report = selection.report;
     final proposed = selection.proposed;
     final excerpt = delivered[_refKey(line.source)]!;
+    if (linkedContext[id] case final context?) {
+      lines.addAll(context.map((quote) => 'Original excerpt: “$quote”'));
+      refs.add(line.source);
+      continue;
+    }
     final historicalWithdrawal =
         paraphrase &&
         requested.contains(_ClaimGap.location) &&

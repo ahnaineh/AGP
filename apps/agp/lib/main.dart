@@ -2151,7 +2151,14 @@ class _DesktopShellState extends State<DesktopShell>
                             '${usage.estimated > 0 ? ' + ${usage.estimated} estimated tokens' : ''}',
                             style: theme.textTheme.bodySmall,
                           ),
-                      ] else if (turn.status.isTerminal)
+                      ] else if (c.hasSavedWriterHandoff(turn.runId))
+                        Text(
+                          c.canContinueInvestigation(turn.runId)
+                              ? 'The answer stopped after the investigation. '
+                                    'Retrying sends one new answer request and may incur a charge.'
+                              : 'The saved answer request uses a different provider route.',
+                        )
+                      else if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {
                             RunStatus.failed => turn.failureDescription,
@@ -2210,7 +2217,11 @@ class _DesktopShellState extends State<DesktopShell>
                                 : () => act(
                                     () => c.continueInvestigation(turn.runId),
                                   ),
-                            child: const Text('Continue investigation'),
+                            child: Text(
+                              c.hasSavedWriterHandoff(turn.runId)
+                                  ? 'Retry answer'
+                                  : 'Continue investigation',
+                            ),
                           ),
                           TextButton(
                             onPressed: c.providerBusy

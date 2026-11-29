@@ -527,9 +527,21 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   DateTime Function() investigationClock = DateTime.now;
 
+  String _writerRoute(SessionProvider provider) =>
+      jsonEncode([provider.provider.name, provider.modelId, provider.upstream]);
+
+  bool hasSavedWriterHandoff(String runId) {
+    final saved = _pendingInvestigations[runId];
+    return saved != null && hasSavedInvestigationWriter(saved.work);
+  }
+
   bool canContinueInvestigation(String runId) {
     final pending = _pendingInvestigations[runId];
+    final config = configuration;
     return pending != null &&
+        (!hasSavedWriterHandoff(runId) ||
+            config == null ||
+            pending.writerRoute == _writerRoute(config)) &&
         !pending.expired(investigationClock()) &&
         (pending.awaitingCheckIn || pending.work.isNotEmpty);
   }
@@ -591,7 +603,16 @@ class DesktopController extends ChangeNotifier {
       return;
     }
     final saved = _pendingInvestigations.remove(runId);
-    if (saved != null) await _investigations.remove(saved.origin);
+    if (saved != null) {
+      if (hasSavedInvestigationWriter(saved.work) && saved.tokens != null) {
+        // Discard the answer handoff while retaining an unknown dispatch charge.
+        final accounting = saved.withoutWork(keepCheckIn: false);
+        await _investigations.save(accounting);
+        _pendingInvestigations[runId] = accounting;
+      } else {
+        await _investigations.remove(saved.origin);
+      }
+    }
     if (!_closing) notifyListeners();
   }
 
@@ -1961,7 +1982,7 @@ class DesktopController extends ChangeNotifier {
     final attemptId = newId();
     final id = retryRunId ?? attemptId;
     final submittedAt = DateTime.now();
-    final recordAsOf = investigationClock();
+    final recordAsOf = continuation?.recordAsOf ?? investigationClock();
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
         personalMemoryEnabled && isPersonalMemorySource(question);
@@ -1982,6 +2003,8 @@ class DesktopController extends ChangeNotifier {
             ? null
             : continuation?.firstInterruption,
         work: work,
+        recordAsOf: recordAsOf,
+        writerRoute: _writerRoute(config),
         awaitingCheckIn: checkIn,
         tokens: tokens,
       );
@@ -2376,6 +2399,7 @@ class DesktopController extends ChangeNotifier {
               deadline: deadline,
               savedMeetingOverview: _savedOverview,
               savedInvestigationWork: usableWork ? continuation!.work : null,
+              investigationWriterRoute: _writerRoute(config),
               investigationOriginSequence: originSequence,
               onInvestigationProgress: saveProgress,
               onMeetingOverviewProgress: (checkpoint, visited, total) async {
