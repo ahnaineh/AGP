@@ -135,13 +135,24 @@ per child and owns its lifecycle. Child run limits use MemoryRun's default 100
 calls; the shared budget is the overall bound.
 
 Semantic delegation names `memory.search` and `memory.update` map to the
-provider-valid wire names **`memory_search`** and **`memory_update`**. Both accept
-exactly `{"query":"nonempty task"}`. The update wire tool is advertised only when
+provider-valid wire names **`memory_search`** and **`memory_update`**. Both require
+`{"query":"nonempty task"}`. The update wire tool is advertised only when
 explicitly permitted. The host validates the **entire** batch (names, unique
 correlation IDs across turns, inputs and permissions) before any child starts.
 A later malformed request or unauthorized update prevents all children in that
 batch. Children expose only their existing `agp_*` tools, so they cannot recurse.
 Do not replace registered tools or mutate registries during execution.
+
+The bounded desktop assistant enables `structuredArchiveQueries`. Its
+`memory_search` accepts an optional `record`, for example
+`{"event":"Osprey handoff","fields":{"location":"operative","approver":"operative"}}`.
+The event must appear in the user turn. Fields carry `operative`, `historical`,
+or `options` intent. The first focused search fixes the request for the turn.
+The investigator and writer receive the same fields. Release checks the
+selected statements against the opened originals, carries independent facts
+through partial answers, and discloses each unsupported field. A standalone
+supporting statement can reopen as its own verified UTF-16 span. Existing
+clients can omit `record`.
 
 The main model receives successful child `text`, exact `evidence`,
 `receipts` and optional structural retrieval coverage/limitations, bounded as serialized UTF-16 characters without truncation. It never

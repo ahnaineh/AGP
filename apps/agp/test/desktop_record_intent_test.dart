@@ -309,11 +309,11 @@ void main() {
                 'Osprey handoff will meet in Room Slate instead of Room Flint. '
                 'Daria authorized Osprey handoff.',
           },
-          [
+          {
             '07:45',
             if (moved) 'instead of' else 'uses Room Flint',
             if (approved) 'Daria',
-          ].toSet().toList(),
+          }.toList(),
           anchor: 'old',
           extraMeeting: 'new',
           record: {
@@ -493,8 +493,13 @@ void main() {
       expect(desktop.personalMemoryError, isNull);
     }
 
-    Future<void> ask(String q, String? expected, {bool history = false}) async {
-      late List<dynamic> rows;
+    Future<void> ask(
+      String q,
+      String? expected, {
+      bool history = false,
+      int? expectedRequests,
+    }) async {
+      late List<Map<String, dynamic>> rows;
       late String writerRequest;
       var requests = 0;
       await send(
@@ -505,10 +510,12 @@ void main() {
             requests++;
             writerRequest = wire;
             rows =
-                (jsonDecode(payload)['untrustedPersonalMemory'] as List?) ?? [];
+                (jsonDecode(payload)['untrustedPersonalMemory'] as List?)
+                    ?.cast<Map<String, dynamic>>() ??
+                const [];
             return jsonEncode({
               'text': rows.isEmpty ? 'No recall.' : rows.first['statement'],
-              'evidence': [],
+              'evidence': <String>[],
             });
           },
           (_, _) {
@@ -537,6 +544,8 @@ void main() {
       final answer = desktop.turns.last.answer!['text'] as String;
       expect(answer, contains(expected ?? 'No recall.'), reason: q);
       expect(find.text(answer).last, findsOneWidget);
+      if (expectedRequests != null)
+        expect(requests, expectedRequests, reason: q);
       stdout.writeln('RECALL $q => $answer ($requests requests)');
     }
 
@@ -577,8 +586,8 @@ void main() {
     ]) {
       await ask(explicit, 'enameled pins');
       await restart(tester, personal: true);
-      await ask(pair.$1, 'paper loops', history: true);
-      await ask(pair.$2, 'enameled pins');
+      await ask(pair.$1, 'paper loops', history: true, expectedRequests: 1);
+      await ask(pair.$2, 'enameled pins', expectedRequests: 1);
     }
     await ask('And which one am I using today for Bluejay?', null);
     await ask('Remind me what my choice was before that.', null);
