@@ -545,14 +545,74 @@ class AssistantAgent<C, M> {
       final earlierInvestigations = <String, _Investigation>{};
       final completedInvestigations = <String, _Investigation>{};
       final offeredInvestigations = <Map<String, Object?>>[];
+      if (startupEnabled &&
+          !updatesAllowed &&
+          _adjacentProject.hasMatch(inputQuery)) {
+        final prior = _priorQuestionReferent(priorTurns.lastOrNull);
+        final anchor =
+            prior == null || priorTurns.last.status != RunStatus.succeeded
+            ? null
+            : _ChoiceQuestion(prior.text, prior.text).namedSubject;
+        if (anchor != null && budget._canOperate(9)) {
+          // A related project can be resolved from the adjacent user request
+          // and exact originals. The saved model answer supplies no facts.
+          reserveOperation();
+          final search = await store.observeRun(
+            () => store.searchPassages(anchor, limit: 5, decisionTopic: anchor),
+            expectedSequence: snapshot.sequence,
+            expectedPolicy: snapshot.policyVersion,
+          );
+          final assessed = _ChoiceAssessment(
+            _ChoiceQuestion(query, prior!.text, relatedTo: anchor),
+            (recordAsOf ?? DateTime.now()).toUtc(),
+            search.value.hits.map(
+              (passage) =>
+                  EvidenceExcerpt._fromPassage(_passageRef(passage), passage),
+            ),
+          );
+          final quotes = <String, String>{};
+          final answer = assessed.release(
+            (ref, quote) => quotes[_refKey(ref)] = quote,
+          );
+          final originals = <EvidenceExcerpt>[];
+          for (final ref in answer.refs) {
+            reserveOperation();
+            final reopened = await store.observeRun(
+              () => store.readCitedPassage(ref),
+              expectedSequence: snapshot.sequence,
+              expectedPolicy: snapshot.policyVersion,
+            );
+            if (reopened.value?.text != quotes[_refKey(ref)]) {
+              throw const AgentFailure('unread_evidence');
+            }
+            originals.add(EvidenceExcerpt._fromPassage(ref, reopened.value!));
+          }
+          if (originals.isNotEmpty) {
+            await fence();
+            return outcome(
+              answer: AssistantAnswer(
+                answer.text,
+                answer.refs,
+                excerpts: originals,
+              ),
+            );
+          }
+        }
+        await fence();
+        return outcome(
+          answer: AssistantAnswer('Which project do you mean?', const []),
+        );
+      }
       if (startupEnabled) {
         reserveOperation();
         final observed = await store.observeRun(
           () async => (
-            orientation: await store.notebookStartup(
-              scopedNotebookQuery ?? _notebookQuery([query]),
-              orientation: true,
-            ),
+            orientation: claimScope.choice.scoped
+                ? null
+                : await store.notebookStartup(
+                    scopedNotebookQuery ?? _notebookQuery([query]),
+                    orientation: true,
+                  ),
             archive: scope == null
                 ? null
                 : await store.investigationArchiveId(),
@@ -595,10 +655,9 @@ class AssistantAgent<C, M> {
         if (savedInvestigationWork != null && work == null) {
           throw const AgentFailure('investigation_progress_unavailable');
         }
-        orientation = _startupNotebook(
-          observed.value.orientation,
-          orientation: true,
-        );
+        if (observed.value.orientation case final notebook?) {
+          orientation = _startupNotebook(notebook, orientation: true);
+        }
         for (final turn in priorTurns.reversed) {
           if (scope == null || archiveId == null) break;
           // A scoped follow-up can resume only the turn it refers to. A failed
@@ -1095,7 +1154,15 @@ class AssistantAgent<C, M> {
           }
           final archiveRelease = claimReply
               ? _releaseArchiveClaims(
-                  value,
+                  {
+                    ...value,
+                    if (!value.containsKey('claims')) 'claims': <Object?>[],
+                    if ((value['gaps'] as List?)?.isNotEmpty != true &&
+                        (value['claims'] as List?)?.isNotEmpty != true)
+                      'gaps': ['answer']
+                    else if (!value.containsKey('gaps'))
+                      'gaps': <Object?>[],
+                  },
                   offeredStatements,
                   deliveredExcerpts,
                   offeredNotes,
@@ -1111,10 +1178,14 @@ class AssistantAgent<C, M> {
               : legacyTimeline
               ? _temporalReply(value['temporal'], query, deliveredExcerpts)
               : null;
-          var text = release?.text ?? value['text'] as String;
+          var text =
+              release?.text ??
+              (searchedArchive && !value.containsKey('text')
+                  ? ''
+                  : value['text'] as String);
           final evidence = release != null
               ? const <Object?>[]
-              : value['evidence'] as List;
+              : (value['evidence'] as List?) ?? const <Object?>[];
           if (evidence.isNotEmpty &&
               delivered.isEmpty &&
               deliveredExcerpts.isEmpty &&
@@ -1296,6 +1367,43 @@ class AssistantAgent<C, M> {
             refs.removeWhere((key, _) => !applicable.contains(key));
             selected.retainWhere(applicableIds.contains);
           }
+          final choice = _ChoiceAssessment(
+            claimScope.choice,
+            claimScope.record.asOf ?? (recordAsOf ?? DateTime.now()).toUtc(),
+            deliveredExcerpts.values,
+          );
+          var assessedChoice = false;
+          if (startupEnabled && searchedArchive && choice.applies) {
+            final assessed = choice.release(recordCitation);
+            final assessedRefs = assessed.refs;
+            // Independently requested typed facets and attributed notes are
+            // verified by their own evidence. Replace only the choice report.
+            final keepRecord =
+                claimScope.record.typed &&
+                claimScope.requestedFields.any(
+                  (field) =>
+                      field != _ClaimGap.approver && field != _ClaimGap.signer,
+                );
+            final noteText = archiveRelease?.notes.isNotEmpty == true
+                ? text
+                      .split('\n\n')
+                      .where((line) => line.startsWith('User note'))
+                      .join('\n\n')
+                : '';
+            if (!keepRecord) refs.clear();
+            for (final ref in assessedRefs) {
+              refs[_refKey(ref)] = ref;
+            }
+            text = [
+              if (keepRecord) text,
+              assessed.text,
+              if (!keepRecord && noteText.isNotEmpty) noteText,
+            ].join('\n\n');
+            assessedChoice = true;
+            presented.removeWhere(
+              (_, row) => !refs.containsKey(_refKey(row.source)),
+            );
+          }
           final originals = <(String, int, bool), SourceSnapshot>{};
           final excerpts = <EvidenceExcerpt>[];
           for (final entry in refs.entries) {
@@ -1353,13 +1461,14 @@ class AssistantAgent<C, M> {
               excerpts.add(excerpt);
             }
           }
-          if (needsTimeline) {
+          if (needsTimeline && !assessedChoice) {
             text = timeline?.text ?? _timelineLimit(query);
             if (timeline == null) {
               refs.clear();
               excerpts.clear();
             }
-          } else if (release == null &&
+          } else if (!assessedChoice &&
+              release == null &&
               startupEnabled &&
               searchedArchive &&
               (refs.isNotEmpty || droppedLegacy)) {
@@ -1385,7 +1494,8 @@ class AssistantAgent<C, M> {
                   'from the original passages available for this answer.';
               text = legacyQuotes.isEmpty ? gap : '$text\n\n$gap';
             }
-          } else if (release == null &&
+          } else if (!assessedChoice &&
+              release == null &&
               completedInvestigations.isNotEmpty &&
               refs.isEmpty &&
               (deliveredExcerpts.isNotEmpty ||
@@ -1678,6 +1788,7 @@ class AssistantAgent<C, M> {
           final AgentOutcome child;
           if (request.name == 'memory_search' && startupEnabled) {
             child = await memory._investigate(
+              choiceScope: claimScope.choice,
               investigationQuery: input['query'] as String,
               run: childRun,
               task: task,
@@ -1775,10 +1886,18 @@ class AssistantAgent<C, M> {
           final currentReview = answer._currentStatusReview;
           var excerpts = answer.excerpts;
           var evidence = answer.evidence;
+          if (request.name == 'memory_search' && claimScope.choice.scoped) {
+            excerpts = excerpts.where(claimScope.choice.allowsOpening).toList();
+            final admitted = excerpts
+                .map((excerpt) => _refKey(excerpt.source))
+                .toSet();
+            evidence = evidence
+                .where((ref) => admitted.contains(_refKey(ref)))
+                .toList();
+          }
           final crossMeeting =
               statementScope != null &&
-              answer.excerpts.map((e) => e._meetingId).nonNulls.toSet().length >
-                  1;
+              excerpts.map((e) => e._meetingId).nonNulls.toSet().length > 1;
           Map<String, Object?> withProvenance(
             EvidenceExcerpt excerpt,
             Map<String, Object?> wire,

@@ -622,6 +622,16 @@ _ReleasedTemporal _releaseClaims(
       ));
     }
   }
+  if (scope.choice.scoped && scopedRecords.active) {
+    // A decision and a separate requested field can use different originals.
+    // Complete the independent field from a unique operative original even
+    // when the writer omitted it while selecting the decision evidence.
+    for (final field in requested.difference(supported)) {
+      if (scopedRecords.briefCurrent(field) case final row?) {
+        renderRecord(row, onlyField: field);
+      }
+    }
+  }
   if (scope.record.decisionBrief) {
     var changes = 0;
     for (final field in requested) {

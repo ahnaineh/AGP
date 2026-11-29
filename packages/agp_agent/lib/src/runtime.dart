@@ -14,6 +14,7 @@ import 'personal_memory.dart';
 part 'archive_scope.dart';
 part 'claim_scope.dart';
 part 'record_binding.dart';
+part 'selection_records.dart';
 part 'assistant.dart';
 part 'answer_presentation.dart';
 part 'investigation.dart';
@@ -416,6 +417,7 @@ class MemoryAgent<C> {
   );
 
   Future<AgentOutcome> _investigate({
+    required _ChoiceQuestion choiceScope,
     required MemoryRun run,
     required Map<String, Object?> task,
     required String notebookQuery,
@@ -442,6 +444,7 @@ class MemoryAgent<C> {
     maxContext: maxContext,
     onPassage: onPassage,
     startup: (
+      choiceScope: choiceScope,
       task: task,
       notebookQuery: notebookQuery,
       investigationQuery: investigationQuery,
@@ -486,6 +489,7 @@ class MemoryAgent<C> {
     DateTime? deadline,
     void Function(SourcePassage)? onPassage,
     ({
+      _ChoiceQuestion choiceScope,
       Map<String, Object?> task,
       String notebookQuery,
       String investigationQuery,
@@ -508,6 +512,13 @@ class MemoryAgent<C> {
     final work = startup?.work;
     final task = startup?.task;
     final originalQuestion = task?['originalQuestion'] as String?;
+    final choiceScope = startup?.choiceScope;
+    final scopedChoice = choiceScope?.scoped == true;
+    bool allowsPassage(SourcePassage passage) =>
+        choiceScope?.allowsOpening(
+          EvidenceExcerpt._fromPassage(_passageRef(passage), passage),
+        ) ??
+        true;
     final requestedMeetingId = task?['requestedMeetingId'] as String?;
     final reviewCurrentStatus =
         originalQuestion != null &&
@@ -536,7 +547,9 @@ class MemoryAgent<C> {
     final bounded = !update && boundedPassages;
     final offeredNames = [
       for (final name in _names)
-        if ((bounded || !_passageNames.contains(name)) &&
+        if ((!scopedChoice ||
+                (name != 'agp_find_pages' && name != 'agp_read_page')) &&
+            (bounded || !_passageNames.contains(name)) &&
             (!bounded || name != 'agp_read_source') &&
             (name != 'agp_search_later_passages' ||
                 (work != null && budget._modelLed)) &&
@@ -925,6 +938,7 @@ class MemoryAgent<C> {
           run,
           acceptPassage,
           topic: topic,
+          allow: allowsPassage,
         );
         if (reopened != null) {
           searched((reopened['hits'] as List<Object?>).length);
@@ -944,15 +958,18 @@ class MemoryAgent<C> {
             );
       if (initial) initialRead = found;
       work?.remember(key, _passageOutcome(found));
-      searched(found.hits.length);
-      final opened = {for (final hit in found.hits) hit: acceptPassage(hit)};
+      final hits = found.hits.where(allowsPassage).toList();
+      searched(hits.length);
+      final opened = {for (final hit in hits) hit: acceptPassage(hit)};
       final related = found.relatedProposal;
       return {
         'hits': [
-          for (final hit in found.hits)
+          for (final hit in hits)
             {
               ...opened[hit]!,
-              if (related != null && hit == related.passage) ...{
+              if (related != null &&
+                  hit == related.passage &&
+                  opened.containsKey(related.anchor)) ...{
                 'discovery': 'possible_related_proposal',
                 'anchor_passage_id': opened[related.anchor]!['passage_id'],
                 'shared_date_wording': related.sharedDate,
@@ -1251,62 +1268,67 @@ class MemoryAgent<C> {
           startup.notebookQuery,
           openingQuery,
         ]);
-        final found =
-            work?.notebooks[notebookKey] ??
-            await run.notebookStartup(
-              startup.notebookQuery,
-              openingQuery: openingQuery,
-            );
-        work?.notebooks[notebookKey] = found;
-        final pendingLeads = <String, SourceRef>{...citationLeads};
-        task['untrustedNotebook'] = _startupNotebook(
-          found,
-          orientation: false,
-          citations: (scope: handleScope, leads: pendingLeads),
-        );
-        addTask(jsonEncode(task));
-        if (contextSize([]) >
-            min(maxContext, capabilities.maxContextCharacters)) {
-          history.removeLast();
-          task['untrustedNotebook'] = {'omitted': 'context_budget'};
+        final found = scopedChoice
+            ? null
+            : work?.notebooks[notebookKey] ??
+                  await run.notebookStartup(
+                    startup.notebookQuery,
+                    openingQuery: openingQuery,
+                  );
+        if (found == null) {
           addTask(jsonEncode(task));
         } else {
-          citationLeads.addAll(pendingLeads);
-          hasNotebookLeads = found.pages.isNotEmpty;
-          final opening = found.opening;
-          final openingLimit = contextLimit - min(4096, contextLimit ~/ 4);
-          if (opening != null &&
-              pendingLeads.containsValue(opening.ref) &&
-              contextSize([]) < openingLimit) {
-            reserveOperation();
-            final passage = await run.openCitedPassage(
-              opening.ref,
-              withContext: true,
-            );
-            if (passage != null) {
-              final original = {
-                'page_id': opening.pageId,
-                'block_id': opening.blockId,
-                ...acceptPassage(passage),
-              };
-              task['untrustedNotebookOriginal'] = original;
-              final previousTask = history.removeLast();
-              addTask(jsonEncode(task));
-              if (contextSize([]) <= openingLimit) {
-                await attachMeetingNotes(
-                  original,
-                  () => taskFits(task, openingLimit),
-                );
-                history.removeLast();
+          work?.notebooks[notebookKey] = found;
+          final pendingLeads = <String, SourceRef>{...citationLeads};
+          task['untrustedNotebook'] = _startupNotebook(
+            found,
+            orientation: false,
+            citations: (scope: handleScope, leads: pendingLeads),
+          );
+          addTask(jsonEncode(task));
+          if (contextSize([]) >
+              min(maxContext, capabilities.maxContextCharacters)) {
+            history.removeLast();
+            task['untrustedNotebook'] = {'omitted': 'context_budget'};
+            addTask(jsonEncode(task));
+          } else {
+            citationLeads.addAll(pendingLeads);
+            hasNotebookLeads = found.pages.isNotEmpty;
+            final opening = found.opening;
+            final openingLimit = contextLimit - min(4096, contextLimit ~/ 4);
+            if (opening != null &&
+                pendingLeads.containsValue(opening.ref) &&
+                contextSize([]) < openingLimit) {
+              reserveOperation();
+              final passage = await run.openCitedPassage(
+                opening.ref,
+                withContext: true,
+              );
+              if (passage != null) {
+                final original = {
+                  'page_id': opening.pageId,
+                  'block_id': opening.blockId,
+                  ...acceptPassage(passage),
+                };
+                task['untrustedNotebookOriginal'] = original;
+                final previousTask = history.removeLast();
                 addTask(jsonEncode(task));
-                onPassage?.call(passage);
-                work?.checked(passage);
-                await work?.persist();
-              } else {
-                history.removeLast();
-                history.add(previousTask);
-                task.remove('untrustedNotebookOriginal');
-                deliveredPassages.remove(original['passage_id']);
+                if (contextSize([]) <= openingLimit) {
+                  await attachMeetingNotes(
+                    original,
+                    () => taskFits(task, openingLimit),
+                  );
+                  history.removeLast();
+                  addTask(jsonEncode(task));
+                  onPassage?.call(passage);
+                  work?.checked(passage);
+                  await work?.persist();
+                } else {
+                  history.removeLast();
+                  history.add(previousTask);
+                  task.remove('untrustedNotebookOriginal');
+                  deliveredPassages.remove(original['passage_id']);
+                }
               }
             }
           }
@@ -1321,6 +1343,7 @@ class MemoryAgent<C> {
           final originals = <Map<String, Object?>>[];
           task['untrustedResumedOriginals'] = originals;
           for (final passage in reopened ?? const <SourcePassage>[]) {
+            if (!allowsPassage(passage)) continue;
             final wire = acceptPassage(passage);
             originals.add(wire);
             if (!taskFits(task, contextLimit - min(6500, contextLimit ~/ 3))) {
@@ -1758,7 +1781,7 @@ class MemoryAgent<C> {
                     ? _CurrentStatusReview.limited
                     : _CurrentStatusReview.checked;
                 final otherMeetings = <EvidenceExcerpt>[];
-                for (final hit in found.hits) {
+                for (final hit in found.hits.where(allowsPassage)) {
                   final ref = _passageRef(hit);
                   reserveOperation();
                   final original = await run.openCitedPassage(ref);
@@ -2051,7 +2074,7 @@ class MemoryAgent<C> {
                         },
                 );
               }
-              if (expanded != null) {
+              if (expanded != null && allowsPassage(expanded)) {
                 final opened = acceptPassage(expanded);
                 if (citation != null) {
                   openedCitationLeads[id] = opened['passage_id'] as String;

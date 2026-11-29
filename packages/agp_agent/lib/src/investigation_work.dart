@@ -229,6 +229,7 @@ Future<Map<String, Object?>?> _reopenSearch(
   MemoryRun run,
   Map<String, Object?> Function(SourcePassage) expose, {
   required String? topic,
+  required bool Function(SourcePassage) allow,
 }) async {
   final cached = _object(value);
   final hits = (cached['hits'] as List).map(_object).toList();
@@ -239,7 +240,7 @@ Future<Map<String, Object?>?> _reopenSearch(
         generation: hit['generation'] as int,
       ),
   ]);
-  if (originals == null) return null;
+  if (originals == null || !originals.every(allow)) return null;
   final opened = originals.map(expose).toList();
   return {
     'hits': [

@@ -24,6 +24,61 @@ final _ambiguousPreferenceQuestion = RegExp(
 final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)$');
 final _trailingRecallScope = RegExp(r'^[^?!.;]*\b(?:for|in|on|with)$');
 
+// Capture a complete scope phrase without consulting saved values. Keep
+// the same normalized label through recall, delegation and learning.
+final _scopeFrame = RegExp(
+  r'(?:^|[,;:] +)(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we) )|$)'
+  r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
+  caseSensitive: false,
+);
+final _multipleScopeRead = RegExp(
+  r'^compare\b|^what are my\b[^?]*\b(?:preferences|settings|choices)\b',
+  caseSensitive: false,
+);
+final _comparisonScope = RegExp(
+  r'^.*\bfor ([^?!.,;]+)[?!.]?$',
+  caseSensitive: false,
+);
+final _scopeConjunction = RegExp(r'\s+and\s+', caseSensitive: false);
+final _scopeAlternative = RegExp(
+  r'\s+(?:and|or|vs\.?)\s+|[/&;]',
+  caseSensitive: false,
+);
+final _namedScopeWord = RegExp(r'\p{Lu}', unicode: true);
+final _scopeDeclaration = RegExp(
+  r'\b(?:for|in|on|with) (?:the )?(?:project|topic)\b',
+  caseSensitive: false,
+);
+final _scopeContinuation = RegExp(
+  r"^[ \t-]+(?!(?:I|We)\b)(?:[\p{Lu}\p{N}]|['’]s?[-\p{L}])",
+  unicode: true,
+);
+
+final class PersonalMemoryAuthorization {
+  const PersonalMemoryAuthorization._(
+    this._mentions,
+    this._explicit,
+    this._ambiguous,
+    this._multipleRead,
+  );
+
+  final List<_ScopeMention> _mentions;
+  final String? _explicit;
+  final bool _ambiguous;
+  final bool _multipleRead;
+
+  bool get hasScope => _ambiguous || _explicit != null || _mentions.isNotEmpty;
+
+  bool _allows(PersonalMemoryEntry entry) =>
+      entry.scope == PersonalMemoryScope.global ||
+      (!_ambiguous &&
+          _mentions.any(
+            (mention) =>
+                mention.label == _labelKey(entry.label) &&
+                (mention.exact || entry.scope == PersonalMemoryScope.topic),
+          ));
+}
+
 enum PersonalMemoryStatus { current, conflict, superseded }
 
 class PersonalMemoryEntry {
@@ -273,17 +328,96 @@ class DesktopPersonalMemory {
     });
   }
 
-  List<PersonalMemoryEntry> synthesisCandidates(String userText) =>
-      _rank(userText, userText, limit: 8, forSynthesis: true);
+  PersonalMemoryAuthorization resolveScope(String text) {
+    final source = text.trim();
+    final frame = _scopeFrame.firstMatch(source);
+    // A leading preposition without a clause boundary can also be ordinary
+    // prose. A final question mark does not turn it into a scope declaration.
+    final comparison = _multipleScopeRead.hasMatch(source)
+        ? (_comparisonScope.firstMatch(source)?[1])
+        : null;
+    final trailing = comparison ?? frame?[2];
+    final multipleRead =
+        trailing != null &&
+        _multipleScopeRead.hasMatch(source) &&
+        _scopeConjunction.hasMatch(trailing);
+    final phrase =
+        frame?[1] ??
+        (trailing != null &&
+                (multipleRead ||
+                    asksOwnPersonalPreference(source) ||
+                    _scopeDeclaration.hasMatch(source) ||
+                    _scopeWord
+                        .allMatches(trailing)
+                        .every(
+                          (word) =>
+                              _namedScopeWord.matchAsPrefix(word[0]!) != null,
+                        ))
+            ? trailing
+            : null);
+    final explicit = phrase == null ? null : _labelKey(phrase);
+    final explicitLabels = phrase == null
+        ? const <String>{}
+        : {
+            for (final part
+                in multipleRead ? phrase.split(_scopeConjunction) : [phrase])
+              _labelKey(part),
+          };
+    final candidates = _scopes(source)
+        .where(
+          (mention) =>
+              !_scopeContinuation.hasMatch(source.substring(mention.end)),
+        )
+        .toList();
+    final mentions = candidates.where((mention) {
+      if (explicitLabels.isNotEmpty) {
+        if (mention.exact) return explicitLabels.contains(mention.label);
+        return _scopeSpellings(
+          mention.label,
+          topic: true,
+        ).any((spelling) => explicitLabels.contains(spelling.$1));
+      }
+      return true;
+    }).toList();
+    final ambiguous = multipleRead
+        ? phrase!.split(_scopeConjunction).any(_scopeAlternative.hasMatch)
+        : (phrase != null && _scopeAlternative.hasMatch(phrase)) ||
+              candidates.map((mention) => mention.label).toSet().length > 1;
+    return PersonalMemoryAuthorization._(
+      mentions,
+      explicit,
+      ambiguous,
+      multipleRead,
+    );
+  }
 
-  List<Map<String, Object?>> search(String query, {required String userTurn}) =>
-      _contexts(_rank(query, userTurn, limit: 5));
+  List<PersonalMemoryEntry> synthesisCandidates(
+    String userText, {
+    PersonalMemoryAuthorization? authorization,
+  }) => _rank(
+    userText,
+    userText,
+    limit: 8,
+    forSynthesis: true,
+    authorization: authorization,
+  );
 
-  bool _hasExplicitRecallScope(String text) {
-    if (RegExp(r'\bor\b|[.!?;:].+\?$', caseSensitive: false).hasMatch(text)) {
+  List<Map<String, Object?>> search(
+    String query, {
+    required String userTurn,
+    PersonalMemoryAuthorization? authorization,
+  }) =>
+      _contexts(_rank(query, userTurn, limit: 5, authorization: authorization));
+
+  bool _hasExplicitRecallScope(
+    String text,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    if (authorization._ambiguous ||
+        RegExp(r'\bor\b|[.!?;:].+\?$', caseSensitive: false).hasMatch(text)) {
       return false;
     }
-    final mentions = _scopes(text);
+    final mentions = authorization._mentions;
     if (mentions.map((mention) => mention.label).toSet().length != 1) {
       return false;
     }
@@ -295,12 +429,21 @@ class DesktopPersonalMemory {
     });
   }
 
-  int? recallSubject(String userTurn) {
+  int? recallSubject(
+    String userTurn, {
+    PersonalMemoryAuthorization? authorization,
+  }) {
+    authorization ??= resolveScope(userTurn);
     if (!asksOwnPersonalPreference(userTurn) ||
-        !_hasExplicitRecallScope(userTurn)) {
+        !_hasExplicitRecallScope(userTurn, authorization)) {
       return null;
     }
-    final matches = _rank(userTurn, userTurn, limit: 2);
+    final matches = _rank(
+      userTurn,
+      userTurn,
+      limit: 2,
+      authorization: authorization,
+    );
     return matches.length == 1 &&
             matches.single.scope != PersonalMemoryScope.global
         ? matches.single.id
@@ -323,11 +466,14 @@ class DesktopPersonalMemory {
         .singleOrNull;
   }
 
-  bool canResolveAdjacentPreference(String userTurn, int? anchor) {
+  bool canResolveAdjacentPreference(
+    String userTurn,
+    int? anchor, {
+    PersonalMemoryAuthorization? authorization,
+  }) {
+    authorization ??= resolveScope(userTurn);
     final current = _currentRecallSlot(anchor);
-    if (current == null ||
-        userTurn.length > 240 ||
-        _scopes(userTurn).isNotEmpty) {
+    if (current == null || userTurn.length > 240 || authorization.hasScope) {
       return false;
     }
     final implicitHistory = isImplicitPreferenceHistory(userTurn);
@@ -345,23 +491,39 @@ class DesktopPersonalMemory {
         _labelKey(property) == _labelKey(current.title);
   }
 
-  bool needsPreferenceScope(String userTurn, int? anchor) =>
-      anchor != null &&
-      !_hasExplicitRecallScope(userTurn) &&
-      !canResolveAdjacentPreference(userTurn, anchor) &&
-      (asksOwnPersonalPreference(userTurn) ||
-          asksPersonalPreferenceHistory(userTurn) ||
-          _ambiguousPreferenceQuestion.hasMatch(
-            normalizePersonalMemory(userTurn),
-          ));
+  bool needsPreferenceScope(
+    String userTurn,
+    int? anchor, {
+    PersonalMemoryAuthorization? authorization,
+  }) {
+    authorization ??= resolveScope(userTurn);
+    return anchor != null &&
+        !authorization._multipleRead &&
+        !_hasExplicitRecallScope(userTurn, authorization) &&
+        !canResolveAdjacentPreference(
+          userTurn,
+          anchor,
+          authorization: authorization,
+        ) &&
+        (asksOwnPersonalPreference(userTurn) ||
+            asksPersonalPreferenceHistory(userTurn) ||
+            _ambiguousPreferenceQuestion.hasMatch(
+              normalizePersonalMemory(userTurn),
+            ));
+  }
 
   List<Map<String, Object?>> resolveAdjacentPreference(
     String userTurn,
     int anchor,
-    PersonalRecallRelation relation,
-  ) {
+    PersonalRecallRelation relation, {
+    PersonalMemoryAuthorization? authorization,
+  }) {
     if (relation == PersonalRecallRelation.unresolved ||
-        !canResolveAdjacentPreference(userTurn, anchor)) {
+        !canResolveAdjacentPreference(
+          userTurn,
+          anchor,
+          authorization: authorization,
+        )) {
       return const [];
     }
     final current = _currentRecallSlot(anchor)!;
@@ -378,16 +540,27 @@ class DesktopPersonalMemory {
   List<Map<String, Object?>> previousPreference(
     String userTurn, {
     required int? conversationSubject,
+    PersonalMemoryAuthorization? authorization,
   }) {
+    authorization ??= resolveScope(userTurn);
     final PersonalMemoryEntry? current;
     if (isImplicitPreferenceHistory(userTurn)) {
-      if (!canResolveAdjacentPreference(userTurn, conversationSubject)) {
+      if (!canResolveAdjacentPreference(
+        userTurn,
+        conversationSubject,
+        authorization: authorization,
+      )) {
         return const [];
       }
       current = _currentRecallSlot(conversationSubject);
     } else {
-      if (!_hasExplicitRecallScope(userTurn)) return const [];
-      final matches = _rank(userTurn, userTurn, limit: 2);
+      if (!_hasExplicitRecallScope(userTurn, authorization)) return const [];
+      final matches = _rank(
+        userTurn,
+        userTurn,
+        limit: 2,
+        authorization: authorization,
+      );
       current =
           matches.length == 1 &&
               matches.single.scope != PersonalMemoryScope.global
@@ -444,7 +617,9 @@ class DesktopPersonalMemory {
     String userTurn, {
     required int limit,
     bool forSynthesis = false,
+    PersonalMemoryAuthorization? authorization,
   }) {
+    authorization ??= resolveScope(userTurn);
     final terms = _relevantTerms(query);
     final asksForMemory =
         !forSynthesis &&
@@ -462,9 +637,10 @@ class DesktopPersonalMemory {
         _ambiguousPreferenceQuestion.hasMatch(
           normalizePersonalMemory(userTurn),
         );
-    final scopes = isRecallQuestion && !_hasExplicitRecallScope(userTurn)
-        ? const <_ScopeMention>[]
-        : _scopes(userTurn);
+    final allowScoped =
+        authorization._multipleRead ||
+        !isRecallQuestion ||
+        _hasExplicitRecallScope(userTurn, authorization);
     for (final row in _db.select(
       '''
       SELECT * FROM entries AS e WHERE (status = 'current' OR (? AND status = 'conflict'))
@@ -477,13 +653,7 @@ class DesktopPersonalMemory {
     )) {
       final entry = PersonalMemoryEntry(row);
       final scoped = entry.scope != PersonalMemoryScope.global;
-      final label = _labelKey(entry.label);
-      if (scoped &&
-          !scopes.any(
-            (mention) =>
-                mention.label == label &&
-                (mention.exact || entry.scope == PersonalMemoryScope.topic),
-          )) {
+      if (scoped && (!allowScoped || !authorization._allows(entry))) {
         continue;
       }
       if (allowScopedFallback && scoped) {
@@ -511,8 +681,10 @@ class DesktopPersonalMemory {
 
   void verifyProposalScopes(
     String userText,
-    List<PersonalMemoryProposal> proposals,
-  ) {
+    List<PersonalMemoryProposal> proposals, {
+    PersonalMemoryAuthorization? authorization,
+  }) {
+    authorization ??= resolveScope(userText);
     final mentions = _scopes(
       userText,
       additionalLabels: proposals.map((proposal) => proposal.label),
@@ -520,13 +692,18 @@ class DesktopPersonalMemory {
     for (final proposal in proposals) {
       if (proposal.scope == PersonalMemoryScope.global) continue;
       final label = _labelKey(proposal.label);
-      if (!mentions.any(
-        (mention) =>
-            (mention.exact || proposal.scope == PersonalMemoryScope.topic) &&
-            mention.label == label &&
-            mention.start >= proposal.start &&
-            mention.end <= proposal.start + proposal.quote.length,
-      )) {
+      if ((proposal.scope == PersonalMemoryScope.project &&
+              (authorization._ambiguous ||
+                  (authorization._explicit != null &&
+                      authorization._explicit != label))) ||
+          !mentions.any(
+            (mention) =>
+                (mention.exact ||
+                    proposal.scope == PersonalMemoryScope.topic) &&
+                mention.label == label &&
+                mention.start >= proposal.start &&
+                mention.end <= proposal.start + proposal.quote.length,
+          )) {
         throw const FormatException('Invalid personal memory scope');
       }
     }

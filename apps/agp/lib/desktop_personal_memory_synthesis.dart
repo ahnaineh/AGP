@@ -11,6 +11,7 @@ import 'desktop_personal_memory.dart';
 Future<void> synthesizePersonalMemory({
   required DesktopPersonalMemory store,
   required ContextRequest source,
+  PersonalMemoryAuthorization? authorization,
   required DateTime recordedAt,
   required SynthesisGenerate generate,
   required CancellationToken cancel,
@@ -24,7 +25,11 @@ Future<void> synthesizePersonalMemory({
     return;
   }
   final revision = store.revision;
-  final candidates = store.synthesisCandidates(source.text);
+  authorization ??= store.resolveScope(source.text);
+  final candidates = store.synthesisCandidates(
+    source.text,
+    authorization: authorization,
+  );
   final response = await generate(
     ModelRequest(
       messages: [
@@ -74,7 +79,11 @@ Future<void> synthesizePersonalMemory({
     },
   );
   if (!await sourceIsLive() || cancel.isCancelled) return;
-  store.verifyProposalScopes(source.text, proposals);
+  store.verifyProposalScopes(
+    source.text,
+    proposals,
+    authorization: authorization,
+  );
   store.apply(
     proposals,
     submissionId: source.submissionId,

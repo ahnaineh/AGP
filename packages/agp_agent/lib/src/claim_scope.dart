@@ -207,6 +207,7 @@ final class _QuestionClaimScope {
     this.meetingId,
   }) : request = request ?? question,
        names = _requestedScopeNames(question),
+       choice = _ChoiceQuestion(request ?? question, question),
        record = _RecordQuestion(
          request ?? question,
          question,
@@ -217,6 +218,7 @@ final class _QuestionClaimScope {
   final String question, request;
   final bool currentStatus;
   final _RecordQuestion record;
+  final _ChoiceQuestion choice;
   Set<_ClaimGap> get requestedFields => record.typed
       ? record.fields
       : Set.unmodifiable(
@@ -299,8 +301,11 @@ final class _QuestionClaimScope {
   void _resolveEvent(Set<String> subjects, Iterable<EvidenceExcerpt> excerpts) {
     _resolvedEvent = null;
     _eventBinding = 'unverified';
+    final completeNames = {...names.map(_recordLabel), ?record.subject};
     final named = subjects.where(
-      (subject) => _mentionsRecord(question, subject),
+      (subject) =>
+          _mentionsRecord(question, subject) &&
+          !completeNames.any((name) => name.startsWith('$subject ')),
     );
     // Do not treat a contained name as a second event if only the longer
     // name is mentioned. Keep independent mentions of both names ambiguous.

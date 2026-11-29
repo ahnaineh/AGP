@@ -1738,6 +1738,7 @@ class DesktopController extends ChangeNotifier {
     required Genkit ai,
     required SessionProvider config,
     required ContextRequest source,
+    required PersonalMemoryAuthorization authorization,
     required DateTime recordedAt,
     required CancellationToken cancel,
     http.Client? client,
@@ -1773,6 +1774,7 @@ class DesktopController extends ChangeNotifier {
       await synthesizePersonalMemory(
         store: personalMemory,
         source: source,
+        authorization: authorization,
         recordedAt: recordedAt,
         generate: registration.generate,
         sourceIsLive: () async => !(await chat.run(source.runId)).isDeleted,
@@ -2073,6 +2075,9 @@ class DesktopController extends ChangeNotifier {
       final personalRevision = usePersonalMemory
           ? personalMemory.revision
           : null;
+      final personalAuthorization = usePersonalMemory
+          ? personalMemory.resolveScope(question)
+          : null;
       final noteEvidence = DesktopNoteEvidence(notes, memory);
       void checkPersonalMemory() {
         if (personalRevision != null &&
@@ -2248,12 +2253,14 @@ class DesktopController extends ChangeNotifier {
           personalMemory.canResolveAdjacentPreference(
             context.current.text,
             conversationSubject,
+            authorization: personalAuthorization,
           );
       final clarifyPreference =
           personalRevision != null &&
           personalMemory.needsPreferenceScope(
             context.current.text,
             conversationSubject,
+            authorization: personalAuthorization,
           );
       final resolveAdjacent =
           !implicitPreference && !previousPreference && authorizedAdjacent;
@@ -2261,7 +2268,10 @@ class DesktopController extends ChangeNotifier {
           ? conversationSubject
           : previousPreference || personalRevision == null
           ? null
-          : personalMemory.recallSubject(context.current.text);
+          : personalMemory.recallSubject(
+              context.current.text,
+              authorization: personalAuthorization,
+            );
       var recalledPersonalMemory = false;
       var anchorRecalled = false;
       var relationUnresolved = false;
@@ -2271,12 +2281,17 @@ class DesktopController extends ChangeNotifier {
             ? personalMemory.previousPreference(
                 context.current.text,
                 conversationSubject: conversationSubject,
+                authorization: personalAuthorization,
               )
             : implicitCurrent
             ? personalMemory.currentPreference(
                 authorizedAdjacent ? conversationSubject : null,
               )
-            : personalMemory.search(query, userTurn: context.current.text);
+            : personalMemory.search(
+                query,
+                userTurn: context.current.text,
+                authorization: personalAuthorization,
+              );
         recalledPersonalMemory |= matches.isNotEmpty;
         // Only the original question or a validated implicit follow-up can
         // establish a scope. A child tool query cannot create a recall anchor.
@@ -2296,6 +2311,7 @@ class DesktopController extends ChangeNotifier {
           context.current.text,
           conversationSubject!,
           relation,
+          authorization: personalAuthorization,
         );
         recalledPersonalMemory |= matches.isNotEmpty;
         anchorRecalled |= matches.isNotEmpty;
@@ -2461,6 +2477,7 @@ class DesktopController extends ChangeNotifier {
             ai: ai,
             config: providerForRole(ProviderRole.memory)!,
             source: context.current,
+            authorization: personalAuthorization!,
             recordedAt: submittedAt,
             cancel: cancellation.token,
             client: client,

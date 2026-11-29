@@ -273,6 +273,21 @@ String _withoutEffectiveDate(String clause) => clause
     .replaceFirst(_effectivePrefix, '')
     .replaceFirst(_effectiveSuffix, '');
 
+/// Explicit effective dates have day granularity. A later meeting on the
+/// same effective day cannot silently break a tie between originals.
+bool _datesOrdered(
+  DateTime? before,
+  DateTime? after, {
+  required bool byCalendarDay,
+}) {
+  if (before == null || after == null) return false;
+  DateTime day(DateTime value) =>
+      DateTime.utc(value.year, value.month, value.day);
+  return byCalendarDay
+      ? day(after).isAfter(day(before))
+      : after.isAfter(before);
+}
+
 final _recordCurrent = RegExp(
   r'\b(?:now|currently|current|latest)\b',
   caseSensitive: false,
@@ -1279,8 +1294,7 @@ final class _RecordRelease {
       if (!other.fact.changesField && !directReplacement) return false;
       final from = row.effective?.date ?? row.recordedAt;
       final to = other.effective?.date ?? other.recordedAt;
-      if (from == null || to == null) return false;
-      return to.isAfter(from);
+      return _datesOrdered(from, to, byCalendarDay: true);
     }
     if (_revisionKey(other.line.source) == _revisionKey(row.line.source)) {
       final start = (row.line.source.startUtf16 ?? 0) + row.line.start!;
