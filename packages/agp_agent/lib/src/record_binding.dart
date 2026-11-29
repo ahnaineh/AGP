@@ -16,6 +16,9 @@ enum _RecordState { recorded, confirmed, planned, proposed, rejected }
 String _recordLabel(String text) =>
     _scopeTokens(text.replaceFirst(_recordArticle, '')).join(' ');
 
+bool _mentionsRecord(String question, String subject) =>
+    ' ${_scopeTokens(question).join(' ')} '.contains(' $subject ');
+
 final _recordArticle = RegExp(r'^the\s+', caseSensitive: false);
 const _recordName = r"[\p{L}\p{N}][\p{L}\p{N} ’'_-]{0,79}?";
 const _aliasMarker = r'(?:also (?:called|named|known as)|aka|a\.k\.a\.|alias)';
@@ -192,6 +195,9 @@ String? _recordQuestionSubject(String question) {
       quantity?[2];
   if (wording == null) return null;
   final subject = _recordLabel(wording);
+  // In an inverted question the grammatical subject may be the person
+  // asking, while the event is elsewhere in the clause.
+  if (_scopeFunctionWords.contains(subject.split(' ').first)) return null;
   return _usableRecordLabel(subject) &&
           !_scopeFunctionWords.contains(subject) &&
           (subject.contains(' ') ||
@@ -217,6 +223,11 @@ final _roleModifier = RegExp(r'^(?:(?:incoming|outgoing|oncoming|next) )+');
 final _explicitPastRecord = RegExp(
   r'\b(?:originally|previously|initially|at the time)\b|'
   r'^\s*(?:when|where) (?:was|were|did)\b',
+  caseSensitive: false,
+);
+
+final _recordCurrent = RegExp(
+  r'\b(?:now|currently|current|latest)\b',
   caseSensitive: false,
 );
 
@@ -253,12 +264,19 @@ const _recordFields = {
 final class _RecordRequest {
   _RecordRequest.parse(Object? wire) {
     final value = _object(wire);
-    _keys(value, ['event', 'fields']);
+    _keys(value, ['event', 'fields', 'time_action']);
     final label = _string(value['event']);
     if (label.length > 80 || _referentControlCharacters.hasMatch(label)) {
       throw const FormatException('Invalid record event');
     }
     event = label.trim();
+    timeAction = value['time_action'] == null
+        ? null
+        : _ScheduleAction.values.firstWhere(
+            (action) => action.name == value['time_action'],
+            orElse: () =>
+                throw const FormatException('Unknown schedule action'),
+          );
     final requested = _object(value['fields']);
     if (requested.isEmpty) {
       throw const FormatException('Missing record fields');
@@ -276,6 +294,7 @@ final class _RecordRequest {
   }
 
   late final String event;
+  late final _ScheduleAction? timeAction;
   late final Map<_ClaimGap, _RecordIntent> fields;
 
   static Map<String, Object> get schema => {
@@ -284,6 +303,10 @@ final class _RecordRequest {
     'required': ['event', 'fields'],
     'properties': {
       'event': {'type': 'string', 'minLength': 1, 'maxLength': 80},
+      'time_action': {
+        'type': 'string',
+        'enum': _ScheduleAction.values.map((action) => action.name).toList(),
+      },
       'fields': {
         'type': 'object',
         'minProperties': 1,
@@ -319,7 +342,7 @@ final class _RecordQuestion {
     final action =
         _timeInversion.firstMatch(scopeQuestion)?[2] ??
         _whereWhenSubject.firstMatch(scopeQuestion)?[2];
-    timeAction = action == null ? null : _scheduleCategory(action);
+    _localTimeAction = action == null ? null : _scheduleCategory(action);
     for (final clause in question.split(_recordQuestionClauses)) {
       final intent = _asksRecordOptions(clause)
           ? _RecordIntent.options
@@ -331,50 +354,66 @@ final class _RecordQuestion {
           : _recordQuestionSubject(clause);
       for (final field in _requestedRecordFacets(clause)) {
         _intents.putIfAbsent(field, () => intent);
+        if (intent != _RecordIntent.operative ||
+            _recordCurrent.hasMatch(clause)) {
+          _explicitIntents.add(field);
+        }
         if (namedSubject != null) {
           (_subjects[field] ??= {}).add(namedSubject);
+          final names = _requestedScopeNames(clause)
+              .map(_recordLabel)
+              .where((name) => _mentionsRecord(namedSubject, name));
+          final explicitSubjects = _subjectNames[field] ??= {};
+          explicitSubjects.addAll(names);
+          final schedule =
+              _timeInversion.firstMatch(clause) ??
+              _whereWhenSubject.firstMatch(clause);
+          if (field == _ClaimGap.time &&
+              schedule?[2] != null &&
+              !_scopeTokens(namedSubject).any(_scopeFunctionWords.contains)) {
+            explicitSubjects.add(namedSubject);
+          }
         }
       }
     }
   }
 
-  String? _structuredSubject;
+  String? proposedSubject;
   bool _hasStructuredRequest = false;
 
   final String? subject;
   final ({String label, bool named})? roleReference;
-  String? get effectiveSubject => subject ?? _structuredSubject;
   bool get structured => _hasStructuredRequest;
 
-  // The same actor can have several different clock values. Preserve an
-  // explicit action in the ordinary question as part of the event key.
-  late final _ScheduleAction? timeAction;
+  late final _ScheduleAction? _localTimeAction;
+  _ScheduleAction? _proposedTimeAction;
+  _ScheduleAction? get timeAction => _localTimeAction ?? _proposedTimeAction;
 
-  // The model can read the user's wording to identify facets, but it cannot
-  // introduce a different event or override a locally recognized intent.
+  // The model interprets language. A literal user mention is only a proposal
+  // until the archive supplies a matching event or an evidenced alias.
   void accept(_RecordRequest request, String originalQuestion) {
     if (_hasStructuredRequest) return;
     _hasStructuredRequest = true;
     final event = _recordLabel(request.event);
-    final literal = RegExp(
-      r'(?<![\p{L}\p{N}])' + RegExp.escape(request.event) + r'(?![\p{L}\p{N}])',
-      caseSensitive: false,
-      unicode: true,
-    );
     if (_usableRecordLabel(event) &&
         !_scopeFunctionWords.contains(event) &&
-        literal.hasMatch(originalQuestion) &&
+        _mentionsRecord(originalQuestion, event) &&
         roleReference == null) {
-      _structuredSubject = event;
+      proposedSubject = event;
     }
+    _proposedTimeAction = request.timeAction;
     for (final entry in request.fields.entries) {
-      _intents.putIfAbsent(entry.key, () => entry.value);
+      if (!_explicitIntents.contains(entry.key)) {
+        _intents[entry.key] = entry.value;
+      }
     }
   }
 
   String? get role => roleReference?.label;
   final _intents = <_ClaimGap, _RecordIntent>{};
+  final _explicitIntents = <_ClaimGap>{};
   final _subjects = <_ClaimGap, Set<String>>{};
+  final _subjectNames = <_ClaimGap, Set<String>>{};
   Set<_ClaimGap> get fields => _intents.keys.toSet();
 
   bool get typed =>
@@ -382,8 +421,23 @@ final class _RecordQuestion {
       _intents.isNotEmpty;
   _RecordIntent? intent(_ClaimGap field) => _intents[field];
 
-  bool appliesTo(_ClaimGap field, bool Function(String) namesRecord) =>
-      (_subjects[field] ?? const <String>{}).every(namesRecord);
+  bool appliesTo(_ClaimGap field, bool Function(String) namesRecord) {
+    final subjects = _subjects[field] ?? const <String>{};
+    if (!structured) return subjects.every(namesRecord);
+
+    // A separate named field (for example, a different ferry's departure)
+    // cannot inherit this event just because only this event was opened.
+    final names = _subjectNames[field] ?? const <String>{};
+    return names.every(
+      (name) =>
+          namesRecord(name) ||
+          (proposedSubject != null &&
+              _mentionsRecord(proposedSubject!, name)) ||
+          subjects.any(
+            (subject) => namesRecord(subject) && _mentionsRecord(subject, name),
+          ),
+    );
+  }
 
   bool matchesRole(String subject) {
     final reference = roleReference!;
@@ -900,14 +954,27 @@ final class _RecordRelease {
       .toList();
   bool get active => scope.record.typed;
 
-  bool _matchesField(_RecordOffer row, _ClaimGap field) {
-    if (field != _ClaimGap.time || scope.record.timeAction == null) return true;
+  _ScheduleAction? _action(_RecordOffer row) {
     final verb = _recordVerb.firstMatch(_claimClause(row.line))?[2];
-    if (verb == null) return true;
-    final recordedAction = _scheduleCategory(
-      verb.replaceFirst(RegExp(r'^(?:will|now|still) '), ''),
-    );
-    return recordedAction == null || recordedAction == scope.record.timeAction;
+    return verb == null
+        ? null
+        : _scheduleCategory(
+            verb.replaceFirst(RegExp(r'^(?:will|now|still) '), ''),
+          );
+  }
+
+  bool _matchesField(_RecordOffer row, _ClaimGap field) {
+    final requested = scope.record.timeAction;
+    if (field != _ClaimGap.time || requested == null) return true;
+    final recorded = _action(row);
+    return recorded == null || recorded == requested;
+  }
+
+  bool _sameAction(_RecordOffer a, _RecordOffer b, _ClaimGap field) {
+    if (field != _ClaimGap.time) return true;
+    final first = _action(a);
+    final second = _action(b);
+    return first == null || second == null || first == second;
   }
 
   Set<_ClaimGap> surviving(_RecordOffer row) {
@@ -943,26 +1010,56 @@ final class _RecordRelease {
     };
   }
 
-  bool _contested(_RecordOffer row, _ClaimGap field) {
-    final selected = row.fact.values[field]!.toLowerCase();
-    return _allRecords.any((other) {
-      final value = other.fact.values[field];
-      return value != null &&
-          value.toLowerCase() != selected &&
-          _matchesField(other, field) &&
-          other.rejection == null &&
-          other.fact.state != _RecordState.proposed &&
-          other.fact.state != _RecordState.rejected &&
-          !(field == _ClaimGap.location &&
-              _historicalLocation.hasMatch(_claimClause(other.line))) &&
-          !_obsolete(other, field);
-    });
+  bool _liveRecord(_RecordOffer row, _ClaimGap field) =>
+      row.fact.values.containsKey(field) &&
+      _matchesField(row, field) &&
+      row.rejection == null &&
+      row.fact.state != _RecordState.proposed &&
+      row.fact.state != _RecordState.rejected &&
+      !(field == _ClaimGap.location &&
+          _historicalLocation.hasMatch(_claimClause(row.line))) &&
+      !_obsolete(row, field);
+
+  bool _differs(_RecordOffer a, _RecordOffer b, _ClaimGap field) =>
+      _sameAction(a, b, field) &&
+      a.fact.values[field]!.toLowerCase() !=
+          b.fact.values[field]!.toLowerCase();
+
+  bool _contested(_RecordOffer row, _ClaimGap field) => _allRecords.any(
+    (other) => _liveRecord(other, field) && _differs(row, other, field),
+  );
+
+  // Disclose only disputes demonstrated by two originals already offered to
+  // the writer. Plans and conditional values cannot establish a disagreement
+  // about the applicable value.
+  (_RecordOffer, _RecordOffer)? disagreement(_ClaimGap field) {
+    if (!scope.record.structured ||
+        !operative(field) ||
+        !scope.record.appliesTo(field, scope.namesRecord)) {
+      return null;
+    }
+    final credible = candidates.values
+        .where(
+          (row) =>
+              _liveRecord(row, field) &&
+              row.fact.state != _RecordState.planned &&
+              !_recordCondition.hasMatch(row.line.quote),
+        )
+        .toList();
+    for (final (index, row) in credible.indexed) {
+      for (final other in credible.skip(index + 1)) {
+        if (_differs(row, other, field)) return (row, other);
+      }
+    }
+    return null;
   }
 
   bool _obsolete(_RecordOffer row, _ClaimGap facet) {
     final value = row.fact.values[facet];
     return _allRecords.any((other) {
-      if (!_matchesField(other, facet)) return false;
+      if (!_matchesField(other, facet) || !_sameAction(row, other, facet)) {
+        return false;
+      }
       if (other.fact.state != _RecordState.confirmed &&
           !(facet == _ClaimGap.owner && other.fact.emptyOwner)) {
         return false;
@@ -986,15 +1083,23 @@ final class _RecordRelease {
         final start = (row.line.source.startUtf16 ?? 0) + row.line.start!;
         final nextStart =
             (other.line.source.startUtf16 ?? 0) + other.line.start!;
-        if ((other.fact.changesField || directReplacement) && nextStart > start)
+        if ((other.fact.changesField || directReplacement) &&
+            nextStart > start) {
           return true;
-        return !row.fact.changesField &&
+        }
+        return !scope.record.structured &&
+            !row.fact.changesField &&
             !other.fact.changesField &&
             row.fact.state == _RecordState.confirmed;
       }
       if (other.recordedAt == null || row.recordedAt == null) return false;
-      // A later confirmation resolves this field only. A simultaneous conflicting
-      // confirmation in a different meeting leaves the selected value disputed.
+      // In a structured lookup, a later record needs an explicit change to
+      // supersede a competing account. Recording order alone proves nothing.
+      if (scope.record.structured) {
+        return other.recordedAt!.isAfter(row.recordedAt!) &&
+                other.fact.changesField ||
+            other.recordedAt == row.recordedAt && directReplacement;
+      }
       return other.recordedAt!.isAfter(row.recordedAt!) ||
           ((directReplacement || other.meetingId != row.meetingId) &&
               other.recordedAt == row.recordedAt);

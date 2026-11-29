@@ -4,6 +4,18 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+// These are scope boundaries, independent of the wording for choice or time.
+// The model handles the latter against the adjacent question.
+final _adjacentScopeBoundary = RegExp(
+  r'\b(?:for|in|about|regarding)\b|[;:]',
+  caseSensitive: false,
+);
+final _bareAdjacentReference = RegExp(
+  r'^(?:(?:and|so) )?(?:what|which)(?: one)?\?$',
+  caseSensitive: false,
+);
+final _adjacentAlternative = RegExp(r'\bor\b', caseSensitive: false);
+final _adjacentProperName = RegExp(r'\s+[\p{Lu}][\p{L}\p{N}-]+', unicode: true);
 final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)$');
 final _trailingRecallScope = RegExp(r'^[^?!.;]*\b(?:for|in|on|with)$');
 
@@ -303,6 +315,32 @@ class DesktopPersonalMemory {
         .singleOrNull;
   }
 
+  bool canResolveAdjacentPreference(String userTurn, int? anchor) =>
+      userTurn.endsWith('?') &&
+      userTurn.length <= 240 &&
+      userTurn.indexOf('?') == userTurn.length - 1 &&
+      !_bareAdjacentReference.hasMatch(userTurn) &&
+      !_adjacentScopeBoundary.hasMatch(userTurn) &&
+      !_adjacentProperName.hasMatch(userTurn) &&
+      _scopes(userTurn).isEmpty &&
+      _currentRecallSlot(anchor) != null;
+
+  List<Map<String, Object?>> resolveAdjacentPreference(
+    String userTurn,
+    int anchor,
+    PersonalRecallRelation relation,
+  ) {
+    if (relation == PersonalRecallRelation.unresolved ||
+        _adjacentAlternative.hasMatch(userTurn) ||
+        !canResolveAdjacentPreference(userTurn, anchor)) {
+      return const [];
+    }
+    final current = _currentRecallSlot(anchor)!;
+    return relation == PersonalRecallRelation.current
+        ? _contexts([current])
+        : _previousPreferenceFor(current, userTurn);
+  }
+
   List<Map<String, Object?>> currentPreference(int? conversationSubject) {
     final current = _currentRecallSlot(conversationSubject);
     return current == null ? const [] : _contexts([current]);
@@ -324,6 +362,13 @@ class DesktopPersonalMemory {
           ? matches.single
           : null;
     }
+    return _previousPreferenceFor(current, userTurn);
+  }
+
+  List<Map<String, Object?>> _previousPreferenceFor(
+    PersonalMemoryEntry? current,
+    String userTurn,
+  ) {
     final property = preferenceHistoryProperty(userTurn);
     if (property != null && current != null) {
       final propertyWords = _relevantTerms(property);

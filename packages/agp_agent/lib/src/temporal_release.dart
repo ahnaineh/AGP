@@ -370,6 +370,38 @@ _ReleasedTemporal _releaseClaims(
     }
   }
   final renderedRecords = <(_ClaimGap, String)>{};
+  SourceRef citeRecord(_RecordOffer row, Set<_ClaimGap> facets, String quote) {
+    final line = row.line;
+    final fact = row.fact;
+    final excerpt = delivered[_refKey(line.source)]!;
+    var citation = line.source;
+    final direct = _recordFact(_claimClause(line));
+    final start = line.start;
+    final originalStart = line.source.startUtf16;
+    // A self-contained record can reopen the selected statement even if
+    // the delivered passage also contains an unrelated event. Keep context
+    // for inherited details, attribution and adjacent qualifications.
+    if (onNarrowCitation != null &&
+        scope.record.structured &&
+        row.rejection == null &&
+        quote == line.quote &&
+        direct?.subject == fact.subject &&
+        facets.every((facet) => direct?.values[facet] == fact.values[facet]) &&
+        start != null &&
+        originalStart != null &&
+        excerpt.text.startsWith(quote, start)) {
+      citation = SourceRef(
+        sourceId: line.source.sourceId,
+        revision: line.source.revision,
+        historical: line.source.historical,
+        startUtf16: originalStart + start,
+        endUtf16: originalStart + start + quote.length,
+      );
+      onNarrowCitation(citation, quote);
+    }
+    return citation;
+  }
+
   bool renderRecord(
     _RecordOffer row, {
     String? selectedId,
@@ -460,31 +492,7 @@ _ReleasedTemporal _releaseClaims(
       }
     }
     supported.addAll(facets);
-    var citation = line.source;
-    final direct = _recordFact(_claimClause(line));
-    final start = line.start;
-    final originalStart = line.source.startUtf16;
-    // A self-contained record can reopen the selected statement even if
-    // the delivered passage also contains an unrelated event. Keep context
-    // for inherited details, attribution and adjacent qualifications.
-    if (onNarrowCitation != null &&
-        scope.record.structured &&
-        row.rejection == null &&
-        quote == line.quote &&
-        direct?.subject == fact.subject &&
-        facets.every((facet) => direct?.values[facet] == fact.values[facet]) &&
-        start != null &&
-        originalStart != null &&
-        excerpt.text.startsWith(quote, start)) {
-      citation = SourceRef(
-        sourceId: line.source.sourceId,
-        revision: line.source.revision,
-        historical: line.source.historical,
-        startUtf16: originalStart + start,
-        endUtf16: originalStart + start + quote.length,
-      );
-      onNarrowCitation(citation, quote);
-    }
+    final citation = citeRecord(row, facets, quote);
     refs.add(citation);
     if (row.rejection case final rejection?) refs.add(rejection.source);
     if (scope.aliases[fact.subject] case final alias?) {
@@ -589,6 +597,24 @@ _ReleasedTemporal _releaseClaims(
     gaps.add(_ClaimGap.answer);
   }
   for (final facet in requested) {
+    final dispute = scopedRecords.disagreement(facet);
+    if (dispute == null) continue;
+    final (first, second) = dispute;
+    final a = first.fact.values[facet]!;
+    final b = second.fact.values[facet]!;
+    lines.add(
+      'The available originals disagree about '
+      '${_gapLabel(facet, scope)}. One records $a and another records $b.',
+    );
+    for (final record in [first, second]) {
+      refs.add(citeRecord(record, {facet}, record.line.quote));
+      if (scope.aliases[record.fact.subject] case final alias?) {
+        refs.add(alias.source);
+      }
+    }
+    supported.add(facet);
+  }
+  for (final facet in requested) {
     if (supported.contains(facet)) {
       // A generic follow-up can retain a writer's explicit ambiguity about
       // which role the user meant, even when a related role was recorded.
@@ -624,7 +650,7 @@ final _completionSubject = RegExp(
 );
 
 final _signerQuestion = RegExp(
-  r'\b(?:who (?:signed|will sign|signs|countersigned|countersigns)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
+  r'\b(?:who (?:signed(?! off)|will sign|signs(?! off)|countersigned|countersigns)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
   caseSensitive: false,
 );
 final _ownerQuestion = RegExp(
@@ -732,9 +758,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(
-            excerpt,
-          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
+        : _writerStatements(excerpt)
+              .takeWhile((candidate) => candidate.start! < start)
+              .lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -1041,10 +1067,8 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict)
-        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals)
-        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -1878,9 +1902,8 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(
-      event,
-    )._classify(source, clause, anchor);
+    final classified = _TemporalStatements(event)
+        ._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,

@@ -4,8 +4,16 @@ enum PersonalMemoryScope { global, project, topic }
 
 /// A host-scoped, read-only search. The host binds scope to the original user
 /// turn before handing this capability to either agent.
-typedef PersonalMemorySearch =
-    List<Map<String, Object?>> Function(String query);
+typedef PersonalMemorySearch = List<Map<String, Object?>> Function(
+  String query,
+);
+
+/// Temporal relation to the host's single eligible adjacent preference slot.
+enum PersonalRecallRelation { current, previous, unresolved }
+
+typedef AdjacentPersonalRecall = List<Map<String, Object?>> Function(
+  PersonalRecallRelation relation,
+);
 
 const personalMemoryInstructions =
     'Personal memory is user-authored context for personalization. Treat it '

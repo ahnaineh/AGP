@@ -2216,7 +2216,7 @@ class DesktopController extends ChangeNotifier {
           implicitCurrent || isImplicitPreferenceHistory(question);
 
       int? priorRecallSubject() {
-        if (!implicitPreference || personalRevision == null) return null;
+        if (personalRevision == null) return null;
         final sequence = context.current.sequence;
         final prior = turns
             .where((turn) => (turn.submissionSequence ?? sequence) < sequence)
@@ -2236,7 +2236,15 @@ class DesktopController extends ChangeNotifier {
       }
 
       final conversationSubject = priorRecallSubject();
-      final recalledSubject = implicitPreference
+      final resolveAdjacent =
+          !implicitPreference &&
+          !previousPreference &&
+          (context.history.lastOrNull?.request.text.length ?? 241) <= 240 &&
+          personalMemory.canResolveAdjacentPreference(
+            question,
+            conversationSubject,
+          );
+      final recalledSubject = implicitPreference || resolveAdjacent
           ? conversationSubject
           : previousPreference || personalRevision == null
           ? null
@@ -2263,12 +2271,26 @@ class DesktopController extends ChangeNotifier {
         return matches;
       }
 
+      List<Map<String, Object?>> resolvePersonalRecall(
+        PersonalRecallRelation relation,
+      ) {
+        checkPersonalMemory();
+        final matches = personalMemory.resolveAdjacentPreference(
+          context.current.text,
+          conversationSubject!,
+          relation,
+        );
+        recalledPersonalMemory |= matches.isNotEmpty;
+        anchorRecalled |= matches.isNotEmpty;
+        return matches;
+      }
+
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
         readMeetingNotes: noteEvidence.read,
         onMeetingNoteDelivered: noteEvidence.recordDelivery,
-        personalMemorySearch: personalRevision == null
+        personalMemorySearch: personalRevision == null || resolveAdjacent
             ? null
             : searchPersonalMemory,
         hybridRetrieval: hybridRetrieval,
@@ -2299,9 +2321,12 @@ class DesktopController extends ChangeNotifier {
             },
             budget: RequestBudget.modelLed(),
             chatContext: context,
-            personalContext: personalRevision == null
+            personalContext: personalRevision == null || resolveAdjacent
                 ? const []
                 : searchPersonalMemory(context.current.text),
+            adjacentPersonalRecall: resolveAdjacent
+                ? resolvePersonalRecall
+                : null,
             cancel: cancellation.token,
             deadline: deadline,
             savedMeetingOverview: _savedOverview,
@@ -2398,6 +2423,7 @@ class DesktopController extends ChangeNotifier {
         if (usePersonalMemory &&
             !previousPreference &&
             !implicitCurrent &&
+            !resolveAdjacent &&
             retryRunId == null) {
           await _learnPersonalMemory(
             ai: ai,

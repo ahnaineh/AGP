@@ -223,10 +223,20 @@ final class _QuestionClaimScope {
         );
   final _bound = <(String, int?), _RecordFact?>{};
   String? _resolvedRole;
-  String? get recordSubject => record.effectiveSubject ?? _resolvedRole;
+  String? _resolvedEvent;
+  String? get recordSubject => record.role != null
+      ? _resolvedRole
+      : record.structured
+      ? _resolvedEvent
+      : record.subject;
 
-  Map<String, Object?> get recordRequest => {
-    'subject': recordSubject,
+  Map<String, Object?> recordRequest({bool forInvestigator = false}) => {
+    'subject': forInvestigator
+        ? record.proposedSubject ?? recordSubject
+        : recordSubject,
+    if (record.structured && record.role == null)
+      'binding': forInvestigator ? 'proposal' : _eventBinding,
+    if (record.timeAction case final action?) 'time_action': action.name,
     'requested_fields': {
       for (final field in record.fields)
         field.wireName: record.intent(field)!.name,
@@ -244,31 +254,71 @@ final class _QuestionClaimScope {
         line.start,
       ), () => _bindRecord(line, excerpt));
 
+  String _eventBinding = 'unverified';
+
   void admitOriginals(Iterable<EvidenceExcerpt> excerpts) {
-    if (record.subject == null && record.role != null) {
+    final inScope = excerpts.where(
+      (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
+    );
+    if (record.typed && (record.structured || record.role != null)) {
       final subjects = <String>{};
-      for (final excerpt in excerpts) {
-        if (meetingId != null && excerpt._meetingId != meetingId) continue;
+      for (final excerpt in inScope) {
         for (final line in _writerStatements(excerpt)) {
           if (_reportedSpeech.hasMatch(line.quote)) continue;
           if (bind(line, excerpt) case final fact?
-              when record.matchesRole(fact.subject) &&
+              when record.role == null ||
                   fact.values.keys.any(record.fields.contains)) {
             subjects.add(fact.subject);
           }
         }
       }
-      _resolvedRole = subjects.length == 1 ? subjects.single : null;
+      if (record.role != null) {
+        final roles = subjects.where(record.matchesRole).toList();
+        _resolvedRole = roles.singleOrNull;
+      } else {
+        _resolveEvent(subjects, inScope);
+      }
     }
     aliases = switch (recordSubject) {
-      final subject? => _evidencedRecordAliases(
-        subject,
-        excerpts.where(
-          (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
-        ),
-      ),
+      final subject? => _evidencedRecordAliases(subject, inScope),
       null => const {},
     };
+  }
+
+  void _resolveEvent(Set<String> subjects, Iterable<EvidenceExcerpt> excerpts) {
+    _resolvedEvent = null;
+    _eventBinding = 'unverified';
+    final proposed = record.proposedSubject;
+    if (proposed == null) return;
+
+    final alternateNames = _evidencedRecordAliases(proposed, excerpts);
+    final named = subjects.where(
+      (subject) => _mentionsRecord(question, subject),
+    );
+    // Do not treat a contained name as a second event if only the longer
+    // name is mentioned. Keep independent mentions of both names ambiguous.
+    final tokens = ' ${_scopeTokens(question).join(' ')} ';
+    final maximal = named.where((subject) {
+      var remainder = tokens;
+      for (final longer in named) {
+        if (longer != subject && _mentionsRecord(longer, subject)) {
+          remainder = remainder.replaceAll(' $longer ', '  ');
+        }
+      }
+      return remainder.contains(' $subject ');
+    }).toSet();
+    final matching = subjects
+        .where(
+          (subject) =>
+              subject == proposed || alternateNames.containsKey(subject),
+        )
+        .toSet();
+    if (maximal.any((subject) => !matching.contains(subject))) {
+      _eventBinding = 'ambiguous';
+      return;
+    }
+    _resolvedEvent = matching.isEmpty ? null : proposed;
+    if (_resolvedEvent != null) _eventBinding = 'grounded';
   }
 
   bool namesRecord(String subject) =>

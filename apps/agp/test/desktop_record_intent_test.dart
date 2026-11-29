@@ -456,8 +456,36 @@ void main() {
       expectedSources: {'record'},
     );
     expect(answer['text'], contains('Lina'));
-    expect(answer['text'], contains('requested time'));
-    expect(answer['text'], isNot(contains('03:10')));
+    expect(answer['text'], contains('disagree about the requested time'));
+    expect(
+      answer['text'],
+      contains('One records 03:10 and another records 03:50'),
+    );
+    final refs = (answer['evidence'] as List).cast<Map<String, dynamic>>();
+    expect(refs, hasLength(3));
+  });
+
+  testWidgets('a separately named facet cannot inherit the offered event', (
+    tester,
+  ) async {
+    await mount(tester);
+    final answer = await archive(
+      tester,
+      'Where is ash ferry now, and when does elm ferry depart?',
+      'Ash ferry',
+      {'ash': 'Ash ferry uses Quay Topaz. Ash ferry departs at 10:05.'},
+      ['Quay Topaz', '10:05'],
+      anchor: 'ash',
+      record: {
+        'event': 'Ash ferry',
+        'fields': {'location': 'operative', 'time': 'operative'},
+      },
+      expectedSources: {'ash'},
+    );
+    expect(answer['text'], contains('Quay Topaz'));
+    expect(answer['text'], contains('couldn’t verify the requested time'));
+    expect(answer['text'], isNot(contains('10:05')));
+    expect(answer['evidence'], hasLength(1));
   });
 
   testWidgets('adjacent preference history survives restart and stays scoped', (
