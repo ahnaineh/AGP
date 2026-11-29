@@ -1830,6 +1830,35 @@ class MemoryAgent<C> {
             var contextLeft = 1600;
             var additional = 0;
             final recent = deliveredPassages.values.toList().reversed;
+            final scope = _QuestionClaimScope(
+              task?['untrustedPriorQuestion'] as String? ?? originalQuestion!,
+              request: originalQuestion,
+              meetingId: requestedMeetingId,
+            );
+            final opened = recent.map(
+              (passage) =>
+                  EvidenceExcerpt._fromPassage(_passageRef(passage), passage),
+            );
+            final approval = _supplementalPartyApprovals(
+              scope,
+              excerpts,
+              opened,
+            ).firstOrNull;
+            SourceRef? supplemented;
+            if (approval case (
+              final ref,
+              final text,
+            ) when budget._canOperate(2)) {
+              check();
+              reserveOperation();
+              final original = await run.openCitedPassage(ref);
+              if (original != null && original.text == text) {
+                evidence[_refKey(ref)] = (ref, text);
+                excerpts.insert(0, EvidenceExcerpt._fromPassage(ref, original));
+                supplemented = ref;
+                contextLeft -= text.length;
+              }
+            }
             final contextual = recent
                 .where((passage) {
                   final excerpt = EvidenceExcerpt._fromPassage(
@@ -1846,6 +1875,10 @@ class MemoryAgent<C> {
               if (additional == 2) break;
               final ref = _passageRef(delivered);
               if (delivered.text.length > contextLeft ||
+                  (supplemented != null &&
+                      _revisionKey(ref) == _revisionKey(supplemented) &&
+                      ref.startUtf16! <= supplemented.startUtf16! &&
+                      ref.endUtf16! >= supplemented.endUtf16!) ||
                   excerpts.any((excerpt) {
                     final existing = excerpt.source;
                     return _revisionKey(existing) == _revisionKey(ref) &&
