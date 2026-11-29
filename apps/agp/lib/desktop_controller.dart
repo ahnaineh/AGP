@@ -2517,7 +2517,7 @@ class DesktopController extends ChangeNotifier {
               : answerText,
           if (!explicitLearning) 'presentation': ?answer.presentation?.toJson(),
           'evidence': explicitLearning
-              ? const []
+              ? const <Object?>[]
               : answer.evidence.map((e) => e.toJson()).toList(),
           if (noteCitations.isNotEmpty)
             'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
