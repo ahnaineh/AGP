@@ -110,6 +110,7 @@ class AssistantAgent<C, M> {
     DateTime? deadline,
     bool retainInterruptedEvidence = false,
     bool compactTemporalEvidence = false,
+    DateTime? recordAsOf,
     bool offerPresentation = false,
     int maxContextCharacters = 32000,
     int maxChildResultCharacters = 8000,
@@ -358,6 +359,8 @@ class AssistantAgent<C, M> {
         scopeQuestion,
         request: query,
         currentStatus: currentStatus,
+        canonicalRecords: startupEnabled,
+        recordAsOf: (recordAsOf ?? DateTime.now()).toUtc(),
         meetingId: scopedMeetingId,
       );
       Future<void> fence() async {
@@ -1084,7 +1087,6 @@ class AssistantAgent<C, M> {
               startupEnabled &&
               !writingRepair &&
               !repairingPersonalCitations &&
-              !claimScope.record.structured &&
               value.containsKey('temporal');
           if (legacyTimeline) {
             _keys(value, ['temporal']);
@@ -1398,10 +1400,11 @@ class AssistantAgent<C, M> {
               )
               .toList();
           if (reviewedCitations.isNotEmpty) {
-            final meetings = reviewedCitations
-                .map((excerpt) => excerpt._meetingId)
-                .nonNulls
-                .toSet();
+            final meetings =
+                (claimScope.record.decisionBrief ? excerpts : reviewedCitations)
+                    .map((excerpt) => excerpt._meetingId)
+                    .nonNulls
+                    .toSet();
             if (meetings.length <= 1) {
               text =
                   '$text\n\nThis describes the cited record. '

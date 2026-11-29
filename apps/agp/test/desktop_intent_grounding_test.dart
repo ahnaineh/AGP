@@ -501,7 +501,10 @@ void main() {
           }),
         );
         expect(requests, 2);
-        expect(desktop.turns.last.answer!['text'], expected ?? 'No recall.');
+        expect(
+          desktop.turns.last.answer!['text'],
+          expected ?? 'Which project or topic is this preference for?',
+        );
       }
 
       for (final (previous, current) in [
@@ -519,11 +522,7 @@ void main() {
         await resolve(previous, 'previous', 'slate disks');
         await resolve(current, 'current', 'paper loops');
       }
-      await resolve(
-        'Do I mean the format or the supplier here?',
-        'unresolved',
-        null,
-      );
+      await resolve('Which one do I go with these days?', 'unresolved', null);
       await anchor();
       await send(
         tester,

@@ -411,11 +411,13 @@ void main() {
         },
         ['Quay Gold', 'Quay Silver'],
         anchor: 'record',
-        expectedSources: {},
+        expectedSources: {'record'},
       );
       expect(result['text'], contains('the requested location'));
-      expect(result['text'], isNot(contains('Quay Gold')));
-      expect(result['text'], isNot(contains('Quay Silver')));
+      expect(result['text'], contains('disagree'));
+      expect(result['text'], contains('Quay Gold'));
+      expect(result['text'], contains('Quay Silver'));
+      expect(result['evidence'], hasLength(2));
     },
   );
 
@@ -638,7 +640,7 @@ void main() {
     await reopen();
     enable();
     await askPrevious(null, question: 'What did I want before the switch?');
-    expect(requests, 24);
+    expect(requests, 21);
     stdout.writeln(
       'Personal recall: $requests requests, $serializedBytes UTF-8 bytes.',
     );

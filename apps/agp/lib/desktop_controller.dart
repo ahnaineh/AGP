@@ -1959,6 +1959,7 @@ class DesktopController extends ChangeNotifier {
     final attemptId = newId();
     final id = retryRunId ?? attemptId;
     final submittedAt = DateTime.now();
+    final recordAsOf = investigationClock();
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
         personalMemoryEnabled && isPersonalMemorySource(question);
@@ -2149,6 +2150,12 @@ class DesktopController extends ChangeNotifier {
               settleUsage: (n, count) =>
                   account('compaction', n, count, estimated: false),
             );
+      final prior = turns.where((turn) => turn.runId != id).lastOrNull;
+      final priorSubject = prior?.answer?['personalRecallSubject'];
+      final mayNeedScope =
+          personalRevision != null &&
+          priorSubject is int &&
+          personalMemory.needsPreferenceScope(question, priorSubject);
       final context = answerContext =
           await ChatContextAssembler(
             chat,
@@ -2169,7 +2176,7 @@ class DesktopController extends ChangeNotifier {
               maxEvidenceChecks: 64,
             ),
             loadContinuation: retryRunId != null,
-            compaction: compactionRegistration == null
+            compaction: compactionRegistration == null || mayNeedScope
                 ? null
                 : ChatCompaction(
                     maxInputBytes: registration.continuationInputBytes,
@@ -2236,14 +2243,20 @@ class DesktopController extends ChangeNotifier {
       }
 
       final conversationSubject = priorRecallSubject();
-      final resolveAdjacent =
-          !implicitPreference &&
-          !previousPreference &&
-          (context.history.lastOrNull?.request.text.length ?? 241) <= 240 &&
+      final authorizedAdjacent =
+          personalRevision != null &&
           personalMemory.canResolveAdjacentPreference(
-            question,
+            context.current.text,
             conversationSubject,
           );
+      final clarifyPreference =
+          personalRevision != null &&
+          personalMemory.needsPreferenceScope(
+            context.current.text,
+            conversationSubject,
+          );
+      final resolveAdjacent =
+          !implicitPreference && !previousPreference && authorizedAdjacent;
       final recalledSubject = implicitPreference || resolveAdjacent
           ? conversationSubject
           : previousPreference || personalRevision == null
@@ -2251,6 +2264,7 @@ class DesktopController extends ChangeNotifier {
           : personalMemory.recallSubject(context.current.text);
       var recalledPersonalMemory = false;
       var anchorRecalled = false;
+      var relationUnresolved = false;
       List<Map<String, Object?>> searchPersonalMemory(String query) {
         checkPersonalMemory();
         final matches = previousPreference
@@ -2259,7 +2273,9 @@ class DesktopController extends ChangeNotifier {
                 conversationSubject: conversationSubject,
               )
             : implicitCurrent
-            ? personalMemory.currentPreference(conversationSubject)
+            ? personalMemory.currentPreference(
+                authorizedAdjacent ? conversationSubject : null,
+              )
             : personalMemory.search(query, userTurn: context.current.text);
         recalledPersonalMemory |= matches.isNotEmpty;
         // Only the original question or a validated implicit follow-up can
@@ -2275,6 +2291,7 @@ class DesktopController extends ChangeNotifier {
         PersonalRecallRelation relation,
       ) {
         checkPersonalMemory();
+        relationUnresolved = relation == PersonalRecallRelation.unresolved;
         final matches = personalMemory.resolveAdjacentPreference(
           context.current.text,
           conversationSubject!,
@@ -2298,55 +2315,67 @@ class DesktopController extends ChangeNotifier {
         model: registration.model,
         capabilities: registration.capabilities,
       );
-      final result =
-          await AssistantAgent(
-            ai: ai,
-            model: registration.model,
-            capabilities: registration.capabilities,
-            memory: memoryAgent,
-            structuredArchiveQueries: true,
-          ).run(
-            query: question,
-            store: memory,
-            identities: (i) => DelegationIds(
-              runId: '$attemptId-child-$i',
-              operationId: '$attemptId-op-$i',
-            ),
-            allowUpdates: false,
-            allowedLocalities: {
-              ModelLocality.remote,
-              if (hybridRetrieval != null ||
-                  config.provider == LiveProvider.local)
-                ModelLocality.sameMachine,
-            },
-            budget: RequestBudget.modelLed(),
-            chatContext: context,
-            personalContext: personalRevision == null || resolveAdjacent
-                ? const []
-                : searchPersonalMemory(context.current.text),
-            adjacentPersonalRecall: resolveAdjacent
-                ? resolvePersonalRecall
-                : null,
-            cancel: cancellation.token,
-            deadline: deadline,
-            savedMeetingOverview: _savedOverview,
-            savedInvestigationWork: usableWork ? continuation!.work : null,
-            investigationOriginSequence: originSequence,
-            onInvestigationProgress: saveProgress,
-            onMeetingOverviewProgress: (checkpoint, visited, total) async {
-              final temporary = File('${_overviewFile.path}.tmp');
-              await temporary.writeAsString(
-                jsonEncode({'runId': id, 'checkpoint': checkpoint}),
-                flush: true,
-              );
-              await temporary.rename(_overviewFile.path);
-              _overviewProgress = (visited: visited, total: total);
-              if (!_closing) notifyListeners();
-            },
-            retainInterruptedEvidence: true,
-            compactTemporalEvidence: true,
-            offerPresentation: true,
-          );
+      final result = clarifyPreference
+          ? AssistantOutcome(
+              answer: AssistantAnswer(
+                'Which project or topic is this preference for?',
+                const [],
+              ),
+              receipts: const [],
+              usage: const [],
+              modelCalls: 0,
+              toolCalls: 0,
+              peakContextCharacters: 0,
+            )
+          : await AssistantAgent(
+              ai: ai,
+              model: registration.model,
+              capabilities: registration.capabilities,
+              memory: memoryAgent,
+              structuredArchiveQueries: true,
+            ).run(
+              query: question,
+              recordAsOf: recordAsOf,
+              store: memory,
+              identities: (i) => DelegationIds(
+                runId: '$attemptId-child-$i',
+                operationId: '$attemptId-op-$i',
+              ),
+              allowUpdates: false,
+              allowedLocalities: {
+                ModelLocality.remote,
+                if (hybridRetrieval != null ||
+                    config.provider == LiveProvider.local)
+                  ModelLocality.sameMachine,
+              },
+              budget: RequestBudget.modelLed(),
+              chatContext: context,
+              personalContext: personalRevision == null || resolveAdjacent
+                  ? const []
+                  : searchPersonalMemory(context.current.text),
+              adjacentPersonalRecall: resolveAdjacent
+                  ? resolvePersonalRecall
+                  : null,
+              cancel: cancellation.token,
+              deadline: deadline,
+              savedMeetingOverview: _savedOverview,
+              savedInvestigationWork: usableWork ? continuation!.work : null,
+              investigationOriginSequence: originSequence,
+              onInvestigationProgress: saveProgress,
+              onMeetingOverviewProgress: (checkpoint, visited, total) async {
+                final temporary = File('${_overviewFile.path}.tmp');
+                await temporary.writeAsString(
+                  jsonEncode({'runId': id, 'checkpoint': checkpoint}),
+                  flush: true,
+                );
+                await temporary.rename(_overviewFile.path);
+                _overviewProgress = (visited: visited, total: total);
+                if (!_closing) notifyListeners();
+              },
+              retainInterruptedEvidence: true,
+              compactTemporalEvidence: true,
+              offerPresentation: true,
+            );
       if (isCancelled()) {
         cancel();
         await _cancelWrite;
@@ -2373,7 +2402,9 @@ class DesktopController extends ChangeNotifier {
         );
         final encoded = jsonEncode({
           'version': 2,
-          'text': answer.text,
+          'text': relationUnresolved
+              ? 'Which project or topic is this preference for?'
+              : answer.text,
           'presentation': ?answer.presentation?.toJson(),
           'evidence': answer.evidence.map((e) => e.toJson()).toList(),
           if (noteCitations.isNotEmpty)
@@ -2421,6 +2452,7 @@ class DesktopController extends ChangeNotifier {
         published = true;
         _activeRunId = null;
         if (usePersonalMemory &&
+            !clarifyPreference &&
             !previousPreference &&
             !implicitCurrent &&
             !resolveAdjacent &&

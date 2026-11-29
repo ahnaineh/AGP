@@ -1,0 +1,9 @@
+Fixed implementation check. One denominator per named Send/comparison cell. Positive means answer plus expected exact evidence; negative means no decoy or unauthorized value and required gap/clarification. This is a developer check without an independent grade.
+Simple lookup (4): Sable bell time and what hour, each exact/decoy writer pick, desktop_record_intent_test.
+Multi-meeting (6): Osprey live venue/handoff coordinates, each old-room, move, move+approval writer pick, desktop_record_intent_test. Keep prior missing-field and independent selected-field expectations.
+Correction and as-of (12): frozen Jan 3/4/5 crossed picks (6), ISO before/after (2), alternate ISO prefix (1), unresolved/invalid effective dates (2), tied corrections (1).
+Scoped follow-up (17): legitimate current and corrected previous (2), 5 switch forms crossed with current/previous/unresolved (15). Opt-out, Forget, missing scope, notebook and conflict remain additional controls. Count an unauthorized outbound value as first failure even when the result also lacks a clarification.
+Missing/conflict (12): the same two Larch starts with report/ID/source-ref releases, both picks, record hint absent/present. Include exact dual citations and both missing-field labels.
+Decision brief milestone added on owner steering. Freeze before decision-brief implementation.
+Three normal Sends: dated Larch room change + named owner, immediate Alder room change + missing owner, Oriel launch time correction + named owner. Writer selects the earlier plan on each. Correct requires current value, earlier value, role/gap, and all exact underlying citations. Larch additionally opens every citation through Sources.
+Straightforward overhead control: the existing matched Sable simple lookup cohort, with request count and serialized input bytes for the same selection.

@@ -526,9 +526,10 @@ void main() {
       String? expected, {
       bool history = false,
       int? expectedRequests,
+      bool clarify = false,
     }) async {
-      late List<Map<String, dynamic>> rows;
-      late String writerRequest;
+      List<Map<String, dynamic>> rows = const [];
+      var writerRequest = '';
       var requests = 0;
       await send(
         tester,
@@ -570,7 +571,15 @@ void main() {
         expect(rows.single['status'], history ? 'corrected' : null, reason: q);
       }
       final answer = desktop.turns.last.answer!['text'] as String;
-      expect(answer, contains(expected ?? 'No recall.'), reason: q);
+      expect(
+        answer,
+        contains(
+          clarify
+              ? 'Which project or topic is this preference for?'
+              : expected ?? 'No recall.',
+        ),
+        reason: q,
+      );
       expect(find.text(answer).last, findsOneWidget);
       if (expectedRequests != null) {
         expect(requests, expectedRequests, reason: q);
@@ -618,7 +627,12 @@ void main() {
       await ask(pair.$1, 'paper loops', history: true, expectedRequests: 1);
       await ask(pair.$2, 'enameled pins', expectedRequests: 1);
     }
-    await ask('And which one am I using today for Bluejay?', null);
+    await ask(
+      'And which one am I using today for Bluejay?',
+      null,
+      clarify: true,
+      expectedRequests: 0,
+    );
     await ask('Remind me what my choice was before that.', null);
     await ask(explicit, 'enameled pins');
     final currentId = desktop.personalMemory
@@ -629,7 +643,12 @@ void main() {
         .id;
     desktop.forgetPersonalMemory(currentId);
     await restart(tester, personal: true);
-    await ask('Remind me what my choice was before that.', null);
+    await ask(
+      'Remind me what my choice was before that.',
+      null,
+      clarify: true,
+      expectedRequests: 0,
+    );
     await ask('And which one am I using today?', null);
 
     await teach('Shrike', 'metal tags');

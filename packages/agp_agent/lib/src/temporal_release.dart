@@ -258,12 +258,12 @@ _ReleasedTemporal _releaseClaims(
   final lines = <String>{};
   final supported = <_ClaimGap>{};
   final refs = <SourceRef>[];
-  final requested = scope.requestedFields;
   final scopedRecords = _RecordRelease(
     scope: scope,
     originals: delivered,
     offered: offered,
   );
+  final requested = scopedRecords.requested;
   final excerptsToRelease =
       <
         String,
@@ -347,14 +347,30 @@ _ReleasedTemporal _releaseClaims(
       }
     }
     if (linked) {
-      lines.add(_releaseLinkedLocation(question, statements, delivered));
+      // Verify the chain even when a canonical disagreement overrides it.
+      final location = _releaseLinkedLocation(question, statements, delivered);
+      if (scopedRecords.disagreement(_ClaimGap.location) != null ||
+          (scopedRecords.canonical &&
+              (scope.record.explicitAsOf ||
+                  statements.any(
+                    (line) => _effectiveDate(_claimClause(line)) != null,
+                  )))) {
+        continue;
+      }
+      lines.add(location);
       supported.add(_ClaimGap.location);
       refs.addAll(statements.map((line) => line.source));
       continue;
     }
     for (final (index, line) in statements.indexed) {
       final excerpt = delivered[_refKey(line.source)]!;
-      if (status == null && !scope.supports(line, excerpt)) {
+      final provedWithdrawal =
+          paraphrase &&
+          _scopedWithdrawal(line, excerpt, scope) &&
+          _withdrawnAssignment.hasMatch(_claimClause(line));
+      if (status == null &&
+          !provedWithdrawal &&
+          !scope.supports(line, excerpt)) {
         withheld = true;
         continue;
       }
@@ -382,7 +398,7 @@ _ReleasedTemporal _releaseClaims(
     // the delivered passage also contains an unrelated event. Keep context
     // for inherited details, attribution and adjacent qualifications.
     if (onNarrowCitation != null &&
-        scope.record.structured &&
+        (scope.record.canonical || scope.record.structured) &&
         row.rejection == null &&
         quote == line.quote &&
         direct?.subject == fact.subject &&
@@ -406,11 +422,13 @@ _ReleasedTemporal _releaseClaims(
     _RecordOffer row, {
     String? selectedId,
     bool timeOnly = false,
+    _ClaimGap? onlyField,
   }) {
     final fact = row.fact;
     final line = row.line;
     final facets = scopedRecords.surviving(row);
     if (timeOnly) facets.retainAll({_ClaimGap.time});
+    if (onlyField != null) facets.retainAll({onlyField});
     final excerpt = delivered[_refKey(line.source)]!;
     final qualified = _followingClaimQualification(
       line,
@@ -451,13 +469,15 @@ _ReleasedTemporal _releaseClaims(
       for (final facet in facets) {
         final value = fact.values[facet]!;
         if (!renderedRecords.add((facet, value))) continue;
-        lines.add(switch (facet) {
+        final assertion = switch (facet) {
           _ClaimGap.location =>
             scopedRecords.operative(facet) && fact.changesField
                 ? 'The record confirms the move to $value.'
                 : scope.record.intent(facet) == _RecordIntent.historical
                 ? 'The earlier recorded location was $value.'
-                : currentStatus || scope.record.structured
+                : currentStatus ||
+                      scope.record.canonical ||
+                      scope.record.structured
                 ? 'The recorded location is $value.'
                 : 'The location was $value.',
           _ClaimGap.time =>
@@ -477,7 +497,13 @@ _ReleasedTemporal _releaseClaims(
           _ClaimGap.approver => '$value is identified as the approver.',
           _ClaimGap.supervisor => '$value is listed as the supervisor.',
           _ => throw StateError('Unsupported record field'),
-        });
+        };
+        final effective = row.effective;
+        lines.add(
+          effective == null || !scope.record.canonical
+              ? assertion
+              : '${assertion.substring(0, assertion.length - 1)} (effective ${effective.wording}).',
+        );
       }
     }
     if (qualified != null &&
@@ -540,7 +566,10 @@ _ReleasedTemporal _releaseClaims(
         continue;
       }
       withheld |= !renderRecord(row, selectedId: id);
-      final operative = scopedRecords.explicitReplacement(row) ?? row;
+      final operative =
+          scopedRecords.datedCounterpart(row) ??
+          scopedRecords.explicitReplacement(row) ??
+          row;
       if (operative != row) renderRecord(operative);
       if (scopedRecords.unchangedTime(operative) case final prior?) {
         renderRecord(prior, timeOnly: true);
@@ -593,15 +622,49 @@ _ReleasedTemporal _releaseClaims(
       ));
     }
   }
+  if (scope.record.decisionBrief) {
+    var changes = 0;
+    for (final field in requested) {
+      final row = scopedRecords.briefCurrent(field);
+      if (row == null || scopedRecords.disagreement(field) != null) continue;
+      if (!supported.contains(field)) renderRecord(row, onlyField: field);
+      if (!scopedRecords.briefFields.contains(field)) continue;
+      if (scopedRecords.briefPredecessor(row, field) case final previous?) {
+        final priorValue = previous.fact.values[field]!;
+        final effective = previous.effective?.wording;
+        final suffix = effective == null ? '' : ' (effective $effective)';
+        lines.add(
+          'Earlier plan for ${_gapLabel(field, scope)}: $priorValue$suffix.',
+        );
+        refs.add(citeRecord(previous, {field}, previous.line.quote));
+        changes++;
+      }
+    }
+    if (changes == 0) {
+      lines.add('I couldn’t verify what changed from the earlier plan.');
+    }
+  }
   if (withheld && lines.isEmpty && gaps.isEmpty && requested.isEmpty) {
     gaps.add(_ClaimGap.answer);
   }
   for (final facet in requested) {
+    for (final record in scopedRecords.unknownEffective(facet).take(1)) {
+      lines.add(
+        'I couldn’t verify the effective date of the change to ${_gapLabel(facet, scope)}.',
+      );
+      refs.add(citeRecord(record, {facet}, record.line.quote));
+    }
     final dispute = scopedRecords.disagreement(facet);
     if (dispute == null) continue;
     final (first, second) = dispute;
-    final a = first.fact.values[facet]!;
-    final b = second.fact.values[facet]!;
+    String describe(_RecordOffer row) {
+      final value = row.fact.values[facet]!;
+      final date = row.effective?.wording;
+      return date == null ? value : '$value (effective $date)';
+    }
+
+    final a = describe(first);
+    final b = describe(second);
     lines.add(
       'The available originals disagree about '
       '${_gapLabel(facet, scope)}. One records $a and another records $b.',
@@ -634,6 +697,11 @@ _ReleasedTemporal _releaseClaims(
       requested.every(supported.contains)) {
     gaps.remove(_ClaimGap.answer);
   }
+  if (scope.record.explicitAsOf && scope.record.asOf == null) {
+    lines.add(
+      'Which date should I use for the as-of lookup? Please include the year.',
+    );
+  }
   if (gaps.isNotEmpty) {
     final labels = gaps.map((gap) => _gapLabel(gap, scope)).toSet();
     lines.add(
@@ -650,7 +718,7 @@ final _completionSubject = RegExp(
 );
 
 final _signerQuestion = RegExp(
-  r'\b(?:who (?:signed(?! off)|will sign|signs(?! off)|countersigned|countersigns)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
+  r'\b(?:who (?:signed(?! off\b)|will sign|signs(?! off\b)|countersigned|countersigns)|whose signature|(?:identify|name) (?:the )?sign(?:er|atory))\b',
   caseSensitive: false,
 );
 final _ownerQuestion = RegExp(
@@ -723,7 +791,9 @@ bool _scopedWithdrawal(
   final subject = previous == null
       ? null
       : _originalAssignment.firstMatch(_claimClause(previous))?[1];
-  return subject != null && scope.namesRecord(_recordLabel(subject));
+  return subject != null &&
+      (scope.namesRecord(_recordLabel(subject)) ||
+          _namesClaimEvent(scope.question, subject));
 }
 
 String _ordinaryParaphrase(
@@ -758,9 +828,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(excerpt)
-              .takeWhile((candidate) => candidate.start! < start)
-              .lastOrNull;
+        : _writerStatements(
+            excerpt,
+          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -1067,8 +1137,10 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict)
+        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals)
+        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -1902,8 +1974,9 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(event)
-        ._classify(source, clause, anchor);
+    final classified = _TemporalStatements(
+      event,
+    )._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,

@@ -119,7 +119,7 @@ final _locationQuestion = RegExp(
   caseSensitive: false,
 );
 final _timeQuestion = RegExp(
-  r'\bwhen\b|\b(?:what|which) (?:is (?:the )?)?(?:(?:start|departure|arrival|check.in|clock.in) )?(?:time|slot)\b',
+  r'\b(?:when|bell time|kickoff time|what hour|and (?:start )?time)\b|\b(?:what|which) (?:is (?:the )?)?(?:(?:start|departure|arrival|check.in|clock.in) )?(?:time|slot)\b',
   caseSensitive: false,
 );
 
@@ -211,7 +211,7 @@ String? _recordQuestionSubject(String question) {
 
 final _approverQuestion = RegExp(
   r"\bwho (?:approved|authorized|authorised|gave (?:the )?(?:go-ahead|green light)|signed off on)\b"
-  r"|\b(?:identify|name) (?:the )?approver\b",
+  r"|\b(?:identify|name) (?:the )?approver\b|\b(?:sign-off person|whose nod)\b",
   caseSensitive: false,
 );
 final _operationalPlan = RegExp(
@@ -226,10 +226,80 @@ final _explicitPastRecord = RegExp(
   caseSensitive: false,
 );
 
+// Validity is carried by the original wording. Recording time can order an
+// undated change, but cannot supply a missing explicit effective date.
+final _effectivePrefix = RegExp(
+  r'^effective\s+(?:(?:from|on)\s+)?(.+?)(?:,\s+(?=(?:the )?\p{L}))',
+  caseSensitive: false,
+  unicode: true,
+);
+final _effectiveSuffix = RegExp(
+  r'[,;]?\s+effective\s+(?:(?:from|on)\s+)?(.+?)[.!]?$',
+  caseSensitive: false,
+);
+final _asOf = RegExp(
+  r'\b(?:as of|on)\s+(\d{4}-\d{2}-\d{2}|(?:' +
+      _monthNames +
+      r')\s+\d{1,2}(?:,\s*\d{4})?)\b',
+  caseSensitive: false,
+);
+const _monthNames =
+    'January|February|March|April|May|June|July|August|September|October|November|December';
+final _asOfCue = RegExp(r'\bas of\b', caseSensitive: false);
+final _beforeRecordChange = RegExp(
+  r'\bbefore (?:the |.+? )(?:change|move|relocation|correction|switch)\b',
+  caseSensitive: false,
+);
+
+DateTime? _recordDate(String wording) {
+  final (date, _) = _parseTemporalDate(wording.trim(), null);
+  return date?.year == null
+      ? null
+      : DateTime.utc(date!.year!, date.month, date.day);
+}
+
+typedef _EffectiveDate = ({String wording, DateTime? date});
+
+_EffectiveDate? _effectiveDate(String clause) {
+  final match =
+      _effectivePrefix.firstMatch(clause) ??
+      _effectiveSuffix.firstMatch(clause);
+  if (match == null) return null;
+  final wording = match[1]!.trim();
+  return (wording: wording, date: _recordDate(wording));
+}
+
+String _withoutEffectiveDate(String clause) => clause
+    .replaceFirst(_effectivePrefix, '')
+    .replaceFirst(_effectiveSuffix, '');
+
 final _recordCurrent = RegExp(
   r'\b(?:now|currently|current|latest)\b',
   caseSensitive: false,
 );
+
+final _asksForDecision = RegExp(
+  r'\b(?:current|latest|operative|final) (?:decision|plan|arrangement)\b|'
+  r'\bwhat (?:did|have) (?:we|they) decide(?:d)?\b',
+  caseSensitive: false,
+);
+final _asksForChange = RegExp(
+  r'\bwhat (?:has )?changed\b|'
+  r'\bhow (?:did|has) [^?;,.]+ chang(?:e|ed)\b|'
+  r'\b(?:compare|difference)\b[^?;,.]+\b(?:earlier|original|old) (?:plan|decision)\b',
+  caseSensitive: false,
+);
+final _asksForHistoricalAccount = RegExp(
+  r'^\s*(?:where|when) did [^?;,.]+\b(?:say|state|report|record)\b',
+  caseSensitive: false,
+);
+
+const _decisionFields = {
+  _ClaimGap.location,
+  _ClaimGap.time,
+  _ClaimGap.quantity,
+  _ClaimGap.capacity,
+};
 
 enum _RecordIntent { operative, historical, options }
 
@@ -336,17 +406,34 @@ final _recordQuestionClauses = RegExp(
 /// Resolve each requested field once. A role is bound only by the admitted
 /// originals, independent of writer selection.
 final class _RecordQuestion {
-  _RecordQuestion(String question, String scopeQuestion)
-    : subject = _recordQuestionSubject(scopeQuestion),
-      roleReference = _recordRole(scopeQuestion) {
+  _RecordQuestion(
+    String question,
+    String scopeQuestion, {
+    required this.canonical,
+    DateTime? now,
+  }) : subject = _recordQuestionSubject(_withoutQuestionDate(scopeQuestion)),
+       roleReference = _recordRole(scopeQuestion) {
+    decisionBrief =
+        canonical &&
+        _asksForDecision.hasMatch(question) &&
+        _asksForChange.hasMatch(question);
+    final dates = _asOf.allMatches(question).toList();
+    explicitAsOf = dates.isNotEmpty || _asOfCue.hasMatch(question);
+    asOf = explicitAsOf
+        ? (dates.length == 1 ? _recordDate(dates.single[1]!) : null)
+        : now;
+    question = _withoutQuestionDate(question);
     final action =
         _timeInversion.firstMatch(scopeQuestion)?[2] ??
         _whereWhenSubject.firstMatch(scopeQuestion)?[2];
     _localTimeAction = action == null ? null : _scheduleCategory(action);
     for (final clause in question.split(_recordQuestionClauses)) {
+      if (canonical && _asksForHistoricalAccount.hasMatch(clause)) continue;
       final intent = _asksRecordOptions(clause)
           ? _RecordIntent.options
-          : _explicitPastRecord.hasMatch(clause)
+          : !explicitAsOf &&
+                (_explicitPastRecord.hasMatch(clause) ||
+                    _beforeRecordChange.hasMatch(question))
           ? _RecordIntent.historical
           : _RecordIntent.operative;
       final namedSubject = clause == scopeQuestion
@@ -378,6 +465,16 @@ final class _RecordQuestion {
     }
   }
 
+  final bool canonical;
+  late final bool decisionBrief;
+  late final DateTime? asOf;
+  late final bool explicitAsOf;
+  static String _withoutQuestionDate(String text) => text
+      .replaceAllMapped(_asOf, (match) => match.start == 0 ? '' : ' ')
+      .trimLeft()
+      .replaceFirst(RegExp(r'^,\s*'), '');
+
+  bool hasGroundedSubject = false;
   String? proposedSubject;
   bool _hasStructuredRequest = false;
 
@@ -387,7 +484,8 @@ final class _RecordQuestion {
 
   late final _ScheduleAction? _localTimeAction;
   _ScheduleAction? _proposedTimeAction;
-  _ScheduleAction? get timeAction => _localTimeAction ?? _proposedTimeAction;
+  _ScheduleAction? get timeAction =>
+      _localTimeAction ?? (canonical ? null : _proposedTimeAction);
 
   // The model interprets language. A literal user mention is only a proposal
   // until the archive supplies a matching event or an evidenced alias.
@@ -402,6 +500,7 @@ final class _RecordQuestion {
       proposedSubject = event;
     }
     _proposedTimeAction = request.timeAction;
+    if (canonical) return;
     for (final entry in request.fields.entries) {
       if (!_explicitIntents.contains(entry.key)) {
         _intents[entry.key] = entry.value;
@@ -417,13 +516,25 @@ final class _RecordQuestion {
   Set<_ClaimGap> get fields => _intents.keys.toSet();
 
   bool get typed =>
-      (subject != null || role != null || _hasStructuredRequest) &&
-      _intents.isNotEmpty;
+      (subject != null ||
+          role != null ||
+          (canonical
+              ? hasGroundedSubject || explicitAsOf
+              : _hasStructuredRequest)) &&
+      (_intents.isNotEmpty || decisionBrief);
   _RecordIntent? intent(_ClaimGap field) => _intents[field];
+
+  bool separatelyNames(Set<String> events) =>
+      events.every(
+        (event) => _subjects.values.any((subjects) => subjects.contains(event)),
+      ) &&
+      _subjects.values.every(
+        (subjects) => subjects.intersection(events).length <= 1,
+      );
 
   bool appliesTo(_ClaimGap field, bool Function(String) namesRecord) {
     final subjects = _subjects[field] ?? const <String>{};
-    if (!structured) return subjects.every(namesRecord);
+    if (!structured && !canonical) return subjects.every(namesRecord);
 
     // A separate named field (for example, a different ferry's departure)
     // cannot inherit this event just because only this event was opened.
@@ -431,7 +542,8 @@ final class _RecordQuestion {
     return names.every(
       (name) =>
           namesRecord(name) ||
-          (proposedSubject != null &&
+          (!canonical &&
+              proposedSubject != null &&
               _mentionsRecord(proposedSubject!, name)) ||
           subjects.any(
             (subject) => namesRecord(subject) && _mentionsRecord(subject, name),
@@ -456,6 +568,10 @@ Set<_ClaimGap> _requestedRecordFacets(String question) => {
       !_capacityQuestion.hasMatch(question))
     _ClaimGap.quantity,
   if (_locationQuestion.hasMatch(question) ||
+      RegExp(
+        r'\b(?:venue|coordinates)\b',
+        caseSensitive: false,
+      ).hasMatch(question) ||
       _facetPossession(
         question,
         'location|venue|dock|quay|bay|pier|room|gate|berth',
@@ -463,6 +579,10 @@ Set<_ClaimGap> _requestedRecordFacets(String question) => {
       _operationalPlan.hasMatch(question))
     _ClaimGap.location,
   if ((_timeQuestion.hasMatch(question) ||
+          RegExp(
+            r'\b(?:hour|start time)\b',
+            caseSensitive: false,
+          ).hasMatch(question) ||
           _facetPossession(question, 'time|slot') ||
           _operationalPlan.hasMatch(question)) &&
       !_occurrenceQuestion.hasMatch(question))
@@ -481,11 +601,11 @@ final _historicalLocation = RegExp(
 
 final _recordVerb = RegExp(
   '^(?:correction: )?(?:the )?($_recordName) '
-  r'((?:has |had )?(?:moved|shifted|relocated|switched|transferred) (?:from|to)|'
+  r'((?:has |had )?(?:moves?|moved|shifts?|shifted|relocates?|relocated|switches?|switched|transfers?|transferred) (?:from|to)|'
   '(?:will |now |still )?(?:uses?|$_scheduleAction)|'
   r'(?:is|was|will be|remains) (?:at|in|on|based at|located at|scheduled for|assigned to|originally assigned(?: to)?|initially assigned(?: to)?)|'
   r'(?:is now|is still) (?:at|in)|'
-  r'was (?:first |initially |originally )?booked (?:into|in|at)|'
+  r'(?:is|was) (?:first |initially |originally )?booked (?:into|in|at)|'
   r'(?:has|keeps|retains|approved|confirmed|selected|chose|ratified|lists))\b\s*(.*)$',
   caseSensitive: false,
   unicode: true,
@@ -533,7 +653,7 @@ final _recordPlace = RegExp(
   unicode: true,
 );
 final _locationVerb = RegExp(
-  r' (?:at|in|into)$|^(?:has |had )?(?:moved|shifted|relocated|switched|transferred) to$',
+  r' (?:at|in|into)$|^(?:has |had )?(?:moves?|moved|shifts?|shifted|relocates?|relocated|switches?|switched|transfers?|transferred) to$',
 );
 final _recordClock = RegExp(
   r'\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[ap]\.?m\.?)?|'
@@ -643,6 +763,7 @@ _RecordFact? _valueFirstFact(String clause) {
 }
 
 _RecordFact? _recordFact(String clause) {
+  clause = _withoutEffectiveDate(clause);
   if (_valueFirstFact(clause) case final reverse?) return reverse;
   if (_subjectQuantity.firstMatch(clause) case final quantity?) {
     return (
@@ -886,6 +1007,7 @@ typedef _RecordOffer = ({
   _RecordFact fact,
   String? meetingId,
   DateTime? recordedAt,
+  _EffectiveDate? effective,
   _TemporalStatement? rejection,
 });
 
@@ -935,6 +1057,7 @@ final class _RecordRelease {
       fact: fact,
       meetingId: excerpt._meetingId,
       recordedAt: excerpt._recordedAt,
+      effective: _effectiveDate(_claimClause(line)),
       rejection: next != null && _recordRejection.hasMatch(_claimClause(next))
           ? next
           : null,
@@ -943,9 +1066,16 @@ final class _RecordRelease {
 
   final _QuestionClaimScope scope;
   final Map<String, EvidenceExcerpt> originals;
-  Set<_ClaimGap> get requested => scope.requestedFields;
-  bool operative(_ClaimGap field) =>
-      scope.record.intent(field) == _RecordIntent.operative;
+  Set<_ClaimGap> get requested => {...scope.requestedFields, ...briefFields};
+  late final Set<_ClaimGap> briefFields = {
+    if (scope.record.decisionBrief)
+      for (final row in _allRecords)
+        ...row.fact.values.keys.where(_decisionFields.contains),
+  };
+  _RecordIntent? intent(_ClaimGap field) =>
+      scope.record.intent(field) ??
+      (briefFields.contains(field) ? _RecordIntent.operative : null);
+  bool operative(_ClaimGap field) => intent(field) == _RecordIntent.operative;
   final candidates = <String, _RecordOffer>{};
   late final List<_RecordOffer> _allRecords = originals.values
       .expand(_writerStatements)
@@ -953,9 +1083,58 @@ final class _RecordRelease {
       .nonNulls
       .toList();
   bool get active => scope.record.typed;
+  bool get canonical => scope.record.canonical;
+  bool get _strict => canonical || scope.record.structured;
+
+  bool _validAt(_RecordOffer row) {
+    if (!canonical) return true;
+    final asOf = scope.record.asOf;
+    if (asOf == null) {
+      return !scope.record.explicitAsOf && row.effective == null;
+    }
+    final effective = row.effective;
+    if (effective != null) {
+      return effective.date?.isAfter(asOf) == false;
+    }
+    // For an explicit calendar day an undated assertion provides evidence
+    // from its recording day onward. Explicit effective dates can precede it.
+    final recorded = row.recordedAt?.toUtc();
+    return !scope.record.explicitAsOf ||
+        recorded == null ||
+        !DateTime.utc(
+          recorded.year,
+          recorded.month,
+          recorded.day,
+        ).isAfter(asOf);
+  }
+
+  Iterable<_RecordOffer> unknownEffective(_ClaimGap field) =>
+      !canonical ||
+          !operative(field) ||
+          !scope.record.appliesTo(field, scope.namesRecord)
+      ? const []
+      : _allRecords.where(
+          (row) =>
+              row.effective != null &&
+              row.effective!.date == null &&
+              row.fact.values.containsKey(field) &&
+              _matchesField(row, field) &&
+              _asserted(row),
+        );
+
+  bool _asserted(_RecordOffer row) =>
+      row.fact.state != _RecordState.planned && _affirmative(row);
+
+  bool _affirmative(_RecordOffer row) =>
+      row.rejection == null &&
+      row.fact.state != _RecordState.proposed &&
+      row.fact.state != _RecordState.rejected &&
+      !_recordCondition.hasMatch(row.line.quote);
 
   _ScheduleAction? _action(_RecordOffer row) {
-    final verb = _recordVerb.firstMatch(_claimClause(row.line))?[2];
+    final verb = _recordVerb.firstMatch(
+      _withoutEffectiveDate(_claimClause(row.line)),
+    )?[2];
     return verb == null
         ? null
         : _scheduleCategory(
@@ -987,7 +1166,7 @@ final class _RecordRelease {
         if (requested.contains(field) &&
             _matchesField(row, field) &&
             scope.record.appliesTo(field, scope.namesRecord) &&
-            option == (scope.record.intent(field) == _RecordIntent.options) &&
+            option == (intent(field) == _RecordIntent.options) &&
             _supportsRelation(row, field))
           field,
     };
@@ -997,15 +1176,14 @@ final class _RecordRelease {
     final explicitlyHistorical =
         field == _ClaimGap.location &&
         _historicalLocation.hasMatch(_claimClause(row.line));
-    return switch (scope.record.intent(field)) {
+    return switch (intent(field)) {
       _RecordIntent.operative =>
         !explicitlyHistorical &&
+            _validAt(row) &&
             !_obsolete(row, field) &&
-            (!scope.record.structured || !_contested(row, field)),
+            (!_strict || !_contested(row, field)),
       _RecordIntent.historical =>
-        !scope.record.structured ||
-            explicitlyHistorical ||
-            _obsolete(row, field),
+        !_strict || explicitlyHistorical || _obsolete(row, field),
       _RecordIntent.options || null => true,
     };
   }
@@ -1013,6 +1191,7 @@ final class _RecordRelease {
   bool _liveRecord(_RecordOffer row, _ClaimGap field) =>
       row.fact.values.containsKey(field) &&
       _matchesField(row, field) &&
+      _validAt(row) &&
       row.rejection == null &&
       row.fact.state != _RecordState.proposed &&
       row.fact.state != _RecordState.rejected &&
@@ -1026,84 +1205,138 @@ final class _RecordRelease {
           b.fact.values[field]!.toLowerCase();
 
   bool _contested(_RecordOffer row, _ClaimGap field) => _allRecords.any(
-    (other) => _liveRecord(other, field) && _differs(row, other, field),
+    (other) =>
+        _asserted(other) &&
+        _liveRecord(other, field) &&
+        _differs(row, other, field),
   );
 
   // Disclose only disputes demonstrated by two originals already offered to
   // the writer. Plans and conditional values cannot establish a disagreement
   // about the applicable value.
   (_RecordOffer, _RecordOffer)? disagreement(_ClaimGap field) {
-    if (!scope.record.structured ||
+    if (!_strict ||
         !operative(field) ||
         !scope.record.appliesTo(field, scope.namesRecord)) {
       return null;
     }
-    final credible = candidates.values
-        .where(
-          (row) =>
-              _liveRecord(row, field) &&
-              row.fact.state != _RecordState.planned &&
-              !_recordCondition.hasMatch(row.line.quote),
-        )
+    final credible = (canonical ? _allRecords : candidates.values)
+        .where((row) => _liveRecord(row, field) && _asserted(row))
         .toList();
     for (final (index, row) in credible.indexed) {
       for (final other in credible.skip(index + 1)) {
-        if (_differs(row, other, field)) return (row, other);
+        if (_differs(row, other, field) &&
+            _recordStatementKey(row) != _recordStatementKey(other)) {
+          return (row, other);
+        }
       }
     }
     return null;
   }
 
-  bool _obsolete(_RecordOffer row, _ClaimGap facet) {
+  (String, int, int) _recordStatementKey(_RecordOffer row) => (
+    row.line.source.sourceId,
+    row.line.source.revision,
+    (row.line.source.startUtf16 ?? 0) + row.line.start!,
+  );
+
+  bool _obsolete(_RecordOffer row, _ClaimGap facet) =>
+      _allRecords.any((other) => _supersedes(row, other, facet));
+
+  bool _supersedes(_RecordOffer row, _RecordOffer other, _ClaimGap facet) {
     final value = row.fact.values[facet];
-    return _allRecords.any((other) {
-      if (!_matchesField(other, facet) || !_sameAction(row, other, facet)) {
+    if ((canonical && (!_validAt(other) || !_asserted(other))) ||
+        !_matchesField(other, facet) ||
+        !_sameAction(row, other, facet)) {
+      return false;
+    }
+    if (other.fact.state != _RecordState.confirmed &&
+        !(facet == _ClaimGap.owner && other.fact.emptyOwner)) {
+      return false;
+    }
+    final next = other.fact.values[facet];
+    if (next?.toLowerCase() == value?.toLowerCase() ||
+        (next == null &&
+            !(facet == _ClaimGap.owner && other.fact.emptyOwner))) {
+      return false;
+    }
+    final directReplacement =
+        facet == _ClaimGap.location &&
+        next != null &&
+        value != null &&
+        _replacedRecordLocation(
+              _withoutEffectiveDate(_claimClause(other.line)),
+              next,
+            )?.toLowerCase() ==
+            value.toLowerCase();
+    if (canonical && facet == _ClaimGap.location) {
+      final origin = _recordMoveOrigin(other.line);
+      if (origin != null && origin.toLowerCase() != value?.toLowerCase()) {
         return false;
       }
-      if (other.fact.state != _RecordState.confirmed &&
-          !(facet == _ClaimGap.owner && other.fact.emptyOwner)) {
-        return false;
+    }
+    if (canonical && (row.effective != null || other.effective != null)) {
+      if (!other.fact.changesField && !directReplacement) return false;
+      final from = row.effective?.date ?? row.recordedAt;
+      final to = other.effective?.date ?? other.recordedAt;
+      if (from == null || to == null) return false;
+      return to.isAfter(from);
+    }
+    if (_revisionKey(other.line.source) == _revisionKey(row.line.source)) {
+      final start = (row.line.source.startUtf16 ?? 0) + row.line.start!;
+      final nextStart = (other.line.source.startUtf16 ?? 0) + other.line.start!;
+      if ((other.fact.changesField || directReplacement) && nextStart > start) {
+        return true;
       }
-      final next = other.fact.values[facet];
-      if (next?.toLowerCase() == value?.toLowerCase() ||
-          (next == null &&
-              !(facet == _ClaimGap.owner && other.fact.emptyOwner))) {
-        return false;
-      }
-      final directReplacement =
-          facet == _ClaimGap.location &&
-          next != null &&
-          value != null &&
-          _replacedRecordLocation(
-                _claimClause(other.line),
-                next,
-              )?.toLowerCase() ==
-              value.toLowerCase();
-      if (_revisionKey(other.line.source) == _revisionKey(row.line.source)) {
-        final start = (row.line.source.startUtf16 ?? 0) + row.line.start!;
-        final nextStart =
-            (other.line.source.startUtf16 ?? 0) + other.line.start!;
-        if ((other.fact.changesField || directReplacement) &&
-            nextStart > start) {
-          return true;
-        }
-        return !scope.record.structured &&
-            !row.fact.changesField &&
-            !other.fact.changesField &&
-            row.fact.state == _RecordState.confirmed;
-      }
-      if (other.recordedAt == null || row.recordedAt == null) return false;
-      // In a structured lookup, a later record needs an explicit change to
-      // supersede a competing account. Recording order alone proves nothing.
-      if (scope.record.structured) {
-        return other.recordedAt!.isAfter(row.recordedAt!) &&
-                other.fact.changesField ||
-            other.recordedAt == row.recordedAt && directReplacement;
-      }
-      return other.recordedAt!.isAfter(row.recordedAt!) ||
-          ((directReplacement || other.meetingId != row.meetingId) &&
-              other.recordedAt == row.recordedAt);
-    });
+      return !_strict &&
+          !row.fact.changesField &&
+          !other.fact.changesField &&
+          row.fact.state == _RecordState.confirmed;
+    }
+    if (other.recordedAt == null || row.recordedAt == null) return false;
+    // In a structured lookup, a later record needs an explicit change to
+    // supersede a competing account. Recording order alone proves nothing.
+    if (_strict) {
+      return other.recordedAt!.isAfter(row.recordedAt!) &&
+              other.fact.changesField ||
+          other.recordedAt == row.recordedAt && directReplacement;
+    }
+    return other.recordedAt!.isAfter(row.recordedAt!) ||
+        ((directReplacement || other.meetingId != row.meetingId) &&
+            other.recordedAt == row.recordedAt);
+  }
+
+  _RecordOffer? briefCurrent(_ClaimGap field) {
+    if (!operative(field) ||
+        !scope.record.appliesTo(field, scope.namesRecord)) {
+      return null;
+    }
+    final rows = _allRecords.where(
+      (row) => _asserted(row) && _liveRecord(row, field),
+    );
+    final values = rows
+        .map((row) => row.fact.values[field]!.toLowerCase())
+        .toSet();
+    return values.length == 1 ? rows.first : null;
+  }
+
+  _RecordOffer? briefPredecessor(_RecordOffer current, _ClaimGap field) {
+    final prior = _allRecords.where(
+      (row) =>
+          row.fact.values.containsKey(field) &&
+          _affirmative(row) &&
+          _validAt(row) &&
+          _supersedes(row, current, field),
+    );
+    // Resolve a chain of changes only where it has one immediate predecessor
+    // value. Competing earlier accounts do not establish a unique old plan.
+    final immediate = prior.where(
+      (row) => !prior.any((other) => _supersedes(row, other, field)),
+    );
+    final values = immediate
+        .map((row) => row.fact.values[field]!.toLowerCase())
+        .toSet();
+    return values.length == 1 ? immediate.first : null;
   }
 
   _RecordOffer? explicitReplacement(_RecordOffer row) {
@@ -1129,6 +1362,31 @@ final class _RecordRelease {
       ).hasMatch(clause);
     }).toList();
     return linked.length == 1 ? linked.single : null;
+  }
+
+  _RecordOffer? datedCounterpart(_RecordOffer row) {
+    final field = _ClaimGap.location;
+    if (!canonical || !operative(field) || surviving(row).contains(field)) {
+      return null;
+    }
+    final value = row.fact.values[field];
+    if (value == null || !_asserted(row) || !_matchesField(row, field)) {
+      return null;
+    }
+    final from = _recordMoveOrigin(row.line);
+    final linked = _allRecords.where((other) {
+      final alternate = other.fact.values[field];
+      if (alternate == null || !surviving(other).contains(field)) return false;
+      if (row.effective != null && !_validAt(row)) {
+        return from?.toLowerCase() == alternate.toLowerCase();
+      }
+      return other.effective?.date != null &&
+          _recordMoveOrigin(other.line)?.toLowerCase() == value.toLowerCase();
+    }).toList();
+    final values = linked
+        .map((other) => other.fact.values[field]!.toLowerCase())
+        .toSet();
+    return values.length == 1 ? linked.first : null;
   }
 
   /// Preserve a legacy combined schedule claim when the selected move
@@ -1178,6 +1436,16 @@ bool _isRecordRevision(String clause) =>
     _explicitRevision.hasMatch(clause) || _recordMovement.hasMatch(clause);
 
 final _recordMovement = RegExp(
-  r'\b(?:moved|shifted|relocated|switched|transferred) (?:from|to)\b',
+  r'\b(?:moves?|moved|shifts?|shifted|relocates?|relocated|switches?|switched|transfers?|transferred) (?:from|to)\b',
   caseSensitive: false,
 );
+
+String? _recordMoveOrigin(_TemporalStatement line) {
+  final clause = _withoutEffectiveDate(_claimClause(line));
+  final move = RegExp(
+    '\\bfrom ($_placeValue) to\\b',
+    caseSensitive: false,
+    unicode: true,
+  ).firstMatch(clause);
+  return move?[1];
+}

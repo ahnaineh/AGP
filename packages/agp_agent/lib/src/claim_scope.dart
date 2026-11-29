@@ -202,10 +202,17 @@ final class _QuestionClaimScope {
     this.question, {
     String? request,
     this.currentStatus = false,
+    bool canonicalRecords = false,
+    DateTime? recordAsOf,
     this.meetingId,
   }) : request = request ?? question,
        names = _requestedScopeNames(question),
-       record = _RecordQuestion(request ?? question, question);
+       record = _RecordQuestion(
+         request ?? question,
+         question,
+         canonical: canonicalRecords,
+         now: recordAsOf,
+       );
 
   final String question, request;
   final bool currentStatus;
@@ -226,7 +233,7 @@ final class _QuestionClaimScope {
   String? _resolvedEvent;
   String? get recordSubject => record.role != null
       ? _resolvedRole
-      : record.structured
+      : record.structured || record.canonical
       ? _resolvedEvent
       : record.subject;
 
@@ -234,8 +241,10 @@ final class _QuestionClaimScope {
     'subject': forInvestigator
         ? record.proposedSubject ?? recordSubject
         : recordSubject,
-    if (record.structured && record.role == null)
+    if ((record.structured || record.canonical) && record.role == null)
       'binding': forInvestigator ? 'proposal' : _eventBinding,
+    if (record.explicitAsOf)
+      'as_of': record.asOf?.toIso8601String().split('T').first,
     if (record.timeAction case final action?) 'time_action': action.name,
     'requested_fields': {
       for (final field in record.fields)
@@ -260,7 +269,9 @@ final class _QuestionClaimScope {
     final inScope = excerpts.where(
       (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
     );
-    if (record.typed && (record.structured || record.role != null)) {
+    if ((record.fields.isNotEmpty || record.decisionBrief) &&
+        (record.canonical ||
+            (record.typed && (record.structured || record.role != null)))) {
       final subjects = <String>{};
       for (final excerpt in inScope) {
         for (final line in _writerStatements(excerpt)) {
@@ -288,10 +299,6 @@ final class _QuestionClaimScope {
   void _resolveEvent(Set<String> subjects, Iterable<EvidenceExcerpt> excerpts) {
     _resolvedEvent = null;
     _eventBinding = 'unverified';
-    final proposed = record.proposedSubject;
-    if (proposed == null) return;
-
-    final alternateNames = _evidencedRecordAliases(proposed, excerpts);
     final named = subjects.where(
       (subject) => _mentionsRecord(question, subject),
     );
@@ -307,18 +314,59 @@ final class _QuestionClaimScope {
       }
       return remainder.contains(' $subject ');
     }).toSet();
+    final String? proposed;
+    if (record.canonical) {
+      record.hasGroundedSubject = false;
+      final referenced = <String>{
+        ...maximal,
+        for (final subject in subjects)
+          ..._evidencedRecordAliases(subject, excerpts).keys.where(
+            (alias) =>
+                _mentionsRecord(question, alias) &&
+                !maximal.any(
+                  (name) => name != alias && _mentionsRecord(name, alias),
+                ),
+          ),
+      };
+      final primary = record.subject;
+      final candidate = referenced.contains(primary)
+          ? primary
+          : referenced.firstOrNull;
+      if (candidate != null) {
+        final equivalents = _evidencedRecordAliases(candidate, excerpts);
+        final distinct = referenced
+            .where((name) => !equivalents.containsKey(name))
+            .toSet();
+        if (distinct.length > 1 &&
+            !(primary == candidate && record.separatelyNames(distinct))) {
+          _eventBinding = 'ambiguous';
+          // Force an explicit gap instead of releasing an arbitrary excerpt.
+          record.hasGroundedSubject = true;
+          return;
+        }
+      }
+      proposed = candidate;
+    } else {
+      proposed = record.proposedSubject;
+    }
+    if (proposed == null) return;
+    final alternateNames = _evidencedRecordAliases(proposed, excerpts);
     final matching = subjects
         .where(
           (subject) =>
               subject == proposed || alternateNames.containsKey(subject),
         )
         .toSet();
-    if (maximal.any((subject) => !matching.contains(subject))) {
+    if (!record.canonical &&
+        maximal.any((subject) => !matching.contains(subject))) {
       _eventBinding = 'ambiguous';
       return;
     }
     _resolvedEvent = matching.isEmpty ? null : proposed;
-    if (_resolvedEvent != null) _eventBinding = 'grounded';
+    if (_resolvedEvent != null) {
+      record.hasGroundedSubject = true;
+      _eventBinding = 'grounded';
+    }
   }
 
   bool namesRecord(String subject) =>
