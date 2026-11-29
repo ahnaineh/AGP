@@ -2231,7 +2231,9 @@ class AssistantAgent<C, M> {
             }
             // Publish the same resolved request the release gate will use.
             // The model still selects the original statement IDs.
-            if (claimScope.record.typed) {
+            // A verified multi-subject request is not a single typed event.
+            // Its individual originals are offered above.
+            if (claimScope.record.typed && !compound.applies) {
               result['record_request'] = claimScope.recordRequest();
               if (!fits(result)) result.remove('record_request');
             }

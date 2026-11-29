@@ -83,6 +83,7 @@ void main() {
             ]);
           case 4:
             final handoff = readWriterHandoff(outputs.last);
+            expect(handoff, isNot(contains('record_request')));
             final statements = (handoff['statements'] as List).cast<Json>();
             final selected = statements.singleWhere(
               (row) => row['text'] == selectedQuote,
