@@ -441,6 +441,75 @@ void main() {
     },
   );
 
+  test('meeting accounts open only complete current short originals', () async {
+    const query = 'pneumatic actuator';
+    const original =
+        '\ufeff📻\u0000 The east seal failed after a pressure drop.';
+    final lexical = 'We reviewed the $query.';
+    await store.ingest(source('lexical', lexical));
+    await store.ingest(source('wide', 'x' * 721));
+    await store.ingest(source('heavy', '界' * 721));
+    await store.ingest(source('short', original));
+
+    Future<void> publish(String id, int revision) async {
+      final run = await MemoryRun.start(store, runId: 'account-$id-$revision');
+      await run.readSource(id);
+      await run.readPage('page-$id-$revision');
+      await run.commit(
+        operationId: 'publish-$id-$revision',
+        pages: [
+          PageDraft(
+            id: 'page-$id-$revision',
+            title: 'Meeting account',
+            kind: 'meeting',
+            reason: 'Summarize terminology heard at the meeting',
+            blocks: [
+              MemoryBlock(
+                id: 'equipment',
+                heading: query,
+                body: 'The equipment under review was the $query.',
+                evidence: [SourceRef(sourceId: id, revision: revision)],
+              ),
+            ],
+          ),
+        ],
+      );
+      await run.finish();
+    }
+
+    Future<PassageSearchResult> search() =>
+        store.searchPassages(query, includeNotebook: true);
+
+    await publish('wide', 1);
+    await publish('heavy', 1);
+    final oversized = await search();
+    expect(oversized.hits.map((hit) => hit.text), [lexical]);
+    expect(oversized.notebookPassage, isNull);
+
+    await publish('short', 1);
+    final result = await search();
+    expect(result.hits.map((hit) => hit.text), [lexical, original]);
+    final found = result.notebookPassage!;
+    expect((found.start, found.end), (0, original.length));
+    final ref = SourceRef(
+      sourceId: found.source.sourceId,
+      revision: found.source.revision,
+      startUtf16: found.start,
+      endUtf16: found.end,
+    );
+    expect((await store.readCitedPassage(ref))?.text, original);
+
+    const corrected = 'The west seal failed after a pressure drop.';
+    await store.ingest(source('short', corrected, revision: 2));
+    expect((await search()).notebookPassage, isNull);
+    expect(await store.readCitedPassage(ref), isNull);
+    await publish('short', 2);
+    expect((await search()).notebookPassage?.text, corrected);
+
+    await store.excludeSource('short', operationId: 'remove-from-processing');
+    expect((await search()).notebookPassage, isNull);
+  });
+
   test(
     'exact hardware identifiers do not fuzzy-match neighboring identifiers',
     () async {

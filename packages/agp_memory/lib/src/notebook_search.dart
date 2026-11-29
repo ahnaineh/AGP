@@ -61,7 +61,7 @@ extension NotebookSearch on MemoryStore {
     final rows = await _rows(
       '$_notebookPageColumns WHERE v.revision = h.revision '
       'AND $_availableNotebookPage '
-      "${forPassages ? "AND v.health = 'supported' " : ''}"
+      "${forPassages ? "AND v.health = 'supported' AND $_currentNotebookDependencies " : ''}"
       'ORDER BY v.page_id LIMIT ?',
       [_notebookPageBytes, _notebookPageLimit + 1],
     );
@@ -78,7 +78,10 @@ extension NotebookSearch on MemoryStore {
       final blocks = <({String id, int score})>[];
       for (final block in page.blocks) {
         if (forPassages &&
-            (block.inference || !block.evidence.any(_eligibleNotebookRef))) {
+            (block.inference ||
+                !block.evidence.any(
+                  (ref) => _searchableNotebookRef(page, ref),
+                ))) {
           continue;
         }
         final heading = _notebookTermMatches(block.heading, terms);
