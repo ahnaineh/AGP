@@ -327,6 +327,8 @@ class AssistantAgent<C, M> {
           scopedMeetingId == null;
       final claimScope = _QuestionClaimScope(
         scopeQuestion,
+        request: query,
+        currentStatus: currentStatus,
         meetingId: scopedMeetingId,
       );
       Future<void> fence() async {
@@ -633,8 +635,7 @@ class AssistantAgent<C, M> {
               TextPart(
                 text: _statementInstructions(
                   compact: markStatements,
-                  question: query,
-                  currentStatus: currentStatus,
+                  scope: claimScope,
                 ),
               ),
               TextPart(text: _assistantStartupInstructions),
@@ -1049,13 +1050,10 @@ class AssistantAgent<C, M> {
           final archiveRelease = claimReply
               ? _releaseArchiveClaims(
                   value,
-                  priorQuestion?.text ?? query,
                   offeredStatements,
                   deliveredExcerpts,
                   offeredNotes,
                   claimScope,
-                  currentQuestion: query,
-                  currentStatus: currentStatus,
                   onPresentationEvidence: presentationIntent == null
                       ? null
                       : (id, row) => presented[id] = row,
@@ -1139,10 +1137,7 @@ class AssistantAgent<C, M> {
               !claimReply &&
               startupEnabled &&
               searchedArchive &&
-              claimScope.recordSubject != null &&
-              _requestedRecordFacets(query, current: true).isNotEmpty &&
-              !_occurrenceQuestion.hasMatch(query) &&
-              !_dateQuestion.hasMatch(query);
+              claimScope.record.typed;
           final needsTimeline =
               !typedLegacy &&
               release == null &&
@@ -1204,12 +1199,9 @@ class AssistantAgent<C, M> {
                 ],
                 'gaps': [if (ids.isEmpty) 'answer'],
               },
-              scopeQuestion,
               offeredStatements,
               deliveredExcerpts,
               claimScope,
-              currentQuestion: query,
-              currentStatus: currentStatus,
             );
             release = grounded;
             text = grounded.text;
@@ -1339,7 +1331,7 @@ class AssistantAgent<C, M> {
             }
             if (droppedLegacy) {
               final gap =
-                  'I couldn’t verify ${_gapLabel(_ClaimGap.answer, query)} '
+                  'I couldn’t verify ${_gapLabel(_ClaimGap.answer, claimScope)} '
                   'from the original passages available for this answer.';
               text = legacyQuotes.isEmpty ? gap : '$text\n\n$gap';
             }
@@ -1820,7 +1812,7 @@ class AssistantAgent<C, M> {
               (excerpt) => MapEntry(_refKey(excerpt.source), excerpt),
             ),
           );
-          claimScope.readAliases(deliveredExcerpts.values);
+          claimScope.admitOriginals(deliveredExcerpts.values);
           final personalHandoff = <Map<String, Object?>>[];
           for (final entry in answer.personalContext) {
             personalHandoff.add(entry);
@@ -1884,6 +1876,18 @@ class AssistantAgent<C, M> {
                 needsLink.add(id);
               }
               count++;
+            }
+            // Publish the same resolved request the release gate will use.
+            // The model still selects the original statement IDs.
+            if (claimScope.record.typed) {
+              result['record_request'] = {
+                'subject': claimScope.recordSubject,
+                'requested_fields': {
+                  for (final field in claimScope.record.fields)
+                    field.wireName: claimScope.record.intent(field)!.name,
+                },
+              };
+              if (!fits(result)) result.remove('record_request');
             }
             if (needsLink.isNotEmpty) {
               result['needs_subject_link'] = needsLink;

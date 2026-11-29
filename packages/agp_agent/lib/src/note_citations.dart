@@ -34,14 +34,11 @@ typedef _ArchiveClaimRelease = ({
 
 _ArchiveClaimRelease _releaseArchiveClaims(
   Map<String, dynamic> value,
-  String question,
   Map<String, _TemporalStatement> statements,
   Map<String, EvidenceExcerpt> originals,
   Map<String, MeetingNoteEvidence> offeredNotes,
   _QuestionClaimScope scope, {
   _OnPresentationEvidence? onPresentationEvidence,
-  String? currentQuestion,
-  bool currentStatus = false,
 }) {
   _keys(value, ['claims', 'gaps']);
   final claims = (value['claims'] as List<Object?>).map(_object).toList();
@@ -49,13 +46,10 @@ _ArchiveClaimRelease _releaseArchiveClaims(
   if (reports.isEmpty) {
     final original = _releaseClaims(
       value,
-      question,
       statements,
       originals,
       scope,
       onPresentationEvidence: onPresentationEvidence,
-      currentQuestion: currentQuestion,
-      currentStatus: currentStatus,
     );
     return (text: original.text, refs: original.refs, notes: []);
   }
@@ -94,10 +88,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
     for (final claim in claims)
       if (claim['kind'] != 'note_report') claim,
   ];
-  final recordQuestion = currentQuestion ?? question;
-  final typedRecord =
-      scope.recordSubject != null &&
-      _requestedRecordFacets(recordQuestion, current: true).isNotEmpty;
+  final typedRecord = scope.record.typed;
   // An attributed note can be shown alongside an answer. It cannot fill a
   // transcript field on its own or conceal that the original is missing.
   final original = sourceClaims.isEmpty && gaps.isEmpty && !typedRecord
@@ -107,13 +98,10 @@ _ArchiveClaimRelease _releaseArchiveClaims(
             'claims': sourceClaims,
             'gaps': sourceClaims.isEmpty && gaps.isEmpty ? ['answer'] : gaps,
           },
-          question,
           statements,
           originals,
           scope,
           onPresentationEvidence: onPresentationEvidence,
-          currentQuestion: currentQuestion,
-          currentStatus: currentStatus,
         );
   return (
     text: [

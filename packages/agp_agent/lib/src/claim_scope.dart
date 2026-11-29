@@ -198,20 +198,64 @@ List<String> _requestedScopeNames(String question) {
 }
 
 final class _QuestionClaimScope {
-  _QuestionClaimScope(String question, {this.meetingId})
-    : names = _requestedScopeNames(question),
-      recordSubject = _recordQuestionSubject(question);
+  _QuestionClaimScope(
+    this.question, {
+    String? request,
+    this.currentStatus = false,
+    this.meetingId,
+  }) : request = request ?? question,
+       names = _requestedScopeNames(question),
+       record = _RecordQuestion(request ?? question, question);
+
+  final String question, request;
+  final bool currentStatus;
+  final _RecordQuestion record;
+  late final Set<_ClaimGap> requestedFields = record.typed
+      ? record.fields
+      : Set.unmodifiable(
+          record.fields.where(
+            (field) =>
+                field == _ClaimGap.signer ||
+                field == _ClaimGap.owner ||
+                (currentStatus &&
+                    (field == _ClaimGap.location || field == _ClaimGap.time)),
+          ),
+        );
+  final _bound = <(String, int?), _RecordFact?>{};
+  String? _resolvedRole;
+  String? get recordSubject => record.subject ?? _resolvedRole;
 
   final String? meetingId;
 
   final List<String> names;
-  final String? recordSubject;
   Map<String, _RecordAlias> aliases = const {};
 
-  void readAliases(Iterable<EvidenceExcerpt> excerpts) {
-    if (recordSubject case final subject?) {
-      aliases = _evidencedRecordAliases(subject, excerpts);
+  _RecordFact? bind(_TemporalStatement line, EvidenceExcerpt excerpt) =>
+      _bound.putIfAbsent((
+        _refKey(excerpt.source),
+        line.start,
+      ), () => _bindRecord(line, excerpt));
+
+  void admitOriginals(Iterable<EvidenceExcerpt> excerpts) {
+    if (record.subject == null && record.role != null) {
+      final subjects = <String>{};
+      for (final excerpt in excerpts) {
+        if (meetingId != null && excerpt._meetingId != meetingId) continue;
+        for (final line in _writerStatements(excerpt)) {
+          if (_reportedSpeech.hasMatch(line.quote)) continue;
+          if (bind(line, excerpt) case final fact?
+              when record.matchesRole(fact.subject) &&
+                  fact.values.keys.any(record.fields.contains)) {
+            subjects.add(fact.subject);
+          }
+        }
+      }
+      _resolvedRole = subjects.length == 1 ? subjects.single : null;
     }
+    aliases = switch (recordSubject) {
+      final subject? => _evidencedRecordAliases(subject, excerpts),
+      null => const {},
+    };
   }
 
   bool namesRecord(String subject) =>
@@ -272,14 +316,11 @@ final class _QuestionClaimScope {
   }
 
   bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
-    if (meetingId != null &&
-        (excerpt._meetingId != meetingId || recordSubject == null)) {
-      return excerpt._meetingId == meetingId;
-    }
-    if (!active) return true;
+    if (meetingId != null && excerpt._meetingId != meetingId) return false;
+    if (record.role != null && recordSubject == null) return false;
+    if (!active || (meetingId != null && recordSubject == null)) return true;
     final clause = _claimClause(statement);
-    if (_bindRecord(statement, excerpt) case final fact?
-        when recordSubject != null) {
+    if (bind(statement, excerpt) case final fact? when recordSubject != null) {
       return namesRecord(fact.subject) &&
           !clause.split(_scopeContrast).any((part) {
             final other = _recordFact(part.trim());

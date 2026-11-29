@@ -4,6 +4,9 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)$');
+final _trailingRecallScope = RegExp(r'^[^?!.;]*\b(?:for|in|on|with)$');
+
 enum PersonalMemoryStatus { current, conflict, superseded }
 
 class PersonalMemoryEntry {
@@ -259,10 +262,50 @@ class DesktopPersonalMemory {
   List<Map<String, Object?>> search(String query, {required String userTurn}) =>
       _contexts(_rank(query, userTurn, limit: 5));
 
+  bool _hasExplicitRecallScope(String text) {
+    final mentions = _scopes(text);
+    if (mentions.map((mention) => mention.label).toSet().length != 1) {
+      return false;
+    }
+    return mentions.any((mention) {
+      final before = normalizePersonalMemory(text.substring(0, mention.start));
+      final after = text.substring(mention.end).trimLeft();
+      return (_leadingRecallScope.hasMatch(before) && after.startsWith(',')) ||
+          (_trailingRecallScope.hasMatch(before) && after.trim() == '?');
+    });
+  }
+
   int? recallSubject(String userTurn) {
-    if (!asksOwnPersonalPreference(userTurn)) return null;
+    if (!asksOwnPersonalPreference(userTurn) ||
+        !_hasExplicitRecallScope(userTurn)) {
+      return null;
+    }
     final matches = _rank(userTurn, userTurn, limit: 2);
-    return matches.length == 1 ? matches.single.id : null;
+    return matches.length == 1 &&
+            matches.single.scope != PersonalMemoryScope.global
+        ? matches.single.id
+        : null;
+  }
+
+  PersonalMemoryEntry? _currentRecallSlot(int? id) {
+    if (id == null) return null;
+    final anchor = _db.select(
+      "SELECT slot FROM entries WHERE id = ? AND scope != 'global'",
+      [id],
+    ).firstOrNull;
+    if (anchor == null) return null;
+    final slot = _entriesForSlot(anchor['slot'] as String);
+    if (slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
+      return null;
+    }
+    return slot
+        .where((entry) => entry.status == PersonalMemoryStatus.current)
+        .singleOrNull;
+  }
+
+  List<Map<String, Object?>> currentPreference(int? conversationSubject) {
+    final current = _currentRecallSlot(conversationSubject);
+    return current == null ? const [] : _contexts([current]);
   }
 
   List<Map<String, Object?>> previousPreference(
@@ -270,25 +313,16 @@ class DesktopPersonalMemory {
     required int? conversationSubject,
   }) {
     final PersonalMemoryEntry? current;
-    if (conversationSubject != null && isImplicitPreferenceHistory(userTurn)) {
-      final anchor = _db.select('SELECT slot FROM entries WHERE id = ?', [
-        conversationSubject,
-      ]).firstOrNull;
-      if (anchor == null) return const [];
-      final slot = _entriesForSlot(anchor['slot'] as String);
-      if (slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
-        return const [];
-      }
-      current = slot
-          .where((entry) => entry.status == PersonalMemoryStatus.current)
-          .firstOrNull;
+    if (isImplicitPreferenceHistory(userTurn)) {
+      current = _currentRecallSlot(conversationSubject);
     } else {
-      final matches = _rank(
-        userTurn,
-        userTurn,
-        limit: 2,
-      ).where((entry) => entry.scope != PersonalMemoryScope.global).toList();
-      current = matches.length == 1 ? matches.single : null;
+      if (!_hasExplicitRecallScope(userTurn)) return const [];
+      final matches = _rank(userTurn, userTurn, limit: 2);
+      current =
+          matches.length == 1 &&
+              matches.single.scope != PersonalMemoryScope.global
+          ? matches.single
+          : null;
     }
     final property = preferenceHistoryProperty(userTurn);
     if (property != null && current != null) {

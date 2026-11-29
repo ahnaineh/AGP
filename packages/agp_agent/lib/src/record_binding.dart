@@ -91,11 +91,17 @@ Map<String, _RecordAlias> _evidencedRecordAliases(
   };
 }
 
+// Share the schedule predicates between questions and affirmative records.
+const _scheduleAction =
+    r'clock(?:s)? in|check(?:s)? in|report(?:s)?(?: for duty)?|'
+    r'starts?(?: work| duty| its shift)?|begins?(?: work| duty| its shift)?|'
+    r'departs?|leaves?|sails?|arrives?|operates?|docks?|meets?|runs?|take(?:s)? place';
+
 final _whereWhenSubject = RegExp(
   r'\b(?:where(?: and when)?|when(?: and where)?) '
-  r'(?:is|are|does|will) (?:the )?([^,;?]+?)(?= now\b| currently\b| '
+  r'(?:is|are|do|does|will) (?:the )?([^,;?]+?)(?= now\b| currently\b| '
   r'in (?:the|its|our) (?:[\w-]+ )*process\b| '
-  r'(?:run|depart|leave|sail|arrive|operate|dock|meet|take place)\b|[,;?]|$| '
+  '(?:$_scheduleAction)\\b|[,;?]|\$| '
   r'and (?:who|what|when|where|which)\b)',
   caseSensitive: false,
 );
@@ -106,16 +112,30 @@ final _ownerSubject = RegExp(
 );
 final _locationQuestion = RegExp(
   r"\bwhere\b|\b(?:what|which)(?:['’]s)? (?:(?:is|the|current|latest) ){0,3}"
-  r'(?:location|venue|dock|bay|pier|room|gate|berth)\b',
+  r'(?:location|venue|dock|quay|bay|pier|room|gate|berth)\b',
   caseSensitive: false,
 );
 final _timeQuestion = RegExp(
-  r'\bwhen\b|\b(?:what|which) (?:is (?:the )?)?(?:time|slot)\b',
+  r'\bwhen\b|\b(?:what|which) (?:is (?:the )?)?(?:(?:start|departure|arrival|check.in|clock.in) )?(?:time|slot)\b',
   caseSensitive: false,
 );
 
+const _namedFacet =
+    r'location|venue|dock|quay|bay|pier|room|gate|berth|'
+    r'(?:start |departure |arrival |check.in |clock.in )?time|slot|owner|quantity|capacity';
+final _possessiveFacetSubject = RegExp(
+  "^(?:what|which)(?:['’]s| is) (?:the )?($_recordName)['’]s (?:$_namedFacet)\\b",
+  caseSensitive: false,
+  unicode: true,
+);
+final _timeInversion = RegExp(
+  r'\b(?:at )?(?:what|which) time (?:does|do|will|did) (?:the )?'
+  '($_recordName) (?:$_scheduleAction)\\b',
+  caseSensitive: false,
+  unicode: true,
+);
 final _namedFacetSubject = RegExp(
-  r'\b(?:location|venue|dock|bay|pier|room|gate|berth|time|slot|owner|quantity|capacity) (?:of|for) '
+  '\\b(?:$_namedFacet) (?:of|for) '
   r'(?:the )?([^,;?]+?)(?= now\b| currently\b|[,;?]|$| '
   r'and (?:who|what|when|where|which)\b)',
   caseSensitive: false,
@@ -140,13 +160,13 @@ final _quantitySubject = RegExp(
   caseSensitive: false,
 );
 final _placeUsingSubject = RegExp(
-  r'\b(?:location|venue|dock|bay|pier|room|gate|berth) (?:is|will) (?:the )?'
+  r'\b(?:location|venue|dock|quay|bay|pier|room|gate|berth) (?:is|will) (?:the )?'
   r'([^,;?]+?) (?:currently )?(?:using|use|at|assigned)\b',
   caseSensitive: false,
 );
 
 final _optionQuestion = RegExp(
-  r'\b(?:which|what) (?:location|venue|dock|bay|pier|room|gate|berth) '
+  r'\b(?:which|what) (?:location|venue|dock|quay|bay|pier|room|gate|berth) '
   r'(?:was|were) (?:proposed|suggested|rejected|considered) for (?:the )?'
   r'([^,;?]+?)(?=[,;?]|$)',
   caseSensitive: false,
@@ -161,6 +181,8 @@ String? _recordQuestionSubject(String question) {
       ? _quantitySubject.firstMatch(question)
       : null;
   final wording =
+      _timeInversion.firstMatch(question)?[1] ??
+      _possessiveFacetSubject.firstMatch(question)?[1] ??
       _placeUsingSubject.firstMatch(question)?[1] ??
       _whereWhenSubject.firstMatch(question)?[1] ??
       _namedFacetSubject.firstMatch(question)?[1] ??
@@ -181,31 +203,121 @@ String? _recordQuestionSubject(String question) {
       : null;
 }
 
-Set<_ClaimGap> _requestedRecordFacets(
-  String question, {
-  required bool current,
-}) => {
+final _approverQuestion = RegExp(
+  r"\bwho (?:approved|authorized|authorised|gave (?:the )?(?:go-ahead|green light)|signed off on)\b"
+  r"|\b(?:identify|name) (?:the )?approver\b",
+  caseSensitive: false,
+);
+final _operationalPlan = RegExp(
+  r'\b(?:what should|what (?:does|do)) (?:the )?([^,;?]+?) '
+  r'(?:plan (?:for|around)|prepare for|expect|need to know)\b',
+  caseSensitive: false,
+);
+final _roleModifier = RegExp(r'^(?:(?:incoming|outgoing|oncoming|next) )+');
+final _explicitPastRecord = RegExp(
+  r'\b(?:originally|previously|initially|at the time)\b|'
+  r'^\s*(?:when|where) (?:was|were|did)\b',
+  caseSensitive: false,
+);
+
+enum _RecordIntent { operative, historical, options }
+
+final _recordQuestionClauses = RegExp(
+  r'[,;]\s+(?:and )?|\s+and\s+(?=(?:who|what|which|how)\b)',
+  caseSensitive: false,
+);
+
+({String label, bool named})? _recordRole(String question) {
+  final wording = _operationalPlan.firstMatch(question)?[1];
+  if (wording == null) return null;
+  final role = _recordLabel(wording).replaceFirst(_roleModifier, '');
+  return _usableRecordLabel(role) && !_scopeFunctionWords.contains(role)
+      ? (label: role, named: _scopeNames(wording).isNotEmpty)
+      : null;
+}
+
+/// Resolve each requested field once. A role is bound only by the admitted
+/// originals, independent of writer selection.
+final class _RecordQuestion {
+  _RecordQuestion(String question, String scopeQuestion)
+    : subject = _recordQuestionSubject(scopeQuestion),
+      roleReference = _recordRole(scopeQuestion) {
+    for (final clause in question.split(_recordQuestionClauses)) {
+      final intent = _asksRecordOptions(clause)
+          ? _RecordIntent.options
+          : _explicitPastRecord.hasMatch(clause)
+          ? _RecordIntent.historical
+          : _RecordIntent.operative;
+      final namedSubject = clause == scopeQuestion
+          ? subject
+          : _recordQuestionSubject(clause);
+      for (final field in _requestedRecordFacets(clause)) {
+        _intents.putIfAbsent(field, () => intent);
+        if (namedSubject != null) {
+          (_subjects[field] ??= {}).add(namedSubject);
+        }
+      }
+    }
+  }
+
+  final String? subject;
+  final ({String label, bool named})? roleReference;
+  String? get role => roleReference?.label;
+  final _intents = <_ClaimGap, _RecordIntent>{};
+  final _subjects = <_ClaimGap, Set<String>>{};
+  late final Set<_ClaimGap> fields = Set.unmodifiable(_intents.keys);
+
+  bool get typed => (subject != null || role != null) && fields.isNotEmpty;
+  _RecordIntent? intent(_ClaimGap field) => _intents[field];
+
+  bool appliesTo(_ClaimGap field, bool Function(String) namesRecord) =>
+      (_subjects[field] ?? const <String>{}).every(namesRecord);
+
+  bool matchesRole(String subject) {
+    final reference = roleReference!;
+    return subject == reference.label ||
+        (!reference.named && subject.endsWith(' ${reference.label}'));
+  }
+}
+
+Set<_ClaimGap> _requestedRecordFacets(String question) => {
   if (_signerQuestion.hasMatch(question)) _ClaimGap.signer,
+  if (_approverQuestion.hasMatch(question)) _ClaimGap.approver,
   if (_ownerQuestion.hasMatch(question)) _ClaimGap.owner,
   if (_supervisorQuestion.hasMatch(question)) _ClaimGap.supervisor,
   if (_capacityQuestion.hasMatch(question)) _ClaimGap.capacity,
   if (_quantityQuestion.hasMatch(question) &&
       !_capacityQuestion.hasMatch(question))
     _ClaimGap.quantity,
-  if ((current || _asksRecordOptions(question)) &&
-      _locationQuestion.hasMatch(question))
+  if (_locationQuestion.hasMatch(question) ||
+      _facetPossession(
+        question,
+        'location|venue|dock|quay|bay|pier|room|gate|berth',
+      ) ||
+      _operationalPlan.hasMatch(question))
     _ClaimGap.location,
-  if (current &&
-      _timeQuestion.hasMatch(question) &&
+  if ((_timeQuestion.hasMatch(question) ||
+          _facetPossession(question, 'time|slot') ||
+          _operationalPlan.hasMatch(question)) &&
       !_occurrenceQuestion.hasMatch(question))
     _ClaimGap.time,
 };
 
+bool _facetPossession(String question, String fields) => RegExp(
+  "['’]s (?:(?:start|departure|arrival|check.in|clock.in) )?(?:$fields)\\b",
+  caseSensitive: false,
+).hasMatch(question);
+
+final _historicalLocation = RegExp(
+  r'\b(?:originally|initially) assigned\b',
+  caseSensitive: false,
+);
+
 final _recordVerb = RegExp(
   '^(?:correction: )?(?:the )?($_recordName) '
   r'((?:has |had )?(?:moved|shifted|relocated|switched|transferred) (?:from|to)|'
-  r'(?:will |now |still )?(?:uses?|docks?|departs?|arrives?|meets?|operates?|runs?)|'
-  r'(?:is|was|will be|remains) (?:at|in|on|based at|located at|scheduled for|assigned to)|'
+  '(?:will |now |still )?(?:uses?|$_scheduleAction)|'
+  r'(?:is|was|will be|remains) (?:at|in|on|based at|located at|scheduled for|assigned to|originally assigned(?: to)?|initially assigned(?: to)?)|'
   r'(?:is now|is still) (?:at|in)|'
   r'(?:has|keeps|retains|approved|confirmed|selected|chose|ratified|lists))\b\s*(.*)$',
   caseSensitive: false,
@@ -223,7 +335,7 @@ final _recordOwner = RegExp(
 );
 final _recordActor = RegExp(
   '^(?:correction: )?($_recordName) '
-  r'(owns|signed|is responsible for) (?:the )?'
+  r'(owns|signed|approved|authorized|authorised|gave the go-ahead for|signed off on|is responsible for) (?:the )?'
   '($_recordName)[.!]?\$',
   caseSensitive: false,
   unicode: true,
@@ -248,7 +360,7 @@ final _namedRole = RegExp(
   unicode: true,
 );
 final _recordPlace = RegExp(
-  r'^(?:the )?(?:dock|pier|bay|gate|room|berth|platform|hall|site|building|warehouse|'
+  r'^(?:the )?(?:dock|quay|pier|bay|gate|room|berth|platform|hall|site|building|warehouse|'
   r'terminal|hangar|lot|stage|desk|station|track)\s+[\p{L}\p{N}_-]+',
   caseSensitive: false,
   unicode: true,
@@ -275,7 +387,7 @@ final _recordNonassertion = RegExp(
 // These adapters parse bounded record forms. A textual mention alone cannot
 // authorize a field or make an option operative.
 const _placeValue =
-    r'(?:dock|pier|bay|gate|room|berth|platform|hall|site|building|warehouse|'
+    r'(?:dock|quay|pier|bay|gate|room|berth|platform|hall|site|building|warehouse|'
     r'terminal|hangar|lot|stage|desk|station|track) [\p{L}\p{N}_-]+';
 const _quantityValue = r'[0-9]+(?:[.,][0-9]+)?(?: [\p{L}]+)?';
 const _decisionVerb =
@@ -302,6 +414,12 @@ final _recordDetail = RegExp(
   r'^(?:(?:the|its) )?(capacity|limit|departure|departure time|time|'
   r'supervisor|person in charge)(?: (?:is|was|remains) |:\s*)(?:(now) )?([^;.!?]+)[.!]?$',
   caseSensitive: false,
+);
+final _namedClock = RegExp(
+  "^(?:the )?($_recordName)(?:['’]s)? "
+  r'(?:start|departure|arrival|clock.in|check.in)? ?time (?:is|was|remains) (.+?)\.?$',
+  caseSensitive: false,
+  unicode: true,
 );
 final _recordSupervisor = RegExp(
   '^(?:the )?($_recordName) (?:is|was) (?:supervised|overseen) by '
@@ -368,6 +486,16 @@ _RecordFact? _recordFact(String clause) {
       changesField: false,
     );
   }
+  if (_namedClock.firstMatch(clause) case final match?
+      when _recordClock.stringMatch(match[2]!) == match[2]) {
+    return (
+      subject: _recordLabel(match[1]!),
+      values: {_ClaimGap.time: match[2]!},
+      emptyOwner: false,
+      state: _RecordState.recorded,
+      changesField: false,
+    );
+  }
   if (_recordSupervisor.firstMatch(clause) case final match?
       when _namedRole.hasMatch(match[2]!)) {
     return (
@@ -391,13 +519,16 @@ _RecordFact? _recordFact(String clause) {
   var confirmed = false;
   var planned = false;
   final String label;
-  if (_recordActor.firstMatch(assertion) case final actor?) {
+  if (_recordActor.firstMatch(assertion) case final actor?
+      when !_recordPlace.hasMatch(actor[3]!)) {
     label = actor[3]!;
     if (_namedRole.hasMatch(actor[1]!)) {
-      values[actor[2]!.toLowerCase() == 'signed'
-              ? _ClaimGap.signer
-              : _ClaimGap.owner] =
-          actor[1]!;
+      final field = switch (actor[2]!.toLowerCase()) {
+        'signed' => _ClaimGap.signer,
+        'owns' || 'is responsible for' => _ClaimGap.owner,
+        _ => _ClaimGap.approver,
+      };
+      values[field] = actor[1]!;
     }
   } else if ((_recordOwner.firstMatch(assertion) ??
           _recordOwnerOf.firstMatch(assertion))
@@ -456,7 +587,7 @@ _RecordFact? _recordFact(String clause) {
 final _locationArgument = RegExp(r'^(?:to|from|at|in) ', caseSensitive: false);
 final _replacementDestination = RegExp(r'\bto\s+', caseSensitive: false);
 final _placeOrScheduleVerb = RegExp(
-  r'\b(?:use[sd]?|docks?|departs?|arrives?|meets?|operates?|runs?|'
+  '\\b(?:uses?|$_scheduleAction|'
   r'scheduled for|approved|confirmed|selected|chose|ratified)\b',
 );
 
@@ -491,7 +622,8 @@ void _bindPlaceAndTime(
             .substring(place.end)
             .trimLeft()
             .replaceFirst(_locationArgument, '');
-  if (_recordClock.matchAsPrefix(timing) case final clock?) {
+  if (_recordClock.matchAsPrefix(timing) case final clock?
+      when !_recordConfirmation.hasMatch(verb) || place != null) {
     values[_ClaimGap.time] = clock[0]!;
   }
 }
@@ -599,9 +731,6 @@ final class _RecordRelease {
   _RecordRelease({
     required this.scope,
     required this.originals,
-    required this.requested,
-    required this.current,
-    required this.historicalOptions,
     required Map<String, _TemporalStatement> offered,
   }) {
     if (!active) return;
@@ -619,7 +748,7 @@ final class _RecordRelease {
     if (scope.meetingId != null && scope.meetingId != excerpt._meetingId) {
       return null;
     }
-    final fact = _bindRecord(line, excerpt);
+    final fact = scope.bind(line, excerpt);
     if (fact == null || !scope.supports(line, excerpt)) return null;
     final next = fact.state == _RecordState.proposed
         ? _writerStatements(excerpt)
@@ -643,36 +772,32 @@ final class _RecordRelease {
 
   final _QuestionClaimScope scope;
   final Map<String, EvidenceExcerpt> originals;
-  final Set<_ClaimGap> requested;
-  final bool current, historicalOptions;
+  Set<_ClaimGap> get requested => scope.requestedFields;
+  bool operative(_ClaimGap field) =>
+      scope.record.intent(field) == _RecordIntent.operative;
   final candidates = <String, _RecordOffer>{};
   late final List<_RecordOffer> _allRecords = originals.values
       .expand(_writerStatements)
       .map(_bind)
       .nonNulls
       .toList();
-  bool get active => scope.recordSubject != null && requested.isNotEmpty;
+  bool get active => scope.record.typed;
 
   Set<_ClaimGap> surviving(_RecordOffer row) {
-    if (historicalOptions) {
-      return {
-        for (final facet in row.fact.values.keys)
-          if (requested.contains(facet) &&
-              (row.rejection != null ||
-                  row.fact.state == _RecordState.proposed ||
-                  row.fact.state == _RecordState.rejected))
-            facet,
-      };
-    }
-    if (row.rejection != null ||
+    final option =
+        row.rejection != null ||
         row.fact.state == _RecordState.rejected ||
-        row.fact.state == _RecordState.proposed) {
-      return {};
-    }
+        row.fact.state == _RecordState.proposed;
     return {
-      for (final facet in row.fact.values.keys)
-        if (requested.contains(facet) && (!current || !_obsolete(row, facet)))
-          facet,
+      for (final field in row.fact.values.keys)
+        if (requested.contains(field) &&
+            scope.record.appliesTo(field, scope.namesRecord) &&
+            option == (scope.record.intent(field) == _RecordIntent.options) &&
+            (!operative(field) ||
+                (!(field == _ClaimGap.location &&
+                        _historicalLocation.hasMatch(_claimClause(row.line))) &&
+                    !_obsolete(row, field))))
+          field,
     };
   }
 
@@ -689,11 +814,14 @@ final class _RecordRelease {
               !(facet == _ClaimGap.owner && other.fact.emptyOwner))) {
         return false;
       }
-      if (_refKey(other.line.source) == _refKey(row.line.source)) {
-        final previousStart = row.line.start;
-        return previousStart != null &&
-            other.fact.changesField &&
-            other.line.start! > previousStart;
+      if (_revisionKey(other.line.source) == _revisionKey(row.line.source)) {
+        final start = (row.line.source.startUtf16 ?? 0) + row.line.start!;
+        final nextStart =
+            (other.line.source.startUtf16 ?? 0) + other.line.start!;
+        if (other.fact.changesField && nextStart > start) return true;
+        return !row.fact.changesField &&
+            !other.fact.changesField &&
+            row.fact.state == _RecordState.confirmed;
       }
       if (other.recordedAt == null || row.recordedAt == null) return false;
       // A later confirmation resolves this field only. A simultaneous conflicting
@@ -705,7 +833,7 @@ final class _RecordRelease {
   }
 
   _RecordOffer? explicitReplacement(_RecordOffer row) {
-    if (!current || !requested.contains(_ClaimGap.location)) return null;
+    if (!operative(_ClaimGap.location)) return null;
     final earlier = row.fact.values[_ClaimGap.location];
     if (earlier == null ||
         !_obsolete(row, _ClaimGap.location) ||
@@ -733,8 +861,8 @@ final class _RecordRelease {
   /// explicitly says the timing is unchanged and a unique earlier time is
   /// already in the writer's original handoff.
   _RecordOffer? unchangedTime(_RecordOffer row) {
-    if (!current ||
-        !requested.contains(_ClaimGap.time) ||
+    if (!operative(_ClaimGap.location) ||
+        !operative(_ClaimGap.time) ||
         !row.fact.changesField ||
         row.recordedAt == null ||
         !surviving(row).contains(_ClaimGap.location)) {

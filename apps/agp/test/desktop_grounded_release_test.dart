@@ -295,6 +295,152 @@ void main() {
     expect(result['text'], isNot(contains('Berth Amber')));
   });
 
+  for (final (question, positive, falseFriend, time) in [
+    (
+      'At what time does the Juniper survey check in?',
+      'Juniper survey checks in at 05:15.',
+      'Juniper reception checks in at 08:40.',
+      '05:15',
+    ),
+    (
+      "What is Moss ferry's departure time?",
+      "Moss ferry's departure time is 11:10.",
+      "Moss ferry preview's departure time is 08:40.",
+      '11:10',
+    ),
+    (
+      'What is the start time for the Quartz shift?',
+      'Quartz shift starts work at 13:50.',
+      'Quartz shift confirmed at 08:40.',
+      '13:50',
+    ),
+  ]) {
+    for (final decoy in [false, true]) {
+      test(
+        'time binding ${decoy ? "false friend" : "positive"}: $question',
+        () async {
+          final result = await archive(
+            question,
+            question.contains('Juniper')
+                ? 'Juniper'
+                : question.contains('Moss')
+                ? 'Moss'
+                : 'Quartz',
+            {'record': positive, 'other': falseFriend},
+            [decoy ? '08:40' : time],
+            anchor: 'record',
+            extraMeeting: 'other',
+            expectedSources: decoy ? {} : {'record'},
+          );
+          expect(result['text'], isNot(contains('08:40')));
+          expect(
+            result['text'],
+            decoy
+                ? contains('the requested time')
+                : equals('The recorded time is $time.'),
+          );
+        },
+      );
+    }
+  }
+
+  for (final selected in ['Quay Cedar', 'Quay Birch', 'Quay Pine']) {
+    test(
+      'shift briefing retains independent facts when selecting $selected',
+      () async {
+        final result = await archive(
+          'What does the oncoming shift need to know, and who approved it?',
+          'Heron shift',
+          {
+            'start': 'Heron shift uses Quay Birch at 05:20.',
+            'new':
+                'Heron shift has relocated to Quay Cedar. '
+                'Ada Lin gave the go-ahead for the Heron shift. '
+                'Heron rehearsal uses Quay Pine.',
+          },
+          [selected, if (selected != 'Quay Birch') '05:20', 'Ada Lin'],
+          anchor: 'start',
+          extraMeeting: 'new',
+          expectedSources: {'start', 'new'},
+        );
+        expect(result['text'], contains('05:20'));
+        expect(result['text'], contains('Ada Lin'));
+        expect(result['text'], isNot(contains('Quay Birch')));
+        expect(result['text'], isNot(contains('Quay Pine')));
+        expect(
+          result['text'],
+          contains(
+            selected == 'Quay Cedar' ? 'Quay Cedar' : 'the current location',
+          ),
+        );
+      },
+    );
+  }
+
+  test(
+    'a role-only briefing does not authorize a choice between shifts',
+    () async {
+      final result = await archive(
+        'What should the incoming shift prepare for?',
+        'shift',
+        {
+          'north': 'Orchid shift uses Quay Indigo at 16:10.',
+          'south': 'Saffron shift uses Quay Silver at 18:20.',
+        },
+        ['16:10'],
+        anchor: 'north',
+        extraMeeting: 'south',
+        expectedSources: {},
+      );
+      expect(result['text'], contains('the current location'));
+      expect(result['text'], isNot(contains('16:10')));
+      expect(result['text'], isNot(contains('Quay Indigo')));
+    },
+  );
+
+  test(
+    'unlinked conflicting confirmations cannot publish either location',
+    () async {
+      final result = await archive(
+        "What is Meridian transfer's location?",
+        'Meridian transfer',
+        {
+          'record':
+              'Meridian transfer confirmed Quay Gold. '
+              'Meridian transfer confirmed Quay Silver.',
+        },
+        ['Quay Gold', 'Quay Silver'],
+        anchor: 'record',
+        expectedSources: {},
+      );
+      expect(result['text'], contains('the requested location'));
+      expect(result['text'], isNot(contains('Quay Gold')));
+      expect(result['text'], isNot(contains('Quay Silver')));
+    },
+  );
+
+  test(
+    'a second named subject cannot inherit the first subject’s clock',
+    () async {
+      final result = await archive(
+        'Where is Ash ferry now, and when does Elm ferry depart?',
+        'ferry',
+        {
+          'ash': 'Ash ferry uses Quay Topaz at 10:05.',
+          'elm': 'Elm ferry departs at 12:30.',
+        },
+        ['Quay Topaz'],
+        anchor: 'ash',
+        extraMeeting: 'elm',
+        expectedSources: {'ash'},
+      );
+      expect(result['text'], contains('Quay Topaz'));
+      expect(result['text'], contains('the requested time'));
+      expect(result['text'], isNot(contains('10:05')));
+      expect(result['text'], isNot(contains('12:30')));
+    },
+  );
+
   test('corrected private prior preference survives restart with only authorized recall', () async {
     void enable() {
       desktop.configure(SessionProvider(LiveProvider.openai, model, secret));
@@ -418,14 +564,17 @@ void main() {
       expect(
         desktop.turns.last.status,
         RunStatus.succeeded,
-        reason: desktop.turns.last.reason,
+        reason: '$question: ${desktop.turns.last.reason}',
       );
     }
 
     await askCurrent();
     await reopen();
     enable();
-    await askPrevious('cedar');
+    await askPrevious(
+      'cedar',
+      question: 'Which one did I used to like before the change?',
+    );
     await reopen();
     enable();
     expect(
@@ -433,7 +582,12 @@ void main() {
       'You previously preferred a cedar sleeve.',
     );
 
-    await askCurrent();
+    await desktop.ask(
+      'What do I prefer these days?',
+      client: scripted(LiveProvider.openai, [inspect('canvas')]),
+    );
+    expect(desktop.turns.last.answer?['text'], 'CANVAS_PRIVATE_ECHO');
+
     await askPrevious(
       null,
       question:
@@ -442,7 +596,8 @@ void main() {
     await askCurrent();
     await askPrevious(
       null,
-      question: 'What did I use before for another notebook?',
+      question:
+          'What did I use before for another notebook, unlike Field Notes?',
     );
 
     await askCurrent();
@@ -466,8 +621,9 @@ void main() {
     expect(desktop.turns.last.status, RunStatus.succeeded);
 
     await askCurrent();
-    desktop.setPersonalMemoryEnabled(false);
-    await askPrevious(null);
+    await reopen();
+    desktop.configure(SessionProvider(LiveProvider.openai, model, secret));
+    await askPrevious(null, question: 'What did I want before the update?');
     enable();
     await askCurrent();
     await desktop.retireTurnForMaintenance(oldTurn);
@@ -481,8 +637,8 @@ void main() {
     desktop.forgetPersonalMemory(currentId);
     await reopen();
     enable();
-    await askPrevious(null);
-    expect(requests, 25);
+    await askPrevious(null, question: 'What did I want before the switch?');
+    expect(requests, 24);
     stdout.writeln(
       'Personal recall: $requests requests, $serializedBytes UTF-8 bytes.',
     );

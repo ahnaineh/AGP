@@ -245,24 +245,44 @@ final _ownPreferenceQuestion = RegExp(
 /// History is a separate capability from ordinary current-memory search.
 bool asksPersonalPreferenceHistory(String text) {
   final question = normalizePersonalMemory(text);
-  return question.endsWith('?') && _pastPreference.hasMatch(question);
+  final leadingScope = _leadingPreferenceScope.firstMatch(question);
+  return question.endsWith('?') &&
+      _pastPreference.hasMatch(question.substring(leadingScope?.end ?? 0));
 }
 
 bool isImplicitPreferenceHistory(String text) =>
     _implicitPastPreference.hasMatch(normalizePersonalMemory(text));
 
+const _preferenceHead = r'(?:what|which|how)((?: [\w-]+){0,4}) ';
+const _pastPreferenceAction =
+    r'(?:(?:did i (?:use(?:d)? to )?|had i )'
+    r'(?:use|want(?:ed)?|prefer(?:red)?|like[d]?|favou?r(?:ed)?))';
+const _pastPreferenceTime =
+    r'(?:previously|earlier|before(?: the (?:switch|change|correction|update))?)';
 const _pastPreferenceForm =
-    r'(?:what|which|how)((?: [\w-]+){0,4}) (?:did|had) i '
-    r'(?:use|prefer(?:red)?|like[d]?|favou?r(?:ed)?) (?:before|previously|earlier)';
+    '$_preferenceHead$_pastPreferenceAction $_pastPreferenceTime';
+
 String? preferenceHistoryProperty(String text) {
+  final question = normalizePersonalMemory(text);
+  final leadingScope = _leadingPreferenceScope.firstMatch(question);
   final property = _pastPreference
-      .firstMatch(normalizePersonalMemory(text))?[1]
+      .firstMatch(question.substring(leadingScope?.end ?? 0))?[1]
       ?.trim();
   return const {'', 'one', 'kind', 'type'}.contains(property) ? null : property;
 }
 
+final _leadingPreferenceScope = RegExp(r'^(?:for|in|on|with) [^,.!?]+, ');
 final _pastPreference = RegExp(r'^' + _pastPreferenceForm + r'\b');
 final _implicitPastPreference = RegExp(r'^' + _pastPreferenceForm + r'\s*\?$');
+
+/// A current-value follow-up with no new subject or scope.
+bool isImplicitCurrentPreference(String text) =>
+    _implicitCurrentPreference.hasMatch(normalizePersonalMemory(text));
+
+final _implicitCurrentPreference = RegExp(
+  r'^(?:which|what)(?: one)? do i (?:want|prefer|use|like|favou?r) '
+  r'(?:now|currently|these days)\s*\?$',
+);
 
 /// Strong self-preference wording takes precedence over generic correction
 /// syntax. Artifact edits remain owned by their local action router.

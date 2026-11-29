@@ -2211,38 +2211,38 @@ class DesktopController extends ChangeNotifier {
                   ),
           );
       final previousPreference = asksPersonalPreferenceHistory(question);
-      int? historySubject() {
-        if (!previousPreference ||
-            personalRevision == null ||
-            !isImplicitPreferenceHistory(question)) {
+      final implicitCurrent = isImplicitCurrentPreference(question);
+      final implicitPreference =
+          implicitCurrent || isImplicitPreferenceHistory(question);
+
+      int? priorRecallSubject() {
+        if (!implicitPreference || personalRevision == null) return null;
+        final sequence = context.current.sequence;
+        final prior = turns
+            .where((turn) => (turn.submissionSequence ?? sequence) < sequence)
+            .lastOrNull;
+        if (prior == null ||
+            prior.status != RunStatus.succeeded ||
+            prior.runId != context.history.lastOrNull?.request.runId) {
           return null;
         }
-        final prior = context.history.lastOrNull;
-        if (prior == null || !asksOwnPersonalPreference(prior.request.text)) {
-          return null;
-        }
-        final saved = turns
-            .where((turn) => turn.runId == prior.request.runId)
-            .firstOrNull
-            ?.answer;
+        // The journal stores only a local entry ID. Private answer prose never
+        // enters context, and the slot is revalidated on each recall.
+        final saved = prior.answer;
         if (saved?['personalRecallSubject'] case final int subject) {
           return subject;
-        }
-        // Earlier app versions kept personal recall out of portable chat but
-        // saved no subject ID. Revalidate only a prior explicit own-preference
-        // question with an uncited, withheld reply and one live saved subject.
-        if (saved case {'automaticContext': false, 'evidence': []}
-            when saved['noteEvidence'] == null) {
-          return personalMemory.recallSubject(prior.request.text);
         }
         return null;
       }
 
-      final conversationSubject = historySubject();
-      final recalledSubject = previousPreference || personalRevision == null
+      final conversationSubject = priorRecallSubject();
+      final recalledSubject = implicitPreference
+          ? conversationSubject
+          : previousPreference || personalRevision == null
           ? null
           : personalMemory.recallSubject(context.current.text);
       var recalledPersonalMemory = false;
+      var anchorRecalled = false;
       List<Map<String, Object?>> searchPersonalMemory(String query) {
         checkPersonalMemory();
         final matches = previousPreference
@@ -2250,8 +2250,16 @@ class DesktopController extends ChangeNotifier {
                 context.current.text,
                 conversationSubject: conversationSubject,
               )
+            : implicitCurrent
+            ? personalMemory.currentPreference(conversationSubject)
             : personalMemory.search(query, userTurn: context.current.text);
         recalledPersonalMemory |= matches.isNotEmpty;
+        // Only the original question or a validated implicit follow-up can
+        // establish a scope. A child tool query cannot create a recall anchor.
+        anchorRecalled |=
+            matches.isNotEmpty &&
+            recalledSubject != null &&
+            query == context.current.text;
         return matches;
       }
 
@@ -2354,8 +2362,7 @@ class DesktopController extends ChangeNotifier {
           'investigationTokens': tokens.toJson(),
           // Recall can be paraphrased, including when it came from a child
           // tool call. Keep the reply visible but out of replay and compaction.
-          if (recalledPersonalMemory && recalledSubject != null)
-            'personalRecallSubject': recalledSubject,
+          if (anchorRecalled) 'personalRecallSubject': recalledSubject,
           if (recalledPersonalMemory || noteEvidence.wasDelivered)
             'automaticContext': false
           else if (result.toolCalls == 0)
@@ -2387,7 +2394,10 @@ class DesktopController extends ChangeNotifier {
         );
         published = true;
         _activeRunId = null;
-        if (usePersonalMemory && !previousPreference && retryRunId == null) {
+        if (usePersonalMemory &&
+            !previousPreference &&
+            !implicitCurrent &&
+            retryRunId == null) {
           await _learnPersonalMemory(
             ai: ai,
             config: providerForRole(ProviderRole.memory)!,
