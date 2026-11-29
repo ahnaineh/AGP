@@ -544,8 +544,9 @@ void main() {
       final answer = desktop.turns.last.answer!['text'] as String;
       expect(answer, contains(expected ?? 'No recall.'), reason: q);
       expect(find.text(answer).last, findsOneWidget);
-      if (expectedRequests != null)
+      if (expectedRequests != null) {
         expect(requests, expectedRequests, reason: q);
+      }
       stdout.writeln('RECALL $q => $answer ($requests requests)');
     }
 
