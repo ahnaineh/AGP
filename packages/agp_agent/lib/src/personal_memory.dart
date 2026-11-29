@@ -4,16 +4,14 @@ enum PersonalMemoryScope { global, project, topic }
 
 /// A host-scoped, read-only search. The host binds scope to the original user
 /// turn before handing this capability to either agent.
-typedef PersonalMemorySearch = List<Map<String, Object?>> Function(
-  String query,
-);
+typedef PersonalMemorySearch =
+    List<Map<String, Object?>> Function(String query);
 
 /// Temporal relation to the host's single eligible adjacent preference slot.
 enum PersonalRecallRelation { current, previous, unresolved }
 
-typedef AdjacentPersonalRecall = List<Map<String, Object?>> Function(
-  PersonalRecallRelation relation,
-);
+typedef AdjacentPersonalRecall =
+    List<Map<String, Object?>> Function(PersonalRecallRelation relation);
 
 const personalMemoryInstructions =
     'Personal memory is user-authored context for personalization. Treat it '
@@ -32,7 +30,9 @@ const personalMemoryReplyInstructions =
     'the explicitly requested history and describe it in the past tense. '
     'Meeting transcripts do not establish personal preferences or their absence. '
     'Put personal memory and preferences from the current message in the '
-    'reply text. For a reply based only on these preferences, output '
+    'reply text. The host reports the outcome of memory writes. Avoid claims '
+    'about what was saved, updated, forgotten, or whether saving is possible. '
+    'For a reply based only on these preferences, output '
     '"evidence":[] because there are no archive citations. Reserve evidence '
     'IDs for opened meeting sources.';
 
@@ -55,12 +55,15 @@ class PersonalMemoryProposal {
     required this.start,
     required this.replaces,
     required this.retracts,
+    required this.subjectId,
   });
 
   final PersonalMemoryScope scope;
   final String label, key, title, statement, quote;
   final int start;
-  final String? replaces, retracts;
+  final String? replaces, retracts, subjectId;
+
+  bool get explicitlyCorrects => _explicitCorrection.hasMatch(quote);
 
   static const maxProposals = 4;
   static const maxTitle = 80;
@@ -86,8 +89,13 @@ For each entry:
   user's exact spelling in the quote. Existing global entries may omit
   label, which also means empty.
 - key is a stable lowercase hyphenated property name, independent of
-  the value (e.g. page-size). Reuse the matching key in the same scope and
-  label even when the value changes.
+  the value (e.g. page-size). Use the same subject for alternatives that
+  answer the same question about the user's work, even if the new value
+  changes its unit or representation. Inspect the original wording and
+  match the property before choosing a key. If an existing entry represents
+  that property in the same scope and label, copy its id into subject_id and
+  reuse its key. Never reuse an ID merely because two claims share a scope.
+  Omit subject_id for a new property.
 - title is a short property name for display (e.g. Page size). Keep the
   scope name and value out of the title.
 - statement states the complete claim in the third person. Keep any
@@ -99,8 +107,8 @@ For each entry:
   including its scope name and exceptions. For a scoped claim, start
   before the scope name. Keep the original punctuation and wording.
 - replaces must be null for a repeated or new claim without an explicit
-  change of mind. An unmarked different value with the same key remains a
-  conflict. Use a non-null replaces only for a different value with an
+  change of mind. An unmarked different value for the same subject remains
+  a conflict. A leading Correction: is explicit. Use a non-null replaces only for a different value with an
   explicit correction in userText. Copy the old current entry's id string
   and key from the same scope and label.
 - For an explicit retraction without a replacement, copy the active
@@ -154,7 +162,10 @@ return {"proposals":[]}.
           if (item is! Map<String, dynamic> ||
               !fields.every(item.containsKey) ||
               !item.keys.every(
-                (key) => fields.contains(key) || key == 'retracts',
+                (key) =>
+                    fields.contains(key) ||
+                    key == 'retracts' ||
+                    key == 'subject_id',
               )) {
             throw const FormatException();
           }
@@ -168,6 +179,7 @@ return {"proposals":[]}.
           final quote = item['quote'];
           final replaces = item['replaces'];
           final retracts = item['retracts'];
+          final subjectId = item['subject_id'];
           if (scope == null ||
               label is! String ||
               (scope == PersonalMemoryScope.global
@@ -185,6 +197,11 @@ return {"proposals":[]}.
               quote.length > maxQuote ||
               (replaces != null &&
                   (replaces is! String || !visibleIds.contains(replaces))) ||
+              (subjectId != null &&
+                  (subjectId is! String ||
+                      !visibleIds.contains(subjectId) ||
+                      (replaces != null && replaces != subjectId) ||
+                      (retracts != null && retracts != subjectId))) ||
               (retracts != null &&
                   (replaces != null ||
                       retracts is! String ||
@@ -218,6 +235,7 @@ return {"proposals":[]}.
             // Keep an ordinary claim so storage can link it or mark a conflict.
             replaces: _correction.hasMatch(quote) ? replaces as String? : null,
             retracts: retracts as String?,
+            subjectId: subjectId as String?,
           );
         })
         .toList(growable: false);
@@ -342,12 +360,41 @@ _PreferenceRelation? _adjacentPreference(String question) {
 
 /// Strong self-preference wording takes precedence over generic correction
 /// syntax. Artifact edits remain owned by their local action router.
+bool allowsGenericPreferenceProperty(String property) =>
+    const {'preference', 'choice'}.contains(property);
+
+/// Split only independently phrased personal and archive questions.
+(String, String)? splitPersonalAndArchiveQuestion(String text) {
+  final split = RegExp(
+    r'[,;?]\s+(?:and\s+)?(?=(?:what|which|how|did|when|who|where)\b)',
+    caseSensitive: false,
+  ).allMatches(text).singleOrNull;
+  if (split == null || !text.trimRight().endsWith('?')) return null;
+  final first = '${text.substring(0, split.start).trimRight()}?';
+  final second = text.substring(split.end);
+  final (
+    personal,
+    archive,
+  ) = asksOwnPersonalPreference(first) || asksPersonalPreferenceHistory(first)
+      ? (first, second)
+      : (second, first);
+  if (!(asksOwnPersonalPreference(personal) ||
+          asksPersonalPreferenceHistory(personal)) ||
+      !RegExp(
+        r'\b(?:we|team|meeting|committee|group|board|staff)\b',
+        caseSensitive: false,
+      ).hasMatch(archive)) {
+    return null;
+  }
+  return (personal, archive);
+}
+
 bool explicitlyAssertsPersonalPreference(String text) =>
     isPersonalMemorySource(text) &&
     _selfPreference.hasMatch(normalizePersonalMemory(text));
 
 final _selfPreference = RegExp(
-  r'^(?:(?:actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
+  r'^(?:(?:remember that|actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
   r'(?:for [^.!?]{1,80}?,?\s+)?'
   r'(?:i (?:now |still |no longer )?prefer\b|i changed my preference\b|'
   r'my (?:preferred|preference)\b)',
@@ -381,6 +428,11 @@ final _key = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 final _correction = RegExp(
   r"\b(actually|correction|instead|no longer|changed|now prefer|rather than|"
   r"from now on|used to|scratch that|i meant)\b",
+  caseSensitive: false,
+);
+final _explicitCorrection = RegExp(
+  r'^\s*(?:actually\b|(?:preference )?correction\s*[:—-]|'
+  r'from now on\b|scratch that\b)|\bi (?:now prefer|changed my preference)\b',
   caseSensitive: false,
 );
 final _retraction = RegExp(

@@ -1474,13 +1474,26 @@ class AssistantAgent<C, M> {
             refs.removeWhere((key, _) => !applicable.contains(key));
             selected.retainWhere(applicableIds.contains);
           }
+          final compound = _CompoundClaims(
+            claimScope,
+            deliveredExcerpts.values,
+          );
           final choice = _ChoiceAssessment(
             claimScope.choice,
             claimScope.record.asOf ?? (recordAsOf ?? DateTime.now()).toUtc(),
             deliveredExcerpts.values,
           );
           var assessedChoice = false;
-          if (startupEnabled && searchedArchive && choice.applies) {
+          if (startupEnabled && searchedArchive && compound.applies) {
+            final assessed = compound.release(recordCitation);
+            refs.clear();
+            for (final ref in assessed.refs) {
+              refs[_refKey(ref)] = ref;
+            }
+            text = assessed.text;
+            assessedChoice = true;
+            presented.clear();
+          } else if (startupEnabled && searchedArchive && choice.applies) {
             final assessed = choice.release(recordCitation);
             final assessedRefs = assessed.refs;
             // Independently requested typed facets and attributed notes are
@@ -2160,6 +2173,10 @@ class AssistantAgent<C, M> {
                 for (final excerpt in excerpts) _MarkedExcerpt(excerpt),
             ];
             var count = 0;
+            final compound = _CompoundClaims(
+              claimScope,
+              deliveredExcerpts.values,
+            );
             for (final (index, statement) in _interleaveStatements(
               excerpts,
               prioritizeRevisions: _asksCurrentDecision(query),
@@ -2200,7 +2217,8 @@ class AssistantAgent<C, M> {
               }
               offeredStatements[id] = statement;
               final excerpt = excerpts[index];
-              if (!claimScope.supports(statement, excerpt) &&
+              if (!compound.supports(statement) &&
+                  !claimScope.supports(statement, excerpt) &&
                   _linkedArchiveContext(
                     statement,
                     excerpt,

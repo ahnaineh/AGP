@@ -8,7 +8,7 @@ import 'desktop_personal_memory.dart';
 
 /// The caller supplies the canonical user event and the explicitly connected
 /// generation adapter. A replay has no model or write side effects.
-Future<void> synthesizePersonalMemory({
+Future<List<PersonalMemoryEntry>> synthesizePersonalMemory({
   required DesktopPersonalMemory store,
   required ContextRequest source,
   PersonalMemoryAuthorization? authorization,
@@ -16,13 +16,14 @@ Future<void> synthesizePersonalMemory({
   required SynthesisGenerate generate,
   required CancellationToken cancel,
   required Future<bool> Function() sourceIsLive,
+  void Function(int)? onApplied,
 }) async {
   if (!isPersonalMemorySource(source.text) ||
       cancel.isCancelled ||
       !await sourceIsLive() ||
       cancel.isCancelled ||
       !store.reserveSubmission(source.submissionId, source.text)) {
-    return;
+    return const [];
   }
   final revision = store.revision;
   authorization ??= store.resolveScope(source.text);
@@ -50,6 +51,10 @@ Future<void> synthesizePersonalMemory({
                       'key': entry.key,
                       'id': entry.id.toString(),
                       'status': entry.status.name,
+                      'original_phrase': store
+                          .sources(entry.id)
+                          .firstOrNull
+                          ?.quote,
                     },
                 ],
               }),
@@ -60,7 +65,7 @@ Future<void> synthesizePersonalMemory({
     ),
     cancel: cancel,
   );
-  if (cancel.isCancelled) return;
+  if (cancel.isCancelled) return const [];
   final message = response.message;
   if (response.finishReason != FinishReason.stop ||
       message == null ||
@@ -78,16 +83,18 @@ Future<void> synthesizePersonalMemory({
         if (entry.scope == PersonalMemoryScope.topic) entry.label,
     },
   );
-  if (!await sourceIsLive() || cancel.isCancelled) return;
+  if (!await sourceIsLive() || cancel.isCancelled) return const [];
   store.verifyProposalScopes(
     source.text,
     proposals,
     authorization: authorization,
   );
-  store.apply(
+  final saved = store.apply(
     proposals,
     submissionId: source.submissionId,
     recordedAt: recordedAt,
     expectedRevision: revision,
   );
+  onApplied?.call(store.revision);
+  return saved;
 }

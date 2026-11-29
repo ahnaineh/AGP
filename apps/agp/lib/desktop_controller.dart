@@ -1755,7 +1755,7 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<void> _learnPersonalMemory({
+  Future<List<PersonalMemoryEntry>> _learnPersonalMemory({
     required Genkit ai,
     required SessionProvider config,
     required ContextRequest source,
@@ -1763,11 +1763,12 @@ class DesktopController extends ChangeNotifier {
     required DateTime recordedAt,
     required CancellationToken cancel,
     http.Client? client,
+    void Function(int)? onApplied,
   }) async {
     if (!personalMemoryEnabled ||
         cancel.isCancelled ||
         !isPersonalMemorySource(source.text)) {
-      return;
+      return const [];
     }
     personalMemoryLearning = true;
     personalMemoryError = null;
@@ -1792,13 +1793,15 @@ class DesktopController extends ChangeNotifier {
           timeout: Duration(seconds: 20),
         ),
       );
-      await synthesizePersonalMemory(
+      return await synthesizePersonalMemory(
         store: personalMemory,
         source: source,
         authorization: authorization,
         recordedAt: recordedAt,
         generate: registration.generate,
-        sourceIsLive: () async => !(await chat.run(source.runId)).isDeleted,
+        sourceIsLive: () async =>
+            !(await chat.run(source.runId)).isDeleted && personalMemoryEnabled,
+        onApplied: onApplied,
         cancel: cancel,
       );
     } catch (_) {
@@ -1806,6 +1809,7 @@ class DesktopController extends ChangeNotifier {
         personalMemoryError =
             'This turn could not be saved to personal memory.';
       }
+      return const [];
     } finally {
       personalMemoryLearning = false;
       journal?.close();
@@ -2095,11 +2099,11 @@ class DesktopController extends ChangeNotifier {
         p.join(directory.path, 'request-$attemptId.jsonl'),
       );
       final hybridRetrieval = await embeddings.capability();
-      final personalRevision = usePersonalMemory
-          ? personalMemory.revision
-          : null;
+      final mixedQuestion = splitPersonalAndArchiveQuestion(question);
+      final personalQuestion = mixedQuestion?.$1 ?? question;
+      var personalRevision = usePersonalMemory ? personalMemory.revision : null;
       final personalAuthorization = usePersonalMemory
-          ? personalMemory.resolveScope(question)
+          ? personalMemory.resolveScope(personalQuestion)
           : null;
       final noteEvidence = DesktopNoteEvidence(notes, memory);
       void checkPersonalMemory() {
@@ -2245,7 +2249,9 @@ class DesktopController extends ChangeNotifier {
                     },
                   ),
           );
-      final previousPreference = asksPersonalPreferenceHistory(question);
+      final previousPreference = asksPersonalPreferenceHistory(
+        personalQuestion,
+      );
       final implicitCurrent = isImplicitCurrentPreference(question);
       final implicitPreference =
           implicitCurrent || isImplicitPreferenceHistory(question);
@@ -2279,6 +2285,7 @@ class DesktopController extends ChangeNotifier {
             authorization: personalAuthorization,
           );
       final clarifyPreference =
+          mixedQuestion == null &&
           personalRevision != null &&
           personalMemory.needsPreferenceScope(
             context.current.text,
@@ -2341,12 +2348,27 @@ class DesktopController extends ChangeNotifier {
         return matches;
       }
 
+      final mixedPersonal = mixedQuestion != null && personalRevision != null
+          ? previousPreference
+                ? personalMemory.previousPreference(
+                    personalQuestion,
+                    conversationSubject: null,
+                    authorization: personalAuthorization,
+                  )
+                : personalMemory.search(
+                    personalQuestion,
+                    userTurn: personalQuestion,
+                    authorization: personalAuthorization,
+                  )
+          : const <Map<String, Object?>>[];
+      recalledPersonalMemory |= mixedPersonal.isNotEmpty;
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
         readMeetingNotes: noteEvidence.read,
         onMeetingNoteDelivered: noteEvidence.recordDelivery,
-        personalMemorySearch: personalRevision == null || resolveAdjacent
+        personalMemorySearch:
+            personalRevision == null || resolveAdjacent || mixedQuestion != null
             ? null
             : searchPersonalMemory,
         hybridRetrieval: hybridRetrieval,
@@ -2354,10 +2376,13 @@ class DesktopController extends ChangeNotifier {
         model: registration.model,
         capabilities: registration.capabilities,
       );
-      final result = clarifyPreference
+      final noMeetingEvidence = mixedQuestion != null && meetings.isEmpty;
+      final result = clarifyPreference || noMeetingEvidence
           ? AssistantOutcome(
               answer: AssistantAnswer(
-                'Which project or topic is this preference for?',
+                clarifyPreference
+                    ? 'Which project or topic is this preference for?'
+                    : 'I couldn’t verify a team decision from the meeting records.',
                 const [],
               ),
               receipts: const [],
@@ -2373,7 +2398,7 @@ class DesktopController extends ChangeNotifier {
               memory: memoryAgent,
               structuredArchiveQueries: true,
             ).run(
-              query: question,
+              query: mixedQuestion?.$2 ?? question,
               recordAsOf: recordAsOf,
               store: memory,
               identities: (i) => DelegationIds(
@@ -2389,7 +2414,10 @@ class DesktopController extends ChangeNotifier {
               },
               budget: RequestBudget.modelLed(),
               chatContext: context,
-              personalContext: personalRevision == null || resolveAdjacent
+              personalContext:
+                  personalRevision == null ||
+                      resolveAdjacent ||
+                      mixedQuestion != null
                   ? const []
                   : searchPersonalMemory(context.current.text),
               adjacentPersonalRecall: resolveAdjacent
@@ -2427,7 +2455,49 @@ class DesktopController extends ChangeNotifier {
         );
       } else if (result.succeeded) {
         final answer = result.answer!;
-        final noteCitations = answer.noteCitations;
+        final explicitLearning =
+            explicitlyAssertsPersonalPreference(question) && retryRunId == null;
+        var answerText = answer.text;
+        if (mixedQuestion != null) {
+          final personal = mixedPersonal.isEmpty
+              ? 'I couldn’t verify a saved personal preference for that question.'
+              : mixedPersonal
+                    .map((row) => row['statement'] as String)
+                    .join('\n');
+          if (answer.evidence.isEmpty && answer.noteCitations.isEmpty) {
+            answerText =
+                'I couldn’t verify a team decision from the meeting records.';
+          }
+          answerText =
+              'Personal preference — $personal\n\nMeeting records — $answerText';
+        }
+        if (explicitLearning) {
+          checkPersonalMemory();
+          final saved = usePersonalMemory
+              ? await _learnPersonalMemory(
+                  ai: ai,
+                  config: providerForRole(ProviderRole.memory)!,
+                  source: context.current,
+                  authorization: personalAuthorization!,
+                  recordedAt: submittedAt,
+                  cancel: cancellation.token,
+                  client: client,
+                  onApplied: (revision) => personalRevision = revision,
+                )
+              : const <PersonalMemoryEntry>[];
+          answerText = saved.isEmpty
+              ? 'No personal preference was saved.'
+              : saved
+                    .map(
+                      (entry) => entry.status == PersonalMemoryStatus.conflict
+                          ? 'Saved as a conflicting preference: ${entry.statement}'
+                          : 'Saved to personal memory: ${entry.statement}',
+                    )
+                    .join('\n');
+        }
+        final noteCitations = explicitLearning
+            ? const <NoteCitation>[]
+            : answer.noteCitations;
         final citedNotes = {
           for (final citation in noteCitations)
             (meetingId: citation.meetingId, noteId: citation.noteId),
@@ -2444,9 +2514,11 @@ class DesktopController extends ChangeNotifier {
           'version': 2,
           'text': relationUnresolved
               ? 'Which project or topic is this preference for?'
-              : answer.text,
-          'presentation': ?answer.presentation?.toJson(),
-          'evidence': answer.evidence.map((e) => e.toJson()).toList(),
+              : answerText,
+          if (!explicitLearning) 'presentation': ?answer.presentation?.toJson(),
+          'evidence': explicitLearning
+              ? const []
+              : answer.evidence.map((e) => e.toJson()).toList(),
           if (noteCitations.isNotEmpty)
             'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
           'provider': config.provider.name,
@@ -2492,6 +2564,8 @@ class DesktopController extends ChangeNotifier {
         published = true;
         _activeRunId = null;
         if (usePersonalMemory &&
+            !explicitLearning &&
+            mixedQuestion == null &&
             !clarifyPreference &&
             !previousPreference &&
             !implicitCurrent &&

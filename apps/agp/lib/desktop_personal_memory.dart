@@ -21,14 +21,16 @@ final _ambiguousPreferenceQuestion = RegExp(
   r"went|settled|switched)\b[^?!]*\?$",
 );
 
-final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)$');
-final _trailingRecallScope = RegExp(r'^[^?!.;]*\b(?:for|in|on|with)$');
+final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)(?: my(?: own)?)?$');
+final _trailingRecallScope = RegExp(
+  r'^[^?!.;]*\b(?:for|in|on|with)(?: my(?: own)?)?$',
+);
 
 // Capture a complete scope phrase without consulting saved values. Keep
 // the same normalized label through recall, delegation and learning.
 final _scopeFrame = RegExp(
-  r'(?:^|[,;:] +)(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we) )|$)'
-  r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
+  r'(?:^|[,;:] +)(?:remember that )?(?:for|in|on|with) (?:my own |my )?(?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we) )|$)'
+  r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(?:my own |my )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
   caseSensitive: false,
 );
 final _multipleScopeRead = RegExp(
@@ -578,7 +580,8 @@ class DesktopPersonalMemory {
     if (property != null && current != null) {
       final propertyWords = _relevantTerms(property);
       final subjectWords = _relevantTerms('${current.title} ${current.key}');
-      if (propertyWords.isNotEmpty &&
+      if (!allowsGenericPreferenceProperty(property) &&
+          propertyWords.isNotEmpty &&
           !propertyWords.any(
             (word) =>
                 subjectWords.contains(word) ||
@@ -826,20 +829,40 @@ class DesktopPersonalMemory {
     }
   }
 
-  void apply(
+  List<PersonalMemoryEntry> apply(
     List<PersonalMemoryProposal> proposals, {
     required String submissionId,
     required DateTime recordedAt,
     required int expectedRevision,
   }) {
-    if (proposals.isEmpty) return;
-    _transaction(() {
+    if (proposals.isEmpty) return const [];
+    return _transaction(() {
       if (revision != expectedRevision) {
         throw StateError('Personal memory changed during synthesis.');
       }
       final seenSlots = <String>{};
+      final savedIds = <int>{};
       for (final proposal in proposals) {
-        final slot = _slot(proposal.scope, proposal.label, proposal.key);
+        final targetId = int.tryParse(
+          proposal.replaces ?? proposal.retracts ?? proposal.subjectId ?? '',
+        );
+        final targetRow = targetId == null
+            ? null
+            : _db.select('SELECT * FROM entries WHERE id = ?', [
+                targetId,
+              ]).firstOrNull;
+        final target = targetRow == null
+            ? null
+            : PersonalMemoryEntry(targetRow);
+        if (targetId != null &&
+            (target == null ||
+                target.status == PersonalMemoryStatus.superseded ||
+                target.scope != proposal.scope ||
+                _labelKey(target.label) != _labelKey(proposal.label))) {
+          throw const FormatException('Invalid personal memory subject');
+        }
+        final key = target?.key ?? proposal.key;
+        final slot = _slot(proposal.scope, proposal.label, key);
         if (!seenSlots.add(slot)) throw const FormatException();
         final related = _entriesForSlot(slot);
         if (proposal.retracts case final id?) {
@@ -865,6 +888,9 @@ class DesktopPersonalMemory {
           throw const FormatException();
         }
 
+        final replaces =
+            current != null &&
+            (proposal.replaces != null || proposal.explicitlyCorrects);
         final value = _statementKey(proposal.statement);
         final fingerprint = _valueFingerprint(
           proposal.scope,
@@ -894,9 +920,7 @@ class DesktopPersonalMemory {
             .where((entry) => entry.status != PersonalMemoryStatus.superseded)
             .firstOrNull
             ?.id;
-        if (entryId == null &&
-            equalValues.isNotEmpty &&
-            proposal.replaces == null) {
+        if (entryId == null && equalValues.isNotEmpty && !replaces) {
           continue;
         }
         if (entryId == null && current == null) {
@@ -920,26 +944,22 @@ class DesktopPersonalMemory {
           entryId = equivalent?.id;
         }
 
-        if (proposal.replaces != null) {
+        if (replaces && _statementKey(current.statement) != value) {
           _supersede(slot);
-          if (entryId != null) {
-            _db.execute("UPDATE entries SET status = 'current' WHERE id = ?", [
-              entryId,
-            ]);
-          }
+          entryId = null;
         }
         entryId ??= _insert(
           slot: slot,
           scope: proposal.scope,
           label: proposal.label,
-          key: proposal.key,
+          key: key,
           title: proposal.title,
           statement: proposal.statement,
           recordedAt: recordedAt,
-          status: current == null || proposal.replaces != null
+          status: current == null || replaces
               ? PersonalMemoryStatus.current
               : PersonalMemoryStatus.conflict,
-          supersedes: proposal.replaces == null ? null : current?.id,
+          supersedes: replaces ? current.id : null,
         );
         _db.execute('INSERT OR IGNORE INTO sources VALUES (?, ?, ?, ?, ?)', [
           entryId,
@@ -948,6 +968,7 @@ class DesktopPersonalMemory {
           proposal.start,
           proposal.quote,
         ]);
+        if (_db.updatedRows == 1) savedIds.add(entryId);
       }
       // Even a proposal blocked by a tombstone identifies claim material.
       _db.execute(
@@ -958,6 +979,12 @@ class DesktopPersonalMemory {
         [submissionId],
       );
       _bump();
+      return [
+        for (final id in savedIds)
+          PersonalMemoryEntry(
+            _db.select('SELECT * FROM entries WHERE id = ?', [id]).single,
+          ),
+      ];
     });
   }
 

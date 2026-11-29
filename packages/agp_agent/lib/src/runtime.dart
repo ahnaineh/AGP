@@ -21,6 +21,7 @@ part 'investigation.dart';
 part 'investigation_work.dart';
 part 'writer_handoff.dart';
 part 'archive_claim_context.dart';
+part 'compound_claims.dart';
 part 'investigation_context.dart';
 part 'evidence_budget.dart';
 part 'meeting_overview.dart';
