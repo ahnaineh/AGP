@@ -350,8 +350,9 @@ final class _CompoundClaims {
         return true;
       }
       if (row.excerpt._meetingId != original.excerpt._meetingId ||
-          !_isAsserted(clause))
+          !_isAsserted(clause)) {
         continue;
+      }
       if (_commitment.firstMatch(clause) case final other?
           when _label(other[2]!, duty[2]!) &&
               (!_label(other[1]!, duty[1]!) ||
