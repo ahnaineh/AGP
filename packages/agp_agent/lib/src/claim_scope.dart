@@ -210,7 +210,7 @@ final class _QuestionClaimScope {
   final String question, request;
   final bool currentStatus;
   final _RecordQuestion record;
-  late final Set<_ClaimGap> requestedFields = record.typed
+  Set<_ClaimGap> get requestedFields => record.typed
       ? record.fields
       : Set.unmodifiable(
           record.fields.where(
@@ -223,7 +223,15 @@ final class _QuestionClaimScope {
         );
   final _bound = <(String, int?), _RecordFact?>{};
   String? _resolvedRole;
-  String? get recordSubject => record.subject ?? _resolvedRole;
+  String? get recordSubject => record.effectiveSubject ?? _resolvedRole;
+
+  Map<String, Object?> get recordRequest => {
+    'subject': recordSubject,
+    'requested_fields': {
+      for (final field in record.fields)
+        field.wireName: record.intent(field)!.name,
+    },
+  };
 
   final String? meetingId;
 
@@ -253,7 +261,12 @@ final class _QuestionClaimScope {
       _resolvedRole = subjects.length == 1 ? subjects.single : null;
     }
     aliases = switch (recordSubject) {
-      final subject? => _evidencedRecordAliases(subject, excerpts),
+      final subject? => _evidencedRecordAliases(
+        subject,
+        excerpts.where(
+          (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
+        ),
+      ),
       null => const {},
     };
   }
@@ -317,7 +330,7 @@ final class _QuestionClaimScope {
 
   bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
     if (meetingId != null && excerpt._meetingId != meetingId) return false;
-    if (record.role != null && recordSubject == null) return false;
+    if (record.typed && recordSubject == null) return false;
     if (!active || (meetingId != null && recordSubject == null)) return true;
     final clause = _claimClause(statement);
     if (bind(statement, excerpt) case final fact? when recordSubject != null) {

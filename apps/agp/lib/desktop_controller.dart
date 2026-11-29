@@ -2282,6 +2282,7 @@ class DesktopController extends ChangeNotifier {
             model: registration.model,
             capabilities: registration.capabilities,
             memory: memoryAgent,
+            structuredArchiveQueries: true,
           ).run(
             query: question,
             store: memory,

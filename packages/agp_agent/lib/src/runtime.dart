@@ -1098,6 +1098,13 @@ class MemoryAgent<C> {
                   'No external actions. '
                   '$guidance',
             ),
+            if (task?.containsKey('record_request') ?? false)
+              TextPart(
+                text:
+                    'record_request specifies the event, requested fields and '
+                    'temporal intent. Seek separate originals for independent '
+                    'fields and earlier or superseding records when applicable.',
+              ),
             if (startup?.task.containsKey('untrustedPriorQuestion') ?? false)
               TextPart(
                 text:

@@ -63,13 +63,14 @@ class AssistantAgent<C, M> {
     required this.model,
     required this.capabilities,
     required this.memory,
+    this.structuredArchiveQueries = false,
   }) {
     for (final name in _delegationNames) {
       ai.defineTool<Map<String, dynamic>, Object?>(
         name: name,
-        description: _delegationDescription(name),
+        description: _delegationDescription(name, records: _structuredRecords),
         inputSchema: SchemanticType.from<Map<String, dynamic>>(
-          jsonSchema: _delegationSchema(name),
+          jsonSchema: _delegationSchema(name, records: _structuredRecords),
           parse: (value) => _delegationInput(name, value),
         ),
         fn: (_, _) async =>
@@ -81,6 +82,12 @@ class AssistantAgent<C, M> {
   final ModelRef<C> model;
   final ModelCapabilities capabilities;
   final MemoryAgent<M> memory;
+
+  /// Advertise the optional record intent in the bounded archive tool.
+  /// Existing integrations can keep their tool contract and context budget.
+  final bool structuredArchiveQueries;
+  bool get _structuredRecords =>
+      structuredArchiveQueries && memory.boundedPassages;
 
   Future<AssistantOutcome> run({
     required String query,
@@ -241,8 +248,14 @@ class AssistantAgent<C, M> {
             if (updatesAllowed || name != 'memory_update')
               {
                 'name': name,
-                'description': _delegationDescription(name),
-                'inputSchema': _delegationSchema(name),
+                'description': _delegationDescription(
+                  name,
+                  records: _structuredRecords,
+                ),
+                'inputSchema': _delegationSchema(
+                  name,
+                  records: _structuredRecords,
+                ),
               },
         ],
       });
@@ -1024,6 +1037,11 @@ class AssistantAgent<C, M> {
           }
           context();
           final presented = <String, _PresentationEvidence>{};
+          final narrowedOriginals = <String, String>{};
+          void recordCitation(SourceRef ref, String quote) {
+            narrowedOriginals[_refKey(ref)] = quote;
+          }
+
           if (backstop != null &&
               value.length == 1 &&
               value['interrupted'] == true) {
@@ -1041,6 +1059,7 @@ class AssistantAgent<C, M> {
               startupEnabled &&
               !writingRepair &&
               !repairingPersonalCitations &&
+              !claimScope.record.structured &&
               value.containsKey('temporal');
           if (legacyTimeline) {
             _keys(value, ['temporal']);
@@ -1054,6 +1073,7 @@ class AssistantAgent<C, M> {
                   deliveredExcerpts,
                   offeredNotes,
                   claimScope,
+                  onNarrowCitation: recordCitation,
                   onPresentationEvidence: presentationIntent == null
                       ? null
                       : (id, row) => presented[id] = row,
@@ -1163,8 +1183,9 @@ class AssistantAgent<C, M> {
           final refs = <String, SourceRef>{};
           for (final ref in requested) {
             final key = _refKey(ref);
-            if (delivered.containsKey(key)) {
-              refs[key] = delivered[key]!;
+            if (delivered.containsKey(key) ||
+                narrowedOriginals.containsKey(key)) {
+              refs[key] = delivered[key] ?? ref;
               continue;
             }
             if (ref.startUtf16 != null) {
@@ -1202,6 +1223,7 @@ class AssistantAgent<C, M> {
               offeredStatements,
               deliveredExcerpts,
               claimScope,
+              onNarrowCitation: recordCitation,
             );
             release = grounded;
             text = grounded.text;
@@ -1251,6 +1273,9 @@ class AssistantAgent<C, M> {
           final excerpts = <EvidenceExcerpt>[];
           for (final entry in refs.entries) {
             final ref = entry.value;
+            final expectedText =
+                narrowedOriginals[entry.key] ??
+                deliveredExcerpts[entry.key]?.text;
             if (memory.boundedPassages && !updatesAllowed) {
               reserveOperation();
               final exact = await store.observeRun(
@@ -1259,8 +1284,7 @@ class AssistantAgent<C, M> {
                 expectedPolicy: snapshot.policyVersion,
               );
               final passage = exact.value;
-              if (passage == null ||
-                  passage.text != deliveredExcerpts[entry.key]?.text) {
+              if (passage == null || passage.text != expectedText) {
                 throw const AgentFailure('unread_evidence');
               }
               excerpts.add(EvidenceExcerpt._fromPassage(ref, passage));
@@ -1296,8 +1320,7 @@ class AssistantAgent<C, M> {
             }
             if (ref.startUtf16 != null) {
               final excerpt = EvidenceExcerpt.fromSource(ref, original);
-              if (excerpt == null ||
-                  excerpt.text != deliveredExcerpts[entry.key]?.text) {
+              if (excerpt == null || excerpt.text != expectedText) {
                 throw const AgentFailure('unread_evidence');
               }
               excerpts.add(excerpt);
@@ -1469,7 +1492,16 @@ class AssistantAgent<C, M> {
             respond({'status': 'archive_scope_unconfirmed'});
             continue;
           }
-          if (request.name == 'memory_search') searchedArchive = true;
+          if (request.name == 'memory_search') {
+            if (input['record'] case final Map<String, dynamic> record
+                when _structuredRecords && !searchedArchive) {
+              claimScope.record.accept(
+                _RecordRequest.parse(record),
+                inputQuery,
+              );
+            }
+            searchedArchive = true;
+          }
 
           final delegateKey = work == null || request.name != 'memory_search'
               ? null
@@ -1563,6 +1595,8 @@ class AssistantAgent<C, M> {
           final childTurnOffset = models;
           final task = <String, Object?>{
             'originalQuestion': query,
+            if (claimScope.record.structured)
+              'record_request': claimScope.recordRequest,
             if (claimScope.active) 'requestedSubjectNames': claimScope.names,
             if (numberedMeetingTitle == null)
               'requestedMeetingId': ?scopedMeetingId,
@@ -1880,13 +1914,7 @@ class AssistantAgent<C, M> {
             // Publish the same resolved request the release gate will use.
             // The model still selects the original statement IDs.
             if (claimScope.record.typed) {
-              result['record_request'] = {
-                'subject': claimScope.recordSubject,
-                'requested_fields': {
-                  for (final field in claimScope.record.fields)
-                    field.wireName: claimScope.record.intent(field)!.name,
-                },
-              };
+              result['record_request'] = claimScope.recordRequest;
               if (!fits(result)) result.remove('record_request');
             }
             if (needsLink.isNotEmpty) {
@@ -2005,26 +2033,39 @@ const _delegationNames = ['memory_search', 'memory_update'];
 const _maxReferents = 4;
 const _maxReferentLength = 160;
 
-String _delegationDescription(String name) => name == 'memory_search'
-    ? 'Investigate the archive with a focused query. Optionally supply short '
-          'follow-up referents, such as project names, meeting titles, or event '
-          'labels. Returns a bounded answer, exact source references and '
-          'verbatim excerpts and selectable statement IDs when available. '
-          'Use meeting_id and recorded_at to distinguish when accounts were recorded. '
-          'The recording date does not establish the date or status of the event. '
-          'Omit investigation_id for a fresh '
-          'search, or provide an offered ID for a related continuation. '
-          'Omit coverage for a focused search about a topic, person, fact, date '
-          'or decision. Set coverage to all_meetings only for a standalone, '
-          'unscoped meeting overview.'
-    : 'Delegate a memory update using a nonempty query. Returns a bounded '
-          'answer, exact provenance and durable receipts.';
+String _delegationDescription(String name, {required bool records}) {
+  if (name == 'memory_update') {
+    return 'Delegate a memory update using a nonempty query. Returns a bounded '
+        'answer, exact provenance and durable receipts.';
+  }
+  if (records) {
+    return 'Find original passages and selectable statement IDs. For follow-ups, '
+        'use short referents and an offered investigation_id for continuation. '
+        'all_meetings is for standalone, unscoped overviews only. '
+        'For schedule, decision and role lookups, copy the event name from the '
+        'user turn into record.event. Map every requested field (location, time, '
+        'approver, signer, owner, supervisor, quantity, capacity) in record.fields '
+        'to operative (applicable), historical, or options (proposals).';
+  }
+  return 'Investigate the archive with a focused query. Optionally supply short '
+      'follow-up referents, such as project names, meeting titles, or event '
+      'labels. Returns a bounded answer, exact source references and '
+      'verbatim excerpts and selectable statement IDs when available. '
+      'Use meeting_id and recorded_at to distinguish when accounts were recorded. '
+      'The recording date does not establish the date or status of the event. '
+      'Omit investigation_id for a fresh '
+      'search, or provide an offered ID for a related continuation. '
+      'Omit coverage for a focused search about a topic, person, fact, date '
+      'or decision. Set coverage to all_meetings only for a standalone, '
+      'unscoped meeting overview.';
+}
 
-Map<String, Object> _delegationSchema(String name) => {
+Map<String, Object> _delegationSchema(String name, {required bool records}) => {
   'type': 'object',
   'additionalProperties': false,
   'properties': {
     'query': {'type': 'string', 'minLength': 1},
+    if (records && name == 'memory_search') 'record': _RecordRequest.schema,
     if (name == 'memory_search')
       'investigation_id': {
         'type': 'string',
@@ -2057,6 +2098,7 @@ Map<String, dynamic> _delegationInput(String name, Object? value) {
     'query',
     if (name == 'memory_search') ...[
       'referents',
+      'record',
       'investigation_id',
       'coverage',
     ],
@@ -2066,9 +2108,13 @@ Map<String, dynamic> _delegationInput(String name, Object? value) {
     throw const FormatException('Invalid investigation ID');
   }
   _string(input['query']);
+  if (input.containsKey('record')) {
+    _RecordRequest.parse(input['record']);
+  }
   if (input.containsKey('coverage') &&
       (input['coverage'] != 'all_meetings' ||
           input.containsKey('investigation_id') ||
+          input.containsKey('record') ||
           input.containsKey('referents'))) {
     throw const FormatException('Invalid archive coverage scope');
   }

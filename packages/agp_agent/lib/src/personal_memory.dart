@@ -246,12 +246,16 @@ final _ownPreferenceQuestion = RegExp(
 bool asksPersonalPreferenceHistory(String text) {
   final question = normalizePersonalMemory(text);
   final leadingScope = _leadingPreferenceScope.firstMatch(question);
-  return question.endsWith('?') &&
-      _pastPreference.hasMatch(question.substring(leadingScope?.end ?? 0));
+  return _adjacentPreference(question) == _PreferenceRelation.previous ||
+      (question.endsWith('?') &&
+          _pastPreference.hasMatch(question.substring(leadingScope?.end ?? 0)));
 }
 
-bool isImplicitPreferenceHistory(String text) =>
-    _implicitPastPreference.hasMatch(normalizePersonalMemory(text));
+bool isImplicitPreferenceHistory(String text) {
+  final question = normalizePersonalMemory(text);
+  return _adjacentPreference(question) == _PreferenceRelation.previous ||
+      _implicitPastPreference.hasMatch(question);
+}
 
 const _preferenceHead = r'(?:what|which|how)((?: [\w-]+){0,4}) ';
 const _pastPreferenceAction =
@@ -276,13 +280,57 @@ final _pastPreference = RegExp(r'^' + _pastPreferenceForm + r'\b');
 final _implicitPastPreference = RegExp(r'^' + _pastPreferenceForm + r'\s*\?$');
 
 /// A current-value follow-up with no new subject or scope.
-bool isImplicitCurrentPreference(String text) =>
-    _implicitCurrentPreference.hasMatch(normalizePersonalMemory(text));
+bool isImplicitCurrentPreference(String text) {
+  final question = normalizePersonalMemory(text);
+  return _adjacentPreference(question) == _PreferenceRelation.current ||
+      _implicitCurrentPreference.hasMatch(question);
+}
 
 final _implicitCurrentPreference = RegExp(
   r'^(?:which|what)(?: one)? do i (?:want|prefer|use|like|favou?r) '
   r'(?:now|currently|these days)\s*\?$',
 );
+
+enum _PreferenceRelation { previous, current }
+
+// Analyze a complete, subject-free request. Extra words can introduce a new
+// scope or subject, so never infer adjacency from a substring (or a tool query).
+final _recallFrame = RegExp(
+  r'^(?:(?:and|so) )?(?:(?:(?:can|could|would) you )?'
+  r'(?:tell me|remind me|say) )?(?:what|which)(?: one)? (.+?)[?.]$',
+);
+final _recallChoice = RegExp(
+  r'^(?:(?:my (?:choice|preference|selection) (?:is|was))|'
+  r'(?:(?:is|was) my (?:choice|preference|selection))|'
+  r'(?:i (?:am |was |had |used to )?(?:us(?:e|ed|ing)|'
+  r'prefer(?:red|ring)?|want(?:ed)?|cho(?:ose|se|sen)))|'
+  r'(?:(?:am|was|do|did) i (?:us(?:e|ing)|want|prefer|choos(?:e|ing))))$',
+);
+final _recallTime = RegExp(
+  r'\b(before (?:that|then|the (?:switch|change|correction|update))|'
+  r'earlier|previously|originally|today|now|currently|these days)$',
+);
+final _currentChoice = RegExp(
+  r'^is my current (?:choice|preference|selection)$',
+);
+
+_PreferenceRelation? _adjacentPreference(String question) {
+  final clause = _recallFrame.firstMatch(question)?[1];
+  if (clause == null) return null;
+  if (_currentChoice.hasMatch(clause)) return _PreferenceRelation.current;
+  final time = _recallTime.firstMatch(clause);
+  if (time == null ||
+      !_recallChoice.hasMatch(clause.substring(0, time.start).trimRight())) {
+    return null;
+  }
+  return switch (time[0]) {
+    'today' ||
+    'now' ||
+    'currently' ||
+    'these days' => _PreferenceRelation.current,
+    _ => _PreferenceRelation.previous,
+  };
+}
 
 /// Strong self-preference wording takes precedence over generic correction
 /// syntax. Artifact edits remain owned by their local action router.

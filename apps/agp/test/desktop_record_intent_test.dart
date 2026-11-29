@@ -229,6 +229,9 @@ void main() {
       '${refs.map((ref) => ref.sourceId).join(', ')}',
     );
     expect(requests, 4);
+    // The matched PR41 reviewer requests were about 34 KB with the same
+    // request count. Leave room for provider tool metadata and typed fields.
+    expect(bytes, lessThan(38000));
     expect(refs.map((ref) => ref.sourceId).toSet(), expectedSources);
     stdout.writeln('VISIBLE ${answer['text']}');
     await tester.pumpAndSettle();
@@ -244,6 +247,9 @@ void main() {
         sources[ref.sourceId]!.substring(ref.startUtf16!, ref.endUtf16!),
       );
       expect(ref.revision, 1);
+      if (ref.sourceId == 'mixed') {
+        expect(saved.excerpt.text, 'The Sable crew muster starts at 04:25.');
+      }
       stdout.writeln(
         'REOPEN ${ref.sourceId} ${ref.startUtf16}..${ref.endUtf16} ${saved.excerpt.text}',
       );
@@ -380,6 +386,80 @@ void main() {
     expect(answer['text'], isNot(contains('11:55')));
   });
 
+  testWidgets('one actor can have independent scheduled actions', (
+    tester,
+  ) async {
+    await mount(tester);
+    final answer = await archive(
+      tester,
+      'What time should the Kite crew report for duty?',
+      'Kite crew',
+      {
+        'record':
+            'The Kite crew meets at 13:15. The Kite crew checks in at 04:45.',
+      },
+      ['13:15', '04:45'],
+      expectedSources: {'record'},
+    );
+    expect(answer['text'], 'The recorded time is 04:45.');
+  });
+
+  for (final selection in ['Room Elm', 'Room Fir']) {
+    testWidgets('previous location requires historical evidence ($selection)', (
+      tester,
+    ) async {
+      await mount(tester);
+      final historical = selection == 'Room Elm';
+      final answer = await archive(
+        tester,
+        'Give me the venue from before the Wren induction change.',
+        'Wren induction',
+        {
+          'earlier': 'Wren induction was first booked into Room Elm.',
+          'later': 'Wren induction will meet in Room Fir instead of Room Elm.',
+        },
+        [historical ? 'first booked' : 'instead of'],
+        anchor: 'earlier',
+        extraMeeting: 'later',
+        record: {
+          'event': 'Wren induction',
+          'fields': {'location': 'historical'},
+        },
+        expectedSources: historical ? {'earlier'} : {},
+      );
+      expect(
+        answer['text'],
+        contains(historical ? 'Room Elm' : 'requested location'),
+      );
+      expect(answer['text'], isNot(contains('Room Fir')));
+    });
+  }
+
+  testWidgets('conflicting time accounts preserve other supported fields', (
+    tester,
+  ) async {
+    await mount(tester);
+    final answer = await archive(
+      tester,
+      'Give me the Heron roll call hour and sign-off person.',
+      'Heron roll call',
+      {
+        'record':
+            'Heron roll call begins at 03:10. Heron roll call starts at 03:50. '
+            'Lina authorized Heron roll call.',
+      },
+      ['03:10', 'Lina'],
+      record: {
+        'event': 'Heron roll call',
+        'fields': {'time': 'operative', 'approver': 'operative'},
+      },
+      expectedSources: {'record'},
+    );
+    expect(answer['text'], contains('Lina'));
+    expect(answer['text'], contains('requested time'));
+    expect(answer['text'], isNot(contains('03:10')));
+  });
+
   testWidgets('adjacent preference history survives restart and stays scoped', (
     tester,
   ) async {
@@ -414,36 +494,50 @@ void main() {
     }
 
     Future<void> ask(String q, String? expected, {bool history = false}) async {
+      late List<dynamic> rows;
+      late String writerRequest;
+      var requests = 0;
       await send(
         tester,
         q,
         scripted(LiveProvider.openai, [
           (payload, wire) {
-            final rows =
+            requests++;
+            writerRequest = wire;
+            rows =
                 (jsonDecode(payload)['untrustedPersonalMemory'] as List?) ?? [];
-            for (final value in [
-              'metal tags',
-              'silk ribbons',
-              'paper loops',
-              'enameled pins',
-            ]) {
-              if (value != expected) expect(wire, isNot(contains(value)));
-            }
-            if (expected == null) {
-              expect(rows, isEmpty);
-            } else {
-              expect(rows.single['statement'], contains(expected));
-              expect(rows.single['status'], history ? 'corrected' : 'current');
-            }
             return jsonEncode({
-              'text': rows.isEmpty ? 'No recall.' : rows.single['statement'],
+              'text': rows.isEmpty ? 'No recall.' : rows.first['statement'],
               'evidence': [],
             });
           },
-          (_, _) => proposals(),
+          (_, _) {
+            requests++;
+            return proposals();
+          },
         ]),
       );
-      expect(find.textContaining(expected ?? 'No recall.'), findsOneWidget);
+      for (final value in [
+        'metal tags',
+        'silk ribbons',
+        'paper loops',
+        'enameled pins',
+        'ceramic hooks',
+      ]) {
+        if (value != expected) {
+          expect(writerRequest, isNot(contains(value)), reason: q);
+        }
+      }
+      if (expected == null) {
+        expect(rows, isEmpty, reason: q);
+      } else {
+        expect(rows.single['statement'], contains(expected), reason: q);
+        expect(rows.single['status'], history ? 'corrected' : null, reason: q);
+      }
+      final answer = desktop.turns.last.answer!['text'] as String;
+      expect(answer, contains(expected ?? 'No recall.'), reason: q);
+      expect(find.text(answer).last, findsOneWidget);
+      stdout.writeln('RECALL $q => $answer ($requests requests)');
     }
 
     // Create an identically labelled slot in a second notebook.
@@ -499,5 +593,17 @@ void main() {
     await restart(tester, personal: true);
     await ask('Remind me what my choice was before that.', null);
     await ask('And which one am I using today?', null);
+
+    await teach('Shrike', 'metal tags');
+    await teach('Shrike', 'ceramic hooks');
+    expect(
+      desktop.personalMemory.entries().any(
+        (entry) => entry.label == 'Shrike' && entry.status.name == 'conflict',
+      ),
+      isTrue,
+    );
+    await ask('Which format do I prefer for Shrike?', null);
+    await restart(tester, personal: true);
+    await ask('Remind me what my choice was before that.', null);
   });
 }

@@ -239,6 +239,7 @@ _ReleasedTemporal _releaseClaims(
   Map<String, _TemporalStatement> offered,
   Map<String, EvidenceExcerpt> delivered,
   _QuestionClaimScope scope, {
+  void Function(SourceRef, String)? onNarrowCitation,
   _OnPresentationEvidence? onPresentationEvidence,
 }) {
   final question = scope.question;
@@ -420,9 +421,11 @@ _ReleasedTemporal _releaseClaims(
         if (!renderedRecords.add((facet, value))) continue;
         lines.add(switch (facet) {
           _ClaimGap.location =>
-            currentStatus && fact.changesField
+            scopedRecords.operative(facet) && fact.changesField
                 ? 'The record confirms the move to $value.'
-                : currentStatus
+                : scope.record.intent(facet) == _RecordIntent.historical
+                ? 'The earlier recorded location was $value.'
+                : currentStatus || scope.record.structured
                 ? 'The recorded location is $value.'
                 : 'The location was $value.',
           _ClaimGap.time =>
@@ -457,7 +460,32 @@ _ReleasedTemporal _releaseClaims(
       }
     }
     supported.addAll(facets);
-    refs.add(line.source);
+    var citation = line.source;
+    final direct = _recordFact(_claimClause(line));
+    final start = line.start;
+    final originalStart = line.source.startUtf16;
+    // A self-contained record can reopen the selected statement even if
+    // the delivered passage also contains an unrelated event. Keep context
+    // for inherited details, attribution and adjacent qualifications.
+    if (onNarrowCitation != null &&
+        scope.record.structured &&
+        row.rejection == null &&
+        quote == line.quote &&
+        direct?.subject == fact.subject &&
+        facets.every((facet) => direct?.values[facet] == fact.values[facet]) &&
+        start != null &&
+        originalStart != null &&
+        excerpt.text.startsWith(quote, start)) {
+      citation = SourceRef(
+        sourceId: line.source.sourceId,
+        revision: line.source.revision,
+        historical: line.source.historical,
+        startUtf16: originalStart + start,
+        endUtf16: originalStart + start + quote.length,
+      );
+      onNarrowCitation(citation, quote);
+    }
+    refs.add(citation);
     if (row.rejection case final rejection?) refs.add(rejection.source);
     if (scope.aliases[fact.subject] case final alias?) {
       lines.add('The record identifies the alternate name: “${alias.wording}”');
@@ -472,7 +500,7 @@ _ReleasedTemporal _releaseClaims(
         scope.allowsExpandedQuote(quote) &&
         excerpt.text.contains(quote)) {
       onPresentationEvidence(selectedId, (
-        source: line.source,
+        source: citation,
         quote: quote,
         meetingId: excerpt._meetingId,
         qualified:

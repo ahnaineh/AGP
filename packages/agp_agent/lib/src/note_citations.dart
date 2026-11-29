@@ -38,6 +38,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
   Map<String, EvidenceExcerpt> originals,
   Map<String, MeetingNoteEvidence> offeredNotes,
   _QuestionClaimScope scope, {
+  void Function(SourceRef, String)? onNarrowCitation,
   _OnPresentationEvidence? onPresentationEvidence,
 }) {
   _keys(value, ['claims', 'gaps']);
@@ -49,6 +50,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
       statements,
       originals,
       scope,
+      onNarrowCitation: onNarrowCitation,
       onPresentationEvidence: onPresentationEvidence,
     );
     return (text: original.text, refs: original.refs, notes: []);
@@ -101,6 +103,7 @@ _ArchiveClaimRelease _releaseArchiveClaims(
           statements,
           originals,
           scope,
+          onNarrowCitation: onNarrowCitation,
           onPresentationEvidence: onPresentationEvidence,
         );
   return (
