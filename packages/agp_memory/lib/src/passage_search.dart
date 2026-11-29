@@ -438,7 +438,9 @@ extension PassageSearch on MemoryStore {
         SourcePassage? best;
         var bestOverlap = -1;
         var bestNovelty = -1;
-        for (final ref in blocks[id]!.evidence.where(_eligibleNotebookRef)) {
+        for (final ref in blocks[id]!.evidence.where(
+          (ref) => _searchableNotebookRef(page, ref),
+        )) {
           final key = (
             ref.sourceId,
             ref.revision,
@@ -448,7 +450,9 @@ extension PassageSearch on MemoryStore {
           if (seen.contains(key)) continue;
           if (seen.length == _passageNotebookRefs) return (best, true);
           seen.add(key);
-          final passage = await _readCitedPassage(ref, withContext: true);
+          final passage = ref.startUtf16 == null
+              ? await _readShortNotebookOriginal(ref)
+              : await _readCitedPassage(ref, withContext: true);
           if (passage == null) {
             limited = true;
             continue;
@@ -471,6 +475,22 @@ extension PassageSearch on MemoryStore {
       }
     }
     return (null, limited);
+  }
+
+  /// A whole-source lead can supply exact evidence only when the complete
+  /// current original fits in one passage.
+  Future<SourcePassage?> _readShortNotebookOriginal(SourceRef ref) async {
+    const maxBytes = _passageWidth * 3;
+    final rows = await _rows(
+      '$_sourcePassageRows AND s.id = ? AND s.revision = ? '
+      'AND length(CAST(v.content AS BLOB)) BETWEEN 1 AND ?',
+      [maxBytes, ref.sourceId, ref.revision, maxBytes],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final (text, limited) = _passageContent(row);
+    if (limited || text.length > _passageWidth) return null;
+    return _makePassage(row, text, 0, text.length, sourceLimited: false);
   }
 
   /// Reads a bounded original at a ranked source offset. A chunk end and query
@@ -952,6 +972,10 @@ bool _eligibleNotebookRef(SourceRef ref) =>
     !ref.historical &&
     ref.startUtf16 != null &&
     ref.endUtf16! - ref.startUtf16! <= _passageWidth;
+
+bool _searchableNotebookRef(PageDraft page, SourceRef ref) =>
+    _eligibleNotebookRef(ref) ||
+    (page.kind == 'meeting' && !ref.historical && ref.startUtf16 == null);
 
 /// SQLite text substring stops at NUL. Slice UTF-8 bytes and keep the original
 /// BOM and scalar boundaries so offsets still refer to the stored text.
