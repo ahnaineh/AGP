@@ -267,6 +267,7 @@ _ReleasedTemporal _releaseClaims(
     offered: offered,
   );
   final requested = scopedRecords.requested;
+  final operational = _OperationalFacets(scope, delivered.values);
   final excerptsToRelease =
       <
         String,
@@ -373,7 +374,10 @@ _ReleasedTemporal _releaseClaims(
           _scopedWithdrawal(line, excerpt, scope) &&
           _withdrawnAssignment.hasMatch(_claimClause(line));
       final id = ids[index] as String;
-      final inScope = status != null || scope.supports(line, excerpt);
+      final inScope =
+          status != null ||
+          scope.supports(line, excerpt) ||
+          ((paraphrase || report) && operational.unassignment(line) != null);
       if (paraphrase || report) {
         final context = _linkedArchiveContext(
           line,
@@ -575,6 +579,14 @@ _ReleasedTemporal _releaseClaims(
       continue;
     }
     if (linkedQuotes.contains((line.quote, line.source))) continue;
+    // A verified disposition is independent of the dated record's fields.
+    if (operational.unassignment(line) case final disposition?
+        when report || paraphrase) {
+      lines.add(line.quote);
+      refs.add(operational.cite(disposition, onNarrowCitation));
+      supported.add(_ClaimGap.owner);
+      continue;
+    }
     final historicalWithdrawal =
         paraphrase &&
         requested.contains(_ClaimGap.location) &&
@@ -735,8 +747,19 @@ _ReleasedTemporal _releaseClaims(
       'Which date should I use for the as-of lookup? Please include the year.',
     );
   }
+  final reservation = operational.missingReservationCount;
+  if (reservation != null && !supported.contains(_ClaimGap.quantity)) {
+    gaps.remove(_ClaimGap.answer);
+    gaps.add(_ClaimGap.quantity);
+  }
   if (gaps.isNotEmpty) {
-    final labels = gaps.map((gap) => _gapLabel(gap, scope)).toSet();
+    final labels = gaps
+        .map(
+          (gap) => gap == _ClaimGap.quantity && reservation != null
+              ? reservation
+              : _gapLabel(gap, scope),
+        )
+        .toSet();
     lines.add(
       'I couldn’t verify ${labels.join(' or ')} '
       'from the original passages available for this answer.',

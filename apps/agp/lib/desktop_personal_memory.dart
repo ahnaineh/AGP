@@ -29,7 +29,7 @@ final _trailingRecallScope = RegExp(
 // Capture a complete scope phrase without consulting saved values. Keep
 // the same normalized label through recall, delegation and learning.
 final _scopeFrame = RegExp(
-  r'(?:^|[,;:] +)(?:remember that )?(?:for|in|on|with) (?:my own |my )?(?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we) )|$)'
+  r'(?:^|[,;:] +)(?:remember that )?(?:for|in|on|with) (?:my own |my )?(?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we|my|our) )|$)'
   r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(?:my own |my )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
   caseSensitive: false,
 );
@@ -543,15 +543,15 @@ class DesktopPersonalMemory {
   List<PersonalMemoryEntry> synthesisCandidates(
     String userText, {
     PersonalMemoryAuthorization? authorization,
-  }) => userText.trimRight().endsWith('?')
-      ? const []
-      : _rank(
+  }) => permitsPersonalMemoryLearning(userText)
+      ? _rank(
           userText,
           userText,
           limit: 8,
           forSynthesis: true,
           authorization: authorization,
-        );
+        )
+      : const [];
 
   List<Map<String, Object?>> search(
     String query, {
@@ -799,6 +799,36 @@ class DesktopPersonalMemory {
           authorizeAttribute: true,
         );
 
+  // A source-verified rewording can be answered and cited locally.
+  List<PersonalMemoryEntry> localParaphrasedRecall(
+    String question,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    if (!asksOwnPersonalPreference(question) ||
+        !_hasExplicitRecallScope(question, authorization) ||
+        _rank(
+          question,
+          question,
+          limit: 1,
+          authorization: authorization,
+          authorizeAttribute: true,
+          allowSemanticMatch: false,
+        ).isNotEmpty) {
+      return const [];
+    }
+    final matches = mixedRecall(
+      question,
+      authorization: authorization,
+      previous: false,
+    );
+    if (matches.length != 1 ||
+        matches.single.scope == PersonalMemoryScope.global ||
+        cite(matches.single) == null) {
+      return const [];
+    }
+    return matches;
+  }
+
   List<Map<String, Object?>> _contexts(
     Iterable<PersonalMemoryEntry> entries, {
     bool corrected = false,
@@ -818,6 +848,7 @@ class DesktopPersonalMemory {
     required int limit,
     bool forSynthesis = false,
     bool authorizeAttribute = false,
+    bool allowSemanticMatch = true,
     PersonalMemoryAuthorization? authorization,
   }) {
     authorization ??= resolveScope(userTurn);
@@ -885,16 +916,53 @@ class DesktopPersonalMemory {
           ..removeAll(_relevantTerms(entry.label));
         final named = attributeTerms.difference(_genericAttributeTerms);
         final requested = named.isEmpty ? attributeTerms : named;
-        final matches = requested.any(
+        final originals = _originalAttributeTerms(entry);
+        final meaning = _preferenceMeaning(requested);
+        final lexical = requested.every(
           (term) =>
               attributes.contains(term) ||
               attributes.contains(personalMemoryWordAlternate(term)),
         );
-        if (!matches && !(requested.isEmpty && (scoped || asksForMemory))) {
-          continue;
-        }
+        final matches = meaning == null
+            ? (requested.isNotEmpty && lexical) ||
+                  (requested.isEmpty &&
+                      (asksForMemory ||
+                          asksPersonalPreferenceHistory(userTurn)))
+            : (lexical &&
+                      originals.any(
+                        (original) => original.containsAll(requested),
+                      )) ||
+                  (allowSemanticMatch &&
+                      originals.any(
+                        (original) =>
+                            _preferenceMeaning(original, source: true) ==
+                            meaning,
+                      ));
+        if (!matches) continue;
         final overlap = terms.intersection(attributes).length;
         hits.add((overlap * 2 + (scoped ? 1 : 0), entry));
+        continue;
+      }
+      if (forSynthesis) {
+        final property = _relevantTerms('${entry.title} ${entry.key}')
+          ..removeAll(_relevantTerms(entry.label))
+          ..removeAll(_attributeFraming)
+          ..removeAll(_genericAttributeTerms);
+        final input = attributeTerms.difference(_genericAttributeTerms);
+        final meaning = _preferenceMeaning(input, source: true);
+        final originals = _originalAttributeTerms(entry);
+        final sharedProperty =
+            property.intersection(input).isNotEmpty ||
+            originals.any(
+              (original) => original.intersection(input).isNotEmpty,
+            );
+        final sharedMeaning =
+            meaning != null &&
+            originals.any(
+              (original) =>
+                  _preferenceMeaning(original, source: true) == meaning,
+            );
+        if (sharedProperty || sharedMeaning) hits.add((scoped ? 1 : 0, entry));
         continue;
       }
       if (allowScopedFallback && scoped) {
@@ -904,7 +972,7 @@ class DesktopPersonalMemory {
         '${entry.title} ${entry.key} ${entry.statement}',
       )..removeAll(_relevantTerms(entry.label));
       final overlap = terms.intersection(entryTerms).length;
-      if (overlap > 0 || asksForMemory || (forSynthesis && scoped)) {
+      if (overlap > 0 || asksForMemory) {
         hits.add((overlap * 2 + (scoped ? 1 : 0), entry));
       }
     }
@@ -918,6 +986,20 @@ class DesktopPersonalMemory {
       return scopedCandidates;
     }
     return hits.take(limit).map((hit) => hit.$2).toList();
+  }
+
+  Iterable<Set<String>> _originalAttributeTerms(PersonalMemoryEntry entry) {
+    final label = _relevantTerms(entry.label);
+    final originals = entry.edited
+        ? [entry.statement]
+        : sources(entry.id).map((source) => source.quote);
+    return originals
+        .where((text) => entry.edited || permitsPersonalMemoryLearning(text))
+        .map(
+          (text) => _relevantTerms(text)
+            ..removeAll(label)
+            ..removeAll(_attributeFraming),
+        );
   }
 
   void verifyProposalScopes(
@@ -1442,6 +1524,73 @@ final _ambiguousAttributeRequest = RegExp(
   caseSensitive: false,
 );
 
+enum _PreferenceMeaning { wayfindingMaterial, writingTool }
+
+// Every requested content word must fit a single known attribute. For a
+// source, accept the attribute plus its asserted value and modifiers.
+_PreferenceMeaning? _preferenceMeaning(
+  Set<String> terms, {
+  bool source = false,
+}) {
+  const navigation = {'wayfinding', 'navigation', 'direction', 'directions'};
+  const materials = {
+    'handout',
+    'handouts',
+    'map',
+    'maps',
+    'card',
+    'cards',
+    'booklet',
+    'booklets',
+  };
+  const writing = {'write', 'writing'};
+  const tools = {
+    'tool',
+    'tools',
+    'implement',
+    'implements',
+    'instrument',
+    'instruments',
+  };
+  final route =
+      terms.intersection(navigation).isNotEmpty ||
+      (terms.contains('route') && terms.intersection(materials).isNotEmpty);
+  if ((route &&
+          (source ||
+              terms.difference({
+                ...navigation,
+                ...materials,
+                'route',
+                'information',
+                'presented',
+              }).isEmpty)) ||
+      (source &&
+          terms.intersection({'map', 'maps'}).isNotEmpty &&
+          terms.difference({
+            'map',
+            'maps',
+            'laminated',
+            'folded',
+            'paper',
+            'printed',
+            'annotated',
+            'digital',
+            'large',
+            'small',
+            'detailed',
+            'simple',
+          }).isEmpty)) {
+    return _PreferenceMeaning.wayfindingMaterial;
+  }
+  if (terms.intersection(writing).isNotEmpty &&
+      (terms.intersection(tools).isNotEmpty ||
+          (!source && terms.contains('write'))) &&
+      (source || terms.difference({...writing, ...tools}).isEmpty)) {
+    return _PreferenceMeaning.writingTool;
+  }
+  return null;
+}
+
 const _genericAttributeTerms = {'format', 'style', 'kind', 'type'};
 const _attributeFraming = {
   'choice',
@@ -1462,6 +1611,11 @@ const _attributeFraming = {
   'preferences',
   'preferred',
   'remember',
+  'remind',
+  'tell',
+  'usual',
+  'actually',
+  'instead',
   'saved',
   'typically',
   'usually',

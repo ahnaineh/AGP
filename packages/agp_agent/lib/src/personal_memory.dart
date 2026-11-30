@@ -263,12 +263,20 @@ bool asksOwnPersonalPreference(String text) {
   return normalized.endsWith('?') &&
       isPersonalMemorySource(normalized) &&
       (_ownPreferenceQuestion.hasMatch(normalized) ||
+          _indirectPreferenceQuestion.hasMatch(normalized) ||
           _possessivePreferenceQuestion.hasMatch(normalized));
 }
 
 final _ownPreferenceQuestion = RegExp(
   r'^(?:(?:for|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
   r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor)\b',
+);
+
+final _indirectPreferenceQuestion = RegExp(
+  r'^(?:(?:for|in|on|with) [^,.!?]+, )?'
+  r'(?:(?:can|could|would) you )?(?:tell|remind) me '
+  r'(?:what|which|how)\b[^,.!?]{0,72}\bi '
+  r'(?:prefer|like|favor|usually use|normally use)\b',
 );
 
 final _possessivePreferenceQuestion = RegExp(
@@ -417,15 +425,48 @@ final _facetBoundary = RegExp(
 );
 
 bool explicitlyAssertsPersonalPreference(String text) =>
-    !text.trimRight().endsWith('?') &&
+    !text.contains('?') &&
     isPersonalMemorySource(text) &&
     _selfPreference.hasMatch(normalizePersonalMemory(text));
 
+// Recall and archive requests are ineligible for learning, even when a
+// request is phrased as an imperative or has no question mark.
+bool permitsPersonalMemoryLearning(String text) {
+  final normalized = normalizePersonalMemory(text);
+  return isPersonalMemorySource(text) &&
+      !normalized.contains('?') &&
+      !_learningInterrogative.hasMatch(normalized) &&
+      (_selfPreference.hasMatch(normalized) ||
+          _personalAssertion.hasMatch(normalized) ||
+          _personalRetraction.hasMatch(normalized));
+}
+
+const _assertionLead =
+    r'^(?:(?:remember(?: that)?|actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
+    r'(?:(?:for|in|on|with) [^.!?]{1,80}?,?\s+)?';
+
+final _learningInterrogative = RegExp(
+  r'^(?:(?:for|in|on|with) [^.!?]{1,80}?,? +)?'
+  r'(?:what|which|how|who|where|when|why|do|does|did|can|could|would|'
+  r'should|is|are|tell me|remind me)\b',
+);
 final _selfPreference = RegExp(
-  r'^(?:(?:remember that|actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
-  r'(?:for [^.!?]{1,80}?,?\s+)?'
-  r'(?:i (?:now |still |no longer )?prefer\b|i changed my preference\b|'
-  r'my (?:preferred|preference)\b)',
+  _assertionLead +
+      r'(?:i (?:(?:now|still|no longer|usually|normally|always|typically) )?'
+          r'(?:prefer|favor)\b|i changed my preference\b|'
+          r'my (?:usual|preferred|favorite|preference)\b[^.!?]+\b(?:is|are)\b)',
+);
+final _personalAssertion = RegExp(
+  _assertionLead +
+      r'(?:i (?:(?:usually|normally|always|typically|routinely|consistently|'
+          r'only|now|still|no longer) )?(?:use|keep|record|print|work|write|'
+          r'like|live|go by|need|choose|take|avoid|never)\b|'
+          r'i (?:am|have)\b|my [^.!?]{1,60}\b(?:is|are)\b|'
+          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|[^.!?]{1,30} of choice)\b)',
+);
+final _personalRetraction = RegExp(
+  r"^(?:please )?(?:forget|retract|withdraw|(?:do not|don't) (?:remember|save)) "
+  r"(?:my|the|that)\b|^scratch that\b",
 );
 
 const _artifact = r'(?:notes?|recap|summary|minutes|transcript)\b';

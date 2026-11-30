@@ -2,7 +2,7 @@ part of 'runtime.dart';
 
 // Independent operational questions can share one project without sharing
 // a predicate or a subject. Each facet below binds its own original.
-enum _OperationalField { schedule, responsibility, delivery }
+enum _OperationalField { schedule, responsibility, delivery, reservations }
 
 typedef _OperationalRequest = ({
   _OperationalField field,
@@ -18,7 +18,7 @@ typedef _OperationalRow = ({
 });
 
 final _operationalScope = RegExp(
-  r'^(?:for|at|in|on) ([^,?!]+), *|\s+(?:for|at|in|on) ([^,?!]+)[?]$',
+  r'^(?:for|at|in|on) ([^,?!]+?)(?:, *| +(?=(?:how|who|what|when|which)\b))|\s+(?:for|at|in|on) ([^,?!]+)[?]$',
   caseSensitive: false,
 );
 final _operationalBoundary = RegExp(
@@ -26,16 +26,33 @@ final _operationalBoundary = RegExp(
   caseSensitive: false,
 );
 final _operationalOwner = RegExp(
-  r'^who (?:handles?|owns?|(?:is|was) responsible for|(?:is|was) assigned to) (?:the )?(.+)$',
+  r'^who (?:handles?|owns?|has|(?:is|was) responsible for|(?:is|was) assigned to) (?:the )?(.+)$',
   caseSensitive: false,
 );
 final _operationalDelivery = RegExp(
-  r'^who (?:(?:still )?owes|(?:is |will be )?(?:bringing|delivering|submitting|providing)) (?:the )?(.+)$',
+  r'^who (?:(?:still )?owes|(?:is |will be )?(?:carrying|bringing|delivering|submitting|providing)) (?:the )?(.+)$',
   caseSensitive: false,
 );
 final _operationalSchedule = RegExp(
   r'^when (?:does|do|will) (?:the )?(.+?) (?:open|start|begin)(?: now)?$|'
   r'^what (?:opening|start) time did we (?:settle on|agree on|decide on) for (?:the )?(.+)$',
+  caseSensitive: false,
+);
+final _reservationQuestion = RegExp(
+  r'^how many ([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:are|were|have been) reserved$',
+  caseSensitive: false,
+  unicode: true,
+);
+final _reservationCount = RegExp(
+  r'^(?:has |have |had )?reserved ([\w-]+) ([\p{L}-]+(?: [\p{L}-]+){0,3})[.!]?$|'
+  r'^([\w-]+) ([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:are|were|have been) reserved[.!]?$',
+  caseSensitive: false,
+  unicode: true,
+);
+final _cardinal = RegExp(
+  r'^(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|'
+  r'thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|'
+  r'(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-[a-z]+)?)$',
   caseSensitive: false,
 );
 final _operationalDeadline = RegExp(
@@ -49,7 +66,7 @@ final _operationalAssignment = RegExp(
 );
 final _operationalDuty = RegExp(
   '^($_partyName) (?:must|will|agreed to|committed to|is to) '
-  r'(?:bring|deliver|submit|provide|file|send) (?:the )?(.+?)'
+  r'(?:carry|bring|deliver|submit|provide|file|send) (?:the )?(.+?)'
   r'(?: (?:on|by|at|before) ([^.!?]+))?[.!]?$',
   unicode: true,
 );
@@ -110,13 +127,20 @@ final class _OperationalFacets {
           item: _item(match[1] ?? match[2]!, name),
           deadline: false,
         ));
+      } else if (_reservationQuestion.firstMatch(clause) case final match?) {
+        parsed.add((
+          field: _OperationalField.reservations,
+          item: _item(match[1]!, name),
+          deadline: false,
+        ));
       } else if (_operationalDeadline.hasMatch(clause) &&
           parsed.lastOrNull?.field == _OperationalField.delivery) {
         final past = parsed.removeLast();
         parsed.add((field: past.field, item: past.item, deadline: true));
       } else {
-        // Unparsed conjuncts retain the normal writer/release path.
-        return;
+        // Keep independently verified facets for structured release.
+        // An incomplete parse cannot bypass the writer.
+        _fullyParsed = false;
       }
     }
     if (parsed.isEmpty || parsed.any((request) => request.item.isEmpty)) return;
@@ -171,6 +195,7 @@ final class _OperationalFacets {
 
   final _QuestionClaimScope scope;
   final _requested = <_OperationalRequest>{};
+  bool _fullyParsed = true;
   final _rows = <_OperationalRequest, List<_OperationalRow>>{};
   final _unresolved = <_OperationalRequest>{};
 
@@ -217,6 +242,8 @@ final class _OperationalFacets {
     String name,
   ) {
     bool same(String value) => _item(value, name) == request.item;
+    bool sameTask(String value) =>
+        same(value) || _sameAction(_item(value, name), request.item);
     switch (request.field) {
       case _OperationalField.schedule:
         final clock = _operationalClock.firstMatch(body);
@@ -226,13 +253,13 @@ final class _OperationalFacets {
         return (value, clock[1] != null);
       case _OperationalField.responsibility:
         final assignment = _operationalAssignment.firstMatch(body);
-        if (assignment != null && same(assignment[2]!)) {
+        if (assignment != null && sameTask(assignment[2]!)) {
           return (assignment[1]!, false);
         }
         final unassigned =
             (_operationalUnassigned.firstMatch(body) ??
             _explicitUnassigned.firstMatch(body));
-        if (unassigned != null && same(unassigned[1]!)) {
+        if (unassigned != null && sameTask(unassigned[1]!)) {
           return ('unassigned', false);
         }
       case _OperationalField.delivery:
@@ -242,6 +269,12 @@ final class _OperationalFacets {
             '${duty[1]}${request.deadline ? ' ${duty[3] ?? ''}' : ''}'.trim(),
             false,
           );
+        }
+      case _OperationalField.reservations:
+        final count = _reservationCount.firstMatch(body);
+        if (count != null && same(count[2] ?? count[4]!)) {
+          final amount = count[1] ?? count[3]!;
+          if (_cardinal.hasMatch(amount)) return (amount, false);
         }
     }
     return null;
@@ -266,6 +299,7 @@ final class _OperationalFacets {
   }
 
   bool get complete =>
+      _fullyParsed &&
       _requested.isNotEmpty &&
       _requested.every((request) {
         final row = _resolved(request);
@@ -275,33 +309,77 @@ final class _OperationalFacets {
         return _deadlineValue.hasMatch(clause) || _recordClock.hasMatch(clause);
       });
 
+  // Compare an action and its nominal form without dropping any object
+  // words. Keep order within the object phrase.
+  static bool _sameAction(String a, String b) {
+    final action = RegExp(r'^(\w+) (?:the )?(.+)$').firstMatch(a);
+    final noun = RegExp(r'^(.+) (\w+?)(?:ion|ment)$').firstMatch(b);
+    return action != null &&
+        noun != null &&
+        action[1] == noun[2] &&
+        action[2] == noun[1];
+  }
+
+  String? get missingReservationCount {
+    final missing = _requested
+        .where(
+          (request) =>
+              request.field == _OperationalField.reservations &&
+              _resolved(request) == null,
+        )
+        .singleOrNull;
+    if (missing == null) return null;
+    return 'how many ${missing.item} were reserved for ${scope.names.single}';
+  }
+
+  _OperationalRow? unassignment(_TemporalStatement line) {
+    for (final request in _requested) {
+      if (request.field != _OperationalField.responsibility) continue;
+      final row = _resolved(request);
+      if (row?.value == 'unassigned' &&
+          _sameStatement(row!.original.line, line)) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  static bool _sameStatement(_TemporalStatement a, _TemporalStatement b) =>
+      _refKey(a.source) == _refKey(b.source) &&
+      a.start == b.start &&
+      a.quote == b.quote;
+
   bool supports(_TemporalStatement line) => _requested.any((request) {
     final row = _resolved(request);
-    return row != null &&
-        _refKey(row.original.line.source) == _refKey(line.source) &&
-        row.original.line.start == line.start &&
-        row.original.line.quote == line.quote;
+    return row != null && _sameStatement(row.original.line, line);
   });
+
+  SourceRef cite(
+    _OperationalRow row,
+    void Function(SourceRef, String)? recordCitation,
+  ) {
+    final (line: line, excerpt: excerpt) = row.original;
+    final start = row.anchor?.start ?? line.start!;
+    final end = line.start! + line.quote.length;
+    final quote = excerpt.text.substring(start, end);
+    final source = SourceRef(
+      sourceId: line.source.sourceId,
+      revision: line.source.revision,
+      historical: line.source.historical,
+      startUtf16: excerpt.source.startUtf16! + start,
+      endUtf16: excerpt.source.startUtf16! + end,
+    );
+    recordCitation?.call(source, quote);
+    return recordCitation == null ? line.source : source;
+  }
 
   _ReleasedTemporal release(void Function(SourceRef, String) recordCitation) {
     final text = <String>{};
     final refs = <SourceRef>[];
     for (final request in _requested) {
       final row = _resolved(request)!;
-      final (line: line, excerpt: excerpt) = row.original;
-      final start = row.anchor?.start ?? line.start!;
-      final end = line.start! + line.quote.length;
-      final quote = excerpt.text.substring(start, end);
-      final source = SourceRef(
-        sourceId: line.source.sourceId,
-        revision: line.source.revision,
-        historical: line.source.historical,
-        startUtf16: excerpt.source.startUtf16! + start,
-        endUtf16: excerpt.source.startUtf16! + end,
-      );
-      recordCitation(source, quote);
-      refs.add(source);
-      text.add(line.quote);
+      refs.add(cite(row, recordCitation));
+      text.add(row.original.line.quote);
     }
     return (text: text.join('\n\n'), refs: refs);
   }

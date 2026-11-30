@@ -1791,7 +1791,7 @@ class DesktopController extends ChangeNotifier {
   }) async {
     if (!personalMemoryEnabled ||
         cancel.isCancelled ||
-        !isPersonalMemorySource(source.text)) {
+        !permitsPersonalMemoryLearning(source.text)) {
       return const [];
     }
     personalMemoryLearning = true;
@@ -2014,6 +2014,10 @@ class DesktopController extends ChangeNotifier {
     // Edits and referent clarifications are dialogue or note actions.
     final usePersonalMemory =
         personalMemoryEnabled && isPersonalMemorySource(question);
+    final canLearn =
+        usePersonalMemory &&
+        permitsPersonalMemoryLearning(question) &&
+        retryRunId == null;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal, compactionJournal;
     var started = false;
@@ -2087,9 +2091,7 @@ class DesktopController extends ChangeNotifier {
           runId: id,
           text: question,
           withholdFromContext:
-              personalMemory.isForgottenSubmission(question) ||
-              (usePersonalMemory &&
-                  explicitlyAssertsPersonalPreference(question)),
+              personalMemory.isForgottenSubmission(question) || canLearn,
         );
         await chat.startRun(_writer, id);
       } else {
@@ -2382,17 +2384,25 @@ class DesktopController extends ChangeNotifier {
       const correctionGap =
           'An earlier correction left conflicting saved preferences. '
           'Review their evidence in Personal memory.';
-      final mixedPersonal = {
-        if (mixedQuestion != null && personalAuthorization != null)
-          for (final entry in personalMemory.mixedRecall(
-            personalQuestion,
-            authorization: personalAuthorization,
-            previous: previousPreference,
-          ))
+      final localPersonal = {
+        if (personalAuthorization != null)
+          for (final entry
+              in mixedQuestion != null
+                  ? personalMemory.mixedRecall(
+                      personalQuestion,
+                      authorization: personalAuthorization,
+                      previous: previousPreference,
+                    )
+                  : personalMemory.localParaphrasedRecall(
+                      personalQuestion,
+                      personalAuthorization,
+                    ))
             ?personalMemory.cite(entry): entry,
       };
+      final localRecall = mixedQuestion == null && localPersonal.isNotEmpty;
+      anchorRecalled |= localRecall && recalledSubject != null;
       recalledPersonalMemory |=
-          mixedPersonal.isNotEmpty || unresolvedCorrection;
+          localPersonal.isNotEmpty || unresolvedCorrection;
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
@@ -2409,13 +2419,21 @@ class DesktopController extends ChangeNotifier {
       );
       final noMeetingEvidence = mixedQuestion != null && meetings.isEmpty;
       final recallConflict = mixedQuestion == null && unresolvedCorrection;
-      final result = clarifyPreference || noMeetingEvidence || recallConflict
+      final result =
+          clarifyPreference ||
+              noMeetingEvidence ||
+              recallConflict ||
+              localRecall
           ? AssistantOutcome(
               answer: AssistantAnswer(
                 clarifyPreference
                     ? 'Which project or topic is this preference for?'
                     : recallConflict
                     ? correctionGap
+                    : localRecall
+                    ? localPersonal.values
+                          .map((entry) => entry.statement)
+                          .join('\n\n')
                     : 'I couldn’t verify a team decision from the meeting records.',
                 const [],
               ),
@@ -2489,7 +2507,7 @@ class DesktopController extends ChangeNotifier {
           reason: 'cancelled',
         );
       } else if (result.succeeded ||
-          (mixedPersonal.isNotEmpty &&
+          (localPersonal.isNotEmpty &&
               const {
                 'context_budget',
                 'tool_result_context_budget',
@@ -2503,10 +2521,10 @@ class DesktopController extends ChangeNotifier {
         var answerText = answer.text;
         if (mixedQuestion != null) {
           final personal = [
-            for (final entry in mixedPersonal.values) entry.statement,
+            for (final entry in localPersonal.values) entry.statement,
             if (unresolvedCorrection) correctionGap,
             if (personalAuthorization != null &&
-                mixedPersonal.isEmpty &&
+                localPersonal.isEmpty &&
                 !unresolvedCorrection)
               'I couldn’t verify a saved personal preference for that question.',
           ];
@@ -2574,8 +2592,8 @@ class DesktopController extends ChangeNotifier {
                 answer.evidence.isNotEmpty || noteCitations.isNotEmpty
                 ? answer.text
                 : '',
-          if (mixedPersonal.isNotEmpty)
-            'personalEvidence': mixedPersonal.keys
+          if (localPersonal.isNotEmpty)
+            'personalEvidence': localPersonal.keys
                 .map((ref) => ref.toJson())
                 .toList(),
           if (noteCitations.isNotEmpty)
@@ -2623,15 +2641,14 @@ class DesktopController extends ChangeNotifier {
         );
         published = true;
         _activeRunId = null;
-        if (usePersonalMemory &&
+        if (canLearn &&
             !explicitLearning &&
             mixedQuestion == null &&
             !clarifyPreference &&
             !recallConflict &&
             !previousPreference &&
             !implicitCurrent &&
-            !resolveAdjacent &&
-            retryRunId == null) {
+            !resolveAdjacent) {
           await _learnPersonalMemory(
             ai: ai,
             config: providerForRole(ProviderRole.memory)!,

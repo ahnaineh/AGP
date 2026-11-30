@@ -18,7 +18,7 @@ Future<List<PersonalMemoryEntry>> synthesizePersonalMemory({
   required Future<bool> Function() sourceIsLive,
   void Function(int)? onApplied,
 }) async {
-  if (!isPersonalMemorySource(source.text) ||
+  if (!permitsPersonalMemoryLearning(source.text) ||
       cancel.isCancelled ||
       !await sourceIsLive() ||
       cancel.isCancelled ||
