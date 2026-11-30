@@ -379,7 +379,7 @@ void main() {
             4 => openAiResponse(
               message(
                 jsonEncode({
-                  'claims': [],
+                  'claims': <_Json>[],
                   'gaps': <String>['answer'],
                 }),
               ),
