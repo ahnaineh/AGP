@@ -106,6 +106,97 @@ Future<void> main() async {
     await directory.delete(recursive: true);
   });
 
+  test('compose independent scoped facets from opened originals before the writer', () async {
+    const original =
+        'Aya: The Fern Depot review was scheduled for 6 April. Lina has the spare key.';
+    const moved =
+        'Eli: The Fern Depot review moved to 9 April. The Fern Depot radios have no assigned custodian. '
+        'Jules will collect the name tags.';
+    const elsewhere =
+        'Mara: Fern Deck reserved 27 stools. Omar has the spare key.';
+    for (final (index, title, text) in [
+      (1, 'Fern Depot agenda', original),
+      (2, 'Fern Depot revised agenda', moved),
+      (3, 'Fern Deck logistics', elsewhere),
+    ]) {
+      await desktop.importTranscript(
+        meeting: Meeting(
+          id: 'fern-$index',
+          title: title,
+          startedAt: DateTime.utc(2031, 6, index),
+          timezone: 'UTC',
+        ),
+        sourceId: 'fern-source-$index',
+        revision: 1,
+        text: text,
+      );
+    }
+
+    for (final (query, fragments, spans) in [
+      (
+        'Who has the Fern Depot spare key?',
+        ['Lina has the spare key.'],
+        [original],
+      ),
+      (
+        'How many stools did Fern Depot reserve, and who is collecting the name tags there?',
+        [
+          'couldn’t verify how many stools',
+          'Jules will collect the name tags.',
+        ],
+        [
+          'The Fern Depot radios have no assigned custodian. Jules will collect the name tags.',
+        ],
+      ),
+      (
+        'For the Fern Depot review, what was the original date, what did it move to, and who now has custody of the radios?',
+        ['6 April', '9 April', 'no assigned custodian'],
+        [
+          'Aya: The Fern Depot review was scheduled for 6 April.',
+          'Eli: The Fern Depot review moved to 9 April.',
+          'The Fern Depot radios have no assigned custodian.',
+        ],
+      ),
+    ]) {
+      var requests = 0;
+      final client = MockClient((request) async {
+        final index = requests++;
+        expect(
+          index,
+          lessThan(3),
+          reason: 'Resolved facets bypass the writer.',
+        );
+        return openAiResponse(
+          _discovery(
+            index,
+            jsonDecode(request.body) as _Json,
+            'Fern Depot Fern Deck review spare key name tags stools radios',
+          ),
+        );
+      });
+      await desktop.ask(query, client: client, primeDecisionSearch: false);
+      client.close();
+      expect(requests, 3, reason: query);
+      final answer = desktop.turns.last.answer!;
+      for (final fragment in fragments) {
+        expect(answer['text'], contains(fragment));
+      }
+      expect(answer['text'], isNot(contains('27')));
+      expect(
+        answer['text'],
+        isNot(contains('verify the requested event date')),
+      );
+      final opened = [
+        for (final ref in answer['evidence'] as List)
+          (await readSavedExcerpt(
+            desktop.memory,
+            SourceRef.fromJson(ref as _Json),
+          )).excerpt.text,
+      ];
+      expect(opened, unorderedEquals(spans));
+    }
+  });
+
   for (final (variant, transfer, released) in [
     ('unique same-topic transfer', _transfer, true),
     ('select delegated action', _transfer, true),

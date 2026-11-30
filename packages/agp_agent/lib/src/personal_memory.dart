@@ -265,19 +265,19 @@ bool asksOwnPersonalPreference(String text) {
 }
 
 final _ownPreferenceQuestion = RegExp(
-  r'^(?:(?:for|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
+  r'^(?:(?:for|at|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
   r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor)\b',
 );
 
 final _indirectPreferenceQuestion = RegExp(
-  r'^(?:(?:for|in|on|with) [^,.!?]+, )?'
+  r'^(?:(?:for|at|in|on|with) [^,.!?]+, )?'
   r'(?:(?:can|could|would) you )?(?:tell|remind) me '
   r'(?:what|which|how)\b[^,.!?]{0,72}\bi '
   r'(?:prefer|like|favor|usually use|normally use)\b',
 );
 
 final _possessivePreferenceQuestion = RegExp(
-  r"^(?:(?:for|in|on|with) [^,.!?]+, )?(?:(?:what|which)(?: is|['’]s) (?:my |the )"
+  r"^(?:(?:for|at|in|on|with) [^,.!?]+, )?(?:(?:what|which)(?: is|['’]s) (?:my |the )"
   r"[^,.!?]{0,72}\b(?:preference|preferred|choice)\b|"
   r"(?:what|which|how)\b[^,.!?]{0,72}\bdo i (?:usually|normally|typically)\b|"
   r"do i have (?:a |an |any )?[^,.!?]{0,60}\bpreference\b)",
@@ -316,7 +316,7 @@ String? preferenceHistoryProperty(String text) {
   return const {'', 'one', 'kind', 'type'}.contains(property) ? null : property;
 }
 
-final _leadingPreferenceScope = RegExp(r'^(?:for|in|on|with) [^,.!?]+, ');
+final _leadingPreferenceScope = RegExp(r'^(?:for|at|in|on|with) [^,.!?]+, ');
 final _pastPreference = RegExp(r'^' + _pastPreferenceForm + r'\b');
 final _implicitPastPreference = RegExp(r'^' + _pastPreferenceForm + r'\s*\?$');
 
@@ -459,15 +459,15 @@ bool permitsPersonalMemoryLearning(String text) {
 
 const _assertionLead =
     r'^(?:(?:remember(?: that)?|actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
-    r'(?:(?:for|in|on|with) [^.!?]{1,80}?,?\s+)?';
+    r'(?:(?:for|at|in|on|with) [^.!?]{1,80}?,?\s+)?';
 
 final _learningInterrogative = RegExp(
-  r'^(?:(?:for|in|on|with) [^,.!?]{1,80}, +)?'
+  r'^(?:(?:for|at|in|on|with) [^,.!?]{1,80}, +)?'
   r'(?:what|which|how|who|where|when|why|do|does|did|can|could|would|'
   r'should|is|are|tell me|remind me)\b',
 );
 final _scopedInterrogative = RegExp(
-  r'^(?:for|in|on|with) [^,.!?]{1,72}? +'
+  r'^(?:for|at|in|on|with) [^,.!?]{1,72}? +'
   r'(?:(?:what|which|how|who|where|when|why)\b|'
   r'(?:do|does|did|can|could|would|should|is|are) (?:i|we|you)\b|'
   r'tell me\b|remind me\b)',
@@ -489,11 +489,16 @@ final _personalAssertion = RegExp(
 );
 
 /// Returns a complete preference selector for the local forget action.
-String? personalForgetSelector(String text) =>
-    _localPersonalForget.firstMatch(text.trim())?[1]?.trim();
+String? personalForgetSelector(String text) {
+  final match = _localPersonalForget.firstMatch(text.trim());
+  if (match == null) return null;
+  return [match[1], match[2], match[3]].nonNulls.join(' ').trim();
+}
 
 final _localPersonalForget = RegExp(
-  r'^(?:please )?forget my ([^!?;.,]{1,140}) preference\.?$',
+  r'^(?:please )?(?:forget|retract|withdraw) my '
+  r'(?:([^!?;.,]{1,140}) preference(?: ((?:for|at|in|on|with) [^!?;.,]{1,100}))?'
+  r'|preference (?:for|about) ([^!?;.,]{1,140}))\.?$',
   caseSensitive: false,
 );
 

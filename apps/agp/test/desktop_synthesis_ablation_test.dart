@@ -409,7 +409,7 @@ void main() {
             ),
           }),
         );
-        expect(recalled, enabled ? ['green', 'amber'] : isEmpty);
+        expect(recalled, enabled ? ['green', 'amber', 'violet'] : isEmpty);
         expect(
           archiveComplete,
           enabled && !const bool.fromEnvironment('agp.pr43Baseline'),

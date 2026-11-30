@@ -2112,12 +2112,16 @@ class DesktopController extends ChangeNotifier {
           ? personalForgetSelector(question)
           : null;
       if (forgetSelector != null && !isCancelled()) {
-        final target = personalMemory.forgetTarget(forgetSelector);
+        final selection = personalMemory.forgetSelection(forgetSelector);
+        final target = selection.target;
         final revision = personalMemory.revision;
         final encoded = jsonEncode({
           'version': 2,
           'text': target == null
-              ? 'I couldn’t identify one saved preference. Specify its name and project or topic.'
+              ? selection.choices.isEmpty
+                    ? 'I couldn’t identify one saved preference. Specify its name and project or topic.'
+                    : 'Which saved preference should I forget?\n\n'
+                          '${selection.choices.map((choice) => '• $choice').join('\n')}'
               : 'Forgot the saved preference.',
           'evidence': const <Object?>[],
           'automaticContext': false,

@@ -21,20 +21,32 @@ final _ambiguousPreferenceQuestion = RegExp(
   r"went|settled|switched)\b[^?!]*\?$",
 );
 
-final _leadingRecallScope = RegExp(r'^(?:for|in|on|with)(?: my(?: own)?)?$');
+final _leadingRecallScope = RegExp(r'^(?:for|at|in|on|with)(?: my(?: own)?)?$');
 final _trailingRecallScope = RegExp(
-  r'^[^?!.;]*\b(?:for|in|on|with)(?: my(?: own)?)?$',
+  r'^[^?!.;]*\b(?:for|at|in|on|with)(?: my(?: own)?)?$',
 );
 
 // Capture a complete scope phrase without consulting saved values. Keep
 // the same normalized label through recall, delegation and learning.
 final _scopeFrame = RegExp(
-  r'(?:^|[,;:] +)(?:remember that )?(?:for|in|on|with) (?:my own |my )?(?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we|my|our) )|$)'
-  r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(?:my own |my )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
+  r'(?:^|[,;:] +)(?:remember that )?(?:for|at|in|on|with) (?:my own |my )?(?:the (?:project|topic)(?: of)? )?(.+?)(?:,|(?= (?:I|we|my|our) )|$)'
+  r'|\b(?:for|at|in|on|with) (?:the (?:project|topic)(?: of)? )?(?:my own |my )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
   caseSensitive: false,
 );
 final _nestedTrailingScope = RegExp(
-  r'\b(?:for|in|on|with)\s+([^,;?!]+)$',
+  r'\b(?:for|at|in|on|with)\s+([^,;?!]+)$',
+  caseSensitive: false,
+);
+final _preferencePurpose = RegExp(
+  r'\b(?:for|to) (?:the purpose of )?([^,.!?;]+?)[.!]?$',
+  caseSensitive: false,
+);
+final _choiceAssertion = RegExp(
+  r'\bI (?:[\w’-]+ ){0,3}?(?:prefer|favor|like|use|choose|keep)\b',
+  caseSensitive: false,
+);
+final _statedProperty = RegExp(
+  r'\bmy (?:usual |preferred |favorite )?([^,.!?;]+?) (?:is|are) ',
   caseSensitive: false,
 );
 final _multipleScopeRead = RegExp(
@@ -52,7 +64,7 @@ final _scopeAlternative = RegExp(
 );
 final _namedScopeWord = RegExp(r'\p{Lu}', unicode: true);
 final _scopeDeclaration = RegExp(
-  r'\b(?:for|in|on|with) (?:the )?(?:project|topic)\b',
+  r'\b(?:for|at|in|on|with) (?:the )?(?:project|topic)\b',
   caseSensitive: false,
 );
 // Permit an ordinary, lowercase noun after a complete project label. A
@@ -466,9 +478,7 @@ class DesktopPersonalMemory {
             ? trailing
             : null);
     final scopes = _scopes(source);
-    final phraseStart = frame?.start == null || phrase == null
-        ? -1
-        : source.indexOf(phrase, frame!.start);
+    final phraseStart = phrase == null ? -1 : source.lastIndexOf(phrase);
     final qualifierBase = phrase != null && !multipleRead && phraseStart >= 0
         ? scopes.where((mention) {
             final end = phraseStart + phrase.length;
@@ -807,14 +817,7 @@ class DesktopPersonalMemory {
   ) {
     if (!asksOwnPersonalPreference(question) ||
         !_hasExplicitRecallScope(question, authorization) ||
-        _rank(
-          question,
-          question,
-          limit: 1,
-          authorization: authorization,
-          authorizeAttribute: true,
-          allowSemanticMatch: false,
-        ).isNotEmpty) {
+        authorization._multipleRead) {
       return const [];
     }
     final matches = mixedRecall(
@@ -824,7 +827,19 @@ class DesktopPersonalMemory {
     );
     if (matches.length != 1 ||
         matches.single.scope == PersonalMemoryScope.global ||
-        cite(matches.single) == null) {
+        cite(matches.single) == null ||
+        (_rank(
+              question,
+              question,
+              limit: 1,
+              authorization: authorization,
+              authorizeAttribute: true,
+              allowSemanticMatch: false,
+            ).isNotEmpty &&
+            !_sourceNamesProperty(
+              matches.single,
+              _attributeTerms(question, authorization),
+            ))) {
       return const [];
     }
     return matches;
@@ -861,13 +876,7 @@ class DesktopPersonalMemory {
             (authorization._multipleRead &&
                 _explicitComparisonRead.hasMatch(readText)));
     final hits = <(int, PersonalMemoryEntry)>[];
-    final subjectTerms = _relevantTerms(userTurn)
-      ..removeAll(
-        authorization._mentions.expand(
-          (mention) => _relevantTerms(mention.label),
-        ),
-      );
-    final attributeTerms = subjectTerms.difference(_attributeFraming);
+    final attributeTerms = _attributeTerms(userTurn, authorization);
     final explicitRequest =
         asksOwnPersonalPreference(userTurn) ||
         asksPersonalPreferenceHistory(userTurn) ||
@@ -923,11 +932,18 @@ class DesktopPersonalMemory {
               known.contains(term) ||
               known.contains(personalMemoryWordAlternate(term)),
         );
+        final properties = _entriesForSlot(entry.subjectId)
+            .expand(_entryProperties)
+            .toList();
         final lexical =
             matchesTerms(attributes) ||
-            originals.any(
-              (original) => matchesTerms({...attributes, ...original}),
-            );
+            properties.any(
+              (property) => _coversProperty(requested, property),
+            ) ||
+            (properties.isEmpty &&
+                originals.any(
+                  (original) => matchesTerms({...attributes, ...original}),
+                ));
         final matches = meaning == null
             ? (requested.isNotEmpty && lexical) ||
                   (requested.isEmpty &&
@@ -953,7 +969,14 @@ class DesktopPersonalMemory {
           ..removeAll(_relevantTerms(entry.label))
           ..removeAll(_attributeFraming)
           ..removeAll(_genericAttributeTerms);
-        final input = attributeTerms.difference(_genericAttributeTerms);
+        final input = _relevantTerms(userTurn)
+          ..removeAll(
+            authorization._mentions.expand(
+              (mention) => _relevantTerms(mention.label),
+            ),
+          )
+          ..removeAll(_attributeFraming)
+          ..removeAll(_genericAttributeTerms);
         final meaning = _preferenceMeaning(input, source: true);
         final originals = _originalAttributeTerms(entry);
         final sharedProperty =
@@ -970,7 +993,25 @@ class DesktopPersonalMemory {
         final namesStoredProperty = attributeTerms.contains(
           _labelKey(entry.key),
         );
-        if (sharedProperty || sharedMeaning || namesStoredProperty) {
+        final incomingProperties = _sourceProperties(
+          userTurn,
+          entry.label,
+        ).toList();
+        final knownProperties = _entriesForSlot(entry.subjectId)
+            .expand(_entryProperties)
+            .toList();
+        final sameAttribute = knownProperties.isEmpty
+            ? sharedProperty || sharedMeaning || namesStoredProperty
+            : incomingProperties.isEmpty
+            ? knownProperties.any((known) => _coversProperty(known, input))
+            : incomingProperties.any(
+                (input) => knownProperties.any(
+                  (known) =>
+                      _coversProperty(input, known) &&
+                      _coversProperty(known, input),
+                ),
+              );
+        if (sameAttribute) {
           hits.add((scoped ? 1 : 0, entry));
         }
         continue;
@@ -996,6 +1037,84 @@ class DesktopPersonalMemory {
       return scopedCandidates;
     }
     return hits.take(limit).map((hit) => hit.$2).toList();
+  }
+
+  Set<String> _attributeTerms(
+    String userTurn,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    // Strip the matched scope spans, leaving occurrences of the same words
+    // elsewhere in the question available as property wording.
+    return _relevantTerms(
+      _withoutScopeMentions(userTurn.trim(), authorization._mentions),
+    )..removeAll(_attributeFraming);
+  }
+
+  static String _withoutScopeMentions(String text, List<_ScopeMention> scopes) {
+    var remainder = text;
+    final mentions = scopes.toList()
+      ..sort((a, b) => b.start.compareTo(a.start));
+    for (final mention in mentions) {
+      remainder = remainder.replaceRange(mention.start, mention.end, ' ');
+    }
+    return remainder;
+  }
+
+  Iterable<Set<String>> _sourceProperties(String source, String label) sync* {
+    if (!permitsPersonalMemoryLearning(source)) return;
+    final labelWords = _relevantTerms(label);
+    final property = _statedProperty.firstMatch(source)?[1];
+    // A purpose modifies the choice. The preference value before it is
+    // deliberately excluded from the property used for authorization.
+    final assertion = _choiceAssertion.firstMatch(source);
+    final marker = assertion == null
+        ? null
+        : RegExp(
+            r'\b(?:for|to) ',
+            caseSensitive: false,
+          ).allMatches(source, assertion.end).lastOrNull;
+    final purpose =
+        marker == null ||
+            source.substring(assertion!.end, marker.start).trim().isEmpty
+        ? null
+        : _preferencePurpose.matchAsPrefix(source, marker.start)?[1];
+    for (final phrase in [property, purpose].nonNulls) {
+      if (label.isNotEmpty && mentionsPersonalMemoryScope(phrase, label)) {
+        continue;
+      }
+      final terms = _relevantTerms(phrase)..removeAll(_attributeFraming);
+      if (terms.isNotEmpty && !labelWords.containsAll(terms)) yield terms;
+    }
+  }
+
+  Iterable<Set<String>> _entryProperties(PersonalMemoryEntry entry) =>
+      sources(entry.id)
+          .expand((source) => _sourceProperties(source.quote, entry.label));
+
+  bool _sourceNamesProperty(PersonalMemoryEntry entry, Set<String> requested) {
+    final terms = requested.difference(_genericAttributeTerms);
+    return terms.isNotEmpty &&
+        _entriesForSlot(entry.subjectId)
+            .expand(_entryProperties)
+            .any((property) => _coversProperty(terms, property));
+  }
+
+  static bool _coversProperty(Set<String> requested, Set<String> known) =>
+      requested.every(
+        (term) => known.any(
+          (word) =>
+              word == term ||
+              word == personalMemoryWordAlternate(term) ||
+              _activityStem(word) == _activityStem(term),
+        ),
+      );
+
+  static String _activityStem(String word) {
+    if (word.length <= 5 || !word.endsWith('ing')) return word;
+    final stem = word.substring(0, word.length - 3);
+    return RegExp(r'([b-df-hj-np-tv-z])\1$').hasMatch(stem)
+        ? stem.substring(0, stem.length - 1)
+        : stem;
   }
 
   Iterable<Set<String>> _originalAttributeTerms(PersonalMemoryEntry entry) {
@@ -1363,31 +1482,49 @@ class DesktopPersonalMemory {
     _bump();
   });
 
-  // Deletion requires a fully specified, uniquely bound slot. Compare the
-  // literal remainder after its exact scope, without using recall semantics.
-  int? forgetTarget(String selector) {
+  // A destructive selection is allowed only for one slot within an exact
+  // scope. Ambiguous and unscoped matches can be offered as local choices.
+  ({int? target, List<String> choices}) forgetSelection(String selector) {
     final authorization = resolveScope(selector);
-    if (authorization._ambiguous) return null;
-    final mention = authorization._mentions.singleOrNull;
-    if (authorization.hasScope && (mention == null || !mention.exact)) {
-      return null;
+    if (authorization._ambiguous) return (target: null, choices: const []);
+    final mentions = authorization._mentions
+        .where((mention) => mention.exact)
+        .toList();
+    final label = mentions.map((mention) => mention.label).toSet().singleOrNull;
+    if (authorization.hasScope && label == null) {
+      return (target: null, choices: const []);
     }
     final property = _labelKey(
-      mention == null
-          ? selector
-          : '${selector.substring(0, mention.start)} ${selector.substring(mention.end)}',
+      mentions.isEmpty ? selector : _withoutScopeMentions(selector, mentions),
     );
-    final subjects = <String, int>{};
+    final terms = _relevantTerms(property)..removeAll(_attributeFraming);
+    final subjects = <String, PersonalMemoryEntry>{};
     for (final entry in entries()) {
       if (entry.status == PersonalMemoryStatus.superseded ||
-          (mention == null) != (entry.scope == PersonalMemoryScope.global) ||
-          !authorization._allows(entry) ||
-          !{_labelKey(entry.key), _labelKey(entry.title)}.contains(property)) {
+          (label != null &&
+              (entry.scope == PersonalMemoryScope.global ||
+                  _labelKey(entry.label) != label)) ||
+          (!{_labelKey(entry.key), _labelKey(entry.title)}.contains(property) &&
+              !_sourceNamesProperty(entry, terms))) {
         continue;
       }
-      subjects[entry.subjectId] = entry.id;
+      subjects.putIfAbsent(entry.subjectId, () => entry);
     }
-    return subjects.values.singleOrNull;
+    final only = subjects.values.singleOrNull;
+    return (
+      target:
+          only != null &&
+              (label != null || only.scope == PersonalMemoryScope.global)
+          ? only.id
+          : null,
+      choices: [
+        for (final entry in subjects.values.take(5))
+          [
+            entry.label,
+            entry.title,
+          ].where((part) => part.isNotEmpty).join(' · '),
+      ],
+    );
   }
 
   /// Forget the entire subject. Store only digests of its keys and evidence to
@@ -1680,6 +1817,7 @@ const _stopWords = {
   'am',
   'and',
   'are',
+  'at',
   'can',
   'do',
   'for',

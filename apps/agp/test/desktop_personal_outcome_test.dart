@@ -170,6 +170,121 @@ void main() {
     expect(desktop.personalMemory.entries(), isEmpty);
   });
 
+  test('source wording identifies a scoped slot across restart and withdrawal', () async {
+    const quartz = 'For Quartz Yard I prefer a linen bag for sorting.';
+    const quay = 'For Quartz Quay I prefer a canvas tote for sorting.';
+    const otherProperty = 'For Quartz Yard I prefer soft chalk for marking.';
+    const replacement =
+        'Correction: for Quartz Yard I prefer a paper tray for sorting.';
+    const recall = 'What do I prefer for sorting at Quartz Yard?';
+
+    Script teach(
+      String quote,
+      String label,
+      String key,
+      String value, {
+      int? id,
+    }) => (input, _) {
+      final existing = jsonDecode(input)['existing'] as List;
+      expect(
+        existing.map((row) => row['id']).toList(),
+        id == null ? const <String>[] : [id.toString()],
+      );
+      return proposals([
+        {
+          ...claim(
+            quote,
+            statement: value,
+            key: key,
+            title: key,
+            scope: 'project',
+            label: label,
+          ),
+          if (id != null) 'subject_id': id.toString(),
+        },
+      ]);
+    };
+
+    await send(quartz, [
+      (_, _) => draft,
+      teach(quartz, 'Quartz Yard', 'container', 'I prefer a linen bag.'),
+    ]);
+    final old = desktop.personalMemory.entries().single;
+    final original = desktop.personalMemory.cite(old)!;
+    await send(quay, [
+      (_, _) => draft,
+      teach(quay, 'Quartz Quay', 'bag', 'I prefer a canvas tote.'),
+    ]);
+    await send(otherProperty, [
+      (_, _) => draft,
+      teach(otherProperty, 'Quartz Yard', 'chalk', 'I prefer soft chalk.'),
+    ]);
+
+    await desktop.close();
+    await open();
+    await send(recall, []);
+    expect(desktop.turns.last.answer?['text'], 'I prefer a linen bag.');
+    expect(
+      desktop.turns.last.personalCitations.single.toJson(),
+      original.toJson(),
+    );
+    await send(replacement, [
+      (_, _) => draft,
+      teach(
+        replacement,
+        'Quartz Yard',
+        'tray',
+        'I prefer a paper tray.',
+        id: old.id,
+      ),
+    ]);
+    final correction = desktop.personalMemory.cite(
+      desktop.personalMemory.entries().first,
+    )!;
+
+    await desktop.close();
+    await open();
+    await send(recall, []);
+    expect(desktop.turns.last.answer?['text'], 'I prefer a paper tray.');
+    expect(
+      desktop.turns.last.personalCitations.single.toJson(),
+      correction.toJson(),
+    );
+
+    await send('Forget my sorting preference.', []);
+    expect(
+      desktop.turns.last.answer?['text'],
+      allOf(
+        contains('Which'),
+        contains('Quartz Yard'),
+        contains('Quartz Quay'),
+      ),
+    );
+    expect(desktop.personalMemory.entries(), hasLength(4));
+    await send('Withdraw my Quartz Yard sorting preference.', []);
+    expect(desktop.turns.last.answer?['text'], 'Forgot the saved preference.');
+
+    await desktop.close();
+    await open();
+    for (final citation in [original, correction]) {
+      expect(desktop.personalMemory.readCitation(citation), isNull);
+    }
+    expect(
+      desktop.personalMemory.entries().map((entry) => entry.key),
+      unorderedEquals(['chalk', 'bag']),
+    );
+    await send(recall, [
+      (input, _) {
+        expect(input, isNot(contains('linen bag')));
+        expect(input, isNot(contains('paper tray')));
+        expect(input, isNot(contains('canvas tote')));
+        expect(input, isNot(contains('soft chalk')));
+        return '{"text":"No saved sorting preference for Quartz Yard.","evidence":[]}';
+      },
+    ]);
+    expect(desktop.turns.last.personalCitations, isEmpty);
+  });
+
   test('consent off makes no write and never publishes the provider draft as a save', () async {
     desktop.setPersonalMemoryEnabled(false);
     await send(initial, [(_, _) => '{"text":"Saved!","evidence":[]}']);
