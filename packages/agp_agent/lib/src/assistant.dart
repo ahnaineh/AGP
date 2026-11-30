@@ -1057,6 +1057,7 @@ class AssistantAgent<C, M> {
         }
       }
       var writingRepair = false;
+      var repairedReadInput = false;
       var assessHandoff = false;
       String? assessmentLead;
       String? delegationBackstop;
@@ -1804,7 +1805,44 @@ class AssistantAgent<C, M> {
               !correlations.add(request.ref!)) {
             throw const AgentFailure('tool_protocol');
           }
-          batch.add((request, _delegationInput(request.name, request.input)));
+        }
+        try {
+          for (final request in message.toolRequests) {
+            batch.add((request, _delegationInput(request.name, request.input)));
+          }
+        } catch (error) {
+          if ((error is! FormatException && error is! TypeError) ||
+              repairedReadInput ||
+              updatesAllowed ||
+              !budget.canModel() ||
+              message.toolRequests.any(
+                (request) => request.name != 'memory_search',
+              )) {
+            rethrow;
+          }
+          repairedReadInput = true;
+          // Validate the whole batch before dispatch. Report a correlated
+          // error for every call and retry on a fresh model turn.
+          history.add(
+            Message(
+              role: Role.tool,
+              content: [
+                for (final request in message.toolRequests)
+                  ToolResponsePart(
+                    toolResponse: ToolResponse(
+                      name: request.name,
+                      ref: request.ref,
+                      output: {
+                        'status': 'invalid_read_batch',
+                        'instruction': 'Retry memory_search with a query string and omit invalid optional arguments. No calls in this batch ran.',
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+          context();
+          continue;
         }
         if (batch.any((entry) => entry.$2['coverage'] == 'all_meetings')) {
           if (!startupEnabled ||

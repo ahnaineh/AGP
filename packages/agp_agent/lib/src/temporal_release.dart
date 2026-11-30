@@ -402,6 +402,19 @@ _ReleasedTemporal _releaseClaims(
       );
     }
   }
+  // The writer's IDs have now passed the usual protocol and provenance checks.
+  // Resolve explicit ordinary slots against all opened originals so a writer
+  // omission or a competing value cannot silently decide the result.
+  if (_IndependentProperties.parse(scope) case final properties?
+      when onPresentationEvidence == null &&
+          gaps.every((gap) => gap == _ClaimGap.answer) &&
+          claims.every(
+            (claim) =>
+                const {'report', 'paraphrase'}.contains(_object(claim)['kind']),
+          )) {
+    return properties.release(delivered, scope, onNarrowCitation);
+  }
+
   final renderedRecords = <(_ClaimGap, String)>{};
   SourceRef citeRecord(_RecordOffer row, Set<_ClaimGap> facets, String quote) {
     final line = row.line;

@@ -2061,6 +2061,8 @@ _PreferenceMeaning? _preferenceMeaning(
 final _materialModifier = RegExp(r'^[a-z]{3,}ed$');
 
 const _communicationPurposes = {
+  'briefing',
+  'briefings',
   'update',
   'updates',
   'report',

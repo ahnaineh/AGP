@@ -174,6 +174,11 @@ String? _requestedMeetingLocator(String question) {
   return match[1];
 }
 
+final _scopeListDirective = RegExp(
+  r'(?:^|(?<=[.!?]\s))(?:(?:please )?(?:cover|include|compare|list) )',
+  caseSensitive: false,
+);
+
 List<String> _requestedScopeNames(String question) {
   if (_requestedMeetingLocator(question) case final title?) return [title];
   // A speaker named in the framing cannot anchor a different subject.
@@ -182,7 +187,8 @@ List<String> _requestedScopeNames(String question) {
     final subjects = _scopeNames(reported);
     if (subjects.isNotEmpty) return subjects;
   }
-  final names = _scopeNames(question)
+  // An imperative introducing a list belongs to the request, not the name.
+  final names = _scopeNames(question.replaceAll(_scopeListDirective, ''))
       .where((name) {
         // An initial capital is insufficient for a one-word proper name.
         return name.contains(' ') ||

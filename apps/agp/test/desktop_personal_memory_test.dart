@@ -519,6 +519,60 @@ void main() {
     );
   });
 
+  test(
+    'communication format recall requires an original communication purpose',
+    () {
+      final store = controller.personalMemory;
+      for (final (project, value, purpose) in [
+        ('Birch Ferry', 'a small leaflet', 'updates'),
+        ('Granite Ferry', 'a spoken recap', 'briefings'),
+        ('Cedar Ferry', 'a foam sleeve', 'padding'),
+      ]) {
+        final quote = 'For $project I prefer $value for $purpose.';
+        store.apply(
+          PersonalMemoryProposal.parse(
+            proposals([
+              claim(
+                quote,
+                scope: 'project',
+                label: project,
+                key: 'delivery-format',
+                title: 'Delivery format',
+                statement: quote,
+              ),
+            ]),
+            userText: quote,
+            visibleIds: const {},
+          ),
+          submissionId: project,
+          recordedAt: DateTime.utc(2032),
+          expectedRevision: store.revision,
+        );
+      }
+
+      List<Map<String, Object?>> recall(String question) =>
+          store.searchForProvider(
+            question,
+            userTurn: question,
+            authorization: store.resolveScope(question),
+          );
+
+      expect(recall('For Birch Ferry, which delivery format do I prefer?'), [
+        containsPair('statement', contains('a small leaflet')),
+      ]);
+      expect(recall('For Granite Ferry, which delivery format do I prefer?'), [
+        containsPair('statement', contains('a spoken recap')),
+      ]);
+      expect(
+        recall('For Cedar Ferry, which delivery format do I prefer?'),
+        isEmpty,
+      );
+      expect(recall('For Cedar Ferry, what do I prefer for padding?'), [
+        containsPair('statement', contains('a foam sleeve')),
+      ]);
+    },
+  );
+
   test('topic inflection preserves complete topic and exact project scope', () {
     final store = controller.personalMemory;
     const text = 'For the topic of marsh surveys, I log observations in miles.';
