@@ -222,6 +222,16 @@ void main() {
 
     await desktop.close();
     await open();
+    await send('What do I prefer for sorting?', []);
+    expect(
+      desktop.turns.last.answer?['text'],
+      allOf(
+        contains('Which'),
+        contains('Quartz Yard'),
+        contains('Quartz Quay'),
+      ),
+    );
+    expect(desktop.turns.last.personalCitations, isEmpty);
     await send(recall, []);
     expect(desktop.turns.last.answer?['text'], 'I prefer a linen bag.');
     expect(

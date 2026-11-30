@@ -810,6 +810,31 @@ class DesktopPersonalMemory {
           authorizeAttribute: true,
         );
 
+  List<String> ambiguousRecallChoices(
+    String question,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    if (!asksOwnPersonalPreference(question) ||
+        authorization._ambiguous ||
+        authorization._multipleRead) {
+      return const [];
+    }
+    final terms = _attributeTerms(question, authorization);
+    final slots = <String, PersonalMemoryEntry>{};
+    final unresolved = unresolvedCorrectionSlots();
+    for (final entry in entries()) {
+      if (entry.status != PersonalMemoryStatus.current ||
+          unresolved.contains(entry.subjectId) ||
+          (authorization._mentions.isNotEmpty &&
+              !authorization._allows(entry)) ||
+          !_sourceNamesProperty(entry, terms)) {
+        continue;
+      }
+      slots[entry.subjectId] = entry;
+    }
+    return slots.length < 2 ? const [] : _selectionNames(slots.values);
+  }
+
   // A source-verified rewording can be answered and cited locally.
   List<PersonalMemoryEntry> localParaphrasedRecall(
     String question,
@@ -1517,15 +1542,16 @@ class DesktopPersonalMemory {
               (label != null || only.scope == PersonalMemoryScope.global)
           ? only.id
           : null,
-      choices: [
-        for (final entry in subjects.values.take(5))
-          [
-            entry.label,
-            entry.title,
-          ].where((part) => part.isNotEmpty).join(' · '),
-      ],
+      choices: _selectionNames(subjects.values),
     );
   }
+
+  static List<String> _selectionNames(
+    Iterable<PersonalMemoryEntry> entries,
+  ) => [
+    for (final entry in entries.take(5))
+      [entry.label, entry.title].where((part) => part.isNotEmpty).join(' · '),
+  ];
 
   /// Forget the entire subject. Store only digests of its keys and evidence to
   /// prevent a later extraction from reconstructing a known forgotten value.

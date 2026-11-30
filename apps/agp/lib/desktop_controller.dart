@@ -2175,6 +2175,17 @@ class DesktopController extends ChangeNotifier {
       final personalAuthorization = usePersonalMemory
           ? personalMemory.resolveScope(personalQuestion)
           : null;
+      final recallChoices = personalAuthorization != null
+          ? personalMemory.ambiguousRecallChoices(
+              personalQuestion,
+              personalAuthorization,
+            )
+          : const <String>[];
+      final recallSelection = recallChoices.isEmpty
+          ? null
+          : 'Which saved preference did you mean?\n\n'
+                '${recallChoices.map((choice) => '• $choice').join('\n')}';
+      final clarifyRecall = mixedQuestion == null && recallSelection != null;
       final noteEvidence = DesktopNoteEvidence(notes, memory);
       void checkPersonalMemory() {
         if (personalRevision != null &&
@@ -2278,7 +2289,10 @@ class DesktopController extends ChangeNotifier {
               maxEvidenceChecks: 64,
             ),
             loadContinuation: retryRunId != null,
-            compaction: compactionRegistration == null || mayNeedScope
+            compaction:
+                compactionRegistration == null ||
+                    mayNeedScope ||
+                    recallChoices.isNotEmpty
                 ? null
                 : ChatCompaction(
                     maxInputBytes: registration.continuationInputBytes,
@@ -2429,7 +2443,7 @@ class DesktopController extends ChangeNotifier {
           'An earlier correction left conflicting saved preferences. '
           'Review their evidence in Personal memory.';
       final localPersonal = {
-        if (personalAuthorization != null)
+        if (personalAuthorization != null && recallSelection == null)
           for (final entry
               in mixedQuestion != null
                   ? personalMemory.mixedRecall(
@@ -2446,7 +2460,9 @@ class DesktopController extends ChangeNotifier {
       final localRecall = mixedQuestion == null && localPersonal.isNotEmpty;
       anchorRecalled |= localRecall && recalledSubject != null;
       recalledPersonalMemory |=
-          localPersonal.isNotEmpty || unresolvedCorrection;
+          localPersonal.isNotEmpty ||
+          unresolvedCorrection ||
+          recallSelection != null;
       final memoryAgent = MemoryAgent(
         boundedPassages: true,
         primeDecisionSearch: primeDecisionSearch,
@@ -2465,12 +2481,15 @@ class DesktopController extends ChangeNotifier {
       final recallConflict = mixedQuestion == null && unresolvedCorrection;
       final result =
           clarifyPreference ||
+              clarifyRecall ||
               noMeetingEvidence ||
               recallConflict ||
               localRecall
           ? AssistantOutcome(
               answer: AssistantAnswer(
-                clarifyPreference
+                clarifyRecall
+                    ? recallSelection
+                    : clarifyPreference
                     ? 'Which project or topic is this preference for?'
                     : recallConflict
                     ? correctionGap
@@ -2566,10 +2585,12 @@ class DesktopController extends ChangeNotifier {
         if (mixedQuestion != null) {
           final personal = [
             for (final entry in localPersonal.values) entry.statement,
+            if (recallSelection != null) recallSelection,
             if (unresolvedCorrection) correctionGap,
             if (personalAuthorization != null &&
                 localPersonal.isEmpty &&
-                !unresolvedCorrection)
+                !unresolvedCorrection &&
+                recallSelection == null)
               'I couldn’t verify a saved personal preference for that question.',
           ];
           if (answer.evidence.isEmpty && answer.noteCitations.isEmpty) {
