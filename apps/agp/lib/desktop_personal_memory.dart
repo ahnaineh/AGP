@@ -33,6 +33,10 @@ final _scopeFrame = RegExp(
   r'|\b(?:for|in|on|with) (?:the (?:project|topic)(?: of)? )?(?:my own |my )?((?!(?:my|our|your|his|her|their|a|an|before|after|at|these)\b)[^?!.;,]+)[?!.]?$',
   caseSensitive: false,
 );
+final _nestedTrailingScope = RegExp(
+  r'\b(?:for|in|on|with)\s+([^,;?!]+)$',
+  caseSensitive: false,
+);
 final _multipleScopeRead = RegExp(
   r'^compare\b|^what are my\b[^?]*\b(?:preferences|settings|choices)\b',
   caseSensitive: false,
@@ -437,7 +441,12 @@ class DesktopPersonalMemory {
     final comparison = _multipleScopeRead.hasMatch(source)
         ? (_comparisonScope.firstMatch(source)?[1])
         : null;
-    final trailing = comparison ?? frame?[2];
+    // In "in the morning for Project", the final complete prepositional
+    // phrase is the scope. Earlier prepositions qualify the attribute.
+    final trailing =
+        comparison ??
+        _nestedTrailingScope.allMatches(frame?[2] ?? '').lastOrNull?[1] ??
+        frame?[2];
     final multipleRead =
         trailing != null &&
         _multipleScopeRead.hasMatch(source) &&
@@ -534,13 +543,15 @@ class DesktopPersonalMemory {
   List<PersonalMemoryEntry> synthesisCandidates(
     String userText, {
     PersonalMemoryAuthorization? authorization,
-  }) => _rank(
-    userText,
-    userText,
-    limit: 8,
-    forSynthesis: true,
-    authorization: authorization,
-  );
+  }) => userText.trimRight().endsWith('?')
+      ? const []
+      : _rank(
+          userText,
+          userText,
+          limit: 8,
+          forSynthesis: true,
+          authorization: authorization,
+        );
 
   List<Map<String, Object?>> search(
     String query, {
@@ -548,6 +559,20 @@ class DesktopPersonalMemory {
     PersonalMemoryAuthorization? authorization,
   }) =>
       _contexts(_rank(query, userTurn, limit: 5, authorization: authorization));
+
+  List<Map<String, Object?>> searchForProvider(
+    String query, {
+    required String userTurn,
+    required PersonalMemoryAuthorization authorization,
+  }) => _contexts(
+    _rank(
+      query,
+      userTurn,
+      limit: 5,
+      authorization: authorization,
+      authorizeAttribute: true,
+    ),
+  );
 
   bool _hasExplicitRecallScope(
     String text,
@@ -583,6 +608,7 @@ class DesktopPersonalMemory {
       userTurn,
       limit: 2,
       authorization: authorization,
+      authorizeAttribute: true,
     );
     return matches.length == 1 &&
             matches.single.scope != PersonalMemoryScope.global
@@ -714,6 +740,7 @@ class DesktopPersonalMemory {
         userTurn,
         limit: 2,
         authorization: authorization,
+        authorizeAttribute: true,
       );
       current =
           matches.length == 1 &&
@@ -764,7 +791,13 @@ class DesktopPersonalMemory {
           conversationSubject: null,
           authorization: authorization,
         )
-      : _rank(question, question, limit: 5, authorization: authorization);
+      : _rank(
+          question,
+          question,
+          limit: 5,
+          authorization: authorization,
+          authorizeAttribute: true,
+        );
 
   List<Map<String, Object?>> _contexts(
     Iterable<PersonalMemoryEntry> entries, {
@@ -784,6 +817,7 @@ class DesktopPersonalMemory {
     String userTurn, {
     required int limit,
     bool forSynthesis = false,
+    bool authorizeAttribute = false,
     PersonalMemoryAuthorization? authorization,
   }) {
     authorization ??= resolveScope(userTurn);
@@ -794,10 +828,29 @@ class DesktopPersonalMemory {
           r'\b(what (?:do|did) you (?:know|remember) about me|'
           r'(?:my|saved|user|personal) (?:preferences|memory|memories))\b',
           caseSensitive: false,
-        ).hasMatch(query);
+        ).hasMatch(authorizeAttribute ? userTurn : query);
     final hits = <(int, PersonalMemoryEntry)>[];
+    final subjectTerms = _relevantTerms(userTurn)
+      ..removeAll(
+        authorization._mentions.expand(
+          (mention) => _relevantTerms(mention.label),
+        ),
+      );
+    final attributeTerms = subjectTerms.difference(_attributeFraming);
+    final explicitRequest =
+        asksOwnPersonalPreference(userTurn) ||
+        asksPersonalPreferenceHistory(userTurn) ||
+        asksForMemory;
+    if (authorizeAttribute &&
+        (!explicitRequest ||
+            (!authorization._multipleRead &&
+                _ambiguousAttributeRequest.hasMatch(userTurn)))) {
+      return const [];
+    }
     final allowScopedFallback =
-        !forSynthesis && asksOwnPersonalPreference(userTurn);
+        !authorizeAttribute &&
+        !forSynthesis &&
+        asksOwnPersonalPreference(userTurn);
     final scopedCandidates = <PersonalMemoryEntry>[];
     final isRecallQuestion =
         asksOwnPersonalPreference(userTurn) ||
@@ -825,6 +878,23 @@ class DesktopPersonalMemory {
       if (unresolved.contains(entry.subjectId)) continue;
       final scoped = entry.scope != PersonalMemoryScope.global;
       if (scoped && (!allowScoped || !authorization._allows(entry))) {
+        continue;
+      }
+      if (authorizeAttribute) {
+        final attributes = _relevantTerms('${entry.title} ${entry.key}')
+          ..removeAll(_relevantTerms(entry.label));
+        final named = attributeTerms.difference(_genericAttributeTerms);
+        final requested = named.isEmpty ? attributeTerms : named;
+        final matches = requested.any(
+          (term) =>
+              attributes.contains(term) ||
+              attributes.contains(personalMemoryWordAlternate(term)),
+        );
+        if (!matches && !(requested.isEmpty && (scoped || asksForMemory))) {
+          continue;
+        }
+        final overlap = terms.intersection(attributes).length;
+        hits.add((overlap * 2 + (scoped ? 1 : 0), entry));
         continue;
       }
       if (allowScopedFallback && scoped) {
@@ -1366,6 +1436,44 @@ Set<String> _relevantTerms(String text) =>
     personalMemoryWords(text)
         .where((word) => word.length > 1 && !_stopWords.contains(word))
         .toSet();
+
+final _ambiguousAttributeRequest = RegExp(
+  r'\b(?:and|or)\b|[;?!]\s*\S',
+  caseSensitive: false,
+);
+
+const _genericAttributeTerms = {'format', 'style', 'kind', 'type'};
+const _attributeFraming = {
+  'choice',
+  'did',
+  'does',
+  'generally',
+  'had',
+  'have',
+  'like',
+  'know',
+  'memory',
+  'memories',
+  'normally',
+  'one',
+  'personal',
+  'personally',
+  'preference',
+  'preferences',
+  'preferred',
+  'remember',
+  'saved',
+  'typically',
+  'usually',
+  'previously',
+  'earlier',
+  'now',
+  'currently',
+  'before',
+  'switch',
+  'change',
+  'correction',
+};
 
 const _stopWords = {
   'about',

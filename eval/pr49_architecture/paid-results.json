@@ -1,0 +1,892 @@
+{
+  "baseline_live": {
+    "both": {
+      "state": "failed",
+      "elapsed": 26.875,
+      "reason": "context_budget",
+      "answer": null,
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 12715,
+      "output_tokens": 1292,
+      "cost": 0.01958215,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [
+          3,
+          5,
+          1,
+          4
+        ],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1795999170-WEdSgNIlJdspyvd1myHS",
+        "gen-1795999176-miDtOmEvKu5dApCDJM5Q",
+        "gen-1795999179-BbWdSMdbf5lmUz9ANUWK",
+        "gen-1795999182-JfG1qppupHb2Y51sMsC9",
+        "gen-1795999185-mSMkjxN5f7A5HkXHxlK4"
+      ]
+    },
+    "personal_only": {
+      "state": "succeeded",
+      "elapsed": 17.919,
+      "reason": "",
+      "answer": "For Pewter Quay, you prefer a spiral route booklet. I couldn’t verify the catering budget.",
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 6,
+      "input_tokens": 12867,
+      "output_tokens": 606,
+      "cost": 0.012902,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [
+          6,
+          3,
+          5,
+          1,
+          4
+        ],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1795999206-eSp9wDTVc0QRje0jfWFI",
+        "gen-1795999209-fG41JGdrePiyCFj3wosT",
+        "gen-1795999212-RGp5Yh6gxLubMYgwQopn",
+        "gen-1795999215-4fUcSBonJ2JdpmsEt4OR",
+        "gen-1795999217-SqlBzKaqgWnL0rMHDmQR",
+        "gen-1795999223-tqd61kgpduNeE677fjVe"
+      ]
+    },
+    "meeting_only": {
+      "state": "failed",
+      "elapsed": 25.261,
+      "reason": "context_budget",
+      "answer": null,
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 11397,
+      "output_tokens": 1241,
+      "cost": 0.0119014,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [
+          3,
+          5,
+          1,
+          4
+        ],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1795999232-DsJ3YRJByPazWI823LGV",
+        "gen-1795999235-CH2UJvOE4VmGXpHgMj3M",
+        "gen-1795999238-PF2VzstmeUw8pbAuniaf",
+        "gen-1795999241-d6o225ihwTIAOPpoeUML",
+        "gen-1795999244-z6SZb009BG1w1Psa7Sdw"
+      ]
+    },
+    "compound": {
+      "state": "succeeded",
+      "elapsed": 20.46,
+      "reason": "",
+      "answer": "Mina reported: Change the Pewter Quay badge desk opening to 09:15.\n\nI couldn’t verify the requested information about Pewter Quay or who owns the requested item from the original passages available for this answer.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 112
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 6,
+      "input_tokens": 12845,
+      "output_tokens": 932,
+      "cost": 0.0125766,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1795999266-Lvc7MzNTvjB60a4zSIBZ",
+        "gen-1795999268-SxDNWG0yLXqkH0cNd76F",
+        "gen-1795999270-A9QyIRlN1MSlLqop7KQH",
+        "gen-1795999274-IXlQ6FqKMUK8uZMYjwza",
+        "gen-1795999280-iEdXQ5Ynu107Jw4f6k4b",
+        "gen-1795999286-L3lJSJZ9hn4SyTrDd7I8"
+      ]
+    },
+    "control": {
+      "state": "succeeded",
+      "elapsed": 39.357,
+      "reason": "",
+      "answer": "I couldn’t verify the requested information about Pewter Cay from the original passages available for this answer.",
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 10,
+      "billed": 11,
+      "input_tokens": 24779,
+      "output_tokens": 1271,
+      "cost": 0.0217311,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1795999307-7DROqsBZq2M2ZhkTuhyu",
+        "gen-1795999344-pCAA9F9kgsPEBNBd2Ql8",
+        "gen-1795999346-aKMDxeVq4rAiij1KntIl",
+        "gen-1795999309-HDamxYDcEENPPjRlKKG1",
+        "gen-1795999311-tWtZrhF3ACzTns0uiNEy",
+        "gen-1795999314-SXIhF88xVH7v8c3CUTIi",
+        "gen-1795999317-ZOc7NAtjxumutOu0TKCa",
+        "gen-1795999330-9D0YWkjaEckoaelWUGQk",
+        "gen-1795999334-HFK4PQSeb61nESd8FIRm",
+        "gen-1795999335-G15xXf7IfLFwVzflKN98",
+        "gen-1795999339-MpfysKpaX4vi256Nk47z"
+      ]
+    },
+    "scope": {
+      "state": "succeeded",
+      "elapsed": 2.758,
+      "reason": "",
+      "answer": "You prefer a laminated map for Pewter Cay.",
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 1,
+      "billed": 2,
+      "input_tokens": 2643,
+      "output_tokens": 45,
+      "cost": 0.00152485,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": [
+          2,
+          1
+        ]
+      },
+      "provider_ids": [
+        "gen-1795999295-DaE8Fup3UrajxybFZtNR",
+        "gen-1795999298-1U0kPSncMo4ZWIalefRX"
+      ]
+    }
+  },
+  "candidate_v1": {
+    "both": {
+      "state": "succeeded",
+      "elapsed": 26.673,
+      "reason": "",
+      "answer": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        }
+      ],
+      "personal_citations": [
+        {
+          "entry": 3,
+          "submission": "submission-d1795999156045224-1077374094"
+        }
+      ],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 10185,
+      "output_tokens": 446,
+      "cost": 0.0116297,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796001612-BkZX6yedox8Iv2gRJdaT",
+        "gen-1796001616-7VoayrhYkHLGJZVNmzo2",
+        "gen-1796001625-DIXeN6AJjqeZS9ojkg3Z",
+        "gen-1796001629-oiiYuNWUGXzU1gqovVRA",
+        "gen-1796001634-Wh0lYKvR8SYWUIW8kVm4"
+      ]
+    },
+    "personal_only": {
+      "state": "failed",
+      "elapsed": 0.351,
+      "reason": "provider_protocol_or_transport",
+      "answer": null,
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 0,
+      "billed": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost": 0,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": []
+    },
+    "meeting_only": {
+      "state": "succeeded",
+      "elapsed": 55.223,
+      "reason": "",
+      "answer": "Personal preference — I couldn’t verify a saved personal preference for that question.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 10701,
+      "output_tokens": 364,
+      "cost": 0.0078567,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796001644-Pz8QaIVUW7pkEw7t3rUl",
+        "gen-1796001650-fc3ZYH1XCCS6goctws8e",
+        "gen-1796001673-HCMo0T9lRHPr0cXxtH5T",
+        "gen-1796001687-lBut4P1au8jcwTgbNO0Y",
+        "gen-1796001695-yOsZMrypy1Pkgg7fdwVA"
+      ]
+    },
+    "compound": {
+      "state": "failed",
+      "elapsed": 90.249,
+      "reason": "provider_timeout",
+      "answer": null,
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 0,
+      "billed": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost": 0,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": []
+    },
+    "control": {
+      "state": "succeeded",
+      "elapsed": 12.409,
+      "reason": "",
+      "answer": "Lina handles the spare-radio check.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 82
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 5,
+      "billed": 6,
+      "input_tokens": 12201,
+      "output_tokens": 305,
+      "cost": 0.01310405,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796001587-hG1KqzswhnonqXyPtays",
+        "gen-1796001589-JSOiA4qV6OwuN4rVDqgs",
+        "gen-1796001591-KEuZysQWRvKkwYErDn4x",
+        "gen-1796001594-fJI58T7dr4gVcDCtjuLt",
+        "gen-1796001596-G83U1isKKrCGbr5LjEZs",
+        "gen-1796001601-3nF2XI7Brm9FTPc7DnT7"
+      ]
+    },
+    "scope": {
+      "state": "succeeded",
+      "elapsed": 3.06,
+      "reason": "",
+      "answer": "I don’t have a saved route handout preference for Pewter Cay.",
+      "transcript_citations": [],
+      "personal_citations": [],
+      "foreground": 1,
+      "billed": 2,
+      "input_tokens": 2580,
+      "output_tokens": 110,
+      "cost": 0.00174745,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796001811-0cRKGvJslRFX5uA1WkrU",
+        "gen-1796001814-ilUXoxZm65kztzsgDvnM"
+      ]
+    }
+  },
+  "candidate_v2": {
+    "both": {
+      "state": "succeeded",
+      "elapsed": 8.985,
+      "reason": "",
+      "answer": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        }
+      ],
+      "personal_citations": [
+        {
+          "entry": 3,
+          "submission": "submission-d1795999156045224-1077374094"
+        }
+      ],
+      "foreground": 4,
+      "billed": 4,
+      "input_tokens": 7936,
+      "output_tokens": 273,
+      "cost": 0.0039462,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002314-0cEr3i2kM0RyoH5EkwJL",
+        "gen-1796002316-MlxNI81F3A1Q9kx2zUxH",
+        "gen-1796002318-t2XDnZr1bbKjllhce8lz",
+        "gen-1796002321-obOQaUaX42weR9cpPtYn"
+      ]
+    },
+    "personal_only": {
+      "state": "succeeded",
+      "elapsed": 14.306,
+      "reason": "",
+      "answer": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — I couldn’t verify a team decision from the meeting records.",
+      "transcript_citations": [],
+      "personal_citations": [
+        {
+          "entry": 3,
+          "submission": "submission-d1795999156045224-1077374094"
+        }
+      ],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 9392,
+      "output_tokens": 496,
+      "cost": 0.01094845,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002277-mz7zjJvvrBtVJ3N5zh7Z",
+        "gen-1796002279-bwqxYePkzuFHS7F9AzAr",
+        "gen-1796002280-GaNpXY2Lp3N4l4fqM8v7",
+        "gen-1796002284-3Jkp30IO8D2cP66cj4ae",
+        "gen-1796002285-PkchFssZa13sdF46nMda"
+      ]
+    },
+    "meeting_only": {
+      "state": "succeeded",
+      "elapsed": 18.04,
+      "reason": "",
+      "answer": "Personal preference — I couldn’t verify a saved personal preference for that question.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 4,
+      "billed": 4,
+      "input_tokens": 8082,
+      "output_tokens": 301,
+      "cost": 0.0042615,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002339-YY2oEEQrcvR3vGyvDdcM",
+        "gen-1796002341-XkA1NBbdM0npVNu35WLm",
+        "gen-1796002343-qomKT7KgjupJDZtFBbPQ",
+        "gen-1796002345-mPuLtVjZ43rpLxM9rGMS"
+      ]
+    },
+    "compound": {
+      "state": "succeeded",
+      "elapsed": 12.386,
+      "reason": "",
+      "answer": "Mina: Change the Pewter Quay badge desk opening to 09:15.\n\nJules must deliver the paper roster on Thursday.\n\nNobody has been assigned to the spare-radio check yet.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        },
+        {
+          "type": "source",
+          "id": "minutes-1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 105
+        },
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 112
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 4,
+      "billed": 5,
+      "input_tokens": 10563,
+      "output_tokens": 556,
+      "cost": 0.0121739,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002258-Xe5ZLUQkwsCb6iuPcp8q",
+        "gen-1796002260-xtfLHpNlLVZxosSZT2Y6",
+        "gen-1796002261-AcTsgZhZhRBbgIt8FNrG",
+        "gen-1796002266-aCPvapJqg949VDZ8IZyN",
+        "gen-1796002270-UZPM0aVo9wybrgigNqES"
+      ]
+    },
+    "control": {
+      "state": "succeeded",
+      "elapsed": 8.582,
+      "reason": "",
+      "answer": "Lina handles the spare-radio check.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 82
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 4,
+      "billed": 5,
+      "input_tokens": 9950,
+      "output_tokens": 245,
+      "cost": 0.00564945,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002298-Bz3W4gnbtr14pwFJS1LS",
+        "gen-1796002300-8V9AkTleJulBq6LntFrz",
+        "gen-1796002302-6vLqAREL0tQCYsDcqrRK",
+        "gen-1796002305-mdXC1Bo1o6BSe43ffNKi",
+        "gen-1796002307-AZRbmNNuOfcoZlggHteC"
+      ]
+    }
+  },
+  "candidate_final": {
+    "personal_only": {
+      "state": "succeeded",
+      "elapsed": 14.922,
+      "reason": "",
+      "answer": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — I couldn’t verify an answer to “For Pewter Quay, what is the catering budget?” from the meeting records.",
+      "transcript_citations": [],
+      "personal_citations": [
+        {
+          "entry": 3,
+          "submission": "submission-d1795999156045224-1077374094"
+        }
+      ],
+      "foreground": 5,
+      "billed": 5,
+      "input_tokens": 9549,
+      "output_tokens": 258,
+      "cost": 0.0059249,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002494-1y49Ib6jVcohImjExvfO",
+        "gen-1796002496-LtaWJBdQuQW7tEMEya4a",
+        "gen-1796002497-jiY4fKmhjUOuZ2mzh0rt",
+        "gen-1796002500-YthkcLWkxiKE7sDQbmfm",
+        "gen-1796002502-JuvOm9rRgTHRcaLMKfNT"
+      ]
+    },
+    "meeting_only": {
+      "state": "succeeded",
+      "elapsed": 14.397,
+      "reason": "",
+      "answer": "Personal preference — I couldn’t verify a saved personal preference for that question.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "transcript_citations": [
+        {
+          "type": "source",
+          "id": "minutes-2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 57
+        }
+      ],
+      "personal_citations": [],
+      "foreground": 4,
+      "billed": 4,
+      "input_tokens": 7977,
+      "output_tokens": 287,
+      "cost": 0.00405305,
+      "unknown_reservations": 0,
+      "value_matches": {
+        "corrected_quay": [],
+        "superseded_quay": [],
+        "neighbor_cay": []
+      },
+      "provider_ids": [
+        "gen-1796002511-6pZKqVZVSYkesQPTC8UZ",
+        "gen-1796002513-B5XkfvKmvjjjWvhzUgJM",
+        "gen-1796002515-F9vvN1BOBHQo7j9Eln4m",
+        "gen-1796002523-b9i3aLRswoBON9hvw56x"
+      ]
+    }
+  },
+  "simple_same_writer_spans": {
+    "both": {
+      "answer": {
+        "text": "You prefer a spiral route booklet for Pewter Quay. The badge desk opens at 09:15.",
+        "sources": [
+          "personal-3",
+          "minutes-2@1:0-112"
+        ]
+      },
+      "opened_correct_revision": true,
+      "elapsed": 1.944,
+      "billed": 1,
+      "input_tokens": 380,
+      "output_tokens": 46,
+      "cost": 0.00061,
+      "provider_id": "gen-1796002116-8yd9D7ScJlsHAiHMImRo"
+    },
+    "personal_only": {
+      "answer": {
+        "text": "You prefer a spiral route booklet for Pewter Quay. The catering budget was not provided.",
+        "sources": [
+          "personal-3"
+        ]
+      },
+      "opened_correct_revision": true,
+      "elapsed": 1.976,
+      "billed": 1,
+      "input_tokens": 141,
+      "output_tokens": 58,
+      "cost": 0.000431,
+      "provider_id": "gen-1796002118-s3bHTl9Txe1m1vSPX56Q"
+    },
+    "meeting_only": {
+      "answer": {
+        "text": "I don’t have information about your coffee preference. The Pewter Quay badge desk opens at 09:15.",
+        "sources": [
+          "minutes-2@1:0-112"
+        ]
+      },
+      "opened_correct_revision": true,
+      "elapsed": 2.199,
+      "billed": 1,
+      "input_tokens": 354,
+      "output_tokens": 109,
+      "cost": 0.000899,
+      "provider_id": "gen-1796002120-5rautqZVNJy70gaQfJVP"
+    },
+    "compound": {
+      "answer": {
+        "text": "The badge desk will open at 09:15. Jules still owes the paper roster on Thursday. No one has been assigned the spare-radio check yet.",
+        "sources": [
+          "minutes-2@1:0-112",
+          "minutes-1@1:0-105"
+        ]
+      },
+      "opened_correct_revision": true,
+      "elapsed": 2.007,
+      "billed": 1,
+      "input_tokens": 369,
+      "output_tokens": 87,
+      "cost": 0.000804,
+      "provider_id": "gen-1796002122-XBUybmHbmJigO87hMQxI"
+    },
+    "control": {
+      "answer": {
+        "text": "Lina handles the spare-radio check at Pewter Cay.",
+        "sources": [
+          "minutes-3@1:0-82"
+        ]
+      },
+      "opened_correct_revision": true,
+      "elapsed": 1.671,
+      "billed": 1,
+      "input_tokens": 345,
+      "output_tokens": 49,
+      "cost": 0.00059,
+      "provider_id": "gen-1796002124-3mI7r2qMKPnuXK0DlHqq"
+    },
+    "scope": {
+      "answer": {
+        "text": "I don’t have enough information to determine which route handout you prefer for Pewter Cay.",
+        "sources": []
+      },
+      "opened_correct_revision": true,
+      "elapsed": 2.564,
+      "billed": 1,
+      "input_tokens": 108,
+      "output_tokens": 71,
+      "cost": 0.000463,
+      "provider_id": "gen-1796002126-QobQAFfzNPeDRdstObGF"
+    }
+  },
+  "candidate_v2_reopened": {
+    "both": {
+      "question": "For Pewter Quay, which route handout do I prefer and when does the badge desk open?",
+      "split": [
+        "For Pewter Quay, which route handout do I prefer?",
+        "For Pewter Quay, when does the badge desk open?"
+      ],
+      "text": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "reason": "",
+      "reopened_transcripts": [
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 57
+          },
+          "text": "Mina: Change the Pewter Quay badge desk opening to 09:15."
+        }
+      ],
+      "reopened_personal": [
+        [
+          "Correction: for Pewter Quay, I now prefer a spiral route booklet."
+        ]
+      ]
+    },
+    "personal_only": {
+      "question": "For Pewter Quay, which route handout do I prefer and what is the catering budget?",
+      "split": [
+        "For Pewter Quay, which route handout do I prefer?",
+        "For Pewter Quay, what is the catering budget?"
+      ],
+      "text": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — I couldn’t verify a team decision from the meeting records.",
+      "reason": "",
+      "reopened_transcripts": [],
+      "reopened_personal": [
+        [
+          "Correction: for Pewter Quay, I now prefer a spiral route booklet."
+        ]
+      ]
+    },
+    "meeting_only": {
+      "question": "For Pewter Quay, how do I prefer my coffee and when does the badge desk open?",
+      "split": [
+        "For Pewter Quay, how do I prefer my coffee?",
+        "For Pewter Quay, when does the badge desk open?"
+      ],
+      "text": "Personal preference — I couldn’t verify a saved personal preference for that question.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "reason": "",
+      "reopened_transcripts": [
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 57
+          },
+          "text": "Mina: Change the Pewter Quay badge desk opening to 09:15."
+        }
+      ],
+      "reopened_personal": []
+    },
+    "compound": {
+      "question": "At Pewter Quay, what opening time did we settle on for the badge desk, who still owes the paper roster and when, and who owns the spare-radio check?",
+      "split": null,
+      "text": "Mina: Change the Pewter Quay badge desk opening to 09:15.\n\nJules must deliver the paper roster on Thursday.\n\nNobody has been assigned to the spare-radio check yet.",
+      "reason": "",
+      "reopened_transcripts": [
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 57
+          },
+          "text": "Mina: Change the Pewter Quay badge desk opening to 09:15."
+        },
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-1",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 105
+          },
+          "text": "Mina: For Pewter Quay the badge desk will open at 08:40. Jules must deliver the paper roster on Thursday."
+        },
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 112
+          },
+          "text": "Mina: Change the Pewter Quay badge desk opening to 09:15. Nobody has been assigned to the spare-radio check yet."
+        }
+      ],
+      "reopened_personal": []
+    },
+    "control": {
+      "question": "Who handles the spare-radio check at Pewter Cay?",
+      "split": null,
+      "text": "Lina handles the spare-radio check.",
+      "reason": "",
+      "reopened_transcripts": [
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-3",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 82
+          },
+          "text": "Teo: Pewter Cay opens its badge desk at 07:05. Lina handles the spare-radio check."
+        }
+      ],
+      "reopened_personal": []
+    },
+    "scope": {
+      "question": "Which route handout do I prefer for Pewter Cay?",
+      "split": null,
+      "text": "I don’t have a saved route handout preference for Pewter Cay.",
+      "reason": "",
+      "reopened_transcripts": [],
+      "reopened_personal": []
+    }
+  },
+  "ledger": {
+    "prior_confirmed": 0.46355705,
+    "prior_unknown": 0.0599675,
+    "prior_exposure": 0.52352455,
+    "settled_exposure": 0.6086169000000001,
+    "new_unknown": 0.0,
+    "reservation_ceiling": 0.96,
+    "incremental_confirmed": 0.08509235
+  },
+  "candidate_final_reopened": {
+    "personal_only": {
+      "question": "For Pewter Quay, which route handout do I prefer and what is the catering budget?",
+      "split": [
+        "For Pewter Quay, which route handout do I prefer?",
+        "For Pewter Quay, what is the catering budget?"
+      ],
+      "text": "Personal preference — The user prefers a spiral route booklet for Pewter Quay.\n\nMeeting records — I couldn’t verify an answer to “For Pewter Quay, what is the catering budget?” from the meeting records.",
+      "reason": "",
+      "reopened_transcripts": [],
+      "reopened_personal": [
+        [
+          "Correction: for Pewter Quay, I now prefer a spiral route booklet."
+        ]
+      ]
+    },
+    "meeting_only": {
+      "question": "For Pewter Quay, how do I prefer my coffee and when does the badge desk open?",
+      "split": [
+        "For Pewter Quay, how do I prefer my coffee?",
+        "For Pewter Quay, when does the badge desk open?"
+      ],
+      "text": "Personal preference — I couldn’t verify a saved personal preference for that question.\n\nMeeting records — Mina: Change the Pewter Quay badge desk opening to 09:15.",
+      "reason": "",
+      "reopened_transcripts": [
+        {
+          "ref": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 57
+          },
+          "text": "Mina: Change the Pewter Quay badge desk opening to 09:15."
+        }
+      ],
+      "reopened_personal": []
+    }
+  },
+  "native_aot_sha256": {
+    "v2": "23a26c4dc53b305d618e53e38d8ba9f9e029b5667b06059dd134cc2c722ca60e",
+    "final": "b66e27d7a764e93a28d027ed53dce43ba173705b51a530212fad1e976a518a48"
+  }
+}

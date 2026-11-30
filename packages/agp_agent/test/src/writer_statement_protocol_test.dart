@@ -1565,7 +1565,7 @@ void main() {
       final constrained = await _run(
         question: question,
         spans: spans,
-        contextBudget: 7400,
+        contextBudget: 7700,
         respond: (handoff) {
           expect(count(handoff), inInclusiveRange(1, 47));
           final offers = (handoff['statements'] as List).cast<_Json>();
@@ -1575,10 +1575,10 @@ void main() {
           });
         },
       );
-      // The provider response, including its native output metadata, also
-      // counts toward context. This six-ID reply crosses the remaining limit.
-      expect(constrained.failure, 'context_budget');
-      expect(constrained.answer, isNull);
+      // The six-ID terminal reply is validated for publication without
+      // reserving space to replay its native continuation metadata.
+      expect(constrained.succeeded, isTrue, reason: constrained.failure);
+      expect(constrained.answer, isNotNull);
     },
   );
 

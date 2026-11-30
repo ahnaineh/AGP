@@ -2341,10 +2341,10 @@ class DesktopController extends ChangeNotifier {
             ? personalMemory.currentPreference(
                 authorizedAdjacent ? conversationSubject : null,
               )
-            : personalMemory.search(
+            : personalMemory.searchForProvider(
                 query,
-                userTurn: context.current.text,
-                authorization: personalAuthorization,
+                userTurn: personalQuestion,
+                authorization: personalAuthorization!,
               );
         recalledPersonalMemory |= matches.isNotEmpty;
         // Only the original question or a validated implicit follow-up can
@@ -2488,8 +2488,16 @@ class DesktopController extends ChangeNotifier {
           RunStatus.cancelled,
           reason: 'cancelled',
         );
-      } else if (result.succeeded) {
-        final answer = result.answer!;
+      } else if (result.succeeded ||
+          (mixedPersonal.isNotEmpty &&
+              const {
+                'context_budget',
+                'tool_result_context_budget',
+                'provider_input_budget',
+                'malformed_input_or_output',
+                'child_malformed_input_or_output',
+              }.contains(result.failure))) {
+        final answer = result.answer ?? AssistantAnswer('', const []);
         final explicitLearning =
             explicitlyAssertsPersonalPreference(question) && retryRunId == null;
         var answerText = answer.text;
@@ -2504,7 +2512,8 @@ class DesktopController extends ChangeNotifier {
           ];
           if (answer.evidence.isEmpty && answer.noteCitations.isEmpty) {
             answerText =
-                'I couldn’t verify a team decision from the meeting records.';
+                'I couldn’t verify an answer to “${mixedQuestion.$2}” '
+                'from the meeting records.';
           }
           answerText = [
             if (personal.isNotEmpty)
@@ -2573,6 +2582,7 @@ class DesktopController extends ChangeNotifier {
             'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
           'provider': config.provider.name,
           'model': config.modelId,
+          if (!result.succeeded) 'meetingFailure': result.failure,
           'modelCalls': result.modelCalls,
           'toolCalls': result.toolCalls,
           'internalOperations': result.internalOperations,

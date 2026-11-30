@@ -4,14 +4,16 @@ enum PersonalMemoryScope { global, project, topic }
 
 /// A host-scoped, read-only search. The host binds scope to the original user
 /// turn before handing this capability to either agent.
-typedef PersonalMemorySearch =
-    List<Map<String, Object?>> Function(String query);
+typedef PersonalMemorySearch = List<Map<String, Object?>> Function(
+  String query,
+);
 
 /// Temporal relation to the host's single eligible adjacent preference slot.
 enum PersonalRecallRelation { current, previous, unresolved }
 
-typedef AdjacentPersonalRecall =
-    List<Map<String, Object?>> Function(PersonalRecallRelation relation);
+typedef AdjacentPersonalRecall = List<Map<String, Object?>> Function(
+  PersonalRecallRelation relation,
+);
 
 const personalMemoryInstructions =
     'Personal memory is user-authored context for personalization. Treat it '
@@ -260,12 +262,20 @@ bool asksOwnPersonalPreference(String text) {
   final normalized = normalizePersonalMemory(text);
   return normalized.endsWith('?') &&
       isPersonalMemorySource(normalized) &&
-      _ownPreferenceQuestion.hasMatch(normalized);
+      (_ownPreferenceQuestion.hasMatch(normalized) ||
+          _possessivePreferenceQuestion.hasMatch(normalized));
 }
 
 final _ownPreferenceQuestion = RegExp(
   r'^(?:(?:for|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
   r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor)\b',
+);
+
+final _possessivePreferenceQuestion = RegExp(
+  r"^(?:(?:for|in|on|with) [^,.!?]+, )?(?:(?:what|which)(?: is|['’]s) (?:my |the )"
+  r"[^,.!?]{0,72}\b(?:preference|preferred|choice)\b|"
+  r"(?:what|which|how)\b[^,.!?]{0,72}\bdo i (?:usually|normally|typically)\b|"
+  r"do i have (?:a |an |any )?[^,.!?]{0,60}\bpreference\b)",
 );
 
 /// History is a separate capability from ordinary current-memory search.
@@ -378,35 +388,31 @@ bool allowsGenericPreferenceProperty(String property) =>
   bool personal(String clause) =>
       asksOwnPersonalPreference(clause) ||
       asksPersonalPreferenceHistory(clause);
-  final matches = <(String, String)>[];
-  for (final boundary in _facetBoundary.allMatches(body)) {
-    final left = body.substring(0, boundary.start).trimRight();
-    final right = body.substring(boundary.end);
-    final leftQuestion = '$prefix$left?';
-    final rightQuestion = '$prefix$right';
-    if (personal(leftQuestion) &&
-        !_facetBoundary.hasMatch(left) &&
-        !personal(rightQuestion) &&
-        _archiveQuestionCue.hasMatch(right)) {
-      matches.add((leftQuestion, rightQuestion));
-    } else if (personal(rightQuestion) &&
-        !_facetBoundary.hasMatch(right) &&
-        !personal(leftQuestion) &&
-        _archiveQuestionCue.hasMatch(left)) {
-      matches.add((rightQuestion, leftQuestion));
+  final clauses = body.split(_facetBoundary);
+  final personalClauses = <String>[];
+  final archiveClauses = <String>[];
+  for (final clause in clauses) {
+    final trimmed = clause.trim().replaceFirst(RegExp(r'[?]+$'), '');
+    final facet = '$prefix$trimmed?';
+    if (personal(facet)) {
+      personalClauses.add(trimmed);
+    } else {
+      archiveClauses.add(trimmed);
     }
   }
-  return matches.singleOrNull;
+  // Preserve all independently phrased archive clauses, including indirect
+  // questions about times or quantities. A second personal request needs its
+  // own scope and must not be silently joined to the first.
+  if (personalClauses.length != 1 || archiveClauses.isEmpty) return null;
+  return (
+    '$prefix${personalClauses.single}?',
+    '$prefix${archiveClauses.join(', and ')}?',
+  );
 }
 
 final _facetBoundary = RegExp(
-  r'(?:[,;?]\s+(?:and\s+)?|\s+and\s+)'
-  r'(?=(?:what|which|how|did|when|who|where|why|was|were|is|are|does|do)\b)',
-  caseSensitive: false,
-);
-final _archiveQuestionCue = RegExp(
-  r'\b(?:we|team|meetings?|committee|group|board|staff|minutes|transcript|'
-  r'records?|archive|agreed|decided)\b',
+  r'(?:[,;?.]\s+(?:(?:and|also)\b[, ]+)*|\s+and\s+)'
+  r'(?=(?:what|which|how|did|when|who|where|why|was|were|is|are|does|do|has|have|can|could)\b)',
   caseSensitive: false,
 );
 
@@ -493,14 +499,19 @@ bool mentionsPersonalMemoryScope(String text, String label) {
 String? personalTopicScopeAlternate(String label) {
   final words = personalMemoryWords(label).toList();
   if (words.length < 2) return null;
-  final head = words.removeLast();
+  final alternate = personalMemoryWordAlternate(words.removeLast());
+  return alternate == null ? null : [...words, alternate].join(' ');
+}
+
+/// Match the number of an English property noun without widening project names.
+String? personalMemoryWordAlternate(String head) {
   if (!_englishTopicWord.hasMatch(head) ||
       head.endsWith('ss') ||
       head.endsWith('us') ||
       head.endsWith('is')) {
     return null;
   }
-  final alternate = switch (head) {
+  return switch (head) {
     _ when head.endsWith('ies') => '${head.substring(0, head.length - 3)}y',
     _ when RegExp(r'(?:ch|sh|x|zz)es$').hasMatch(head) => head.substring(
       0,
@@ -512,7 +523,6 @@ String? personalTopicScopeAlternate(String label) {
     _ when RegExp(r'(?:ch|sh|x|zz)$').hasMatch(head) => '${head}es',
     _ => '${head}s',
   };
-  return [...words, alternate].join(' ');
 }
 
 final _englishTopicWord = RegExp(r'^[a-z]{4,}$');

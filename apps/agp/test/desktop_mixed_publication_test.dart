@@ -409,7 +409,8 @@ void main() {
         desktop.turns.last.answer?['text'],
         allOf(
           contains('voice note'),
-          contains('couldn’t verify a team decision'),
+          contains('couldn’t verify an answer'),
+          contains('opening the annex'),
           isNot(contains('false certificate')),
         ),
       );

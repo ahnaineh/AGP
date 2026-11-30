@@ -422,12 +422,14 @@ void main() {
         }
 
         final derived = Stopwatch()..start();
-        await delegated('How should I style the Lumen mock-up?', true);
+        // This request names a project but no saved property. The child may
+        // search, but its own guess cannot authorize the accent value.
+        await delegated('How should I style the Lumen mock-up?', false);
         derived.stop();
         debugPrint(
           'SCRIPTED_RECALL ${provider.name} '
           'direct=${direct.elapsedMicroseconds}us,1+1calls '
-          'derived=${derived.elapsedMicroseconds}us,4+1calls',
+          'denied=${derived.elapsedMicroseconds}us',
         );
         await delegated('How should I style the Quartz mock-up?', false);
         expect(controller.personalMemory.entries(), hasLength(1));

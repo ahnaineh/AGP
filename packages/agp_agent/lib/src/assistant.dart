@@ -1081,7 +1081,12 @@ class AssistantAgent<C, M> {
             backstop == null &&
             !writingRepair &&
             !repairingPersonalCitations;
+        final operational = assessing && offeredNotes.isEmpty
+            ? _OperationalFacets(claimScope, deliveredExcerpts.values)
+            : null;
+        final hasVerifiedFacets = operational?.complete == true;
         if (assessing &&
+            !hasVerifiedFacets &&
             work?.writerTurn != null &&
             markStatements &&
             personalContext.isEmpty &&
@@ -1098,104 +1103,118 @@ class AssistantAgent<C, M> {
           );
           await work.persist();
         }
-        budget._model();
-        models++;
-        pendingTurn = models;
-        final response = await _withCancellation(
-          ai.generate<Object?, C>(
-            model: model,
-            messages:
-                backstop != null &&
-                    !writingRepair &&
-                    !repairingPersonalCitations
-                ? [
-                    ...history,
-                    Message(
-                      role: Role.user,
-                      content: [
-                        TextPart(
-                          text:
-                              'Write the final answer from the evidence already '
-                              'available. Explain remaining uncertainty. If a new '
-                              'lead still needs investigation before a defensible '
-                              'answer, return {"interrupted":true}.',
-                        ),
-                      ],
-                    ),
-                  ]
-                : assessing
-                ? [
-                    ...history,
-                    _assessInvestigation(
-                      'Original question: ${jsonEncode(query)}. '
-                      'Write the final reply using the exact originals and '
-                      'statement offers already present. Select evidence for '
-                      'each subquestion separately before adding any supporting '
-                      'context. For an attribution question, select a statement '
-                      'naming the person and the specific action or duty. '
-                      'For a requested comparison, cite the original that '
-                      'explains how the people or subjects are related. '
-                      'State any unresolved part using a gap. Report a separate '
-                      'documented role even when the main assignment is unknown. '
-                      'For surrounding context, prioritize an agreed duty or '
-                      'condition that explains the distinction over incidental '
-                      'proposals or background. Keep status and conditions '
-                      'distinct. Follow the existing reply format.',
-                    ),
-                  ]
-                : assessmentLead != null
-                ? [...history, _followInvestigationLead(assessmentLead)]
-                : history,
-            toolNames:
-                resumedWriter != null ||
-                    writingRepair ||
-                    backstop != null ||
-                    assessing ||
-                    repairingPersonalCitations
-                ? const []
-                : toolNames().toList(),
-            outputSchema: writingRepair
-                ? _statementSelectionSchema(offeredStatements.keys)
-                : null,
-            outputConstrained: writingRepair ? true : null,
-            outputNoInstructions: writingRepair ? true : null,
-            returnToolRequests: true,
-            maxTurns: 1,
-            cancel: controller.token,
-          ),
-          controller.token,
-        );
-        usage.add(TurnUsage(models, response.usage));
-        pendingTurn = null;
-        check();
-        if (response.cause case final AgentFailure failure) {
-          if (_isInvestigationOverflow(failure) &&
-              compaction?.makeRoom(
-                    () => contextSize([]),
-                    contextLimit,
-                    overflow: true,
-                  ) ==
-                  true) {
-            // An overflow can retire the handoff that prompted assessment.
-            // Restore normal discovery so that the model can recall it.
-            assessHandoff = false;
-            continue;
-          }
-          throw failure;
+        if (!hasVerifiedFacets) {
+          budget._model();
+          models++;
+          pendingTurn = models;
         }
-        final message = response.message;
-        if (response.finishReason != FinishReason.stop ||
+        final response = hasVerifiedFacets
+            ? null
+            : await _withCancellation(
+                ai.generate<Object?, C>(
+                  model: model,
+                  messages:
+                      backstop != null &&
+                          !writingRepair &&
+                          !repairingPersonalCitations
+                      ? [
+                          ...history,
+                          Message(
+                            role: Role.user,
+                            content: [
+                              TextPart(
+                                text:
+                                    'Write the final answer from the evidence already '
+                                    'available. Explain remaining uncertainty. If a new '
+                                    'lead still needs investigation before a defensible '
+                                    'answer, return {"interrupted":true}.',
+                              ),
+                            ],
+                          ),
+                        ]
+                      : assessing
+                      ? [
+                          ...history,
+                          _assessInvestigation(
+                            'Original question: ${jsonEncode(query)}. '
+                            'Write the final reply using the exact originals and '
+                            'statement offers already present. Select evidence for '
+                            'each subquestion separately before adding any supporting '
+                            'context. For an attribution question, select a statement '
+                            'naming the person and the specific action or duty. '
+                            'For a requested comparison, cite the original that '
+                            'explains how the people or subjects are related. '
+                            'State any unresolved part using a gap. Report a separate '
+                            'documented role even when the main assignment is unknown. '
+                            'For surrounding context, prioritize an agreed duty or '
+                            'condition that explains the distinction over incidental '
+                            'proposals or background. Keep status and conditions '
+                            'distinct. Follow the existing reply format.',
+                          ),
+                        ]
+                      : assessmentLead != null
+                      ? [...history, _followInvestigationLead(assessmentLead)]
+                      : history,
+                  toolNames:
+                      resumedWriter != null ||
+                          writingRepair ||
+                          backstop != null ||
+                          assessing ||
+                          repairingPersonalCitations
+                      ? const []
+                      : toolNames().toList(),
+                  outputSchema: writingRepair
+                      ? _statementSelectionSchema(offeredStatements.keys)
+                      : null,
+                  outputConstrained: writingRepair ? true : null,
+                  outputNoInstructions: writingRepair ? true : null,
+                  returnToolRequests: true,
+                  maxTurns: 1,
+                  cancel: controller.token,
+                ),
+                controller.token,
+              );
+        if (response != null) {
+          usage.add(TurnUsage(models, response.usage));
+          pendingTurn = null;
+          check();
+          if (response.cause case final AgentFailure failure) {
+            if (_isInvestigationOverflow(failure) &&
+                compaction?.makeRoom(
+                      () => contextSize([]),
+                      contextLimit,
+                      overflow: true,
+                    ) ==
+                    true) {
+              // An overflow can retire the handoff that prompted assessment.
+              // Restore normal discovery so that the model can recall it.
+              assessHandoff = false;
+              continue;
+            }
+            throw failure;
+          }
+        }
+        final message = hasVerifiedFacets
+            ? Message(
+                role: Role.model,
+                content: [TextPart(text: '{"claims":[],"gaps":["answer"]}')],
+              )
+            : response?.message;
+        if ((!hasVerifiedFacets &&
+                response?.finishReason != FinishReason.stop) ||
             message == null ||
             message.role != Role.model ||
             message.content.isEmpty ||
-            message.content.any((p) => !p.isText && !p.isToolRequest)) {
+            message.content.any(
+              (part) => !part.isText && !part.isToolRequest,
+            )) {
           throw const AgentFailure('model_protocol');
         }
         // Reject changed context before dispatching any child, too.
         await fence();
         assessHandoff = false;
         assessmentLead = null;
-        if (assessing) {
+        if (assessing && !hasVerifiedFacets) {
           if (message.toolRequests.isNotEmpty) {
             throw const AgentFailure('model_protocol');
           }
@@ -1208,7 +1227,7 @@ class AssistantAgent<C, M> {
             continue;
           }
         }
-        history.add(message);
+        if (message.toolRequests.isNotEmpty) history.add(message);
         if (resumedWriter != null && message.toolRequests.isNotEmpty) {
           throw const AgentFailure('model_protocol');
         }
@@ -1237,15 +1256,9 @@ class AssistantAgent<C, M> {
           final presentationIntent = hasPresentation
               ? value.remove('presentation')
               : null;
-          if (hasPresentation) {
-            // Only the canonical answer can enter a repair request or consume
-            // the remaining context budget.
-            history[history.length - 1] = Message(
-              role: Role.model,
-              content: [TextPart(text: jsonEncode(value))],
-            );
-          }
-          context();
+          // This response is being released, not sent back to a provider.
+          // A repair starts from the existing history, so neither the draft
+          // nor its opaque continuation consumes the next request's budget.
           final presented = <String, _PresentationEvidence>{};
           final narrowedOriginals = <String, String>{};
           void recordCitation(SourceRef ref, String quote) {
@@ -1278,7 +1291,10 @@ class AssistantAgent<C, M> {
           } else if (!claimReply) {
             _keys(value, ['text', 'evidence']);
           }
-          if (archiveFacetOnly && claimReply && value['text'] is String) {
+          if (claimReply &&
+              value['text'] is String &&
+              (archiveFacetOnly ||
+                  (value['claims'] as List?)?.isEmpty == true)) {
             // Some providers add a prose draft to typed selections. In a
             // mixed turn the archive is rendered solely from validated offers.
             value.remove('text');
@@ -1330,7 +1346,6 @@ class AssistantAgent<C, M> {
             }
             repairingPersonalCitations = true;
             // Re-answer from trusted host context without the invalid draft.
-            history.removeLast();
             history.insert(
               1,
               Message(
@@ -1359,7 +1374,6 @@ class AssistantAgent<C, M> {
               writingRepair = true;
               // Re-answer from the original handoff. Keep the invalid draft
               // out of the retry context.
-              history.removeLast();
               history.insert(
                 1,
                 Message(
@@ -1507,8 +1521,24 @@ class AssistantAgent<C, M> {
             claimScope.record.asOf ?? (recordAsOf ?? DateTime.now()).toUtc(),
             deliveredExcerpts.values,
           );
+          final scopedFacets =
+              operational ??
+              _OperationalFacets(claimScope, deliveredExcerpts.values);
           var assessedChoice = false;
-          if (startupEnabled && searchedArchive && compound.applies) {
+          if (startupEnabled &&
+              searchedArchive &&
+              offeredNotes.isEmpty &&
+              scopedFacets.complete) {
+            final assessed = scopedFacets.release(recordCitation);
+            refs
+              ..clear()
+              ..addEntries(
+                assessed.refs.map((ref) => MapEntry(_refKey(ref), ref)),
+              );
+            text = assessed.text;
+            assessedChoice = true;
+            presented.clear();
+          } else if (startupEnabled && searchedArchive && compound.applies) {
             final assessed = compound.release(recordCitation);
             refs.clear();
             for (final ref in assessed.refs) {
@@ -2071,8 +2101,7 @@ class AssistantAgent<C, M> {
               'retrieval_coverage': child.retrievalCoverage
                   .map((c) => c?.toJson())
                   .toList(),
-              'retrieval_limitations':
-                  'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
+              'retrieval_limitations': 'Source-only ranked retrieval; null coverage means lexical only. Structural coverage does not prove semantic completeness or absence.',
             },
             'receipts': child.receipts.map((r) => r.toJson()).toList(),
             if (currentReview != null)
@@ -2201,6 +2230,10 @@ class AssistantAgent<C, M> {
               claimScope,
               deliveredExcerpts.values,
             );
+            final operational = _OperationalFacets(
+              claimScope,
+              deliveredExcerpts.values,
+            );
             for (final (index, statement) in _interleaveStatements(
               excerpts,
               prioritizeRevisions: _asksCurrentDecision(query),
@@ -2242,6 +2275,7 @@ class AssistantAgent<C, M> {
               offeredStatements[id] = statement;
               final excerpt = excerpts[index];
               if (!compound.supports(statement) &&
+                  !operational.supports(statement) &&
                   !claimScope.supports(statement, excerpt) &&
                   _linkedArchiveContext(
                     statement,

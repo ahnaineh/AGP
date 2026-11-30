@@ -31,8 +31,11 @@ String _statementInstructions({
     '${scope.currentStatus || scope.record.typed ? _facetGaps : ''}'
     'If no relevant fact is supported: {"claims":[],"gaps":["answer"]}. '
     '${scope.record.typed ? 'Select each supported field for the requested subject. ' : 'Exclude unrelated entities. '}'
-    'Keep relevant partials. Use needs_subject_link IDs only '
-    'for linked_location. Child prose and open questions guide selection only. '
+    'Keep relevant partials. Select named duties, deadlines, and explicit '
+    'unassignment independently. In subject-linked originals, verify the '
+    'adjacent wording binds the duty to the requested project. IDs marked '
+    'needs_subject_link lack a verified binding for ordinary reports. '
+    'Child prose and open questions guide selection only. '
     '${scope.currentStatus || _asksCurrentDecision(scope.request) ? _currentDecisionInstructions : ''}'
     '${scope.currentStatus ? _currentStatusInstructions : ''}'
     'Conversation JSON: {"text":"reply","evidence":[]}.';
@@ -858,9 +861,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(
-            excerpt,
-          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
+        : _writerStatements(excerpt)
+              .takeWhile((candidate) => candidate.start! < start)
+              .lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -1167,10 +1170,8 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict)
-        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals)
-        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -2004,9 +2005,8 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(
-      event,
-    )._classify(source, clause, anchor);
+    final classified = _TemporalStatements(event)
+        ._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,
