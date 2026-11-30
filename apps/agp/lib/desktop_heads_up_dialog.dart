@@ -52,6 +52,12 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       final meeting = widget.meetingId ?? _selected ?? meetings.firstOrNull;
       final items = meeting == null ? <HeadsUpItem>[] : detector.items(meeting);
       final visible = items.where((item) => _dismissed || !item.dismissed);
+      final zone = detector.deadlineTimezone;
+      final drafts = {
+        for (final item in visible)
+          if (!item.dismissed)
+            item.id: headsUpCalendarFields(item, deadlineTimezone: zone),
+      };
       return AlertDialog(
         title: const Text('Meeting heads-up'),
         content: SizedBox(
@@ -74,6 +80,17 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                 ),
               if (widget.meetingId != null)
                 if (detector.issue case final issue?) Text(issue),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Deadline time zone'),
+                subtitle: Text(
+                  zone.isEmpty
+                      ? 'Set the time zone used in your meetings'
+                      : zone,
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () => _editDeadlineTimezone(zone),
+              ),
               if (visible.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
@@ -82,6 +99,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
               for (final item in visible)
                 ExpansionTile(
                   key: ValueKey(item.id),
+                  initiallyExpanded: drafts[item.id]?.spokenDeadline != null,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 4),
                   leading: const Icon(Icons.flag_outlined, size: 18),
                   title: Text(
@@ -90,7 +108,11 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   ),
                   subtitle: Text(
                     [
-                      _kind(item.history.last.kind),
+                      if (drafts[item.id] case final draft?
+                          when draft.spokenDeadline != null)
+                        _deadlineLabel(context, draft)
+                      else
+                        _kind(item.history.last.kind),
                       if (item.editedTitle != null) 'Edited',
                       if (item.dismissed) 'Dismissed',
                     ].join(' · '),
@@ -160,9 +182,14 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                               HeadsUpKind.action,
                             }.contains(item.history.last.kind))
                           TextButton.icon(
-                            onPressed: () => _calendar(item),
+                            onPressed: () =>
+                                _calendar(item, drafts[item.id]!, zone),
                             icon: const Icon(Icons.event_outlined),
-                            label: const Text('Calendar draft'),
+                            label: Text(
+                              drafts[item.id]?.spokenDeadline != null
+                                  ? 'Approve event'
+                                  : 'Calendar draft',
+                            ),
                           ),
                       ],
                     ),
@@ -209,7 +236,49 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
     }
   }
 
-  Future<void> _calendar(HeadsUpItem item) async {
+  Future<void> _editDeadlineTimezone(String initial) async {
+    var value = initial;
+    final form = GlobalKey<FormState>();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Deadline time zone'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: initial,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'Asia/Beirut'),
+            onChanged: (text) => value = text.trim(),
+            validator: (_) => value.isEmpty || validDeadlineTimezone(value)
+                ? null
+                : 'Enter a valid time zone such as Asia/Beirut.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, value);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null) {
+      _change(() => widget.detector.setDeadlineTimezone(result));
+    }
+  }
+
+  Future<void> _calendar(
+    HeadsUpItem item,
+    HeadsUpCalendarFields prefill,
+    String zone,
+  ) async {
     final handoff = widget.onCalendarDraft;
     final integrations = widget.integrations;
     void checkCurrent() {
@@ -219,6 +288,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
           .firstOrNull;
       if (current == null ||
           current.dismissed ||
+          (prefill.spokenDeadline != null &&
+              widget.detector.deadlineTimezone != zone) ||
           current.history.length != item.history.length ||
           current.editedTitle != item.editedTitle) {
         throw const IntegrationFailure(
@@ -231,6 +302,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       context: context,
       builder: (draftContext) => _CalendarDraft(
         item: item,
+        prefill: prefill,
         onHandoff: handoff == null && integrations == null
             ? null
             : (draft) async {
@@ -263,6 +335,17 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       setState(() => _calendarReceipts[item.id] = receipt!);
     }
   }
+}
+
+String _deadlineLabel(BuildContext context, HeadsUpCalendarFields draft) {
+  final localizations = MaterialLocalizations.of(context);
+  final date = DateTime.parse(draft.start.substring(0, 10));
+  final time = TimeOfDay(
+    hour: int.parse(draft.start.substring(11, 13)),
+    minute: int.parse(draft.start.substring(14, 16)),
+  );
+  return '${localizations.formatFullDate(date)} · '
+      '${localizations.formatTimeOfDay(time)} · ${draft.timezone}';
 }
 
 String _recordingLabel(String id) {
@@ -307,6 +390,7 @@ class _Revision extends StatelessWidget {
                   Text(
                     '${source.turn.speaker} · '
                     '${source.turn.track == 'playbackStream' ? 'App playback' : 'Microphone'} · '
+                    '${_meetingOffset(source.turn.startMs)} · '
                     '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
                     '${source.turn.epoch == 'initial' ? 'Start' : 'Resume ${int.tryParse(source.turn.epoch.split('-').last) ?? source.turn.epoch}'}'
                     ' · Connection ${source.turn.connection}',
@@ -323,6 +407,11 @@ class _Revision extends StatelessWidget {
 }
 
 String _seconds(int ms) => (ms / 1000).toStringAsFixed(2);
+
+String _meetingOffset(int ms) {
+  final seconds = ms ~/ 1000;
+  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+}
 
 class _EditTitle extends StatelessWidget {
   const _EditTitle(this.title);
@@ -362,9 +451,14 @@ class _EditTitle extends StatelessWidget {
 }
 
 class _CalendarDraft extends StatefulWidget {
-  const _CalendarDraft({required this.item, this.onHandoff});
+  const _CalendarDraft({
+    required this.item,
+    required this.prefill,
+    this.onHandoff,
+  });
 
   final HeadsUpItem item;
+  final HeadsUpCalendarFields prefill;
   final Future<IntegrationReceipt?> Function(HeadsUpCalendarDraft)? onHandoff;
 
   @override
@@ -374,7 +468,7 @@ class _CalendarDraft extends StatefulWidget {
 class _CalendarDraftState extends State<_CalendarDraft> {
   final _form = GlobalKey<FormState>();
   late String _title = headsUpTitle(widget.item);
-  late final _prefill = headsUpCalendarFields(widget.item);
+  late final _prefill = widget.prefill;
   late String _start = _prefill.start;
   late String _end = _prefill.end;
   late String _zone = _prefill.timezone;
@@ -454,6 +548,10 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                 maxLength: 140,
               ),
               _timeField('Start', _start, (value) => _start = value),
+              if (_prefill.spokenDeadline != null)
+                const Text(
+                  'Default duration: 15 minutes. You can edit the end time.',
+                ),
               const SizedBox(height: 12),
               _timeField('End', _end, (value) => _end = value),
               const SizedBox(height: 12),

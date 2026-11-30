@@ -80,6 +80,9 @@ class DesktopHeadsUp extends ChangeNotifier {
       db.execute('''
         PRAGMA busy_timeout = 1000;
         CREATE TABLE IF NOT EXISTS options (id INTEGER PRIMARY KEY, enabled INTEGER);
+        CREATE TABLE IF NOT EXISTS calendar_options (
+          id INTEGER PRIMARY KEY, timezone TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS items (
           id TEXT PRIMARY KEY, meeting TEXT NOT NULL, payload TEXT NOT NULL,
           visible INTEGER NOT NULL, updated INTEGER NOT NULL
@@ -128,6 +131,25 @@ class DesktopHeadsUp extends ChangeNotifier {
     } finally {
       notifyListeners();
     }
+  }
+
+  String get deadlineTimezone {
+    try {
+      return _db
+                  .select('SELECT timezone FROM calendar_options WHERE id = 1')
+                  .firstOrNull?['timezone']
+              as String? ??
+          '';
+    } on SqliteException {
+      return '';
+    }
+  }
+
+  void setDeadlineTimezone(String value) {
+    _db.execute('INSERT OR REPLACE INTO calendar_options VALUES (1, ?)', [
+      value,
+    ]);
+    notifyListeners();
   }
 
   final _pending = <FinalizedSpeechTurn>[];
@@ -762,7 +784,10 @@ assent if assent relies on prior wording. Use corrected only for an explicit
 revision of an existing item. Retain the earlier plan and the new correction
 as separate evidence if it is in context. A contradiction without resolution
 is conflict, with a quote from each account. The title should describe the
-disagreement neutrally. Use action for an explicit commitment to do work.
+disagreement neutrally. Use action for an explicit commitment or a concrete
+stated work deadline, even without a named assignee or explicit assent.
+For example, "We need to submit the final project on Wednesday at 5 PM"
+is an action. Cite the deadline verbatim and leave date interpretation to the app.
 Cite verbatim evidence, up to four distinct turns, at least one from new_turns.
 Combine each topic into one update if several new turns concern it.
 ''';
