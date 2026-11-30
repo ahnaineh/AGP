@@ -2585,7 +2585,7 @@ class DesktopController extends ChangeNotifier {
         if (mixedQuestion != null) {
           final personal = [
             for (final entry in localPersonal.values) entry.statement,
-            if (recallSelection != null) recallSelection,
+            ?recallSelection,
             if (unresolvedCorrection) correctionGap,
             if (personalAuthorization != null &&
                 localPersonal.isEmpty &&
