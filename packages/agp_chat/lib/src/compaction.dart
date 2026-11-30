@@ -48,11 +48,17 @@ final class ContinuationInput {
 
 /// Derived, untrusted dialogue continuity with an inclusive journal cursor.
 final class ChatContinuation {
-  ChatContinuation._(this.throughSequence, this.text, this._references);
+  ChatContinuation._(
+    this.throughSequence,
+    this.text,
+    this._references,
+    this._historyPolicy,
+  );
 
   final int throughSequence;
   final String text;
   final List<ContextSourceRef> _references;
+  final String? _historyPolicy;
 
   Map<String, Object?> toJson() => {
     'throughSequence': throughSequence,
@@ -110,18 +116,22 @@ extension _ContinuationStorage on ChatStore {
     );
     if (rows.isEmpty) return null;
     final row = rows.single;
-    final refs = jsonDecode(row.read<String>('references_json')) as List;
+    final decoded = (jsonDecode(row.read<String>('references_json')) as List)
+        .cast<Map<String, Object?>>();
+    final policy = decoded.firstOrNull?['historyPolicy'] as String?;
+    final refs = policy == null ? decoded : decoded.skip(1);
     return ChatContinuation._(
       row.read<int>('through_sequence'),
       row.read<String>('summary'),
       [
-        for (final ref in refs.cast<Map<String, Object?>>())
+        for (final ref in refs)
           (
             sourceId: ref['sourceId'] as String,
             revision: ref['revision'] as int,
             historical: ref['historical'] as bool,
           ),
       ],
+      policy,
     );
   }
 
@@ -136,7 +146,8 @@ extension _ContinuationStorage on ChatStore {
     final current = await _readContinuation(stamp.branchId);
     if (head != stamp.head ||
         current?.throughSequence != expected?.throughSequence ||
-        current?.text != expected?.text) {
+        current?.text != expected?.text ||
+        current?._historyPolicy != expected?._historyPolicy) {
       throw const ChatContextException(ContextFailure.staleChat);
     }
     checkCancellation();
@@ -151,7 +162,18 @@ references_json=excluded.references_json
         stamp.branchId,
         value.throughSequence,
         value.text,
-        jsonEncode(value._references.map(_refJson).toList()),
+        jsonEncode([
+          // Older readers recognize the list format and fail closed on the
+          // empty sentinel source, so they cannot reuse this summary.
+          if (value._historyPolicy case final policy?)
+            {
+              'historyPolicy': policy,
+              'sourceId': '',
+              'revision': 0,
+              'historical': false,
+            },
+          ...value._references.map(_refJson),
+        ]),
       ],
     );
     checkCancellation();
@@ -231,10 +253,11 @@ ORDER BY sequence DESC
         ContextMeetingActivity._(
           row.read<int>('sequence'),
           ChatEventData.decode(
-            'meetingActivity',
-            row.read<String>('payload'),
-            row.read<int>('payload_version'),
-          ) as MeetingActivity,
+                'meetingActivity',
+                row.read<String>('payload'),
+                row.read<int>('payload_version'),
+              )
+              as MeetingActivity,
         ),
     ];
   }

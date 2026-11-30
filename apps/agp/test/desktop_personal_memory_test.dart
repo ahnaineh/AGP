@@ -51,6 +51,185 @@ void main() {
     expect(observed, steps.length, reason: text);
   }
 
+  test('legacy journal privacy preserves ordinary referents', () async {
+    const legacyTeach =
+        'For Copper Ridge I prefer a violet sash for inspection.';
+    const legacyFollow = 'Use Willows Hall for the briefing.';
+    await controller.close();
+    final chat = ChatStore.open(File('${directory.path}/chat.sqlite'));
+    try {
+      final writer = await chat.acquireWriter('legacy-replay-regression');
+      const branch = DesktopController.branch;
+      for (final (index, question, answer) in [
+        (1, legacyTeach, 'I will use the violet sash.'),
+        (2, legacyFollow, 'The purple sash is ready for the briefing.'),
+      ]) {
+        final run = 'legacy-replay-$index';
+        await chat.submit(
+          writer,
+          branchId: branch,
+          expectedVersion: (await chat.branchHead(branch)).version,
+          submissionId: 'submission-$run',
+          runId: run,
+          text: question,
+        );
+        await chat.startRun(writer, run);
+        await chat.completeText(writer, run, [
+          jsonEncode({
+            'version': 2,
+            'text': answer,
+            'automaticContext': true,
+            'provider': 'openai',
+            'model': model,
+            'modelCalls': 1,
+            'toolCalls': 0,
+            'internalOperations': 0,
+            'sourceSequence': 0,
+            'evidence': <Object?>[],
+          }),
+        ], isCancelled: () => false);
+      }
+    } finally {
+      await chat.close();
+    }
+    controller = await DesktopController.open(directory);
+    controller.configure(SessionProvider(LiveProvider.openai, model, secret));
+    await send('Keep that same venue in scope.', LiveProvider.openai, [
+      (input, wire) {
+        expect(wire, isNot(contains('violet sash')));
+        expect(wire, isNot(contains('purple sash')));
+        expect(input, contains(legacyFollow));
+        return noAnswerEvidence;
+      },
+    ]);
+    expect(controller.turns.first.question, legacyTeach);
+  });
+
+  test(
+    'a legacy topic misclassification retains independent project slots',
+    () {
+      final store = controller.personalMemory;
+      const slip = 'For Beacon Moor I prefer plaster for padding.';
+      const slope = 'At Beacon Mesa I prefer wool for padding.';
+      PersonalMemoryProposal parse(String text, Map<String, Object?> row) =>
+          PersonalMemoryProposal.parse(
+            proposals([row]),
+            userText: text,
+            visibleIds: const {},
+          ).single;
+      void save(PersonalMemoryProposal proposal, String id, int day) {
+        store.apply(
+          [proposal],
+          submissionId: id,
+          recordedAt: DateTime.utc(2034, 1, day),
+          expectedRevision: store.revision,
+        );
+      }
+
+      save(
+        parse(
+          slip,
+          claim(
+            slip,
+            label: 'Beacon Moor',
+            title: 'Lettering',
+            key: 'lettering',
+            statement: 'The user uses plaster for padding.',
+          ),
+        ),
+        'one',
+        1,
+      );
+      save(
+        parse(
+          slope,
+          claim(
+            slope,
+            scope: 'topic',
+            label: 'padding',
+            key: 'padding',
+            title: 'Padding',
+            statement: 'The user uses wool for padding.',
+          ),
+        ),
+        'two',
+        2,
+      );
+      const ask = 'At Beacon Moor, what do I use for padding?';
+      expect(
+        store
+            .searchForProvider(
+              ask,
+              userTurn: ask,
+              authorization: store.resolveScope(ask),
+            )
+            .single['statement'],
+        contains('plaster'),
+      );
+      const otherProperty = 'At Beacon Moor, what do I use for lettering?';
+      expect(
+        store.searchForProvider(
+          otherProperty,
+          userTurn: otherProperty,
+          authorization: store.resolveScope(otherProperty),
+        ),
+        isEmpty,
+      );
+      expect(store.forgetSelection('lettering at Beacon Moor').target, isNull);
+      expect(store.forgetSelection('padding').choices, hasLength(2));
+      final target = store.forgetSelection('padding at Beacon Moor').target;
+      expect(target, isNotNull);
+
+      const correction =
+          'Correction: at Beacon Moor I prefer foam for padding.';
+      final candidates = store.synthesisCandidates(correction);
+      expect(candidates.single.id, target);
+      final inbound = parse(
+        correction,
+        claim(
+          correction,
+          scope: 'topic',
+          label: 'padding',
+          key: 'new-key',
+          title: 'New key',
+          statement: 'The user uses foam for padding.',
+        ),
+      );
+      final bound = store.bindProposals(correction, [
+        inbound,
+      ], candidates).single;
+      expect(bound.label, 'Beacon Moor');
+      expect(bound.replaces, target.toString());
+      save(bound, 'three', 3);
+      expect(
+        store
+            .searchForProvider(
+              ask,
+              userTurn: ask,
+              authorization: store.resolveScope(ask),
+            )
+            .single['statement'],
+        contains('foam'),
+      );
+      final cited = store
+          .entries()
+          .where((entry) => entry.label == 'Beacon Moor')
+          .map((entry) => store.cite(entry)!)
+          .toList();
+      store.forget(store.forgetSelection('padding at Beacon Moor').target!);
+      expect(cited.map(store.readCitation), everyElement(isNull));
+      expect(
+        store.searchForProvider(
+          ask,
+          userTurn: ask,
+          authorization: store.resolveScope(ask),
+        ),
+        isEmpty,
+      );
+      expect(store.entries().single.label, 'Beacon Mesa');
+    },
+  );
+
   test('possessive teaching, isolated recall and forgetting survive restart', () async {
     const provider = LiveProvider.openai;
     const study = 'Glacier Dock';

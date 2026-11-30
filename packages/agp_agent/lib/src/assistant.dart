@@ -132,6 +132,11 @@ class AssistantAgent<C, M> {
               )
               .toList();
     final startupEnabled = memory.boundedPassages;
+    if (startupEnabled && !allowUpdates) {
+      query =
+          _resolveDutyFollowUp(query, priorTurns.lastOrNull?.request.text) ??
+          query;
+    }
     final inputQuery = query.trim();
     final explicitArchive =
         startupEnabled &&
@@ -1299,7 +1304,24 @@ class AssistantAgent<C, M> {
             // mixed turn the archive is rendered solely from validated offers.
             value.remove('text');
           }
-          final archiveRelease = claimReply
+          final distributed =
+              searchedArchive &&
+                  startupEnabled &&
+                  !updatesAllowed &&
+                  offeredNotes.isEmpty
+              ? _distributedDuties(
+                  claimScope,
+                  deliveredExcerpts.values,
+                  recordCitation: recordCitation,
+                )
+              : null;
+          final archiveRelease = distributed != null
+              ? (
+                  text: distributed.text,
+                  refs: distributed.refs,
+                  notes: <NoteCitation>[],
+                )
+              : claimReply
               ? _releaseArchiveClaims(
                   {
                     ...value,

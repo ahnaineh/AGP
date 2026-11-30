@@ -41,6 +41,14 @@ final _preferencePurpose = RegExp(
   r'\b(?:for|to) (?:the purpose of )?([^,.!?;]+?)[.!]?$',
   caseSensitive: false,
 );
+// A leading named place/project qualifies the assertion. Its trailing
+// purpose describes the property of the value, even if a learner calls it a topic.
+final _assertedScope = RegExp(
+  r'^(?:(?:remember(?: that)?|actually|(?:preference )?correction|from now on)[,.:—\s-]+)?'
+  r'(?:for|at|in|on|with) (?:the )?(?:(project|topic)(?: of)? )?'
+  r'([^,.!?;]+?)(?:, *| +)(?=(?:I|my) )',
+  caseSensitive: false,
+);
 final _choiceAssertion = RegExp(
   r'\bI (?:[\w’-]+ ){0,3}?(?:prefer|favor|like|use|choose|keep)\b',
   caseSensitive: false,
@@ -91,25 +99,33 @@ final class PersonalMemoryAuthorization {
   bool get hasScope => _ambiguous || _explicit != null || _mentions.isNotEmpty;
 
   bool _allows(PersonalMemoryEntry entry) =>
-      entry.scope == PersonalMemoryScope.global ||
-      (!_ambiguous &&
-          _mentions.any(
-            (mention) =>
-                mention.label == _labelKey(entry.label) &&
-                (mention.exact || entry.scope == PersonalMemoryScope.topic),
-          ));
+      !entry.scopeUnverified &&
+      (entry.scope == PersonalMemoryScope.global ||
+          (!_ambiguous &&
+              _mentions.any(
+                (mention) =>
+                    mention.label == _labelKey(entry.label) &&
+                    (mention.exact || entry.scope == PersonalMemoryScope.topic),
+              )));
 }
 
 enum PersonalMemoryStatus { current, conflict, superseded }
 
 class PersonalMemoryEntry {
-  const PersonalMemoryEntry(this.row);
+  const PersonalMemoryEntry(
+    this.row, {
+    this.evidencedScope,
+    this.scopeUnverified = false,
+  });
 
   final Row row;
+  final (PersonalMemoryScope, String)? evidencedScope;
+  final bool scopeUnverified;
   int get id => row['id'] as int;
   PersonalMemoryScope get scope =>
+      evidencedScope?.$1 ??
       PersonalMemoryScope.values.byName(row['scope'] as String);
-  String get label => row['label'] as String;
+  String get label => evidencedScope?.$2 ?? row['label'] as String;
   String get title => row['title'] as String;
   String get statement => row['statement'] as String;
   String get key => row['subject_key'] as String;
@@ -233,10 +249,8 @@ class DesktopPersonalMemory {
   int get revision =>
       _db.select('SELECT value FROM revision').single['value'] as int;
 
-  List<PersonalMemoryEntry> entries() => _db
-      .select('SELECT * FROM entries ORDER BY id DESC')
-      .map(PersonalMemoryEntry.new)
-      .toList();
+  List<PersonalMemoryEntry> entries() =>
+      _db.select('SELECT * FROM entries ORDER BY id DESC').map(_entry).toList();
 
   List<PersonalMemorySource> sources(int entryId) => [
     for (final row in _db.select(
@@ -250,6 +264,82 @@ class DesktopPersonalMemory {
         quote: row['quote'] as String,
       ),
   ];
+
+  (PersonalMemoryScope, String)? _assertionScope(String quote) {
+    final match = _assertedScope.firstMatch(quote.trim());
+    if (match == null) return null;
+    final label = match[2]!.trim();
+    if (!validMemoryText(label, 64) || _scopeAlternative.hasMatch(label)) {
+      return null;
+    }
+    final kind = match[1]?.toLowerCase();
+    if (kind == 'topic') return (PersonalMemoryScope.topic, label);
+    final words = _scopeWord.allMatches(label).toList();
+    if (kind == 'project' ||
+        (words.isNotEmpty &&
+            words.every(
+              (word) => _namedScopeWord.matchAsPrefix(word[0]!) != null,
+            ))) {
+      return (PersonalMemoryScope.project, label);
+    }
+    return null;
+  }
+
+  PersonalMemoryEntry _entry(Row row) {
+    final entry = PersonalMemoryEntry(row);
+    if (entry.edited) return entry;
+    final originals = _db
+        .select('SELECT quote FROM sources WHERE entry_id = ?', [entry.id])
+        .map((row) => row['quote'] as String)
+        .toList();
+    final declared = originals.map(_assertionScope).toList();
+    final project = declared.nonNulls
+        .where((scope) => scope.$1 == PersonalMemoryScope.project)
+        .firstOrNull;
+    if (project == null) return entry;
+    final sameLabel = _labelKey(entry.label) == _labelKey(project.$2);
+    if (entry.scope == PersonalMemoryScope.project &&
+        sameLabel &&
+        declared.nonNulls.every(
+          (scope) =>
+              scope.$1 == project.$1 &&
+              _labelKey(scope.$2) == _labelKey(project.$2),
+        )) {
+      return entry;
+    }
+    final consistent = declared.every(
+      (scope) =>
+          scope?.$1 == project.$1 &&
+          _labelKey(scope!.$2) == _labelKey(project.$2),
+    );
+    final property = _relevantTerms(entry.label);
+    final labelIsProperty =
+        property.isNotEmpty &&
+        originals.every(
+          (source) => _sourceProperties(
+            source,
+            project.$2,
+          ).any((original) => _coversProperty(property, original)),
+        );
+    if (!consistent ||
+        (entry.scope == PersonalMemoryScope.project && !sameLabel) ||
+        (entry.scope == PersonalMemoryScope.topic &&
+            !labelIsProperty &&
+            !sameLabel)) {
+      return PersonalMemoryEntry(row, scopeUnverified: true);
+    }
+    final explicitlyProject = originals.every(
+      (quote) =>
+          _assertedScope.firstMatch(quote.trim())?[1]?.toLowerCase() ==
+          'project',
+    );
+    if (entry.scope == PersonalMemoryScope.topic &&
+        sameLabel &&
+        !explicitlyProject) {
+      return entry;
+    }
+    return PersonalMemoryEntry(row, evidencedScope: project);
+  }
 
   PersonalMemoryCitation? cite(PersonalMemoryEntry entry) {
     // A settings edit is a local user assertion in its own right.
@@ -266,7 +356,7 @@ class DesktopPersonalMemory {
       citation.entryId,
     ]).firstOrNull;
     if (row == null) return null;
-    final entry = PersonalMemoryEntry(row);
+    final entry = _entry(row);
     final submissionId = citation.submissionId;
     if (submissionId == null) {
       return entry.edited ? (entry: entry, sources: const []) : null;
@@ -282,7 +372,7 @@ class DesktopPersonalMemory {
       SELECT e.*, first.quote AS original_quote FROM entries e
       JOIN sources first ON first.entry_id = e.id
         AND first.recorded_at = e.recorded_at
-      WHERE e.status = 'current' AND e.scope != 'global'
+      WHERE e.status = 'current'
       ORDER BY e.id
     """);
     final unresolved = <String>{};
@@ -294,20 +384,36 @@ class DesktopPersonalMemory {
           )) {
         continue;
       }
+      final updated = _entry(correction);
+      if (updated.scopeUnverified ||
+          updated.scope == PersonalMemoryScope.global) {
+        continue;
+      }
+      final newProperties = _entryProperties(updated).toList();
       for (final earlier in active) {
         if ((earlier['id'] as int) >= (correction['id'] as int)) break;
         if ((earlier['recorded_at'] as String).compareTo(
                   correction['recorded_at'] as String,
                 ) <
                 0 &&
-            earlier['slot'] != correction['slot'] &&
-            earlier['scope'] == correction['scope'] &&
-            _labelKey(earlier['label'] as String) ==
-                _labelKey(correction['label'] as String)) {
-          unresolved.addAll([
-            earlier['slot'] as String,
-            correction['slot'] as String,
-          ]);
+            earlier['slot'] != correction['slot']) {
+          final old = _entry(earlier);
+          if (old.scopeUnverified ||
+              old.scope != updated.scope ||
+              _labelKey(old.label) != _labelKey(updated.label)) {
+            continue;
+          }
+          final oldProperties = _entryProperties(old).toList();
+          if (oldProperties.isNotEmpty &&
+              newProperties.isNotEmpty &&
+              !oldProperties.any(
+                (a) => newProperties.any(
+                  (b) => _coversProperty(a, b) && _coversProperty(b, a),
+                ),
+              )) {
+            continue;
+          }
+          unresolved.addAll([old.subjectId, updated.subjectId]);
         }
       }
     }
@@ -320,11 +426,16 @@ class DesktopPersonalMemory {
   ) {
     if (!_hasExplicitRecallScope(question, authorization)) return false;
     final slots = unresolvedCorrectionSlots();
+    final terms = _attributeTerms(question, authorization);
     return entries().any(
       (entry) =>
           entry.status == PersonalMemoryStatus.current &&
           slots.contains(entry.subjectId) &&
-          authorization._allows(entry),
+          authorization._allows(entry) &&
+          (_sourceNamesProperty(entry, terms) ||
+              terms.every(
+                _relevantTerms('${entry.title} ${entry.key}').contains,
+              )),
     );
   }
 
@@ -381,21 +492,27 @@ class DesktopPersonalMemory {
   /// The chat journal owns source lifetime. Reconcile before exposing recall so
   /// a crash between a chat deletion and its cleanup cannot revive an entry.
   void reconcileSubmissions(Map<String, String> live) {
-    final missing = <String>[];
+    final missing = <String>{};
+    final invalid = <(int, String)>[];
     final legacy = <String, String>{};
     for (final row in _db.select("""
-      SELECT DISTINCT s.submission_id, r.text_fingerprint
+      SELECT s.entry_id, s.submission_id, s.start_utf16, s.quote, r.text_fingerprint
       FROM sources s LEFT JOIN submissions r ON r.id = s.submission_id
     """)) {
       final id = row['submission_id'] as String;
       final text = live[id];
       if (text == null) {
         missing.add(id);
-      } else if (row['text_fingerprint'] == null) {
-        legacy[id] = text;
+        continue;
       }
+      final start = row['start_utf16'] as int;
+      final quote = row['quote'] as String;
+      if (start < 0 || start > text.length || !text.startsWith(quote, start)) {
+        invalid.add((row['entry_id'] as int, id));
+      }
+      if (row['text_fingerprint'] == null) legacy[id] = text;
     }
-    if (missing.isEmpty && legacy.isEmpty) return;
+    if (missing.isEmpty && invalid.isEmpty && legacy.isEmpty) return;
     _transaction(() {
       for (final entry in legacy.entries) {
         _db.execute(
@@ -407,6 +524,13 @@ class DesktopPersonalMemory {
         );
       }
       final affected = <int>{};
+      for (final (entry, submission) in invalid) {
+        affected.add(entry);
+        _db.execute(
+          'DELETE FROM sources WHERE entry_id = ? AND submission_id = ?',
+          [entry, submission],
+        );
+      }
       for (final id in missing) {
         _db.execute('INSERT OR IGNORE INTO submissions(id) VALUES (?)', [id]);
         _forgetSubmissionText(id);
@@ -430,7 +554,7 @@ class DesktopPersonalMemory {
             )
             .firstOrNull;
         if (row == null) continue;
-        final entry = PersonalMemoryEntry(row);
+        final entry = _entry(row);
         _rememberFingerprint(
           _valueFingerprint(entry.scope, entry.label, entry.statement),
         );
@@ -441,7 +565,7 @@ class DesktopPersonalMemory {
           _rememberFingerprint(entry.subjectId);
         }
       }
-      if (missing.isNotEmpty) _bump();
+      if (missing.isNotEmpty || invalid.isNotEmpty) _bump();
     });
   }
 
@@ -463,12 +587,17 @@ class DesktopPersonalMemory {
         trailing != null &&
         _multipleScopeRead.hasMatch(source) &&
         _scopeConjunction.hasMatch(trailing);
+    final scopes = _scopes(source);
     final phrase =
         frame?[1] ??
         (trailing != null &&
                 (multipleRead ||
                     asksOwnPersonalPreference(source) ||
                     _scopeDeclaration.hasMatch(source) ||
+                    scopes.any(
+                      (mention) =>
+                          mention.exact && mention.label == _labelKey(trailing),
+                    ) ||
                     _scopeWord
                         .allMatches(trailing)
                         .every(
@@ -477,7 +606,6 @@ class DesktopPersonalMemory {
                         ))
             ? trailing
             : null);
-    final scopes = _scopes(source);
     final phraseStart = phrase == null ? -1 : source.lastIndexOf(phrase);
     final qualifierBase = phrase != null && !multipleRead && phraseStart >= 0
         ? scopes.where((mention) {
@@ -509,7 +637,18 @@ class DesktopPersonalMemory {
             else
               explicit!,
           };
+    final declared = explicitLabels.isNotEmpty;
     final candidates = scopes
+        .where(
+          (mention) =>
+              !declared ||
+              explicitLabels.contains(mention.label) ||
+              !mention.topic ||
+              _scopeSpellings(
+                mention.label,
+                topic: true,
+              ).any((spelling) => explicitLabels.contains(spelling.$1)),
+        )
         .where(
           (mention) =>
               !_scopeContinuation.hasMatch(source.substring(mention.end)),
@@ -534,6 +673,7 @@ class DesktopPersonalMemory {
                   end: phraseStart + phrase!.length,
                   words: mention.words,
                   exact: true,
+                  topic: mention.topic,
                 )
               : mention,
         )
@@ -629,18 +769,25 @@ class DesktopPersonalMemory {
 
   PersonalMemoryEntry? _currentRecallSlot(int? id) {
     if (id == null) return null;
-    final anchor = _db.select(
-      "SELECT slot FROM entries WHERE id = ? AND scope != 'global'",
-      [id],
-    ).firstOrNull;
-    if (anchor == null) return null;
-    final slot = _entriesForSlot(anchor['slot'] as String);
-    if (unresolvedCorrectionSlots().contains(anchor['slot']) ||
+    final row = _db.select('SELECT * FROM entries WHERE id = ?', [
+      id,
+    ]).firstOrNull;
+    if (row == null) return null;
+    final anchor = _entry(row);
+    if (anchor.scopeUnverified || anchor.scope == PersonalMemoryScope.global) {
+      return null;
+    }
+    final slot = _entriesForSlot(anchor.subjectId);
+    if (unresolvedCorrectionSlots().contains(anchor.subjectId) ||
         slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
       return null;
     }
     return slot
-        .where((entry) => entry.status == PersonalMemoryStatus.current)
+        .where(
+          (entry) =>
+              entry.status == PersonalMemoryStatus.current &&
+              !entry.scopeUnverified,
+        )
         .singleOrNull;
   }
 
@@ -786,6 +933,9 @@ class DesktopPersonalMemory {
         .where(
           (entry) =>
               entry.id == predecessor &&
+              !entry.scopeUnverified &&
+              entry.scope == current.scope &&
+              _labelKey(entry.label) == _labelKey(current.label) &&
               entry.status == PersonalMemoryStatus.superseded,
         )
         .firstOrNull;
@@ -823,7 +973,8 @@ class DesktopPersonalMemory {
     final slots = <String, PersonalMemoryEntry>{};
     final unresolved = unresolvedCorrectionSlots();
     for (final entry in entries()) {
-      if (entry.status != PersonalMemoryStatus.current ||
+      if (entry.scopeUnverified ||
+          entry.status != PersonalMemoryStatus.current ||
           unresolved.contains(entry.subjectId) ||
           (authorization._mentions.isNotEmpty &&
               !authorization._allows(entry)) ||
@@ -939,8 +1090,10 @@ class DesktopPersonalMemory {
       ''',
       [forSynthesis ? 1 : 0, forSynthesis ? 1 : 0],
     )) {
-      final entry = PersonalMemoryEntry(row);
-      if (unresolved.contains(entry.subjectId)) continue;
+      final entry = _entry(row);
+      if (entry.scopeUnverified || unresolved.contains(entry.subjectId)) {
+        continue;
+      }
       final scoped = entry.scope != PersonalMemoryScope.global;
       if (scoped && (!allowScoped || !authorization._allows(entry))) {
         continue;
@@ -960,15 +1113,38 @@ class DesktopPersonalMemory {
         final properties = _entriesForSlot(entry.subjectId)
             .expand(_entryProperties)
             .toList();
-        final lexical =
-            matchesTerms(attributes) ||
-            properties.any(
-              (property) => _coversProperty(requested, property),
-            ) ||
-            (properties.isEmpty &&
-                originals.any(
-                  (original) => matchesTerms({...attributes, ...original}),
-                ));
+        final qualifiedTerms = {
+          ...attributeTerms,
+          for (final mention in authorization._mentions)
+            for (final word
+                in _scopeWord
+                    .allMatches(
+                      userTurn.trim().substring(mention.start, mention.end),
+                    )
+                    .skip(mention.words))
+              word[0]!.toLowerCase(),
+        };
+        // A delivery-format question can name the form of a communication
+        // preference while its original gives only the purpose (updates, etc.).
+        final deliveryFormat =
+            attributeTerms.contains('format') &&
+            requested.length == 1 &&
+            requested.contains('delivery');
+        final lexical = properties.isEmpty
+            ? matchesTerms(attributes) ||
+                  originals.any(
+                    (original) => matchesTerms({...attributes, ...original}),
+                  )
+            : properties.any(
+                (property) =>
+                    _coversProperty(requested, property) ||
+                    (matchesTerms(attributes) &&
+                        (_coversProperty(property, qualifiedTerms) ||
+                            (deliveryFormat &&
+                                property.any(
+                                  _communicationPurposes.contains,
+                                )))),
+              );
         final matches = meaning == null
             ? (requested.isNotEmpty && lexical) ||
                   (requested.isEmpty &&
@@ -1156,6 +1332,77 @@ class DesktopPersonalMemory {
         );
   }
 
+  List<PersonalMemoryProposal> bindProposals(
+    String userText,
+    List<PersonalMemoryProposal> proposals,
+    List<PersonalMemoryEntry> candidates,
+  ) {
+    return [
+      for (final proposal in proposals)
+        _bindProposal(userText, proposal, candidates),
+    ];
+  }
+
+  PersonalMemoryProposal _bindProposal(
+    String userText,
+    PersonalMemoryProposal proposal,
+    List<PersonalMemoryEntry> candidates,
+  ) {
+    final asserted = _assertionScope(proposal.quote);
+    final full = _assertionScope(userText);
+    if (full != null &&
+        (asserted?.$1 != full.$1 ||
+            _labelKey(asserted!.$2) != _labelKey(full.$2))) {
+      throw const FormatException('Personal memory quote is missing its scope');
+    }
+    final explicitKind = _assertedScope.firstMatch(proposal.quote.trim())?[1];
+    final sameTopic =
+        proposal.scope == PersonalMemoryScope.topic &&
+        asserted != null &&
+        _labelKey(asserted.$2) == _labelKey(proposal.label);
+    final scope = explicitKind == null && sameTopic
+        ? proposal.scope
+        : asserted?.$1 ?? proposal.scope;
+    final label =
+        asserted?.$1 == PersonalMemoryScope.topic &&
+            personalTopicScopeAlternate(proposal.label) ==
+                _labelKey(asserted!.$2)
+        ? proposal.label
+        : asserted?.$2 ?? proposal.label;
+    final matching = candidates.where(
+      (entry) =>
+          entry.scope == scope && _labelKey(entry.label) == _labelKey(label),
+    );
+    final supplied =
+        proposal.replaces ?? proposal.retracts ?? proposal.subjectId;
+    if (supplied != null) {
+      if (!matching.any((entry) => entry.id.toString() == supplied)) {
+        throw const FormatException(
+          'Personal memory subject is outside its scope',
+        );
+      }
+      return proposal.bind(scope, label);
+    }
+    final roots = matching.map((entry) => entry.subjectId).toSet();
+    if (proposal.explicitlyCorrects && roots.length > 1) {
+      throw const FormatException('Ambiguous personal memory correction');
+    }
+    final current = roots.length == 1
+        ? matching
+              .where((entry) => entry.status == PersonalMemoryStatus.current)
+              .singleOrNull
+        : null;
+    if (current != null) {
+      return proposal.bind(
+        scope,
+        label,
+        existingId: current.id.toString(),
+        replace: proposal.explicitlyCorrects,
+      );
+    }
+    return proposal.bind(scope, label);
+  }
+
   void verifyProposalScopes(
     String userText,
     List<PersonalMemoryProposal> proposals, {
@@ -1193,15 +1440,17 @@ class DesktopPersonalMemory {
     // Scope recognition uses the user turn and the complete label vocabulary.
     // An ineligible value or an unrelated search term cannot expose a shorter
     // label hidden inside a longer mention.
-    final labels = <(String, String, bool)>{
-      for (final row in _db.select(
-        "SELECT DISTINCT scope, label FROM entries WHERE scope != 'global'",
-      ))
-        ..._scopeSpellings(
-          row['label'] as String,
-          topic: row['scope'] == 'topic',
-        ),
-      for (final label in additionalLabels) ..._scopeSpellings(label),
+    final labels = <(String, String, bool, bool)>{
+      for (final entry in entries())
+        if (!entry.scopeUnverified && entry.scope != PersonalMemoryScope.global)
+          for (final (spelling, label, exact) in _scopeSpellings(
+            entry.label,
+            topic: entry.scope == PersonalMemoryScope.topic,
+          ))
+            (spelling, label, exact, entry.scope == PersonalMemoryScope.topic),
+      for (final label in additionalLabels)
+        for (final (spelling, canonical, exact) in _scopeSpellings(label))
+          (spelling, canonical, exact, false),
     };
     final forgotten = {
       for (final row in _db.select(
@@ -1214,15 +1463,16 @@ class DesktopPersonalMemory {
         .toSet();
     final tokens = _scopeWord.allMatches(text).toList();
     final matches = <_ScopeMention>{};
-    final byFirstWord = <String, List<(List<String>, String, bool)>>{};
-    for (final (spelling, label, exact) in labels) {
+    final byFirstWord = <String, List<(List<String>, String, bool, bool)>>{};
+    for (final (spelling, label, exact, topic) in labels) {
       final words = spelling.split(' ');
-      (byFirstWord[words.first] ??= []).add((words, label, exact));
+      (byFirstWord[words.first] ??= []).add((words, label, exact, topic));
     }
     final words = tokens.map((token) => token[0]!.toLowerCase()).toList();
     for (var i = 0; i < words.length; i++) {
-      for (final (spelling, label, exact)
-          in byFirstWord[words[i]] ?? const <(List<String>, String, bool)>[]) {
+      for (final (spelling, label, exact, topic)
+          in byFirstWord[words[i]] ??
+              const <(List<String>, String, bool, bool)>[]) {
         final end = i + spelling.length;
         if (end <= words.length &&
             Iterable<int>.generate(spelling.length)
@@ -1233,6 +1483,7 @@ class DesktopPersonalMemory {
             end: tokens[end - 1].end,
             words: spelling.length,
             exact: exact,
+            topic: topic,
           ));
         }
       }
@@ -1267,6 +1518,7 @@ class DesktopPersonalMemory {
             end: tokens[end - 1].end,
             words: length,
             exact: exact,
+            topic: alias && !exact,
           ));
         }
       }
@@ -1281,7 +1533,11 @@ class DesktopPersonalMemory {
                     (other.words == mention.words &&
                         ((other.exact && !mention.exact) ||
                             (other.exact == mention.exact &&
-                                other.label != mention.label)))),
+                                other.label != mention.label) ||
+                            (other.exact == mention.exact &&
+                                other.label == mention.label &&
+                                !other.topic &&
+                                mention.topic)))),
           ),
         )
         .toList();
@@ -1325,9 +1581,7 @@ class DesktopPersonalMemory {
             : _db.select('SELECT * FROM entries WHERE id = ?', [
                 targetId,
               ]).firstOrNull;
-        final target = targetRow == null
-            ? null
-            : PersonalMemoryEntry(targetRow);
+        final target = targetRow == null ? null : _entry(targetRow);
         if (targetId != null &&
             (target == null ||
                 target.status == PersonalMemoryStatus.superseded ||
@@ -1336,7 +1590,8 @@ class DesktopPersonalMemory {
           throw const FormatException('Invalid personal memory subject');
         }
         final key = target?.key ?? proposal.key;
-        final slot = _slot(proposal.scope, proposal.label, key);
+        final slot =
+            target?.subjectId ?? _slot(proposal.scope, proposal.label, key);
         if (!seenSlots.add(slot)) throw const FormatException();
         final related = _entriesForSlot(slot);
         if (proposal.retracts case final id?) {
@@ -1408,7 +1663,7 @@ class DesktopPersonalMemory {
             ''',
                 [proposal.scope.name],
               )
-              .map(PersonalMemoryEntry.new)
+              .map(_entry)
               .where(
                 (entry) =>
                     _labelKey(entry.label) == _labelKey(proposal.label) &&
@@ -1455,9 +1710,7 @@ class DesktopPersonalMemory {
       _bump();
       return [
         for (final id in savedIds)
-          PersonalMemoryEntry(
-            _db.select('SELECT * FROM entries WHERE id = ?', [id]).single,
-          ),
+          _entry(_db.select('SELECT * FROM entries WHERE id = ?', [id]).single),
       ];
     });
   }
@@ -1525,14 +1778,20 @@ class DesktopPersonalMemory {
     final terms = _relevantTerms(property)..removeAll(_attributeFraming);
     final subjects = <String, PersonalMemoryEntry>{};
     for (final entry in entries()) {
-      if (entry.status == PersonalMemoryStatus.superseded ||
+      if (entry.scopeUnverified ||
+          entry.status == PersonalMemoryStatus.superseded ||
           (label != null &&
               (entry.scope == PersonalMemoryScope.global ||
-                  _labelKey(entry.label) != label)) ||
-          (!{_labelKey(entry.key), _labelKey(entry.title)}.contains(property) &&
-              !_sourceNamesProperty(entry, terms))) {
+                  _labelKey(entry.label) != label))) {
         continue;
       }
+      final properties = _entriesForSlot(entry.subjectId)
+          .expand(_entryProperties);
+      final namesProperty = properties.isEmpty
+          ? {_labelKey(entry.key), _labelKey(entry.title)}.contains(property)
+          : terms.isNotEmpty &&
+                properties.any((known) => _coversProperty(terms, known));
+      if (!namesProperty) continue;
       subjects.putIfAbsent(entry.subjectId, () => entry);
     }
     final only = subjects.values.singleOrNull;
@@ -1568,6 +1827,7 @@ class DesktopPersonalMemory {
     _rememberFingerprint(slot);
     for (final entry in _entriesForSlot(slot)) {
       _rememberScope(entry);
+      _rememberFingerprint(_slot(entry.scope, entry.label, entry.key));
       _rememberFingerprint(
         _valueFingerprint(entry.scope, entry.label, entry.statement),
       );
@@ -1584,7 +1844,7 @@ class DesktopPersonalMemory {
 
   List<PersonalMemoryEntry> _entriesForSlot(String slot) => _db
       .select('SELECT * FROM entries WHERE slot = ? ORDER BY id DESC', [slot])
-      .map(PersonalMemoryEntry.new)
+      .map(_entry)
       .toList();
 
   PersonalMemoryEntry _editable(int id) {
@@ -1593,7 +1853,7 @@ class DesktopPersonalMemory {
       [id],
     );
     if (rows.isEmpty) throw StateError('Personal memory entry changed.');
-    return PersonalMemoryEntry(rows.single);
+    return _entry(rows.single);
   }
 
   void _supersede(String slot) => _db.execute(
@@ -1658,6 +1918,7 @@ typedef _ScopeMention = ({
   int end,
   int words,
   bool exact,
+  bool topic,
 });
 
 final _scopeWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
@@ -1799,9 +2060,21 @@ _PreferenceMeaning? _preferenceMeaning(
 
 final _materialModifier = RegExp(r'^[a-z]{3,}ed$');
 
+const _communicationPurposes = {
+  'update',
+  'updates',
+  'report',
+  'reports',
+  'reporting',
+  'notification',
+  'notifications',
+  'communication',
+};
+
 const _genericAttributeTerms = {'format', 'style', 'kind', 'type'};
 const _attributeFraming = {
   'choice',
+  'choose',
   'compare',
   'did',
   'does',

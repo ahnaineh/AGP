@@ -316,11 +316,17 @@ final class _OperationalFacets {
 
   static String _actionItem(String verb, String object, String project) {
     var action = verb.toLowerCase();
-    if (action.endsWith('ing') && action.length > 5) {
+    if (action.endsWith('ies') && action.length > 4) {
+      action = '${action.substring(0, action.length - 3)}y';
+    } else if (action.endsWith('ing') && action.length > 5) {
       action = action.substring(0, action.length - 3);
       if (RegExp(r'([b-df-hj-np-tv-z])\1$').hasMatch(action)) {
         action = action.substring(0, action.length - 1);
       }
+    } else if (action.endsWith('s') &&
+        action.length > 3 &&
+        !action.endsWith('ss')) {
+      action = action.substring(0, action.length - 1);
     }
     return '$action ${_item(object, project)}';
   }
@@ -551,4 +557,176 @@ final class _OperationalFacets {
     }
     return (text: text.join('\n\n'), refs: refs);
   }
+}
+
+// A distributed assignment has a separate evidence slot for each requested
+// entity. A group name can discover members but cannot stand in for one.
+final _collectiveDuty = RegExp(
+  r'\b(both|each of the) ([^,.!?]+?) (?:sites|branches|locations|projects)\b',
+  caseSensitive: false,
+);
+final _distributedItem = RegExp(
+  r'^(?:the )?([^.!?]+?) (?:are|is) (?:needed|required|due)\b',
+  caseSensitive: false,
+);
+final _dutyReference = RegExp(
+  r'^(?:them|it|each(?: (?:set|one|copy))?|the same(?: (?:set|item))?)$',
+  caseSensitive: false,
+);
+
+final _dutyBoundary = RegExp(r'[.!?]\s+');
+final _dutyScopeConnector = RegExp(
+  r' (?:for|at|in|on|across|to) $',
+  caseSensitive: false,
+);
+
+(String, String)? _dutyClause(String text) {
+  final clause = text.trim().replaceFirst(RegExp(r'[?!.]$'), '');
+  final match = _actionQuestion.firstMatch(clause);
+  return match == null || _notAction.hasMatch(match[1]!)
+      ? null
+      : (match[1]!, match[2]!);
+}
+
+(String, String)? _dutyParts(String text) => text
+    .split(_dutyBoundary)
+    .expand((sentence) => sentence.split(_operationalBoundary))
+    .map(_dutyClause)
+    .nonNulls
+    .singleOrNull;
+
+String? _resolveDutyFollowUp(String query, String? previous) {
+  if (previous == null || _requestedScopeNames(query).length != 1) return null;
+  final locator = _operationalScope.firstMatch(query.trim());
+  final project = locator?[1] ?? locator?[2];
+  if (locator == null || project == null) return null;
+  final current =
+      (locator[1] == null
+              ? query.substring(0, locator.start)
+              : query.substring(locator.end))
+          .replaceFirst(RegExp(r'^(?:and|so) ', caseSensitive: false), '');
+  final parts = _dutyParts(current);
+  if (parts == null || !_dutyReference.hasMatch(parts.$2)) return null;
+  final prior = _dutyParts(previous);
+  if (prior == null ||
+      _dutyReference.hasMatch(prior.$2) ||
+      _OperationalFacets._actionItem(parts.$1, '', '') !=
+          _OperationalFacets._actionItem(prior.$1, '', '')) {
+    return null;
+  }
+  final oldProject = _operationalScope.firstMatch(previous);
+  final object = oldProject?[2] == null
+      ? prior.$2
+      : _OperationalFacets._stripScope(prior.$2, oldProject![2]!);
+  return 'Who ${parts.$1} the $object at $project?';
+}
+
+_ReleasedTemporal? _distributedDuties(
+  _QuestionClaimScope scope,
+  Iterable<EvidenceExcerpt> excerpts, {
+  required void Function(SourceRef, String) recordCitation,
+}) {
+  final request = scope.request;
+  final group = _collectiveDuty.firstMatch(request);
+  if (scope.meetingId != null ||
+      scope.record.explicitAsOf ||
+      _asksForTentativeTerms.hasMatch(request)) {
+    return null;
+  }
+  final names = <String>{};
+  final (String, String) parts;
+  String object;
+  if (group != null) {
+    final clauses = request.trim().split(_dutyBoundary);
+    if (clauses.length > 2) return null;
+    final duty = _dutyClause(clauses.last);
+    if (duty == null || _operationalBoundary.hasMatch(clauses.last)) {
+      return null;
+    }
+    parts = duty;
+    final normalizedGroup = _scopeTokens(group[2]!);
+    if (normalizedGroup.isEmpty) return null;
+    if (_dutyReference.hasMatch(parts.$2)) {
+      if (clauses.length != 2 || !_collectiveDuty.hasMatch(clauses.first)) {
+        return null;
+      }
+      final antecedent = _distributedItem.firstMatch(clauses.first)?[1];
+      if (antecedent == null) return null;
+      object = antecedent;
+    } else {
+      final attached = _collectiveDuty.firstMatch(parts.$2);
+      if (clauses.length != 1 ||
+          attached == null ||
+          attached.end != parts.$2.length) {
+        return null;
+      }
+      final prefix = parts.$2.substring(0, attached.start);
+      if (!_dutyScopeConnector.hasMatch(prefix)) return null;
+      object = prefix.replaceFirst(_dutyScopeConnector, '');
+    }
+    for (final excerpt in excerpts) {
+      for (final line in _writerStatements(excerpt)) {
+        for (final name in _scopeNames(_claimClause(line))) {
+          final words = _scopeTokens(name);
+          if (words.length > normalizedGroup.length &&
+              words.take(normalizedGroup.length).join(' ') ==
+                  normalizedGroup.join(' ')) {
+            names.add(name);
+          }
+        }
+      }
+    }
+    if (group[1]!.toLowerCase() == 'both' && names.length > 2) return null;
+  } else {
+    final locator = _operationalScope.firstMatch(request);
+    final raw = locator?[1] ?? locator?[2];
+    if (locator == null || raw == null || scope.names.length < 2) return null;
+    final predicate = locator[1] == null
+        ? request.substring(0, locator.start)
+        : request.substring(locator.end);
+    if (_operationalBoundary.hasMatch(predicate) ||
+        _dutyBoundary.hasMatch(predicate)) {
+      return null;
+    }
+    final duty = _dutyClause(predicate);
+    if (duty == null) return null;
+    parts = duty;
+    object = parts.$2;
+    // Every member must appear in the scope phrase.
+    final members = raw.split(
+      RegExp(r'\s+(?:and|as well as)\s+', caseSensitive: false),
+    );
+    if (members.length != scope.names.length ||
+        !members.every((member) => scope.names.contains(member.trim()))) {
+      return null;
+    }
+    names.addAll(members.map((member) => member.trim()));
+  }
+  if (names.isEmpty ||
+      names.length > _maxSelectedStatements ||
+      object.trim().isEmpty) {
+    return null;
+  }
+  final text = <String>[];
+  final refs = <SourceRef>[];
+  for (final name in names) {
+    final facets = _OperationalFacets(
+      _QuestionClaimScope('For $name, who ${parts.$1} the $object?'),
+      excerpts,
+    );
+    final field = facets._requested.singleOrNull;
+    final row = field == null ? null : facets._resolved(field);
+    if (row == null) {
+      text.add('I couldn’t verify who ${parts.$1} the $object for $name.');
+    } else {
+      text.add('$name — ${_claimClause(row.original.line)}');
+      refs.add(facets.cite(row, recordCitation));
+    }
+  }
+  if (group != null && group[1]!.toLowerCase() == 'both' && names.length == 1) {
+    text.add(
+      'I couldn’t verify who ${parts.$1} the $object at the other ${group[2]} site.',
+    );
+  }
+  return (text: text.join('\n\n'), refs: refs);
 }

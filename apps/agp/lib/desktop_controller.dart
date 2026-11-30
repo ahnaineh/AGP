@@ -765,8 +765,25 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  bool _privateSubmission(String text) =>
+      permitsPersonalMemoryLearning(text) ||
+      personalForgetSelector(text) != null ||
+      personalMemory.isForgottenSubmission(text);
+
+  int? _firstPrivateSequence;
+
   Future<void> _protectPersonalSources() async {
-    final submissions = personalMemory.protectedSubmissions;
+    final submissions = {...personalMemory.protectedSubmissions};
+    // Older desktop versions could journal a teaching turn as ordinary
+    // conversation even when learning was disabled or returned no proposal.
+    _firstPrivateSequence = null;
+    for (final event in await _events()) {
+      if (event.data case UserSubmitted(:final submissionId, :final text)
+          when submissions.contains(submissionId) || _privateSubmission(text)) {
+        submissions.add(submissionId);
+        _firstPrivateSequence ??= event.sequence;
+      }
+    }
     if (submissions.isEmpty) return;
     await chat.withholdPriorSubmissions(
       _writer,
@@ -2090,8 +2107,7 @@ class DesktopController extends ChangeNotifier {
           submissionId: 'submission-$id',
           runId: id,
           text: question,
-          withholdFromContext:
-              personalMemory.isForgottenSubmission(question) || canLearn,
+          withholdFromContext: _privateSubmission(question),
         );
         await chat.startRun(_writer, id);
       } else {
@@ -2269,10 +2285,30 @@ class DesktopController extends ChangeNotifier {
           personalRevision != null &&
           priorSubject is int &&
           personalMemory.needsPreferenceScope(question, priorSubject);
+      final replaySafe = {
+        for (final turn in turns)
+          if (turn.answer?['scopedReplay'] == true) turn.runId,
+      };
+      final privateSequence = _firstPrivateSequence;
       final context = answerContext =
           await ChatContextAssembler(
             chat,
             decodeAnswer: _decodeContextAnswer,
+            historyPolicy: 'desktop-scoped-replay-v1',
+            allowHistoryMetadata: (request) =>
+                privateSequence == null || request.sequence < privateSequence ||
+                replaySafe.contains(request.runId),
+            projectHistory: (request) {
+              final text = request.text;
+              if (splitPersonalAndArchiveQuestion(text) case (_, final archive)) {
+                return archive;
+              }
+              if (asksOwnPersonalPreference(text) ||
+                  asksPersonalPreferenceHistory(text)) {
+                return 'Previous personal preference question.';
+              }
+              return text;
+            },
             evidenceReader: _ArchiveEvidenceReader(memory),
           ).assemble(
             writer: _writer,
@@ -2604,6 +2640,17 @@ class DesktopController extends ChangeNotifier {
             'Meeting records — $answerText',
           ].join('\n\n');
         }
+        if (mixedQuestion == null &&
+            personalAuthorization?.hasScope == true &&
+            asksOwnPersonalPreference(personalQuestion) &&
+            !recalledPersonalMemory &&
+            !clarifyPreference &&
+            result.toolCalls > 0 &&
+            answer.evidence.isEmpty &&
+            answer.noteCitations.isEmpty) {
+          answerText = 'I couldn’t verify a saved personal preference for '
+              '“$personalQuestion”.';
+        }
         if (explicitLearning) {
           checkPersonalMemory();
           final saved = usePersonalMemory
@@ -2645,6 +2692,7 @@ class DesktopController extends ChangeNotifier {
         );
         final encoded = jsonEncode({
           'version': 2,
+          'scopedReplay': true,
           'text': relationUnresolved
               ? 'Which project or topic is this preference for?'
               : answerText,

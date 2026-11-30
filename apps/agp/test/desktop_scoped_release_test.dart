@@ -277,6 +277,99 @@ void main() {
     });
   }
 
+  testWidgets(
+    'distributed duties retain exact sites after an empty writer selection',
+    (tester) async {
+      const originals = {
+        'pier': 'Nora: Flint Pier opens at noon. Mika will bring the binders.',
+        'quay': 'Omar: Flint Quay opens at dusk. Yara will bring the binders.',
+      };
+      await tester.runAsync(() async {
+        for (final entry in originals.entries) {
+          await desktop.importTranscript(
+            meeting: Meeting(
+              id: entry.key,
+              title: 'Flint ${entry.key}',
+              startedAt: DateTime.utc(2034),
+              timezone: 'UTC',
+            ),
+            sourceId: entry.key,
+            revision: 1,
+            text: entry.value,
+          );
+        }
+      });
+      await mount(tester);
+      Future<Json> ask(String question) => send(
+        tester,
+        question,
+        (step, wire) => switch (step) {
+          1 => reply([
+            call('memory_search', {'query': 'Flint binders'}, 'archive'),
+          ]),
+          2 => reply([
+            call('agp_search_passages', {
+              'query': 'Flint binders',
+              'limit': 5,
+            }, 'find'),
+          ]),
+          3 => reply([
+            message(
+              jsonEncode({
+                'evidence': [
+                  for (final hit
+                      in (results(wire).last['hits'] as List).cast<Json>())
+                    hit['passage_id'],
+                ],
+                'open_questions': <String>[],
+              }),
+            ),
+          ]),
+          4 => reply([message('{"claims":[],"gaps":["answer"]}')]),
+          _ => throw StateError('Unexpected request $step'),
+        },
+      );
+
+      final result = await ask(
+        'The binders are required at both Flint branches. Who brings each copy?',
+      );
+      expect(
+        result['text'],
+        contains('Flint Pier — Mika will bring the binders.'),
+      );
+      expect(
+        result['text'],
+        contains('Flint Quay — Yara will bring the binders.'),
+      );
+      expect(result['text'], isNot(contains('couldn’t verify')));
+      final refs = (result['evidence'] as List)
+          .map((item) => SourceRef.fromJson(item as Json))
+          .toList();
+      expect(refs.map((ref) => ref.sourceId), unorderedEquals(originals.keys));
+      for (final ref in refs) {
+        final original = originals[ref.sourceId]!;
+        expect(
+          original.substring(ref.startUtf16!, ref.endUtf16!),
+          contains(ref.sourceId == 'pier' ? 'Flint Pier' : 'Flint Quay'),
+        );
+      }
+
+      final partial = await ask(
+        'For Flint Pier and Flint Cove, who brings the binders?',
+      );
+      expect(
+        partial['text'],
+        contains('Flint Pier — Mika will bring the binders.'),
+      );
+      expect(
+        partial['text'],
+        contains('who brings the binders for Flint Cove'),
+      );
+      expect(partial['text'], isNot(contains('Yara')));
+      expect(partial['evidence'], hasLength(1));
+    },
+  );
+
   testWidgets('new and ambiguous scopes stay out of every Send body', (
     tester,
   ) async {

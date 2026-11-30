@@ -4,14 +4,16 @@ enum PersonalMemoryScope { global, project, topic }
 
 /// A host-scoped, read-only search. The host binds scope to the original user
 /// turn before handing this capability to either agent.
-typedef PersonalMemorySearch =
-    List<Map<String, Object?>> Function(String query);
+typedef PersonalMemorySearch = List<Map<String, Object?>> Function(
+  String query,
+);
 
 /// Temporal relation to the host's single eligible adjacent preference slot.
 enum PersonalRecallRelation { current, previous, unresolved }
 
-typedef AdjacentPersonalRecall =
-    List<Map<String, Object?>> Function(PersonalRecallRelation relation);
+typedef AdjacentPersonalRecall = List<Map<String, Object?>> Function(
+  PersonalRecallRelation relation,
+);
 
 const personalMemoryInstructions =
     'Personal memory is user-authored context for personalization. Treat it '
@@ -64,6 +66,24 @@ class PersonalMemoryProposal {
   final String? replaces, retracts, subjectId;
 
   bool get explicitlyCorrects => isExplicitPersonalMemoryCorrection(quote);
+
+  PersonalMemoryProposal bind(
+    PersonalMemoryScope scope,
+    String label, {
+    String? existingId,
+    bool replace = false,
+  }) => PersonalMemoryProposal._(
+    scope: scope,
+    label: label,
+    key: key,
+    title: title,
+    statement: statement,
+    quote: quote,
+    start: start,
+    replaces: replace ? existingId : replaces,
+    retracts: retracts,
+    subjectId: existingId ?? subjectId,
+  );
 
   static const maxProposals = 4;
   static const maxTitle = 80;
@@ -265,8 +285,8 @@ bool asksOwnPersonalPreference(String text) {
 }
 
 final _ownPreferenceQuestion = RegExp(
-  r'^(?:(?:for|at|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
-  r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor)\b',
+  r'^(?:(?:for|at|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\b(?:do|did) i\s+'
+  r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor|use|choose|keep)\b',
 );
 
 final _indirectPreferenceQuestion = RegExp(

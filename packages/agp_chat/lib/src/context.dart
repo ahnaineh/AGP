@@ -280,7 +280,45 @@ typedef _StoredTurn = ({
 /// Builds an ephemeral working context from durable chat and optional fresh
 /// archive reads. It does not load transcripts from past tool payloads.
 final class ChatContextAssembler {
-  ChatContextAssembler(this.store, {this.decodeAnswer, this.evidenceReader});
+  ChatContextAssembler(
+    this.store, {
+    this.decodeAnswer,
+    this.evidenceReader,
+    this.projectHistory,
+    this.allowHistoryMetadata,
+    this.historyPolicy,
+  });
+
+  /// Identifies the projection under which a persisted summary was produced.
+  final String? historyPolicy;
+
+  /// Suppress unverified historical answers, checkpoint data, and tools.
+  final bool Function(ContextRequest request)? allowHistoryMetadata;
+
+  /// Replace a history request with a safe excerpt. A replacement retains
+  /// journal identity, but drops the original answer, tool data and sidecars.
+  final String Function(ContextRequest request)? projectHistory;
+
+  _StoredTurn _project(_StoredTurn row) {
+    final request = row.request;
+    final text = projectHistory?.call(request) ?? request.text;
+    if (text == request.text && (allowHistoryMetadata?.call(request) ?? true)) {
+      return row;
+    }
+    return (
+      request: ContextRequest._(
+        request.runId,
+        request.submissionId,
+        request.sequence,
+        text,
+      ),
+      status: row.status,
+      answer: null,
+      answerTooLarge: false,
+      tools: const [],
+      moreTools: false,
+    );
+  }
 
   final ChatStore store;
 
@@ -421,7 +459,8 @@ final class ChatContextAssembler {
     var continuation = saved;
     var preserveSaved = false;
     if (continuation != null) {
-      if (!await _allEligible(continuation._references, eligible)) {
+      if (continuation._historyPolicy != historyPolicy ||
+          !await _allEligible(continuation._references, eligible)) {
         continuation = null;
       } else if (_continuationBytes(continuation) > bounds.maxBytes - used ||
           _jsonBytes(continuation.text) >
@@ -443,7 +482,8 @@ final class ChatContextAssembler {
         );
 
     final newestFirst = <PortableTurn>[];
-    for (final row in snapshot.previous) {
+    for (final stored in snapshot.previous) {
+      final row = _project(stored);
       checkCancellation();
       if (row.request.sequence <= (continuation?.throughSequence ?? 0)) break;
       var turn = PortableTurn._(
@@ -570,6 +610,7 @@ final class ChatContextAssembler {
             batch.input._turns.last.request.sequence,
             summary,
             batch.refs,
+            historyPolicy,
           );
           // A smaller context can rebuild only part of a usable saved prefix
           // within this run's batch limit. Keep that partial rebuild in memory.
@@ -646,7 +687,8 @@ final class ChatContextAssembler {
     final turns = <PortableTurn>[];
     final refs = <ContextSourceRef>{...?previous?._references};
     final input = ContinuationInput._(previous, turns, maxSummaryBytes);
-    for (final row in page) {
+    for (final stored in page) {
+      final row = _project(stored);
       if (!row.status.isTerminal) break;
       var requestOnly = PortableTurn._(
         row.request,
@@ -972,11 +1014,13 @@ ORDER BY sequence LIMIT ?
     final buffer = StringBuffer();
     var bytes = 0;
     for (final chunk in chunks) {
-      final data = ChatEventData.decode(
-        'textAppended',
-        chunk.read<String>('payload'),
-        chunk.read<int>('payload_version'),
-      ) as TextAppended;
+      final data =
+          ChatEventData.decode(
+                'textAppended',
+                chunk.read<String>('payload'),
+                chunk.read<int>('payload_version'),
+              )
+              as TextAppended;
       bytes += utf8.encode(data.text).length;
       if (bytes > maxBytes) return (null, true);
       buffer.write(data.text);

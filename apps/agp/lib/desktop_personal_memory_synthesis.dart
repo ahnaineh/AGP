@@ -74,7 +74,7 @@ Future<List<PersonalMemoryEntry>> synthesizePersonalMemory({
       message.content.any((part) => !part.isText)) {
     throw const FormatException();
   }
-  final proposals = PersonalMemoryProposal.parse(
+  final proposed = PersonalMemoryProposal.parse(
     message.text,
     userText: source.text,
     visibleIds: candidates.map((entry) => entry.id.toString()).toSet(),
@@ -84,6 +84,7 @@ Future<List<PersonalMemoryEntry>> synthesizePersonalMemory({
     },
   );
   if (!await sourceIsLive() || cancel.isCancelled) return const [];
+  final proposals = store.bindProposals(source.text, proposed, candidates);
   store.verifyProposalScopes(
     source.text,
     proposals,
