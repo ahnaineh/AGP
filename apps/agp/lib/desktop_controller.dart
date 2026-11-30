@@ -2121,8 +2121,12 @@ class DesktopController extends ChangeNotifier {
               : 'Forgot the saved preference.',
           'evidence': const <Object?>[],
           'automaticContext': false,
+          'provider': config.provider.name,
+          'model': config.modelId,
           'modelCalls': 0,
           'toolCalls': 0,
+          'internalOperations': 0,
+          'sourceSequence': await memory.sequence,
         });
         await chat.completeText(
           _writer,
