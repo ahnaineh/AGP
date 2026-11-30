@@ -242,8 +242,7 @@ return {"proposals":[]}.
   }
 }
 
-/// Clear artifact edits and referent-only corrections need no extraction pass.
-/// The synthesis prompt handles less explicit cases and mixed wording.
+/// Artifact edits and referent-only corrections do not use personal context.
 bool isPersonalMemorySource(String text) {
   final normalized = normalizePersonalMemory(text);
   return !_artifactEdit.hasMatch(normalized) &&
@@ -485,7 +484,7 @@ final _personalAssertion = RegExp(
           r'only|now|still|no longer) )?(?:use|keep|record|print|work|write|'
           r'like|live|go by|choose|take|avoid|never)\b|'
           r'i (?:am|have)\b|my [^.!?]{1,60}\b(?:is|are)\b|'
-          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|[^.!?]{1,30} of choice)\b|'
+          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|default|[^.!?]{1,30} of choice)\b|'
           r'[^.!?]{1,80}\b(?:suits?|fits?) my [^.!?]{1,60} best[.!]?$)',
 );
 final _personalRetraction = RegExp(

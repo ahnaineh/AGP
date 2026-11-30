@@ -854,13 +854,12 @@ class DesktopPersonalMemory {
   }) {
     authorization ??= resolveScope(userTurn);
     final terms = _relevantTerms(query);
+    final readText = authorizeAttribute ? userTurn : query;
     final asksForMemory =
         !forSynthesis &&
-        RegExp(
-          r'\b(what (?:do|did) you (?:know|remember) about me|'
-          r'(?:my|saved|user|personal) (?:preferences|memory|memories))\b',
-          caseSensitive: false,
-        ).hasMatch(authorizeAttribute ? userTurn : query);
+        (_explicitMemoryRead.hasMatch(readText) ||
+            (authorization._multipleRead &&
+                _explicitComparisonRead.hasMatch(readText)));
     final hits = <(int, PersonalMemoryEntry)>[];
     final subjectTerms = _relevantTerms(userTurn)
       ..removeAll(
@@ -1530,6 +1529,15 @@ Set<String> _relevantTerms(String text) =>
         .where((word) => word.length > 1 && !_stopWords.contains(word))
         .toSet();
 
+final _explicitMemoryRead = RegExp(
+  r'\b(what (?:do|did) you (?:know|remember) about me|'
+  r'(?:my|saved|user|personal) (?:preferences|memory|memories))\b',
+  caseSensitive: false,
+);
+final _explicitComparisonRead = RegExp(
+  r'\bmy\b[^?!.]{0,72}\b(?:preferences|choices|settings)\b',
+  caseSensitive: false,
+);
 final _ambiguousAttributeRequest = RegExp(
   r'\b(?:and|or)\b|[;?!]\s*\S',
   caseSensitive: false,

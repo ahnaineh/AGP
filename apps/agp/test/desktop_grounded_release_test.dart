@@ -539,16 +539,7 @@ void main() {
     Future<void> askCurrent() async {
       await desktop.ask(
         current,
-        client: scripted(LiveProvider.openai, [
-          inspect('canvas'),
-          (_, wire) {
-            requests++;
-            serializedBytes += utf8.encode(wire).length;
-            expect(wire, isNot(contains('cedar sleeve')));
-            expect(wire, isNot(contains('glass sleeve')));
-            return proposals();
-          },
-        ]),
+        client: scripted(LiveProvider.openai, [inspect('canvas')]),
       );
       expect(desktop.turns.last.answer?['text'], 'CANVAS_PRIVATE_ECHO');
     }
@@ -608,17 +599,7 @@ void main() {
     await askCurrent();
     await desktop.ask(
       'Which one?',
-      client: scripted(LiveProvider.openai, [
-        inspect(null),
-        (_, wire) {
-          requests++;
-          serializedBytes += utf8.encode(wire).length;
-          expect(wire, isNot(contains('CANVAS_PRIVATE_ECHO')));
-          expect(wire, isNot(contains('cedar sleeve')));
-          expect(wire, isNot(contains('canvas sleeve')));
-          return proposals();
-        },
-      ]),
+      client: scripted(LiveProvider.openai, [inspect(null)]),
     );
     expect(desktop.turns.last.status, RunStatus.succeeded);
 
@@ -640,7 +621,7 @@ void main() {
     await reopen();
     enable();
     await askPrevious(null, question: 'What did I want before the switch?');
-    expect(requests, 21);
+    expect(requests, 13);
     stdout.writeln(
       'Personal recall: $requests requests, $serializedBytes UTF-8 bytes.',
     );
