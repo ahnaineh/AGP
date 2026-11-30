@@ -151,6 +151,12 @@ void main() {
     expect(find.text('Reported open tickets'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('8'), findsOneWidget);
+    await tester.tap(find.text('12'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.text('Open source')).dy,
+      lessThan(tester.getTopLeft(find.text('8')).dy),
+    );
     await tester.enterText(find.byType(TextField), 'triage-1');
     await tester.pumpAndSettle();
     expect(find.text('12'), findsNothing);

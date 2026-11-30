@@ -166,6 +166,22 @@ void main() {
         text: text,
       );
 
+  test(
+    'mixed reply preserves the meeting gap beside a sourced preference',
+    () async {
+      await run(learning, replies['personal-save'] as List);
+      await run(mixed, const []);
+      final turn = desktop.turns.last;
+      final sections = turn.answer!['mixedSections'] as Map;
+      expect(sections['personal'], contains('two-line'));
+      expect(sections['meeting'], contains('couldn’t verify an answer'));
+      expect(turn.personalCitations, isNotEmpty);
+      expect(turn.answer!['evidence'], isEmpty);
+      expect(turn.meetingNoteText, isNull);
+    },
+    skip: baseline,
+  );
+
   for (final (caseId, question) in [
     ('mixed', mixed),
     ('mixed-repeat', mixed),
@@ -208,6 +224,13 @@ void main() {
           contains('two signatures on the amber checklist'),
           isNot(contains('blue checklist')),
         ),
+      );
+      final sections = turn.answer!['mixedSections'] as Map;
+      expect(sections['personal'], contains('two-line'));
+      expect(sections['meeting'], turn.meetingNoteText);
+      expect(
+        turn.answer!['text'],
+        "${sections['personalLabel']} — ${sections['personal']}\n\nMeeting records — ${sections['meeting']}",
       );
       final personal = turn.answer?['personalEvidence'] as List;
       expect(personal, hasLength(question == recognized ? 1 : 2));

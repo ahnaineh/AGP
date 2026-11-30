@@ -2582,6 +2582,7 @@ class DesktopController extends ChangeNotifier {
         final explicitLearning =
             explicitlyAssertsPersonalPreference(question) && retryRunId == null;
         var answerText = answer.text;
+        Map<String, String>? mixedSections;
         if (mixedQuestion != null) {
           final personal = [
             for (final entry in localPersonal.values) entry.statement,
@@ -2598,9 +2599,19 @@ class DesktopController extends ChangeNotifier {
                 'I couldn’t verify an answer to “${mixedQuestion.$2}” '
                 'from the meeting records.';
           }
+          final label = previousPreference
+              ? 'Previous personal preference'
+              : 'Personal preference';
+          final personalText = personal.join('\n\n');
+          if (personal.isNotEmpty && !explicitLearning && !relationUnresolved) {
+            mixedSections = {
+              'personalLabel': label,
+              'personal': personalText,
+              'meeting': answerText,
+            };
+          }
           answerText = [
-            if (personal.isNotEmpty)
-              '${previousPreference ? 'Previous personal preference' : 'Personal preference'} — ${personal.join('\n\n')}',
+            if (personal.isNotEmpty) '$label — $personalText',
             'Meeting records — $answerText',
           ].join('\n\n');
         }
@@ -2648,6 +2659,7 @@ class DesktopController extends ChangeNotifier {
           'text': relationUnresolved
               ? 'Which project or topic is this preference for?'
               : answerText,
+          'mixedSections': ?mixedSections,
           if (!explicitLearning) 'presentation': ?answer.presentation?.toJson(),
           'evidence': explicitLearning
               ? const <Object?>[]

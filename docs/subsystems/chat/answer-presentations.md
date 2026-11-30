@@ -4,6 +4,18 @@ Desktop Send can show a sourced timeline, evidence table, or count chart alongsi
 
 Select an entry to open its cited revision, copy its excerpt, or draft a follow-up. Use the adjacent filter to search within the view. The filter and selection are local to the current view. A follow-up goes into the regular composer and runs when you press Send. Use Bookmark on a saved answer to find it again through the Bookmarks filter.
 
+## Reading a sourced reply
+
+The written answer appears above its optional interactive view. Expanding a chart or timeline entry places its source actions directly under that entry. In a new mixed reply, each evidence button sits with the personal preference or meeting records it supports. A meeting gap can appear alongside a verified preference. Older saved answers use their original text and source controls.
+
+These screenshots show the Linux desktop app reopened on synthetic saved conversations, using scripted provider responses during fixture creation.
+
+- [Mixed answer](evidence/sourced-thread/mixed-answer.png)
+- [Original preference submission](evidence/sourced-thread/personal-original.png)
+- [Original meeting transcript](evidence/sourced-thread/meeting-original.png)
+- [Selected chart row and transcript](evidence/sourced-thread/chart-source.png)
+- [Verified preference with a meeting gap](evidence/sourced-thread/meeting-gap.png)
+
 ## Integration contract
 
 - `AssistantAgent.run(offerPresentation: true)` advertises the optional intent in the existing final claims request. The presentation arrives in the same model response as the claims.

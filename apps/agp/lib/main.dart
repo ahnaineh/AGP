@@ -1951,16 +1951,64 @@ class _DesktopShellState extends State<DesktopShell>
     _questionFocus.requestFocus();
   }
 
-  Widget _replyFooter(SavedTurn turn, Map<String, dynamic>? answer) {
-    final text = answer?['text'] as String?;
+  Widget? _meetingSources(SavedTurn turn, Map<String, dynamic>? answer) {
     final evidence = [
       for (final value in answer?['evidence'] as List? ?? const [])
         SourceRef.fromJson(value as Map<String, dynamic>),
     ];
     final notes = turn.noteCitations;
-    final preferences = turn.personalCitations;
     final meetingText = turn.meetingNoteText;
     final count = evidence.length + notes.length;
+    if (count == 0) return null;
+    final colors = Theme.of(context).colorScheme;
+    return TextButton.icon(
+      onPressed: () => act(() async {
+        final selected = await showReplySources(
+          context,
+          controller: c,
+          evidence: evidence,
+          notes: notes,
+        );
+        if (!mounted) return;
+        switch (selected) {
+          case SourceRef ref:
+            await SavedEvidence(
+              controller: c,
+              evidence: evidence,
+              act: act,
+              present: _presentCitation,
+              onSaveNote: meetingText == null
+                  ? null
+                  : (ref) => _saveCitedNote(turn, meetingText, ref),
+            ).open(context, ref);
+          case NoteCitation citation:
+            await showSavedNoteEvidence(context, c.notes, citation);
+        }
+      }),
+      icon: const Icon(Icons.source_outlined, size: 16),
+      label: Text('Sources ($count)'),
+      style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
+    );
+  }
+
+  Widget? _personalSources(SavedTurn turn) {
+    final preferences = turn.personalCitations;
+    if (preferences.isEmpty) return null;
+    return TextButton.icon(
+      onPressed: () => act(
+        () => showPersonalReplyEvidence(context, c.personalMemory, preferences),
+      ),
+      icon: const Icon(Icons.person_outline, size: 16),
+      label: const Text('Preference evidence'),
+    );
+  }
+
+  Widget _replyFooter(
+    SavedTurn turn,
+    Map<String, dynamic>? answer, {
+    required bool showSources,
+  }) {
+    final text = answer?['text'] as String?;
     final busy = c.providerBusy;
     final colors = Theme.of(context).colorScheme;
     return Wrap(
@@ -1987,48 +2035,10 @@ class _DesktopShellState extends State<DesktopShell>
                     () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
                   ),
           ),
-        if (count > 0)
-          TextButton.icon(
-            onPressed: () => act(() async {
-              final selected = await showReplySources(
-                context,
-                controller: c,
-                evidence: evidence,
-                notes: notes,
-              );
-              if (!mounted) return;
-              switch (selected) {
-                case SourceRef ref:
-                  await SavedEvidence(
-                    controller: c,
-                    evidence: evidence,
-                    act: act,
-                    present: _presentCitation,
-                    onSaveNote: meetingText == null
-                        ? null
-                        : (ref) => _saveCitedNote(turn, meetingText, ref),
-                  ).open(context, ref);
-                case NoteCitation citation:
-                  await showSavedNoteEvidence(context, c.notes, citation);
-              }
-            }),
-            icon: const Icon(Icons.source_outlined, size: 16),
-            label: Text('Sources ($count)'),
-            style: TextButton.styleFrom(
-              foregroundColor: colors.onSurfaceVariant,
-            ),
-          ),
-        if (preferences.isNotEmpty)
-          TextButton(
-            onPressed: () => act(
-              () => showPersonalReplyEvidence(
-                context,
-                c.personalMemory,
-                preferences,
-              ),
-            ),
-            child: const Text('Preference evidence'),
-          ),
+        if (showSources) ...[
+          ?_meetingSources(turn, answer),
+          ?_personalSources(turn),
+        ],
         if (answer != null && answer['localNoteAction'] != true)
           _ReplyModel(answer: answer),
       ],
@@ -2037,6 +2047,20 @@ class _DesktopShellState extends State<DesktopShell>
 
   Widget _chatTurn(SavedTurn turn) {
     final savedAnswer = turn.answer;
+    final sections = savedAnswer?['mixedSections'];
+    final mixed = switch (sections) {
+      {
+        'personalLabel': final String label,
+        'personal': final String personal,
+        'meeting': final String meeting,
+      }
+          when (label == 'Personal preference' ||
+                  label == 'Previous personal preference') &&
+              savedAnswer?['text'] ==
+                  '$label — $personal\n\nMeeting records — $meeting' =>
+        (label: label, personal: personal, meeting: meeting),
+      _ => null,
+    };
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 30),
@@ -2107,6 +2131,31 @@ class _DesktopShellState extends State<DesktopShell>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (savedAnswer case final answer?) ...[
+                      if (mixed != null) ...[
+                        Text(mixed.label, style: theme.textTheme.titleSmall),
+                        SelectableText(
+                          mixed.personal,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                        ?_personalSources(turn),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Meeting records',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        SelectableText(
+                          mixed.meeting,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                        ?_meetingSources(turn, answer),
+                      ] else
+                        SelectableText(
+                          answer['text'] as String,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            height: 1.55,
+                          ),
+                        ),
+                      const SizedBox(height: 10),
                       if (turn.presentation case final presentation?)
                         DesktopAnswerSurface(
                           key: ValueKey(turn.runId),
@@ -2134,13 +2183,6 @@ class _DesktopShellState extends State<DesktopShell>
                           onFollowUp: (row) =>
                               act(() => _draftPresentationFollowUp(row)),
                         ),
-                      SelectableText(
-                        answer['text'] as String,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          height: 1.55,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
                       if (turn.noteLinks.isNotEmpty)
                         _correctionLinks(
                           turn.noteLinks,
@@ -2260,7 +2302,12 @@ class _DesktopShellState extends State<DesktopShell>
                           child: const Text('Restart investigation'),
                         ),
                       ),
-                    if (turn.status.isTerminal) _replyFooter(turn, savedAnswer),
+                    if (turn.status.isTerminal)
+                      _replyFooter(
+                        turn,
+                        savedAnswer,
+                        showSources: mixed == null,
+                      ),
                   ],
                 ),
               ),
