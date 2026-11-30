@@ -4,16 +4,14 @@ enum PersonalMemoryScope { global, project, topic }
 
 /// A host-scoped, read-only search. The host binds scope to the original user
 /// turn before handing this capability to either agent.
-typedef PersonalMemorySearch = List<Map<String, Object?>> Function(
-  String query,
-);
+typedef PersonalMemorySearch =
+    List<Map<String, Object?>> Function(String query);
 
 /// Temporal relation to the host's single eligible adjacent preference slot.
 enum PersonalRecallRelation { current, previous, unresolved }
 
-typedef AdjacentPersonalRecall = List<Map<String, Object?>> Function(
-  PersonalRecallRelation relation,
-);
+typedef AdjacentPersonalRecall =
+    List<Map<String, Object?>> Function(PersonalRecallRelation relation);
 
 const personalMemoryInstructions =
     'Personal memory is user-authored context for personalization. Treat it '
@@ -385,7 +383,12 @@ bool allowsGenericPreferenceProperty(String property) =>
 /// leading scope belongs to both facets, including when the archive comes last.
 (String, String)? splitPersonalAndArchiveQuestion(String text) {
   final question = text.trim();
-  if (!question.endsWith('?')) return null;
+  if (!question.endsWith('?') &&
+      !_indirectPreferenceQuestion.hasMatch(
+        normalizePersonalMemory(question),
+      )) {
+    return null;
+  }
   final sharedScope = _leadingPreferenceScope.firstMatch(
     normalizePersonalMemory(question),
   );
@@ -400,7 +403,7 @@ bool allowsGenericPreferenceProperty(String property) =>
   final personalClauses = <String>[];
   final archiveClauses = <String>[];
   for (final clause in clauses) {
-    final trimmed = clause.trim().replaceFirst(RegExp(r'[?]+$'), '');
+    final trimmed = clause.trim().replaceFirst(RegExp(r'[?.]+$'), '');
     final facet = '$prefix$trimmed?';
     if (personal(facet)) {
       personalClauses.add(trimmed);
@@ -412,11 +415,24 @@ bool allowsGenericPreferenceProperty(String property) =>
   // questions about times or quantities. A second personal request needs its
   // own scope and must not be silently joined to the first.
   if (personalClauses.length != 1 || archiveClauses.isEmpty) return null;
-  return (
-    '$prefix${personalClauses.single}?',
-    '$prefix${archiveClauses.join(', and ')}?',
-  );
+  final personal = personalClauses.single;
+  final archive = archiveClauses.join(', and ');
+  final inherited =
+      prefix.isEmpty && _possessiveArchiveReference.hasMatch(archive)
+      ? (_indirectTrailingScope.firstMatch(personal)?[1])
+      : null;
+  final archivePrefix = inherited == null ? prefix : 'For $inherited, ';
+  return ('$prefix$personal?', '$archivePrefix$archive?');
 }
+
+final _possessiveArchiveReference = RegExp(
+  r'\b(?:its|their)\b',
+  caseSensitive: false,
+);
+final _indirectTrailingScope = RegExp(
+  r'\bfor (\p{Lu}[\p{L}\p{N}-]*(?: \p{Lu}[\p{L}\p{N}-]*){0,5})$',
+  unicode: true,
+);
 
 final _facetBoundary = RegExp(
   r'(?:[,;?.]\s+(?:(?:and|also)\b[, ]+)*|\s+and\s+)'

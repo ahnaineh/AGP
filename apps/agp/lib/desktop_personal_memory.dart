@@ -918,11 +918,16 @@ class DesktopPersonalMemory {
         final requested = named.isEmpty ? attributeTerms : named;
         final originals = _originalAttributeTerms(entry);
         final meaning = _preferenceMeaning(requested);
-        final lexical = requested.every(
+        bool matchesTerms(Set<String> known) => requested.every(
           (term) =>
-              attributes.contains(term) ||
-              attributes.contains(personalMemoryWordAlternate(term)),
+              known.contains(term) ||
+              known.contains(personalMemoryWordAlternate(term)),
         );
+        final lexical =
+            matchesTerms(attributes) ||
+            originals.any(
+              (original) => matchesTerms({...attributes, ...original}),
+            );
         final matches = meaning == null
             ? (requested.isNotEmpty && lexical) ||
                   (requested.isEmpty &&
@@ -962,7 +967,12 @@ class DesktopPersonalMemory {
               (original) =>
                   _preferenceMeaning(original, source: true) == meaning,
             );
-        if (sharedProperty || sharedMeaning) hits.add((scoped ? 1 : 0, entry));
+        final namesStoredProperty = attributeTerms.contains(
+          _labelKey(entry.key),
+        );
+        if (sharedProperty || sharedMeaning || namesStoredProperty) {
+          hits.add((scoped ? 1 : 0, entry));
+        }
         continue;
       }
       if (allowScopedFallback && scoped) {
@@ -1644,6 +1654,7 @@ const _stopWords = {
   'it',
   'me',
   'my',
+  'own',
   'of',
   'on',
   'or',
