@@ -294,7 +294,9 @@ class MemoryAnswer {
     List<Map<String, Object?>> personalContext = const [],
     List<MeetingNoteEvidence> relatedMeetingNotes = const [],
     this._currentStatusReview,
-  }) : personalContext = List.unmodifiable(personalContext),
+    List<_FieldCheck> fieldChecks = const [],
+  }) : _fieldChecks = List.unmodifiable(fieldChecks),
+       personalContext = List.unmodifiable(personalContext),
        relatedMeetingNotes = List.unmodifiable(relatedMeetingNotes),
        evidence = List.unmodifiable(evidence),
        excerpts = List.unmodifiable(excerpts);
@@ -305,6 +307,7 @@ class MemoryAnswer {
   final List<Map<String, Object?>> personalContext;
   final List<MeetingNoteEvidence> relatedMeetingNotes;
   final _CurrentStatusReview? _currentStatusReview;
+  final List<_FieldCheck> _fieldChecks;
 }
 
 class AgentOutcome {
@@ -1168,6 +1171,8 @@ class MemoryAgent<C> {
               ),
             if (startup != null)
               TextPart(text: _investigatorStartupInstructions),
+            if (task?['check_archive_fields'] == true)
+              TextPart(text: _fieldCheckInstructions),
             if (work != null)
               TextPart(
                 text:
@@ -1624,6 +1629,7 @@ class MemoryAgent<C> {
             'text',
             'evidence',
             if (startup != null) 'open_questions',
+            if (task?['check_archive_fields'] == true) 'field_checks',
           ]);
           var text = work != null && startup != null
               ? (json['text'] as String?) ?? ''
@@ -1948,6 +1954,7 @@ class MemoryAgent<C> {
                   : evidence.values.map((entry) => entry.$1).toList(),
               excerpts: excerpts,
               currentStatusReview: currentReview,
+              fieldChecks: _fieldChecks(json['field_checks']),
               personalContext: personalResults.values.toList(),
               relatedMeetingNotes: {
                 for (final notes in deliveredMeetingNotes.values)

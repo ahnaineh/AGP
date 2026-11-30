@@ -2463,7 +2463,7 @@ class DesktopController extends ChangeNotifier {
               : previousPreference || personalRevision == null
               ? null
               : personalMemory.recallSubject(
-                  context.current.text,
+                  personalQuestion,
                   authorization: personalAuthorization,
                 ));
       var recalledPersonalMemory = false;
@@ -2541,8 +2541,22 @@ class DesktopController extends ChangeNotifier {
                     ))
             ?personalMemory.cite(entry): entry,
       };
+      final mixedChoices =
+          mixedQuestion != null &&
+              personalAuthorization != null &&
+              localPersonal.isEmpty &&
+              recallSelection == null &&
+              !previousPreference &&
+              !unresolvedCorrection
+          ? personalMemory.mixedScopeChoices(
+              personalQuestion,
+              personalAuthorization,
+            )
+          : const <String>[];
       final localRecall = mixedQuestion == null && localPersonal.isNotEmpty;
-      anchorRecalled |= localRecall && recalledSubject != null;
+      anchorRecalled |= localPersonal.values.any(
+        (entry) => entry.id == recalledSubject,
+      );
       recalledPersonalMemory |=
           localPersonal.isNotEmpty ||
           unresolvedCorrection ||
@@ -2676,7 +2690,12 @@ class DesktopController extends ChangeNotifier {
                 localPersonal.isEmpty &&
                 !unresolvedCorrection &&
                 recallSelection == null)
-              'I couldn’t verify a saved personal preference for that question.',
+              if (mixedChoices.isEmpty)
+                'I couldn’t verify a saved personal preference for that question.'
+              else
+                'I couldn’t verify a saved personal preference for that question. '
+                    'Which saved preference did you mean?\n\n'
+                    '${mixedChoices.map((choice) => '• $choice').join('\n')}',
           ];
           if (!answer.validatedArchiveComponents &&
               answer.evidence.isEmpty &&

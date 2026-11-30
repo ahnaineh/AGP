@@ -1009,7 +1009,37 @@ class DesktopPersonalMemory {
           limit: 5,
           authorization: authorization,
           authorizeAttribute: true,
+          requireScoped: authorization.hasScope,
         );
+
+  // Suggest a property only after the explicit scope is authorized. The
+  // property label can disambiguate an unmatched paraphrase without
+  // releasing the saved value or involving the archive provider.
+  List<String> mixedScopeChoices(
+    String question,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    if (!asksOwnPersonalPreference(question) ||
+        !_hasExplicitRecallScope(question, authorization) ||
+        authorization._multipleRead) {
+      return const [];
+    }
+    final saved = entries();
+    final unresolved = {
+      ...unresolvedCorrectionSlots(),
+      for (final entry in saved)
+        if (entry.status == PersonalMemoryStatus.conflict) entry.subjectId,
+    };
+    final eligible = saved.where(
+      (entry) =>
+          entry.scope != PersonalMemoryScope.global &&
+          authorization._allows(entry) &&
+          entry.status == PersonalMemoryStatus.current &&
+          !unresolved.contains(entry.subjectId) &&
+          cite(entry) != null,
+    );
+    return _selectionNames(eligible);
+  }
 
   List<String> ambiguousRecallChoices(
     String question,
@@ -1092,6 +1122,7 @@ class DesktopPersonalMemory {
     bool forSynthesis = false,
     bool authorizeAttribute = false,
     bool allowSemanticMatch = true,
+    bool requireScoped = false,
     PersonalMemoryAuthorization? authorization,
   }) {
     authorization ??= resolveScope(userTurn);
@@ -1146,7 +1177,8 @@ class DesktopPersonalMemory {
         continue;
       }
       final scoped = entry.scope != PersonalMemoryScope.global;
-      if (scoped && (!allowScoped || !authorization._allows(entry))) {
+      if (requireScoped && !scoped ||
+          scoped && (!allowScoped || !authorization._allows(entry))) {
         continue;
       }
       if (authorizeAttribute) {

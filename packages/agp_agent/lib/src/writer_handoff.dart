@@ -3,17 +3,19 @@ part of 'runtime.dart';
 // A portable writer checkpoint contains host-issued offers and exact source
 // coordinates. It carries neither a provider continuation nor transcript text.
 final class _WriterHandoff {
-  const _WriterHandoff(this.excerpts, this.offers, this.reviews);
+  const _WriterHandoff(this.excerpts, this.offers, this.reviews, this.fields);
 
   final Map<String, EvidenceExcerpt> excerpts;
   final Map<String, _TemporalStatement> offers;
   final Map<String, _CurrentStatusReview> reviews;
+  final List<_FieldCheck> fields;
 
   static Map<String, Object?>? capture({
     required Iterable<EvidenceExcerpt> excerpts,
     required Map<String, _TemporalStatement> offers,
     required Map<String, _CurrentStatusReview> reviews,
     required Map<String, dynamic>? record,
+    List<_FieldCheck> fields = const [],
     required Iterable<String> decisionLimits,
   }) {
     final bindings = <String, Map<int, String>>{};
@@ -46,6 +48,7 @@ final class _WriterHandoff {
           },
       ],
       'record': ?record,
+      if (fields.isNotEmpty) 'fields': fields.map(_fieldCheckWire).toList(),
       'limits': decisionLimits.toSet().toList(),
     };
   }
@@ -93,7 +96,14 @@ final class _WriterHandoff {
           offers[binding.key] = line;
         }
       }
-      return offers.isEmpty ? null : _WriterHandoff(excerpts, offers, reviews);
+      return offers.isEmpty
+          ? null
+          : _WriterHandoff(
+              excerpts,
+              offers,
+              reviews,
+              _fieldChecks(saved['fields']),
+            );
     } on FormatException {
       return null;
     } on TypeError {

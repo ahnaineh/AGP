@@ -234,6 +234,7 @@ class AssistantAgent<C, M> {
     var childIndex = 0, peak = 0, encodings = 0, childCompactions = 0;
     _InvestigationContext? compaction;
     var searchedArchive = false;
+    final checkedFields = <_FieldCheck>[];
     var offeredChildPersonalMemory = false;
     var repairingPersonalCitations = false;
     final coverage = <IndexCoverage?>[];
@@ -985,6 +986,7 @@ class AssistantAgent<C, M> {
       }
       addTask();
       if (resumedWriter case final writer?) {
+        checkedFields.addAll(writer.fields);
         if (work!.writer!['record'] case final Map<String, dynamic> request) {
           claimScope.record.accept(_RecordRequest.parse(request), inputQuery);
         }
@@ -1120,6 +1122,7 @@ class AssistantAgent<C, M> {
             excerpts: deliveredExcerpts.values,
             offers: offeredStatements,
             reviews: currentStatusReviews,
+            fields: checkedFields,
             record: recordRequest,
             decisionLimits: decisionReviews.values.expand(
               (review) => review.limits,
@@ -1232,7 +1235,9 @@ class AssistantAgent<C, M> {
           if (message.toolRequests.isNotEmpty) {
             throw const AgentFailure('model_protocol');
           }
-          assessmentLead = _assessmentLead(_object(jsonDecode(message.text)));
+          if (!componentWriter) {
+            assessmentLead = _assessmentLead(_object(jsonDecode(message.text)));
+          }
           if (assessmentLead != null) {
             if (work?.writer != null) {
               work!.writer = null;
@@ -1261,7 +1266,10 @@ class AssistantAgent<C, M> {
           throw const AgentFailure('model_protocol');
         }
         if (message.toolRequests.isEmpty) {
-          final value = _object(jsonDecode(message.text));
+          final componentReply = componentWriter && searchedArchive;
+          final value = componentReply
+              ? _readArchiveWriter(message.text)
+              : _object(jsonDecode(message.text));
           final hasPresentation =
               offerPresentation &&
               startupEnabled &&
@@ -1285,8 +1293,8 @@ class AssistantAgent<C, M> {
             throw AgentFailure(backstop);
           }
           final claimReply =
-              value.containsKey('claims') || value.containsKey('gaps');
-          final componentReply = componentWriter && searchedArchive;
+              !componentReply &&
+              (value.containsKey('claims') || value.containsKey('gaps'));
           if (resumedWriter != null && !claimReply && !componentReply) {
             throw const FormatException('Expected resumed archive claims');
           }
@@ -1296,6 +1304,7 @@ class AssistantAgent<C, M> {
           }
           // Old scripted clients and captured replies can still be replayed.
           final legacyTimeline =
+              !componentReply &&
               !claimReply &&
               startupEnabled &&
               !writingRepair &&
@@ -1329,6 +1338,7 @@ class AssistantAgent<C, M> {
           final archiveRelease = componentReply
               ? _releaseArchiveComponents(
                   value,
+                  checkedFields,
                   offeredStatements,
                   deliveredExcerpts,
                   offeredNotes,
@@ -2036,6 +2046,7 @@ class AssistantAgent<C, M> {
           final childTurnOffset = models;
           final task = <String, Object?>{
             'originalQuestion': query,
+            if (componentWriter) 'check_archive_fields': true,
             if (claimScope.record.structured)
               'record_request': claimScope.recordRequest(forInvestigator: true),
             if (claimScope.active) 'requestedSubjectNames': claimScope.names,
@@ -2376,6 +2387,32 @@ class AssistantAgent<C, M> {
                 needsLink.add(id);
               }
               count++;
+            }
+            if (componentWriter && answer._fieldChecks.isNotEmpty) {
+              // Only independently copied sentences from this handoff can
+              // become field evidence. Earlier offers and writer text cannot
+              // supply missing bindings.
+              final handedOff = evidence.map(_refKey).toSet();
+              final byQuote = <String, List<String>>{};
+              for (final entry in offeredStatements.entries) {
+                if (handedOff.contains(_refKey(entry.value.source))) {
+                  (byQuote[entry.value.quote] ??= []).add(entry.key);
+                }
+              }
+              for (final field in answer._fieldChecks) {
+                if (checkedFields.length >= _maxArchiveComponents) break;
+                final ids = [
+                  for (final quote in field.evidence)
+                    ?byQuote[quote]?.singleOrNull,
+                ];
+                checkedFields.add((
+                  question: field.question,
+                  anchors: field.anchors,
+                  instance: field.instance,
+                  evidence: ids,
+                  limited: field.limited || ids.length != field.evidence.length,
+                ));
+              }
             }
             // Publish the same resolved request the release gate will use.
             // The model still selects the original statement IDs.
