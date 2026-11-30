@@ -185,7 +185,25 @@ void main() {
       controller.personalMemory.readCitation(citation)?.sources.single.quote,
       update,
     );
-    controller.forgetPersonalMemory(citation.entryId);
+    await send(
+      'Forget my Glacier Dock Annex writing implement preference.',
+      provider,
+      [],
+    );
+    expect(
+      controller.turns.last.answer?['text'],
+      contains('couldn’t identify'),
+    );
+    expect(controller.personalMemory.readCitation(citation), isNotNull);
+    await send(
+      'Forget my Glacier Dock writing implement preference.',
+      provider,
+      [],
+    );
+    expect(
+      controller.turns.last.answer?['text'],
+      'Forgot the saved preference.',
+    );
     await controller.close();
     controller = await DesktopController.open(directory);
     await reconnect();
