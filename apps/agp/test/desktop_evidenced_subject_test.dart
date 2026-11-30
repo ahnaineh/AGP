@@ -364,11 +364,6 @@ void main() {
             );
             return noAnswerEvidence;
           },
-          (input, wire) {
-            inspect(wire);
-            expect(labelSet(jsonDecode(input)['existing']), labels);
-            return proposals();
-          },
         ]),
       );
       expect(
@@ -378,7 +373,7 @@ void main() {
             '$question after $requests requests: ${desktop.turns.last.reason}',
       );
       expect(desktop.personalMemoryError, isNull);
-      expect(requests, 5);
+      expect(requests, 4);
     }
 
     await restart();

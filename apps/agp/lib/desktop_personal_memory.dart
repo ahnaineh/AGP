@@ -590,7 +590,8 @@ class DesktopPersonalMemory {
       final before = normalizePersonalMemory(text.substring(0, mention.start));
       final after = text.substring(mention.end).trimLeft();
       return (_leadingRecallScope.hasMatch(before) && after.startsWith(',')) ||
-          (_trailingRecallScope.hasMatch(before) && after.trim() == '?');
+          (_trailingRecallScope.hasMatch(before) &&
+              const {'', '?', '.'}.contains(after.trim()));
     });
   }
 
@@ -1604,6 +1605,7 @@ _PreferenceMeaning? _preferenceMeaning(
 const _genericAttributeTerms = {'format', 'style', 'kind', 'type'};
 const _attributeFraming = {
   'choice',
+  'compare',
   'did',
   'does',
   'generally',

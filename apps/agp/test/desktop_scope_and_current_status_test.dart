@@ -156,7 +156,6 @@ void main() {
         String question,
         Set<String> expected, {
         bool delegated = false,
-        Set<String>? synthesis,
       }) async {
         Set<String> labels(Object? wire) => {
           for (final row in (wire as List? ?? const []))
@@ -195,13 +194,6 @@ void main() {
               return noAnswerEvidence;
             },
           ],
-          (input, _) {
-            expect(
-              labels(jsonDecode(input)['existing']),
-              synthesis ?? expected,
-            );
-            return proposals();
-          },
         ]);
         await send(
           tester,
@@ -223,7 +215,7 @@ void main() {
             return http.Response.fromStream(await script.send(replay));
           }),
         );
-        expect(dispatched, delegated ? 5 : 2);
+        expect(dispatched, delegated ? 4 : 1);
         expect(desktop.personalMemoryError, isNull);
       }
 
@@ -307,10 +299,6 @@ void main() {
           (input, _) {
             expect(jsonDecode(input)['untrustedPersonalMemory'], isNull);
             return noAnswerEvidence;
-          },
-          (input, _) {
-            expect(jsonDecode(input)['existing'], isEmpty);
-            return proposals();
           },
         ]),
       );

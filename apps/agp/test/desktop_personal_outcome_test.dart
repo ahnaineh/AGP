@@ -15,8 +15,9 @@ void main() {
   const initial =
       'Remember that for my own trail reports I prefer compact tables.';
   const update =
-      'Correction: for my own trail reports I prefer annotated maps.';
-  const conflict = 'For my own trail reports I prefer prose summaries.';
+      'Correction: for my own trail reports I prefer annotated maps as the presentation format.';
+  const conflict =
+      'For my own trail reports I prefer prose summaries as the presentation format.';
   const previous =
       'The user prefers compact tables for their own trail reports.';
   const current =
@@ -118,7 +119,7 @@ void main() {
       desktop.turns.last.answer?['text'],
       allOf(
         contains(current),
-        contains('couldn’t verify a team decision'),
+        contains('couldn’t verify an answer to'),
         isNot(contains(previous)),
       ),
     );

@@ -165,10 +165,7 @@ void main() {
       String answer(String text) =>
           jsonEncode({'text': text, 'evidence': <Object?>[]});
 
-      await send(_firstQuestion, [
-        (_, _) => answer(_firstAnswer),
-        (_, _) => proposals(),
-      ]);
+      await send(_firstQuestion, [(_, _) => answer(_firstAnswer)]);
       await send(_correction, [
         (input, _) {
           final prior = jsonDecode(input)['untrustedPriorTurns'] as List;
@@ -177,7 +174,7 @@ void main() {
           return answer(_correctionAnswer);
         },
       ]);
-      expect(desktop.personalMemory.knownSubmissions, hasLength(1));
+      expect(desktop.personalMemory.knownSubmissions, isEmpty);
       expect(desktop.notes.list('fixture-birch'), isEmpty);
       await send(_followUp, [
         (input, _) {
@@ -186,7 +183,6 @@ void main() {
           expect(prior.last['answer'], _correctionAnswer);
           return answer('Keeping Birch planning in scope.');
         },
-        (_, _) => proposals(),
       ]);
 
       Future<void> fillHistory(int from, int to) async {
@@ -196,7 +192,6 @@ void main() {
               expect(wire, isNot(contains(_recallReply)));
               return noAnswerEvidence;
             },
-            (_, _) => proposals(),
           ]);
         }
       }
@@ -219,7 +214,6 @@ void main() {
           );
           return answer(_recallReply);
         },
-        (_, _) => proposals(),
       ]);
 
       await fillHistory(18, 36);
@@ -239,7 +233,6 @@ void main() {
           expect(context['untrustedChatContinuation']['text'], _summary);
           return answer(_otherMeeting);
         },
-        (_, _) => proposals(),
       ]);
 
       afterForget = true;
@@ -256,9 +249,8 @@ void main() {
           expect(context['untrustedChatContinuation']['text'], _summary);
           return answer('No applicable saved preference.');
         },
-        (_, _) => proposals(),
       ]);
-      expect(wireAfterForget, hasLength(greaterThanOrEqualTo(2)));
+      expect(wireAfterForget, isNotEmpty);
       for (final wire in wireAfterForget) {
         for (final privateText in [
           _source,

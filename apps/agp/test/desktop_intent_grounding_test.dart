@@ -415,7 +415,7 @@ void main() {
       Future<void> teach(String scope, String value, {int? replaces}) async {
         final q = replaces == null
             ? 'For $scope, I use $value.'
-            : 'Correction: for $scope, I now prefer $value.';
+            : 'Correction: for $scope, I now prefer $value as the format.';
         await send(
           tester,
           q,
@@ -533,7 +533,6 @@ void main() {
             expect(wire, isNot(contains('paper loops')));
             return noAnswerEvidence;
           },
-          (_, _) => proposals(),
         ]),
       );
       await anchor();
@@ -553,7 +552,6 @@ void main() {
             expect(wire, isNot(contains('personal_recall')));
             return noAnswerEvidence;
           },
-          (_, _) => proposals(),
         ]),
       );
     },

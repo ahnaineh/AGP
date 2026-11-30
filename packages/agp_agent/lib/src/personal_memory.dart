@@ -258,11 +258,11 @@ bool isPersonalMemoryReferentClarification(String text) =>
 /// vocabulary for the subject. Scope still has to match an explicit label.
 bool asksOwnPersonalPreference(String text) {
   final normalized = normalizePersonalMemory(text);
-  return normalized.endsWith('?') &&
-      isPersonalMemorySource(normalized) &&
-      (_ownPreferenceQuestion.hasMatch(normalized) ||
-          _indirectPreferenceQuestion.hasMatch(normalized) ||
-          _possessivePreferenceQuestion.hasMatch(normalized));
+  return isPersonalMemorySource(normalized) &&
+      (_indirectPreferenceQuestion.hasMatch(normalized) ||
+          (normalized.endsWith('?') &&
+              (_ownPreferenceQuestion.hasMatch(normalized) ||
+                  _possessivePreferenceQuestion.hasMatch(normalized))));
 }
 
 final _ownPreferenceQuestion = RegExp(
@@ -396,7 +396,7 @@ bool allowsGenericPreferenceProperty(String property) =>
   final prefixEnd = sharedScope == null ? 0 : question.indexOf(',') + 1;
   final prefix = prefixEnd == 0 ? '' : '${question.substring(0, prefixEnd)} ';
   final body = question.substring(prefixEnd).trimLeft();
-  bool personal(String clause) =>
+  bool isPersonal(String clause) =>
       asksOwnPersonalPreference(clause) ||
       asksPersonalPreferenceHistory(clause);
   final clauses = body.split(_facetBoundary);
@@ -405,7 +405,7 @@ bool allowsGenericPreferenceProperty(String property) =>
   for (final clause in clauses) {
     final trimmed = clause.trim().replaceFirst(RegExp(r'[?.]+$'), '');
     final facet = '$prefix$trimmed?';
-    if (personal(facet)) {
+    if (isPersonal(facet)) {
       personalClauses.add(trimmed);
     } else {
       archiveClauses.add(trimmed);
@@ -452,6 +452,7 @@ bool permitsPersonalMemoryLearning(String text) {
   return isPersonalMemorySource(text) &&
       !normalized.contains('?') &&
       !_learningInterrogative.hasMatch(normalized) &&
+      !_scopedInterrogative.hasMatch(normalized) &&
       (_selfPreference.hasMatch(normalized) ||
           _personalAssertion.hasMatch(normalized) ||
           _personalRetraction.hasMatch(normalized));
@@ -462,9 +463,15 @@ const _assertionLead =
     r'(?:(?:for|in|on|with) [^.!?]{1,80}?,?\s+)?';
 
 final _learningInterrogative = RegExp(
-  r'^(?:(?:for|in|on|with) [^.!?]{1,80}?,? +)?'
+  r'^(?:(?:for|in|on|with) [^,.!?]{1,80}, +)?'
   r'(?:what|which|how|who|where|when|why|do|does|did|can|could|would|'
   r'should|is|are|tell me|remind me)\b',
+);
+final _scopedInterrogative = RegExp(
+  r'^(?:for|in|on|with) [^,.!?]{1,72}? +'
+  r'(?:(?:what|which|how|who|where|when|why)\b|'
+  r'(?:do|does|did|can|could|would|should|is|are) (?:i|we|you)\b|'
+  r'tell me\b|remind me\b)',
 );
 final _selfPreference = RegExp(
   _assertionLead +
@@ -476,9 +483,10 @@ final _personalAssertion = RegExp(
   _assertionLead +
       r'(?:i (?:(?:usually|normally|always|typically|routinely|consistently|'
           r'only|now|still|no longer) )?(?:use|keep|record|print|work|write|'
-          r'like|live|go by|need|choose|take|avoid|never)\b|'
+          r'like|live|go by|choose|take|avoid|never)\b|'
           r'i (?:am|have)\b|my [^.!?]{1,60}\b(?:is|are)\b|'
-          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|[^.!?]{1,30} of choice)\b)',
+          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|[^.!?]{1,30} of choice)\b|'
+          r'[^.!?]{1,80}\b(?:suits?|fits?) my [^.!?]{1,60} best[.!]?$)',
 );
 final _personalRetraction = RegExp(
   r"^(?:please )?(?:forget|retract|withdraw|(?:do not|don't) (?:remember|save)) "

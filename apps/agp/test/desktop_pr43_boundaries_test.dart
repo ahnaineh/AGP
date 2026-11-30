@@ -541,7 +541,7 @@ void main() {
     }) async {
       final q = replaces == null
           ? 'For $scope, I use $value.'
-          : 'Correction: for $scope, I now prefer $value.';
+          : 'Correction: for $scope, I now prefer $value as the $key.';
       await send(
         tester,
         q,

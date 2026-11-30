@@ -48,8 +48,158 @@ void main() {
       reason: controller.turns.last.reason,
     );
     expect(controller.personalMemoryError, isNull, reason: text);
-    expect(observed, steps.length);
+    expect(observed, steps.length, reason: text);
   }
+
+  test('possessive teaching, isolated recall and forgetting survive restart', () async {
+    const provider = LiveProvider.openai;
+    const study = 'Glacier Dock';
+    const decoy = 'Glacier Deck';
+    const teach =
+        'For Glacier Dock my usual writing implement is a glass dip pen.';
+    const current = 'The user uses a glass dip pen for Glacier Dock.';
+    const update =
+        'Correction: for Glacier Dock my usual writing implement is a wax pencil.';
+    const revised = 'The user uses a wax pencil for Glacier Dock.';
+    const recall = 'Remind me what I like to write with for Glacier Dock?';
+    const lunch = 'For Glacier Dock my preferred lunch is miso broth.';
+    const lunchValue = 'The user prefers miso broth at Glacier Dock.';
+    const other = 'For Glacier Deck my usual writing implement is a quill.';
+    const otherValue = 'The user uses a quill for Glacier Deck.';
+
+    Future<void> reconnect() async {
+      controller.configure(SessionProvider(provider, model, secret));
+      controller.setPersonalMemoryEnabled(true);
+    }
+
+    Map<String, Object?> writing(
+      String quote,
+      String value, {
+      String scope = study,
+      String? replaces,
+    }) => claim(
+      quote,
+      label: scope,
+      key: 'writing-implement',
+      title: 'Writing implement',
+      statement: value,
+      replaces: replaces,
+    );
+
+    void rejectDecoys(String wire) {
+      for (final pattern in [
+        lunch,
+        lunchValue,
+        other,
+        otherValue,
+        'miso broth',
+        'quill',
+      ]) {
+        expect(wire, isNot(contains(pattern)));
+      }
+    }
+
+    await reconnect();
+    await send(teach, provider, [
+      (_, _) => noAnswerEvidence,
+      (input, _) {
+        expect(jsonDecode(input)['existing'], isEmpty);
+        return proposals([writing(teach, current)]);
+      },
+    ]);
+    final learned = controller.personalMemory.entries().single;
+    expect(controller.personalMemory.sources(learned.id).single.quote, teach);
+    await send(other, provider, [
+      (_, wire) {
+        expect(wire, isNot(contains('glass dip pen')));
+        return noAnswerEvidence;
+      },
+      (input, _) {
+        expect(jsonDecode(input)['existing'], isEmpty);
+        return proposals([writing(other, otherValue, scope: decoy)]);
+      },
+    ]);
+    await send(lunch, provider, [
+      (_, _) => noAnswerEvidence,
+      (input, _) {
+        expect(jsonDecode(input)['existing'], isEmpty);
+        return proposals([
+          claim(
+            lunch,
+            label: study,
+            key: 'lunch',
+            title: 'Lunch',
+            statement: lunchValue,
+          ),
+        ]);
+      },
+    ]);
+
+    for (final request in [
+      'Remind me what I like to write with for Glacier Deck Annex',
+      'For Glacier Dock, who will carry the banner?',
+      'What is my usual writing implement for Glacier Deck Annex',
+    ]) {
+      await send(request, provider, [
+        (_, wire) {
+          rejectDecoys(wire);
+          expect(wire, isNot(contains('glass dip pen')));
+          return noAnswerEvidence;
+        },
+      ]);
+    }
+
+    await send(recall, provider, []);
+    expect(controller.turns.last.answer?['text'], current);
+    await send(recall.substring(0, recall.length - 1), provider, []);
+    expect(controller.turns.last.answer?['text'], current);
+    final original = controller.turns.last.personalCitations.single;
+    expect(
+      controller.personalMemory.readCitation(original)?.sources.single.quote,
+      teach,
+    );
+
+    await send(update, provider, [
+      (_, wire) {
+        rejectDecoys(wire);
+        return noAnswerEvidence;
+      },
+      (input, wire) {
+        rejectDecoys(wire);
+        expect(
+          jsonDecode(input)['existing'].single['id'],
+          learned.id.toString(),
+        );
+        return proposals([
+          writing(update, revised, replaces: learned.id.toString()),
+        ]);
+      },
+    ]);
+    await controller.close();
+    controller = await DesktopController.open(directory);
+    await reconnect();
+    await send(recall, provider, []);
+    expect(controller.turns.last.answer?['text'], revised);
+    final citation = controller.turns.last.personalCitations.single;
+    expect(
+      controller.personalMemory.readCitation(citation)?.sources.single.quote,
+      update,
+    );
+    controller.forgetPersonalMemory(citation.entryId);
+    await controller.close();
+    controller = await DesktopController.open(directory);
+    await reconnect();
+    expect(controller.personalMemory.readCitation(citation), isNull);
+    expect(controller.personalMemory.isForgottenSubmission(update), isTrue);
+    await send(recall, provider, [
+      (_, wire) {
+        rejectDecoys(wire);
+        expect(wire, isNot(contains('wax pencil')));
+        expect(wire, isNot(contains('glass dip pen')));
+        return noAnswerEvidence;
+      },
+    ]);
+  });
 
   for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
     test('personal citation repair keeps the original context ($provider)', () async {
@@ -73,7 +223,6 @@ void main() {
           expect(body['tools'] ?? const <Object?>[], isEmpty);
           return '{"text":"You prefer amber accents.","evidence":[]}';
         },
-        (_, _) => proposals(),
       ]);
 
       final answer = controller.turns.last.answer!;
@@ -351,7 +500,6 @@ void main() {
             expect(wire, isNot(contains(projectQuote)));
             return '{"text":"Amber.","evidence":[]}';
           },
-          (_, _) => proposals(),
         ]);
         direct.stop();
         expect(controller.turns.last.answer!['text'], 'Amber.');
@@ -412,7 +560,6 @@ void main() {
                 'evidence': <Object?>[],
               });
             },
-            (_, _) => proposals(),
           ]);
           expect(controller.turns.last.answer!['evidence'], isEmpty);
           expect(
@@ -428,7 +575,7 @@ void main() {
         derived.stop();
         debugPrint(
           'SCRIPTED_RECALL ${provider.name} '
-          'direct=${direct.elapsedMicroseconds}us,1+1calls '
+          'direct=${direct.elapsedMicroseconds}us,1call '
           'denied=${derived.elapsedMicroseconds}us',
         );
         await delegated('How should I style the Quartz mock-up?', false);
@@ -528,7 +675,6 @@ void main() {
         expect(wire, isNot(contains(correction)));
         return noAnswerEvidence;
       },
-      (_, _) => proposals(),
     ]);
 
     const retract = 'Forget my Lumen accent color preference.';
@@ -558,7 +704,6 @@ void main() {
         }
         return noAnswerEvidence;
       },
-      (_, _) => proposals(),
     ]);
     // Exact source replay skips the extraction request altogether.
     await send(projectQuote, provider, [(_, _) => noAnswerEvidence]);
@@ -672,7 +817,6 @@ void main() {
         expect(prior, contains('the launch palette'));
         return noAnswerEvidence;
       },
-      (_, _) => proposals(),
     ]);
   });
 
@@ -682,10 +826,7 @@ void main() {
     controller.setPersonalMemoryEnabled(true);
     await controller.seedSynthetic();
     final meetingSource = controller.sources.single.input;
-    for (final quote in [
-      projectQuote,
-      'Lumen’s accent should always be amber for my work.',
-    ]) {
+    for (final quote in [projectQuote, 'For Lumen my usual accent is amber.']) {
       await send(quote, provider, [
         (_, _) => noAnswerEvidence,
         (_, _) => proposals([claim(quote)]),
@@ -730,7 +871,6 @@ void main() {
         expect(wire, isNot(contains('amber')));
         return noAnswerEvidence;
       },
-      (_, _) => proposals(),
     ]);
     await send(projectQuote, provider, [(_, _) => noAnswerEvidence]);
     expect(controller.personalMemory.entries(), isEmpty);
