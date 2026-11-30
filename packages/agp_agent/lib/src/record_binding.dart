@@ -347,7 +347,7 @@ const _recordFields = {
 };
 
 final class _RecordRequest {
-  _RecordRequest.parse(Object? wire) {
+  _RecordRequest.parse(Object? wire, {bool allowEmpty = false}) {
     final value = _object(wire);
     _keys(value, ['event', 'fields', 'time_action']);
     final label = _string(value['event']);
@@ -363,7 +363,7 @@ final class _RecordRequest {
                 throw const FormatException('Unknown schedule action'),
           );
     final requested = _object(value['fields']);
-    if (requested.isEmpty) {
+    if (requested.isEmpty && (!allowEmpty || timeAction != null)) {
       throw const FormatException('Missing record fields');
     }
     fields = {

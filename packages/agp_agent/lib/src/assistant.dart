@@ -91,6 +91,7 @@ class AssistantAgent<C, M> {
 
   Future<AssistantOutcome> run({
     required String query,
+    bool archiveFacetOnly = false,
     required MemoryStore store,
     required DelegationIdentity identities,
     required bool allowUpdates,
@@ -116,6 +117,11 @@ class AssistantAgent<C, M> {
     int maxContextCharacters = 32000,
     int maxChildResultCharacters = 8000,
   }) async {
+    final submittedQuestion = query;
+    final facets = archiveFacetOnly
+        ? splitPersonalAndArchiveQuestion(submittedQuestion)
+        : null;
+    query = facets?.$2 ?? submittedQuestion;
     final allowed = Set<ModelLocality>.of(allowedLocalities);
     final historyTurns = chatContext?.history ?? const <PortableTurn>[];
     final priorTurns = investigationOriginSequence == null
@@ -326,7 +332,16 @@ class AssistantAgent<C, M> {
         throw const AgentFailure('provider_policy');
       }
       if (query.trim().isEmpty ||
-          (chatContext != null && chatContext.current.text != query) ||
+          (chatContext != null &&
+              chatContext.current.text != submittedQuestion) ||
+          (archiveFacetOnly &&
+              (facets == null ||
+                  chatContext == null ||
+                  allowUpdates ||
+                  personalContext.isNotEmpty ||
+                  adjacentPersonalRecall != null ||
+                  memory.personalMemorySearch != null ||
+                  !startupEnabled)) ||
           maxContextCharacters < 1 ||
           maxChildResultCharacters < 1 ||
           capabilities.maxContextCharacters < 1) {
@@ -638,7 +653,11 @@ class AssistantAgent<C, M> {
             policy: snapshot.policyVersion,
             sequence: snapshot.sequence,
             epoch: revisionEpoch!,
-            question: _workKey('question', [query, priorQuestion?.text]),
+            question: _workKey('question', [
+              if (archiveFacetOnly) submittedQuestion,
+              query,
+              priorQuestion?.text,
+            ]),
             writerTurn: investigationWriterRoute == null
                 ? null
                 : _workKey('writer_turn', [
@@ -1259,6 +1278,11 @@ class AssistantAgent<C, M> {
           } else if (!claimReply) {
             _keys(value, ['text', 'evidence']);
           }
+          if (archiveFacetOnly && claimReply && value['text'] is String) {
+            // Some providers add a prose draft to typed selections. In a
+            // mixed turn the archive is rendered solely from validated offers.
+            value.remove('text');
+          }
           final archiveRelease = claimReply
               ? _releaseArchiveClaims(
                   {
@@ -1362,7 +1386,7 @@ class AssistantAgent<C, M> {
               !claimReply &&
               startupEnabled &&
               searchedArchive &&
-              claimScope.record.typed;
+              (claimScope.record.typed || archiveFacetOnly);
           final needsTimeline =
               !typedLegacy &&
               release == null &&
@@ -2372,7 +2396,8 @@ String _delegationDescription(String name, {required bool records}) {
     return 'Find originals and selectable statement IDs. Continue with short '
         'referents or an offered investigation_id. Use all_meetings for an '
         'unscoped overview. For one named record, copy its name from the user '
-        'into record.event. Set location, time, approver, signer, owner, '
+        'into record.event only when the user asks for a structured field. '
+        'Otherwise omit record. Set location, time, approver, signer, owner, '
         'supervisor, quantity or capacity to operative, historical or options. '
         'Set time_action for an explicit schedule action.';
   }
@@ -2462,15 +2487,18 @@ Map<String, dynamic> _delegationInput(String name, Object? value) {
     throw const FormatException('Invalid investigation ID');
   }
   _string(input['query']);
-  if (input.containsKey('record')) {
-    _RecordRequest.parse(input['record']);
-  }
   if (input.containsKey('coverage') &&
       (input['coverage'] != 'all_meetings' ||
           input.containsKey('investigation_id') ||
           input.containsKey('record') ||
           input.containsKey('referents'))) {
     throw const FormatException('Invalid archive coverage scope');
+  }
+  if (input.containsKey('record')) {
+    final record = _RecordRequest.parse(input['record'], allowEmpty: true);
+    // An empty optional field list contributes no structured intent. The
+    // host still checks the original question and all selected evidence.
+    if (record.fields.isEmpty) input.remove('record');
   }
   if (input.containsKey('referents')) {
     final referents = input['referents'];

@@ -15,6 +15,78 @@ Future<void> showPersonalMemorySettings(
   builder: (_) => PersonalMemorySettingsPanel(controller),
 );
 
+Future<void> showPersonalReplyEvidence(
+  BuildContext context,
+  DesktopPersonalMemory memory,
+  List<PersonalMemoryCitation> citations,
+) => _showPersonalEvidence(context, [
+  for (final citation in citations) ?memory.readCitation(citation),
+]);
+
+Future<void> _showPersonalEvidence(
+  BuildContext context,
+  List<({PersonalMemoryEntry entry, List<PersonalMemorySource> sources})>
+  evidence,
+) {
+  final dates = MaterialLocalizations.of(context);
+  return openSettingsDetail<void>(
+    context: context,
+    builder: (context) => SettingsForm(
+      showPageTitle: true,
+      scrollable: true,
+      title: Text(
+        evidence.length == 1
+            ? evidence.single.entry.title
+            : 'Preference evidence',
+      ),
+      content: SizedBox(
+        width: 485,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (evidence.isEmpty)
+              const Text('This preference evidence is no longer available.'),
+            for (final (entry: entry, sources: sources) in evidence)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(entry.statement),
+                    if (entry.edited) const Text('Edited in Personal memory'),
+                    for (final source in sources)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dates.formatMediumDate(
+                                source.recordedAt.toLocal(),
+                              ),
+                              style: Theme.of(context).textTheme.labelMedium,
+                            ),
+                            SelectableText(source.quote),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+}
+
 class PersonalMemorySettingsPanel extends StatelessWidget {
   const PersonalMemorySettingsPanel(this.controller, {super.key});
   final DesktopController controller;
@@ -26,6 +98,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
       final enabled = controller.personalMemoryEnabled;
       final groups =
           <(PersonalMemoryScope, String), List<PersonalMemoryEntry>>{};
+      final unresolved = controller.personalMemory.unresolvedCorrectionSlots();
       for (final entry in controller.personalMemory.entries()) {
         final label = personalMemoryWords(entry.label).join(' ');
         groups.putIfAbsent((entry.scope, label), () => []).add(entry);
@@ -104,7 +177,11 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                   'No saved entries. Share a lasting preference or routine in chat to get started.',
                 ),
               for (final entries in sections)
-                _MemorySection(controller: controller, entries: entries),
+                _MemorySection(
+                  controller: controller,
+                  entries: entries,
+                  unresolved: unresolved,
+                ),
             ],
           ),
         ),
@@ -121,10 +198,15 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
 }
 
 class _MemorySection extends StatelessWidget {
-  const _MemorySection({required this.controller, required this.entries});
+  const _MemorySection({
+    required this.controller,
+    required this.entries,
+    required this.unresolved,
+  });
 
   final DesktopController controller;
   final List<PersonalMemoryEntry> entries;
+  final Set<String> unresolved;
 
   @override
   Widget build(BuildContext context) {
@@ -152,6 +234,7 @@ class _MemorySection extends StatelessWidget {
               key: ValueKey(versions.first.subjectId),
               controller: controller,
               versions: versions,
+              unresolved: unresolved.contains(versions.first.subjectId),
             ),
         ],
       ),
@@ -164,10 +247,12 @@ class _MemoryCard extends StatelessWidget {
     super.key,
     required this.controller,
     required this.versions,
+    required this.unresolved,
   });
 
   final DesktopController controller;
   final List<PersonalMemoryEntry> versions;
+  final bool unresolved;
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +275,9 @@ class _MemoryCard extends StatelessWidget {
         tilePadding: const EdgeInsets.symmetric(horizontal: 14),
         title: Text(entry.title, style: theme.textTheme.titleMedium),
         subtitle: Text(
-          conflicting
+          unresolved
+              ? 'Unresolved correction · review evidence'
+              : conflicting
               ? 'Conflicting values · choose which to use'
               : current == null
               ? 'Earlier values · nothing used for recall'
@@ -279,53 +366,10 @@ class _MemoryCard extends StatelessWidget {
     );
   }
 
-  Future<void> _showEvidence(BuildContext context, PersonalMemoryEntry entry) {
-    final sources = controller.personalMemory.sources(entry.id);
-    final dates = MaterialLocalizations.of(context);
-    return openSettingsDetail<void>(
-      context: context,
-      builder: (context) => SettingsForm(
-        showPageTitle: true,
-        scrollable: true,
-        title: Text(entry.title),
-        content: SizedBox(
-          width: 485,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SelectableText(entry.statement),
-              if (entry.edited)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text('Edited in Personal memory'),
-                ),
-              for (final source in sources)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        dates.formatMediumDate(source.recordedAt.toLocal()),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      SelectableText(source.quote),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _showEvidence(BuildContext context, PersonalMemoryEntry entry) =>
+      _showPersonalEvidence(context, [
+        (entry: entry, sources: controller.personalMemory.sources(entry.id)),
+      ]);
 
   Future<void> _edit(BuildContext context, PersonalMemoryEntry entry) async {
     final changes = await openSettingsDetail<(String, String)>(

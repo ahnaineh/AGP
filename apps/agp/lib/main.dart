@@ -30,6 +30,7 @@ import 'desktop_workspace.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
+import 'desktop_personal_memory_dialog.dart' show showPersonalReplyEvidence;
 import 'desktop_provider_profiles.dart';
 import 'desktop_transcription_controller.dart';
 import 'desktop_speech_dialog.dart';
@@ -1957,6 +1958,8 @@ class _DesktopShellState extends State<DesktopShell>
         SourceRef.fromJson(value as Map<String, dynamic>),
     ];
     final notes = turn.noteCitations;
+    final preferences = turn.personalCitations;
+    final meetingText = turn.meetingNoteText;
     final count = evidence.length + notes.length;
     final busy = c.providerBusy;
     final colors = Theme.of(context).colorScheme;
@@ -2001,7 +2004,9 @@ class _DesktopShellState extends State<DesktopShell>
                     evidence: evidence,
                     act: act,
                     present: _presentCitation,
-                    onSaveNote: (ref) => _saveCitedNote(turn, text!, ref),
+                    onSaveNote: meetingText == null
+                        ? null
+                        : (ref) => _saveCitedNote(turn, meetingText, ref),
                   ).open(context, ref);
                 case NoteCitation citation:
                   await showSavedNoteEvidence(context, c.notes, citation);
@@ -2012,6 +2017,17 @@ class _DesktopShellState extends State<DesktopShell>
             style: TextButton.styleFrom(
               foregroundColor: colors.onSurfaceVariant,
             ),
+          ),
+        if (preferences.isNotEmpty)
+          TextButton(
+            onPressed: () => act(
+              () => showPersonalReplyEvidence(
+                context,
+                c.personalMemory,
+                preferences,
+              ),
+            ),
+            child: const Text('Preference evidence'),
           ),
         if (answer != null && answer['localNoteAction'] != true)
           _ReplyModel(answer: answer),
@@ -2102,11 +2118,13 @@ class _DesktopShellState extends State<DesktopShell>
                               evidence: [row.source],
                               act: act,
                               present: _presentCitation,
-                              onSaveNote: (ref) => _saveCitedNote(
-                                turn,
-                                answer['text'] as String,
-                                ref,
-                              ),
+                              onSaveNote: turn.meetingNoteText == null
+                                  ? null
+                                  : (ref) => _saveCitedNote(
+                                      turn,
+                                      turn.meetingNoteText!,
+                                      ref,
+                                    ),
                             ).open(context, row.source),
                           ),
                           onCopy: (row) => act(() async {
@@ -2132,11 +2150,8 @@ class _DesktopShellState extends State<DesktopShell>
                         ),
                       if (answer['localNoteAction'] != true) ...[
                         if (widget.capture case final capture?)
-                          _markAnswerNow(
-                            capture,
-                            turn,
-                            answer['text'] as String,
-                          ),
+                          if (turn.meetingNoteText case final meetingText?)
+                            _markAnswerNow(capture, turn, meetingText),
                       ],
                     ] else ...[
                       if (c.notes.correctionFromTurn(turn.runId)

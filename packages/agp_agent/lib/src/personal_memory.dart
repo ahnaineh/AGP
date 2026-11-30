@@ -63,7 +63,7 @@ class PersonalMemoryProposal {
   final int start;
   final String? replaces, retracts, subjectId;
 
-  bool get explicitlyCorrects => _explicitCorrection.hasMatch(quote);
+  bool get explicitlyCorrects => isExplicitPersonalMemoryCorrection(quote);
 
   static const maxProposals = 4;
   static const maxTitle = 80;
@@ -264,8 +264,8 @@ bool asksOwnPersonalPreference(String text) {
 }
 
 final _ownPreferenceQuestion = RegExp(
-  r'\b(?:what|which|how)\b[^.!?]{0,72}\bdo i\s+'
-  r'(?:(?:generally|normally|typically|usually)\s+)?(?:prefer|like|favor)\b',
+  r'^(?:(?:for|in|on|with) [^,.!?]+, )?(?:what|which|how)\b[^,.!?]{0,72}\bdo i\s+'
+  r'(?:(?:generally|normally|personally|typically|usually)\s+)?(?:prefer|like|favor)\b',
 );
 
 /// History is a separate capability from ordinary current-memory search.
@@ -363,33 +363,55 @@ _PreferenceRelation? _adjacentPreference(String question) {
 bool allowsGenericPreferenceProperty(String property) =>
     const {'preference', 'choice'}.contains(property);
 
-/// Split only independently phrased personal and archive questions.
+/// Isolate independently phrased personal and archive questions. A shared
+/// leading scope belongs to both facets, including when the archive comes last.
 (String, String)? splitPersonalAndArchiveQuestion(String text) {
-  final split = RegExp(
-    r'[,;?]\s+(?:and\s+)?(?=(?:what|which|how|did|when|who|where)\b)',
-    caseSensitive: false,
-  ).allMatches(text).singleOrNull;
-  if (split == null || !text.trimRight().endsWith('?')) return null;
-  final first = '${text.substring(0, split.start).trimRight()}?';
-  final second = text.substring(split.end);
-  final (
-    personal,
-    archive,
-  ) = asksOwnPersonalPreference(first) || asksPersonalPreferenceHistory(first)
-      ? (first, second)
-      : (second, first);
-  if (!(asksOwnPersonalPreference(personal) ||
-          asksPersonalPreferenceHistory(personal)) ||
-      !RegExp(
-        r'\b(?:we|team|meeting|committee|group|board|staff)\b',
-        caseSensitive: false,
-      ).hasMatch(archive)) {
-    return null;
+  final question = text.trim();
+  if (!question.endsWith('?')) return null;
+  final sharedScope = _leadingPreferenceScope.firstMatch(
+    normalizePersonalMemory(question),
+  );
+  // Find the original boundary so case and spelling survive in both facets.
+  final prefixEnd = sharedScope == null ? 0 : question.indexOf(',') + 1;
+  final prefix = prefixEnd == 0 ? '' : '${question.substring(0, prefixEnd)} ';
+  final body = question.substring(prefixEnd).trimLeft();
+  bool personal(String clause) =>
+      asksOwnPersonalPreference(clause) ||
+      asksPersonalPreferenceHistory(clause);
+  final matches = <(String, String)>[];
+  for (final boundary in _facetBoundary.allMatches(body)) {
+    final left = body.substring(0, boundary.start).trimRight();
+    final right = body.substring(boundary.end);
+    final leftQuestion = '$prefix$left?';
+    final rightQuestion = '$prefix$right';
+    if (personal(leftQuestion) &&
+        !_facetBoundary.hasMatch(left) &&
+        !personal(rightQuestion) &&
+        _archiveQuestionCue.hasMatch(right)) {
+      matches.add((leftQuestion, rightQuestion));
+    } else if (personal(rightQuestion) &&
+        !_facetBoundary.hasMatch(right) &&
+        !personal(leftQuestion) &&
+        _archiveQuestionCue.hasMatch(left)) {
+      matches.add((rightQuestion, leftQuestion));
+    }
   }
-  return (personal, archive);
+  return matches.singleOrNull;
 }
 
+final _facetBoundary = RegExp(
+  r'(?:[,;?]\s+(?:and\s+)?|\s+and\s+)'
+  r'(?=(?:what|which|how|did|when|who|where|why|was|were|is|are|does|do)\b)',
+  caseSensitive: false,
+);
+final _archiveQuestionCue = RegExp(
+  r'\b(?:we|team|meetings?|committee|group|board|staff|minutes|transcript|'
+  r'records?|archive|agreed|decided)\b',
+  caseSensitive: false,
+);
+
 bool explicitlyAssertsPersonalPreference(String text) =>
+    !text.trimRight().endsWith('?') &&
     isPersonalMemorySource(text) &&
     _selfPreference.hasMatch(normalizePersonalMemory(text));
 
@@ -430,6 +452,9 @@ final _correction = RegExp(
   r"from now on|used to|scratch that|i meant)\b",
   caseSensitive: false,
 );
+bool isExplicitPersonalMemoryCorrection(String quote) =>
+    _explicitCorrection.hasMatch(quote);
+
 final _explicitCorrection = RegExp(
   r'^\s*(?:actually\b|(?:preference )?correction\s*[:—-]|'
   r'from now on\b|scratch that\b)|\bi (?:now prefer|changed my preference)\b',

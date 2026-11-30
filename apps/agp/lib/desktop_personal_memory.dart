@@ -51,6 +51,9 @@ final _scopeDeclaration = RegExp(
   r'\b(?:for|in|on|with) (?:the )?(?:project|topic)\b',
   caseSensitive: false,
 );
+// Permit an ordinary, lowercase noun after a complete project label. A
+// longer saved or forgotten label always shadows this interpretation.
+final _projectUpdateQualifier = RegExp(r'^[ \t]+updates?$');
 final _scopeContinuation = RegExp(
   r"^[ \t-]+(?!(?:I|We)\b)(?:[\p{Lu}\p{N}]|['’]s?[-\p{L}])",
   unicode: true,
@@ -115,6 +118,25 @@ typedef PersonalMemorySource = ({
   int start,
   String quote,
 });
+
+// Local answer provenance. Archive tools and citations never receive these IDs.
+final class PersonalMemoryCitation {
+  const PersonalMemoryCitation(this.entryId, this.submissionId);
+
+  factory PersonalMemoryCitation.fromJson(Map<String, dynamic> value) =>
+      PersonalMemoryCitation(
+        value['entry'] as int,
+        value['submission'] as String?,
+      );
+
+  final int entryId;
+  final String? submissionId;
+
+  Map<String, Object?> toJson() => {
+    'entry': entryId,
+    if (submissionId != null) 'submission': submissionId,
+  };
+}
 
 class DesktopPersonalMemory {
   DesktopPersonalMemory.open(String path) : _db = sqlite3.open(path) {
@@ -202,7 +224,7 @@ class DesktopPersonalMemory {
 
   List<PersonalMemorySource> sources(int entryId) => [
     for (final row in _db.select(
-      'SELECT * FROM sources WHERE entry_id = ? ORDER BY recorded_at DESC',
+      'SELECT * FROM sources WHERE entry_id = ? ORDER BY recorded_at DESC, submission_id',
       [entryId],
     ))
       (
@@ -212,6 +234,83 @@ class DesktopPersonalMemory {
         quote: row['quote'] as String,
       ),
   ];
+
+  PersonalMemoryCitation? cite(PersonalMemoryEntry entry) {
+    // A settings edit is a local user assertion in its own right.
+    if (entry.edited) return PersonalMemoryCitation(entry.id, null);
+    final source = sources(entry.id).firstOrNull;
+    return source == null
+        ? null
+        : PersonalMemoryCitation(entry.id, source.submissionId);
+  }
+
+  ({PersonalMemoryEntry entry, List<PersonalMemorySource> sources})?
+  readCitation(PersonalMemoryCitation citation) {
+    final row = _db.select('SELECT * FROM entries WHERE id = ?', [
+      citation.entryId,
+    ]).firstOrNull;
+    if (row == null) return null;
+    final entry = PersonalMemoryEntry(row);
+    final submissionId = citation.submissionId;
+    if (submissionId == null) {
+      return entry.edited ? (entry: entry, sources: const []) : null;
+    }
+    final source = sources(entry.id)
+        .where((source) => source.submissionId == submissionId)
+        .singleOrNull;
+    return source == null ? null : (entry: entry, sources: [source]);
+  }
+
+  Set<String> unresolvedCorrectionSlots() {
+    final active = _db.select("""
+      SELECT e.*, first.quote AS original_quote FROM entries e
+      JOIN sources first ON first.entry_id = e.id
+        AND first.recorded_at = e.recorded_at
+      WHERE e.status = 'current' AND e.scope != 'global'
+      ORDER BY e.id
+    """);
+    final unresolved = <String>{};
+    for (final correction in active) {
+      if (correction['supersedes'] != null ||
+          correction['edited'] != 0 ||
+          !isExplicitPersonalMemoryCorrection(
+            correction['original_quote'] as String,
+          )) {
+        continue;
+      }
+      for (final earlier in active) {
+        if ((earlier['id'] as int) >= (correction['id'] as int)) break;
+        if ((earlier['recorded_at'] as String).compareTo(
+                  correction['recorded_at'] as String,
+                ) <
+                0 &&
+            earlier['slot'] != correction['slot'] &&
+            earlier['scope'] == correction['scope'] &&
+            _labelKey(earlier['label'] as String) ==
+                _labelKey(correction['label'] as String)) {
+          unresolved.addAll([
+            earlier['slot'] as String,
+            correction['slot'] as String,
+          ]);
+        }
+      }
+    }
+    return unresolved;
+  }
+
+  bool hasUnresolvedCorrection(
+    String question,
+    PersonalMemoryAuthorization authorization,
+  ) {
+    if (!_hasExplicitRecallScope(question, authorization)) return false;
+    final slots = unresolvedCorrectionSlots();
+    return entries().any(
+      (entry) =>
+          entry.status == PersonalMemoryStatus.current &&
+          slots.contains(entry.subjectId) &&
+          authorization._allows(entry),
+    );
+  }
 
   /// Reserve one attempt per canonical user submission, even across restarts.
   /// A failed or interrupted request never triggers a paid replay.
@@ -357,30 +456,69 @@ class DesktopPersonalMemory {
                         ))
             ? trailing
             : null);
-    final explicit = phrase == null ? null : _labelKey(phrase);
+    final scopes = _scopes(source);
+    final phraseStart = frame?.start == null || phrase == null
+        ? -1
+        : source.indexOf(phrase, frame!.start);
+    final qualifierBase = phrase != null && !multipleRead && phraseStart >= 0
+        ? scopes.where((mention) {
+            final end = phraseStart + phrase.length;
+            return mention.exact &&
+                mention.start == phraseStart &&
+                mention.end < end &&
+                _projectUpdateQualifier.hasMatch(
+                  source.substring(mention.end, end),
+                ) &&
+                _db
+                    .select(
+                      "SELECT DISTINCT label FROM entries WHERE scope = 'project'",
+                    )
+                    .any(
+                      (row) =>
+                          _labelKey(row['label'] as String) == mention.label,
+                    );
+          }).singleOrNull
+        : null;
+    final explicit =
+        qualifierBase?.label ?? (phrase == null ? null : _labelKey(phrase));
     final explicitLabels = phrase == null
         ? const <String>{}
         : {
-            for (final part
-                in multipleRead ? phrase.split(_scopeConjunction) : [phrase])
-              _labelKey(part),
+            if (multipleRead)
+              for (final part in phrase.split(_scopeConjunction))
+                _labelKey(part)
+            else
+              explicit!,
           };
-    final candidates = _scopes(source)
+    final candidates = scopes
         .where(
           (mention) =>
               !_scopeContinuation.hasMatch(source.substring(mention.end)),
         )
         .toList();
-    final mentions = candidates.where((mention) {
-      if (explicitLabels.isNotEmpty) {
-        if (mention.exact) return explicitLabels.contains(mention.label);
-        return _scopeSpellings(
-          mention.label,
-          topic: true,
-        ).any((spelling) => explicitLabels.contains(spelling.$1));
-      }
-      return true;
-    }).toList();
+    final mentions = candidates
+        .where((mention) {
+          if (explicitLabels.isNotEmpty) {
+            if (mention.exact) return explicitLabels.contains(mention.label);
+            return _scopeSpellings(
+              mention.label,
+              topic: true,
+            ).any((spelling) => explicitLabels.contains(spelling.$1));
+          }
+          return true;
+        })
+        .map(
+          (mention) => mention == qualifierBase
+              ? (
+                  label: mention.label,
+                  start: mention.start,
+                  end: phraseStart + phrase!.length,
+                  words: mention.words,
+                  exact: true,
+                )
+              : mention,
+        )
+        .toList();
     final ambiguous = multipleRead
         ? phrase!.split(_scopeConjunction).any(_scopeAlternative.hasMatch)
         : (phrase != null && _scopeAlternative.hasMatch(phrase)) ||
@@ -460,7 +598,8 @@ class DesktopPersonalMemory {
     ).firstOrNull;
     if (anchor == null) return null;
     final slot = _entriesForSlot(anchor['slot'] as String);
-    if (slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
+    if (unresolvedCorrectionSlots().contains(anchor['slot']) ||
+        slot.any((entry) => entry.status == PersonalMemoryStatus.conflict)) {
       return null;
     }
     return slot
@@ -531,7 +670,7 @@ class DesktopPersonalMemory {
     final current = _currentRecallSlot(anchor)!;
     return relation == PersonalRecallRelation.current
         ? _contexts([current])
-        : _previousPreferenceFor(current, userTurn);
+        : _contexts(_previousPreferenceFor(current, userTurn), corrected: true);
   }
 
   List<Map<String, Object?>> currentPreference(int? conversationSubject) {
@@ -540,6 +679,19 @@ class DesktopPersonalMemory {
   }
 
   List<Map<String, Object?>> previousPreference(
+    String userTurn, {
+    required int? conversationSubject,
+    PersonalMemoryAuthorization? authorization,
+  }) => _contexts(
+    _previousEntries(
+      userTurn,
+      conversationSubject: conversationSubject,
+      authorization: authorization,
+    ),
+    corrected: true,
+  );
+
+  List<PersonalMemoryEntry> _previousEntries(
     String userTurn, {
     required int? conversationSubject,
     PersonalMemoryAuthorization? authorization,
@@ -572,7 +724,7 @@ class DesktopPersonalMemory {
     return _previousPreferenceFor(current, userTurn);
   }
 
-  List<Map<String, Object?>> _previousPreferenceFor(
+  List<PersonalMemoryEntry> _previousPreferenceFor(
     PersonalMemoryEntry? current,
     String userTurn,
   ) {
@@ -599,8 +751,20 @@ class DesktopPersonalMemory {
               entry.status == PersonalMemoryStatus.superseded,
         )
         .firstOrNull;
-    return previous == null ? const [] : _contexts([previous], corrected: true);
+    return previous == null ? const [] : [previous];
   }
+
+  List<PersonalMemoryEntry> mixedRecall(
+    String question, {
+    required PersonalMemoryAuthorization authorization,
+    required bool previous,
+  }) => previous
+      ? _previousEntries(
+          question,
+          conversationSubject: null,
+          authorization: authorization,
+        )
+      : _rank(question, question, limit: 5, authorization: authorization);
 
   List<Map<String, Object?>> _contexts(
     Iterable<PersonalMemoryEntry> entries, {
@@ -644,6 +808,9 @@ class DesktopPersonalMemory {
         authorization._multipleRead ||
         !isRecallQuestion ||
         _hasExplicitRecallScope(userTurn, authorization);
+    final unresolved = forSynthesis
+        ? const <String>{}
+        : unresolvedCorrectionSlots();
     for (final row in _db.select(
       '''
       SELECT * FROM entries AS e WHERE (status = 'current' OR (? AND status = 'conflict'))
@@ -655,6 +822,7 @@ class DesktopPersonalMemory {
       [forSynthesis ? 1 : 0, forSynthesis ? 1 : 0],
     )) {
       final entry = PersonalMemoryEntry(row);
+      if (unresolved.contains(entry.subjectId)) continue;
       final scoped = entry.scope != PersonalMemoryScope.global;
       if (scoped && (!allowScoped || !authorization._allows(entry))) {
         continue;
