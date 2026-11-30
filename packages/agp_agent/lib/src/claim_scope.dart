@@ -224,6 +224,7 @@ final class _QuestionClaimScope {
   final String question, request;
   final bool currentStatus;
   final _RecordQuestion record;
+  late final facets = _ScopedFacets(request, asOf: record.explicitAsOf);
   final _ChoiceQuestion choice;
   Set<_ClaimGap> get requestedFields => record.typed
       ? record.fields
@@ -277,6 +278,7 @@ final class _QuestionClaimScope {
     final inScope = excerpts.where(
       (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
     );
+    facets.admit(inScope);
     if ((record.fields.isNotEmpty || record.decisionBrief) &&
         (record.canonical ||
             (record.typed && (record.structured || record.role != null)))) {
@@ -438,6 +440,12 @@ final class _QuestionClaimScope {
   }
 
   bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
+    if (meetingId != null && excerpt._meetingId != meetingId) return false;
+    if (facets.fact(statement) != null) return true;
+    return !facets.complete && supportsRecord(statement, excerpt);
+  }
+
+  bool supportsRecord(_TemporalStatement statement, EvidenceExcerpt excerpt) {
     if (meetingId != null && excerpt._meetingId != meetingId) return false;
     if (record.typed && recordSubject == null) return false;
     if (!active || (meetingId != null && recordSubject == null)) return true;

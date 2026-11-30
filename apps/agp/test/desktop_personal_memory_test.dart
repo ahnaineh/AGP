@@ -633,6 +633,73 @@ void main() {
   });
 
   test(
+    'meeting antecedents authorize exactly one current personal property',
+    () {
+      final store = controller.personalMemory;
+      for (final (label, value) in [
+        ('Marble Harbor', 'a slate board'),
+        ('Marble Ridge', 'a paper binder'),
+      ]) {
+        final quote = 'For $label I prefer $value for briefing prep.';
+        store.apply(
+          PersonalMemoryProposal.parse(
+            proposals([
+              claim(
+                quote,
+                scope: 'project',
+                label: label,
+                key: 'briefing-prep',
+                title: 'Briefing prep',
+                statement:
+                    'The user prefers $value for briefing prep at $label.',
+              ),
+            ]),
+            userText: quote,
+            visibleIds: const {},
+          ),
+          submissionId: label,
+          recordedAt: DateTime.utc(2032),
+          expectedRevision: store.revision,
+        );
+      }
+      const question = 'And what do I use for briefing prep there?';
+      const prior = 'Who will bring the plans at Marble Harbor?';
+      const original = 'Jo will bring the plans at Marble Harbor.';
+      final result = store.preferFromMeeting(question, prior, [original]);
+      expect(result?.statement, contains('slate board'));
+      expect(
+        store.readCitation(store.cite(result!)!)?.sources.single.quote,
+        contains('slate board'),
+      );
+      expect(store.preferFromMeeting(question, prior, []), isNull);
+      expect(
+        store.preferFromMeeting(question, prior, [
+          'Lee will bring the plans at Marble Ridge.',
+        ]),
+        isNull,
+      );
+      expect(
+        store.preferFromMeeting(
+          question,
+          'Who will bring the plans at Marble Harbor or Marble Ridge?',
+          [original],
+        ),
+        isNull,
+      );
+      expect(
+        store.preferFromMeeting(
+          'And what do I use for gear storage there?',
+          prior,
+          [original],
+        ),
+        isNull,
+      );
+      store.forget(result.id);
+      expect(store.preferFromMeeting(question, prior, [original]), isNull);
+    },
+  );
+
+  test(
     'a personal paraphrase can retrieve one explicitly scoped candidate',
     () {
       final store = controller.personalMemory;

@@ -1057,7 +1057,7 @@ final class _RecordRelease {
       return null;
     }
     final fact = scope.bind(line, excerpt);
-    if (fact == null || !scope.supports(line, excerpt)) return null;
+    if (fact == null || !scope.supportsRecord(line, excerpt)) return null;
     final next = fact.state == _RecordState.proposed
         ? _writerStatements(excerpt)
               .where(

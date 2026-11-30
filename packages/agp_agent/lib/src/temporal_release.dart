@@ -266,7 +266,17 @@ _ReleasedTemporal _releaseClaims(
     originals: delivered,
     offered: offered,
   );
-  final requested = scopedRecords.requested;
+  final facets = scope.facets;
+  final requested = scopedRecords.requested.difference(facets.fields);
+  if (facets.fields.contains(_ClaimGap.eventDate) &&
+      !_recordClock.hasMatch(question) &&
+      !RegExp(
+        r'\b(?:time|hour|clock)\b',
+        caseSensitive: false,
+      ).hasMatch(question)) {
+    requested.remove(_ClaimGap.time);
+    gaps.remove(_ClaimGap.time);
+  }
   final operational = _OperationalFacets(scope, delivered.values);
   final excerptsToRelease =
       <
@@ -574,6 +584,18 @@ _ReleasedTemporal _releaseClaims(
     return true;
   }
 
+  final facetResult = facets.release(
+    excerptsToRelease.values
+        .where((selection) => selection.report || selection.paraphrase)
+        .map((selection) => selection.line),
+    lines,
+    refs,
+    onNarrowCitation,
+  );
+  gaps.removeAll(facetResult.covered);
+  gaps.addAll(facets.fields.difference(facetResult.covered));
+  if (facets.complete && facetResult.released) gaps.remove(_ClaimGap.answer);
+
   final linkedQuotes = linkedContext.values.expand((quotes) => quotes).toSet();
   for (final entry in excerptsToRelease.entries) {
     final id = entry.key;
@@ -592,6 +614,10 @@ _ReleasedTemporal _releaseClaims(
       continue;
     }
     if (linkedQuotes.contains((line.quote, line.source))) continue;
+    if ((paraphrase || report) &&
+        (facets.fact(line) != null || facets.complete)) {
+      continue;
+    }
     // A verified disposition is independent of the dated record's fields.
     if (operational.unassignment(line) case final disposition?
         when report || paraphrase) {
@@ -897,9 +923,9 @@ String _ordinaryParaphrase(
     final start = line.start;
     final previous = start == null
         ? null
-        : _writerStatements(excerpt)
-              .takeWhile((candidate) => candidate.start! < start)
-              .lastOrNull;
+        : _writerStatements(
+            excerpt,
+          ).takeWhile((candidate) => candidate.start! < start).lastOrNull;
     if (previous != null &&
         excerpt.text
             .substring(previous.start! + previous.quote.length, start!)
@@ -1206,8 +1232,10 @@ _ReleasedTemporal _renderTimeline(
 
   return (
     text: [
-      if (conflict) 'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
-      if (competingApprovals) 'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
+      if (conflict)
+        'The available original reports disagree on occurrence or its date. I couldn’t verify a single account.',
+      if (competingApprovals)
+        'The available records give different authorized dates for the event. I couldn’t verify from those dates which approval was in force.',
       ...shown.values.map((line) => line.render()),
       if (asksOccurrence && !conflict && reportedOccurrence.isEmpty)
         _occurrenceLimit
@@ -2041,8 +2069,9 @@ _TemporalStatement _classifyWriterStatement(
       _eventAfterVerb.firstMatch(clause)?[1] ??
       _eventAsTarget.firstMatch(clause)?[1];
   if (event != null && _eventLabel(event)) {
-    final classified = _TemporalStatements(event)
-        ._classify(source, clause, anchor);
+    final classified = _TemporalStatements(
+      event,
+    )._classify(source, clause, anchor);
     if (classified.status != _TemporalStatus.excerpt) {
       return statement(
         classified.status,

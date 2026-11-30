@@ -2188,6 +2188,8 @@ class DesktopController extends ChangeNotifier {
       final mixedQuestion = splitPersonalAndArchiveQuestion(question);
       final personalQuestion = mixedQuestion?.$1 ?? question;
       var personalRevision = usePersonalMemory ? personalMemory.revision : null;
+      final meetingPreferenceFollowUp =
+          usePersonalMemory && isMeetingPreferenceFollowUp(question);
       final personalAuthorization = usePersonalMemory
           ? personalMemory.resolveScope(personalQuestion)
           : null;
@@ -2303,7 +2305,8 @@ class DesktopController extends ChangeNotifier {
               if (splitPersonalAndArchiveQuestion(text) case (_, final archive)) {
                 return archive;
               }
-              if (asksOwnPersonalPreference(text) ||
+              if (isMeetingPreferenceFollowUp(text) ||
+                  asksOwnPersonalPreference(text) ||
                   asksPersonalPreferenceHistory(text)) {
                 return 'Previous personal preference question.';
               }
@@ -2328,6 +2331,7 @@ class DesktopController extends ChangeNotifier {
             compaction:
                 compactionRegistration == null ||
                     mayNeedScope ||
+                    meetingPreferenceFollowUp ||
                     recallChoices.isNotEmpty
                 ? null
                 : ChatCompaction(
@@ -2396,6 +2400,35 @@ class DesktopController extends ChangeNotifier {
         return null;
       }
 
+      PersonalMemoryEntry? meetingPreference;
+      final antecedent = context.history.lastOrNull;
+      if (meetingPreferenceFollowUp &&
+          antecedent != null &&
+          !antecedent.requestExcerpt &&
+          antecedent.status == RunStatus.succeeded &&
+          antecedent.assistantText != null &&
+          prior?.runId == antecedent.request.runId) {
+        final originals = <String>[];
+        for (final wire
+            in (prior?.answer?['evidence'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()) {
+          final ref = SourceRef.fromJson(wire);
+          final head = await memory.readSource(ref.sourceId);
+          if (head?.state != SourceState.active ||
+              head!.input.revision != ref.revision ||
+              ref.historical) {
+            continue;
+          }
+          final original = EvidenceExcerpt.fromSource(ref, head);
+          if (original != null) originals.add(original.text);
+        }
+        meetingPreference = personalMemory.preferFromMeeting(
+          question,
+          antecedent.request.text,
+          originals,
+        );
+      }
+
       final conversationSubject = priorRecallSubject();
       final authorizedAdjacent =
           personalRevision != null &&
@@ -2405,23 +2438,26 @@ class DesktopController extends ChangeNotifier {
             authorization: personalAuthorization,
           );
       final clarifyPreference =
+          (meetingPreferenceFollowUp && meetingPreference == null) ||
           mixedQuestion == null &&
-          personalRevision != null &&
-          personalMemory.needsPreferenceScope(
-            context.current.text,
-            conversationSubject,
-            authorization: personalAuthorization,
-          );
+              personalRevision != null &&
+              personalMemory.needsPreferenceScope(
+                context.current.text,
+                conversationSubject,
+                authorization: personalAuthorization,
+              );
       final resolveAdjacent =
           !implicitPreference && !previousPreference && authorizedAdjacent;
-      final recalledSubject = implicitPreference || resolveAdjacent
-          ? conversationSubject
-          : previousPreference || personalRevision == null
-          ? null
-          : personalMemory.recallSubject(
-              context.current.text,
-              authorization: personalAuthorization,
-            );
+      final recalledSubject =
+          meetingPreference?.id ??
+          (implicitPreference || resolveAdjacent
+              ? conversationSubject
+              : previousPreference || personalRevision == null
+              ? null
+              : personalMemory.recallSubject(
+                  context.current.text,
+                  authorization: personalAuthorization,
+                ));
       var recalledPersonalMemory = false;
       var anchorRecalled = false;
       var relationUnresolved = false;
@@ -2479,7 +2515,11 @@ class DesktopController extends ChangeNotifier {
           'An earlier correction left conflicting saved preferences. '
           'Review their evidence in Personal memory.';
       final localPersonal = {
-        if (personalAuthorization != null && recallSelection == null)
+        if (meetingPreference != null)
+          ?personalMemory.cite(meetingPreference): meetingPreference
+        else if (!meetingPreferenceFollowUp &&
+            personalAuthorization != null &&
+            recallSelection == null)
           for (final entry
               in mixedQuestion != null
                   ? personalMemory.mixedRecall(

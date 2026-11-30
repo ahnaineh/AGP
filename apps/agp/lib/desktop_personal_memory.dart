@@ -15,6 +15,16 @@ final _adjacentPreferenceFrame = RegExp(
   r'had i settled on before changing my mind|'
   r'my pick was before i switched)\?$',
 );
+final _meetingPreferenceFollowUp = RegExp(
+  r'^(?:(?:and|so) )?(?:what|which) do i '
+  r'(?:(?:usually|normally) )?(?:use|prefer|like|choose) for '
+  r'([\p{L}][\p{L} -]{0,63}) there\?$',
+  unicode: true,
+);
+
+bool isMeetingPreferenceFollowUp(String text) =>
+    _meetingPreferenceFollowUp.hasMatch(normalizePersonalMemory(text));
+
 final _ambiguousPreferenceQuestion = RegExp(
   r"\b(?:what|which)\b[^?!]*\b(?:am i|do i|did i|had i|would i|should i|i went|my pick)\b"
   r"[^?!]*\b(?:stick(?:ing)?|go(?:ing)?|use|using|prefer|want|like|chose|choose|"
@@ -743,6 +753,47 @@ class DesktopPersonalMemory {
           (_trailingRecallScope.hasMatch(before) &&
               const {'', '?', '.'}.contains(after.trim()));
     });
+  }
+
+  /// A meeting antecedent can supply a scope for a local read of one slot.
+  /// Neither the previous answer prose nor a model tool query authorizes it.
+  PersonalMemoryEntry? preferFromMeeting(
+    String userTurn,
+    String antecedent,
+    Iterable<String> verifiedOriginals,
+  ) {
+    final property = _meetingPreferenceFollowUp.firstMatch(
+      normalizePersonalMemory(userTurn),
+    )?[1];
+    if (property == null ||
+        !_hasExplicitRecallScope(antecedent, resolveScope(antecedent))) {
+      return null;
+    }
+    final mentions = _scopes(antecedent);
+    final labels = mentions
+        .where((mention) => mention.exact)
+        .map((mention) => mention.label)
+        .toSet();
+    final label = labels.singleOrNull;
+    if (label == null ||
+        !verifiedOriginals.any(
+          (text) =>
+              _scopes(text)
+                  .any((mention) => mention.exact && mention.label == label),
+        )) {
+      return null;
+    }
+    final key = _labelKey(property);
+    final entriesForProperty = entries().where(
+      (entry) =>
+          !entry.scopeUnverified &&
+          entry.scope != PersonalMemoryScope.global &&
+          _labelKey(entry.label) == label &&
+          (_labelKey(entry.key) == key || _labelKey(entry.title) == key) &&
+          entry.status == PersonalMemoryStatus.current,
+    );
+    final entry = _currentRecallSlot(entriesForProperty.singleOrNull?.id);
+    return entry != null && cite(entry) != null ? entry : null;
   }
 
   int? recallSubject(

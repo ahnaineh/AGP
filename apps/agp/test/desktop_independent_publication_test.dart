@@ -104,7 +104,7 @@ void main() {
                       'evidence': [offer['id']],
                     },
               ],
-              'gaps': [],
+              'gaps': <String>[],
             }),
           ),
           _ => fail('Unexpected extra provider call'),
@@ -147,7 +147,8 @@ void main() {
         expect(text, contains('yellow latch'));
       }
       final refs = [
-        for (final wire in answer['evidence'] as List) SourceRef.fromJson(wire),
+        for (final wire in (answer['evidence'] as List).cast<_Json>())
+          SourceRef.fromJson(wire),
       ];
       expect(refs, hasLength(variant == 'partial' ? 3 : 4));
       await desktop.close();
@@ -158,6 +159,167 @@ void main() {
           text,
           contains((await readSavedExcerpt(desktop.memory, ref)).excerpt.text),
         );
+      }
+    });
+  }
+
+  for (final (question, originals, selection, record, gaps, expected) in [
+    (
+      'Where is the backup radio at Sable Pier?',
+      {
+        'pier':
+            'Ada: The backup radio at Sable Pier is stored in locker seven.',
+      },
+      ['locker seven'],
+      {
+        'event': 'backup radio',
+        'fields': {'location': 'operative'},
+      },
+      <String>[],
+      ['locker seven'],
+    ),
+    (
+      'Who has the copper key at each Kestrel site now, and when is the Quay rehearsal?',
+      {
+        'old':
+            'Iva: At Kestrel Quay, Oren has the copper key. '
+            'We initially booked the launch rehearsal for 12 June.',
+        'new':
+            'Paz: The Kestrel Quay launch rehearsal is now on 16 June, replacing 12 June. '
+            'Mina has taken over the copper key from Oren.',
+        'yard': 'Teo: Niko has the copper key at Kestrel Yard.',
+      },
+      ['Niko has', 'Mina has', 'now on 16 June'],
+      {
+        'event': 'Quay rehearsal',
+        'fields': {'time': 'operative'},
+      },
+      ['event_date', 'time'],
+      ['Mina has', 'Niko has', 'now on 16 June'],
+    ),
+    (
+      'How many chairs are headed to Kestrel Quay, and who signed for its signal lantern?',
+      {
+        'quay':
+            'Iva: At Kestrel Quay, Oren has the copper key. '
+            'We initially booked the launch rehearsal for 12 June. '
+            'Celia is bringing 14 folding chairs to the quay. '
+            'The signal lantern there is unsigned.',
+        'yard': 'Jules signed for the signal lantern at Kestrel Yard.',
+      },
+      ['14 folding chairs', 'lantern there is unsigned'],
+      {
+        'event': 'signal lantern',
+        'fields': {'signer': 'operative', 'quantity': 'operative'},
+      },
+      ['answer'],
+      ['14 folding chairs', 'lantern there is unsigned'],
+    ),
+    (
+      'At Cedar Depot, where can I find the spare meter?',
+      {
+        'depot': 'The backup meter at Cedar Depot is stored in cabinet nine.',
+        'other': 'The spare meter at Cedar Annex is stored in closet four.',
+        'tentative':
+            'The spare meter at Cedar Depot could be stored in locker eight.',
+      },
+      ['cabinet nine', 'closet four', 'locker eight'],
+      {
+        'event': 'spare meter',
+        'fields': {'location': 'operative'},
+      },
+      <String>[],
+      <String>[],
+    ),
+  ]) {
+    test('scoped relation release for $question', () async {
+      await import(originals);
+      var calls = 0;
+      final client = MockClient((request) async {
+        final wire = jsonDecode(request.body) as _Json;
+        return openAiResponse(switch (calls++) {
+          0 => call('memory_search', {
+            'query': 'archive',
+            'record': record,
+          }, 'read'),
+          1 => call('agp_search_passages', {
+            'query': question.contains('Kestrel')
+                ? 'Kestrel'
+                : question.contains('Sable')
+                ? 'Sable'
+                : 'Cedar',
+            'limit': 5,
+          }, 'search'),
+          2 => message(
+            jsonEncode({
+              'evidence': [
+                for (final hit in lastResult(wire)['hits'] as List)
+                  (hit as _Json)['passage_id'],
+              ],
+            }),
+          ),
+          3 => message(
+            jsonEncode({
+              'claims': [
+                for (final text in selection)
+                  {
+                    'kind': 'paraphrase',
+                    'evidence': [
+                      (readWriterHandoff(lastResult(wire))['statements']
+                              as List)
+                          .cast<_Json>()
+                          .firstWhere(
+                            (offer) => (offer['text'] as String).contains(text),
+                          )['id'],
+                    ],
+                  },
+              ],
+              'gaps': gaps,
+            }),
+          ),
+          _ => fail('Unexpected extra provider call'),
+        });
+      });
+      addTearDown(client.close);
+      await desktop.ask(question, client: client, primeDecisionSearch: false);
+      final turn = desktop.turns.single;
+      expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+      final answer = turn.answer!;
+      final text = answer['text'] as String;
+      final evidence = (answer['evidence'] as List).cast<_Json>();
+      for (final wording in expected) {
+        expect(text, contains(wording));
+      }
+      for (final wrong in [
+        'Jules signed',
+        'Oren has',
+        'cabinet nine',
+        'closet four',
+        'locker eight',
+      ]) {
+        expect(text, isNot(contains(wrong)));
+      }
+      if (expected.isEmpty) {
+        expect(text, contains('verify'));
+        expect(evidence, isEmpty);
+      } else {
+        expect(text, isNot(contains('verify')));
+        expect(evidence, isNotEmpty);
+      }
+      await desktop.close();
+      desktop = await DesktopController.open(directory);
+      expect(desktop.turns.single.answer, answer);
+      final quotes = <String>[];
+      for (final wire in evidence) {
+        quotes.add(
+          (await readSavedExcerpt(
+            desktop.memory,
+            SourceRef.fromJson(wire),
+          )).excerpt.text,
+        );
+      }
+      for (final wording in expected) {
+        expect(quotes.any((quote) => quote.contains(wording)), isTrue);
       }
     });
   }
@@ -218,7 +380,7 @@ void main() {
               message(
                 jsonEncode({
                   'claims': [],
-                  'gaps': ['answer'],
+                  'gaps': <String>['answer'],
                 }),
               ),
             ),

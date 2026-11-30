@@ -14,6 +14,7 @@ import 'personal_memory.dart';
 part 'archive_scope.dart';
 part 'claim_scope.dart';
 part 'independent_properties.dart';
+part 'scoped_facets.dart';
 part 'record_binding.dart';
 part 'selection_records.dart';
 part 'assistant.dart';
