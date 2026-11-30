@@ -2108,6 +2108,42 @@ class DesktopController extends ChangeNotifier {
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
+      final forgetSelector = usePersonalMemory && retryRunId == null
+          ? personalForgetSelector(question)
+          : null;
+      if (forgetSelector != null && !isCancelled()) {
+        final target = personalMemory.forgetTarget(forgetSelector);
+        final revision = personalMemory.revision;
+        final encoded = jsonEncode({
+          'version': 2,
+          'text': target == null
+              ? 'I couldn’t identify one saved preference. Specify its name and project or topic.'
+              : 'Forgot the saved preference.',
+          'evidence': const <Object?>[],
+          'automaticContext': false,
+          'modelCalls': 0,
+          'toolCalls': 0,
+        });
+        await chat.completeText(
+          _writer,
+          id,
+          _answerChunks(encoded),
+          isCancelled: isCancelled,
+          beforeCommit: () async {
+            await beforeAnswerCommit?.call();
+            if (!personalMemoryEnabled || revision != personalMemory.revision) {
+              throw const ChatContextException(ContextFailure.staleChat);
+            }
+            if (isCancelled()) {
+              throw const ChatContextException(ContextFailure.cancelled);
+            }
+            if (target != null) personalMemory.forget(target);
+          },
+        );
+        published = true;
+        _activeRunId = null;
+        return;
+      }
       final usableWork = continuation?.work.isNotEmpty == true;
       if (continuation?.awaitingCheckIn == true && !isCancelled()) {
         tokens = tokens.grant(investigationTokenStep);

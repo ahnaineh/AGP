@@ -678,12 +678,11 @@ void main() {
     ]);
 
     const retract = 'Forget my Lumen accent color preference.';
-    await send(retract, provider, [
-      (_, _) => noAnswerEvidence,
-      (_, _) => proposals([
-        claim(retract, statement: teal, retracts: '${corrected.id}'),
-      ]),
-    ]);
+    await send(retract, provider, []);
+    expect(
+      controller.turns.last.answer?['text'],
+      'Forgot the saved preference.',
+    );
     expect(controller.personalMemory.entries(), isEmpty);
 
     await controller.close();

@@ -473,20 +473,30 @@ final _scopedInterrogative = RegExp(
   r'tell me\b|remind me\b)',
 );
 final _selfPreference = RegExp(
-  _assertionLead +
-      r'(?:i (?:(?:now|still|no longer|usually|normally|always|typically) )?'
-          r'(?:prefer|favor)\b|i changed my preference\b|'
-          r'my (?:usual|preferred|favorite|preference)\b[^.!?]+\b(?:is|are)\b)',
+  '$_assertionLead'
+  r'(?:i (?:(?:now|still|no longer|usually|normally|always|typically) )?'
+  r'(?:prefer|favor)\b|i changed my preference\b|'
+  r'my (?:usual|preferred|favorite|preference)\b[^.!?]+\b(?:is|are)\b)',
 );
 final _personalAssertion = RegExp(
-  _assertionLead +
-      r'(?:i (?:(?:usually|normally|always|typically|routinely|consistently|'
-          r'only|now|still|no longer) )?(?:use|keep|record|print|work|write|'
-          r'like|live|go by|choose|take|avoid|never)\b|'
-          r'i (?:am|have)\b|my [^.!?]{1,60}\b(?:is|are)\b|'
-          r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|default|[^.!?]{1,30} of choice)\b|'
-          r'[^.!?]{1,80}\b(?:suits?|fits?) my [^.!?]{1,60} best[.!]?$)',
+  '$_assertionLead'
+  r'(?:i (?:(?:usually|normally|always|typically|routinely|consistently|'
+  r'only|now|still|no longer) )?(?:use|keep|record|print|work|write|'
+  r'like|live|go by|choose|take|avoid|never)\b|'
+  r'i (?:am|have)\b|my [^.!?]{1,60}\b(?:is|are)\b|'
+  r'[^.!?]{1,80}\b(?:is|are) my (?:usual|preferred|favorite|default|[^.!?]{1,30} of choice)\b|'
+  r'[^.!?]{1,80}\b(?:suits?|fits?) my [^.!?]{1,60} best[.!]?$)',
 );
+
+/// Returns a complete preference selector for the local forget action.
+String? personalForgetSelector(String text) =>
+    _localPersonalForget.firstMatch(text.trim())?[1]?.trim();
+
+final _localPersonalForget = RegExp(
+  r'^(?:please )?forget my ([^!?;.,]{1,140}) preference\.?$',
+  caseSensitive: false,
+);
+
 final _personalRetraction = RegExp(
   r"^(?:please )?(?:forget|retract|withdraw|(?:do not|don't) (?:remember|save)) "
   r"(?:my|the|that)\b|^scratch that\b",

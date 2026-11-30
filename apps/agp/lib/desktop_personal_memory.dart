@@ -1363,6 +1363,33 @@ class DesktopPersonalMemory {
     _bump();
   });
 
+  // Deletion requires a fully specified, uniquely bound slot. Compare the
+  // literal remainder after its exact scope, without using recall semantics.
+  int? forgetTarget(String selector) {
+    final authorization = resolveScope(selector);
+    if (authorization._ambiguous) return null;
+    final mention = authorization._mentions.singleOrNull;
+    if (authorization.hasScope && (mention == null || !mention.exact)) {
+      return null;
+    }
+    final property = _labelKey(
+      mention == null
+          ? selector
+          : '${selector.substring(0, mention.start)} ${selector.substring(mention.end)}',
+    );
+    final subjects = <String, int>{};
+    for (final entry in entries()) {
+      if (entry.status == PersonalMemoryStatus.superseded ||
+          (mention == null) != (entry.scope == PersonalMemoryScope.global) ||
+          !authorization._allows(entry) ||
+          !{_labelKey(entry.key), _labelKey(entry.title)}.contains(property)) {
+        continue;
+      }
+      subjects[entry.subjectId] = entry.id;
+    }
+    return subjects.values.singleOrNull;
+  }
+
   /// Forget the entire subject. Store only digests of its keys and evidence to
   /// prevent a later extraction from reconstructing a known forgotten value.
   void forget(int entryId) => _transaction(() {
