@@ -49,6 +49,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final support = await getApplicationSupportDirectory();
     final controller = await DesktopController.open(
       Directory(p.join(support.path, 'workspace-v1')),
+      archiveComponentAnswers: true,
     );
     final DesktopCaptureHost? capture;
     try {

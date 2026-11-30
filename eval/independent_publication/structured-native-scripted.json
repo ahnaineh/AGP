@@ -1,0 +1,176 @@
+{
+  "transport": "scripted-local",
+  "entry": "Linux release AgpApp Send button",
+  "paid_calls": 0,
+  "opening_exposure_usd": "2.14647120",
+  "closing_exposure_usd": "2.14647120",
+  "aggregate_cap_usd": "2.50",
+  "reused_saved_fixture_workspace": true,
+  "cases": {
+    "compound": {
+      "question": "At Birch Terminal and Spruce Terminal, identify the gasket press location at each. Give the revised date and named signatory for the Birch Terminal pressure trial as well.",
+      "status": "succeeded",
+      "elapsed_seconds": 0.952,
+      "persisted_events": [
+        "userSubmitted",
+        "runChanged",
+        "textAppended",
+        "runChanged"
+      ],
+      "scripted_requests": 4,
+      "writer_response": {
+        "components": [
+          {
+            "question": "Birch Terminal",
+            "anchors": [
+              "Birch Terminal",
+              "gasket press"
+            ],
+            "status": "stated",
+            "evidence": [
+              "st_QI_AM2xae0bMuXce_4"
+            ]
+          },
+          {
+            "question": "Spruce Terminal",
+            "anchors": [
+              "Spruce Terminal",
+              "gasket press"
+            ],
+            "status": "stated",
+            "evidence": [
+              "st_QI_AM2xae0bMuXce_3"
+            ]
+          },
+          {
+            "question": "revised date",
+            "anchors": [
+              "Birch Terminal",
+              "pressure trial"
+            ],
+            "status": "stated",
+            "evidence": [
+              "st_QI_AM2xae0bMuXce_2"
+            ]
+          },
+          {
+            "question": "named signatory",
+            "anchors": [
+              "Birch Terminal",
+              "pressure trial"
+            ],
+            "status": "stated",
+            "evidence": [
+              "st_QI_AM2xae0bMuXce_7"
+            ]
+          }
+        ]
+      },
+      "published_text": "Original excerpt for “Birch Terminal” — “Alma: At Birch Terminal, the gasket press is in cabinet 32.”\n\nOriginal excerpt for “Spruce Terminal” — “Pia: At Spruce Terminal, the gasket press is in cabinet 48.”\n\nOriginal excerpt for “revised date” — “Alma: Birch Terminal pressure trial is on 23 November, replacing the 12 November date.”\n\nOriginal excerpt for “named signatory” — “Birch Terminal pressure trial has no assigned signatory yet.”",
+      "reopened_citations": [
+        {
+          "source": {
+            "type": "source",
+            "id": "minutes-1",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 59
+          },
+          "text": "Alma: At Birch Terminal, the gasket press is in cabinet 32."
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 59
+          },
+          "text": "Pia: At Spruce Terminal, the gasket press is in cabinet 48."
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "minutes-4",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 86
+          },
+          "text": "Alma: Birch Terminal pressure trial is on 23 November, replacing the 12 November date."
+        },
+        {
+          "source": {
+            "type": "source",
+            "id": "minutes-4",
+            "revision": 1,
+            "start_utf16": 87,
+            "end_utf16": 147
+          },
+          "text": "Birch Terminal pressure trial has no assigned signatory yet."
+        }
+      ]
+    },
+    "ordinary": {
+      "question": "Cabinet number for the gasket press at Spruce Terminal?",
+      "status": "succeeded",
+      "elapsed_seconds": 0.852,
+      "persisted_events": [
+        "userSubmitted",
+        "runChanged",
+        "textAppended",
+        "runChanged"
+      ],
+      "scripted_requests": 4,
+      "writer_response": {
+        "components": [
+          {
+            "question": "Spruce Terminal",
+            "anchors": [
+              "Spruce Terminal",
+              "gasket press"
+            ],
+            "status": "stated",
+            "evidence": [
+              "st_FjDI2q8iKrxv9SRZ_3"
+            ]
+          }
+        ]
+      },
+      "published_text": "Original excerpt for “Spruce Terminal” — “Pia: At Spruce Terminal, the gasket press is in cabinet 48.”",
+      "reopened_citations": [
+        {
+          "source": {
+            "type": "source",
+            "id": "minutes-2",
+            "revision": 1,
+            "start_utf16": 0,
+            "end_utf16": 59
+          },
+          "text": "Pia: At Spruce Terminal, the gasket press is in cabinet 48."
+        }
+      ]
+    }
+  },
+  "fictional_originals": [
+    [
+      "Birch Receiving",
+      "Alma: At Birch Terminal, the gasket press is in cabinet 32. Ivo now has custody of the press tooling at Birch Terminal."
+    ],
+    [
+      "Spruce Receiving",
+      "Pia: At Spruce Terminal, the gasket press is in cabinet 48. Nuri now has custody of the press tooling at Spruce Terminal."
+    ],
+    [
+      "Birch Test Schedule",
+      "Pia: Birch Terminal pressure trial was scheduled for 12 November."
+    ],
+    [
+      "Birch Dispatch Revision",
+      "Alma: Birch Terminal pressure trial is on 23 November, replacing the 12 November date. Birch Terminal pressure trial has no assigned signatory yet."
+    ],
+    [
+      "Annex Test Schedule",
+      "Nuri: Birch Terminal Annex pressure trial was approved for 29 November. Rene signed for the Birch Terminal Annex pressure trial."
+    ]
+  ]
+}

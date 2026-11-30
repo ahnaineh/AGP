@@ -174,11 +174,6 @@ String? _requestedMeetingLocator(String question) {
   return match[1];
 }
 
-final _scopeListDirective = RegExp(
-  r'(?:^|(?<=[.!?]\s))(?:(?:please )?(?:cover|include|compare|list) )',
-  caseSensitive: false,
-);
-
 List<String> _requestedScopeNames(String question) {
   if (_requestedMeetingLocator(question) case final title?) return [title];
   // A speaker named in the framing cannot anchor a different subject.
@@ -187,8 +182,7 @@ List<String> _requestedScopeNames(String question) {
     final subjects = _scopeNames(reported);
     if (subjects.isNotEmpty) return subjects;
   }
-  // An imperative introducing a list belongs to the request, not the name.
-  final names = _scopeNames(question.replaceAll(_scopeListDirective, ''))
+  final names = _scopeNames(question)
       .where((name) {
         // An initial capital is insufficient for a one-word proper name.
         return name.contains(' ') ||
@@ -224,7 +218,6 @@ final class _QuestionClaimScope {
   final String question, request;
   final bool currentStatus;
   final _RecordQuestion record;
-  late final facets = _ScopedFacets(request, asOf: record.explicitAsOf);
   final _ChoiceQuestion choice;
   Set<_ClaimGap> get requestedFields => record.typed
       ? record.fields
@@ -278,7 +271,6 @@ final class _QuestionClaimScope {
     final inScope = excerpts.where(
       (excerpt) => meetingId == null || excerpt._meetingId == meetingId,
     );
-    facets.admit(inScope);
     if ((record.fields.isNotEmpty || record.decisionBrief) &&
         (record.canonical ||
             (record.typed && (record.structured || record.role != null)))) {
@@ -440,12 +432,6 @@ final class _QuestionClaimScope {
   }
 
   bool supports(_TemporalStatement statement, EvidenceExcerpt excerpt) {
-    if (meetingId != null && excerpt._meetingId != meetingId) return false;
-    if (facets.fact(statement) != null) return true;
-    return !facets.complete && supportsRecord(statement, excerpt);
-  }
-
-  bool supportsRecord(_TemporalStatement statement, EvidenceExcerpt excerpt) {
     if (meetingId != null && excerpt._meetingId != meetingId) return false;
     if (record.typed && recordSubject == null) return false;
     if (!active || (meetingId != null && recordSubject == null)) return true;

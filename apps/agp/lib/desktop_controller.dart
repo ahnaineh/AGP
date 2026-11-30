@@ -234,9 +234,11 @@ class DesktopController extends ChangeNotifier {
     this._providerProfiles,
     this.personalMemory,
     this.integrations,
+    this._archiveComponentAnswers,
   );
   final Directory directory;
   final DesktopIntegrations integrations;
+  final bool _archiveComponentAnswers;
   final MemoryStore memory;
   final Future<DesktopEmbeddingWorker> Function(Directory)?
   _openEmbeddingWorker;
@@ -687,6 +689,7 @@ class DesktopController extends ChangeNotifier {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
     ProviderKeyring providerKeyring = const LinuxProviderKeyring(),
     DesktopIntegrations? integrations,
+    bool archiveComponentAnswers = false,
   }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
@@ -724,6 +727,7 @@ class DesktopController extends ChangeNotifier {
       ProviderProfiles(directory, providerKeyring),
       personalMemory,
       integrations ?? DesktopIntegrations(directory),
+      archiveComponentAnswers,
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -2298,11 +2302,15 @@ class DesktopController extends ChangeNotifier {
             decodeAnswer: _decodeContextAnswer,
             historyPolicy: 'desktop-scoped-replay-v1',
             allowHistoryMetadata: (request) =>
-                privateSequence == null || request.sequence < privateSequence ||
+                privateSequence == null ||
+                request.sequence < privateSequence ||
                 replaySafe.contains(request.runId),
             projectHistory: (request) {
               final text = request.text;
-              if (splitPersonalAndArchiveQuestion(text) case (_, final archive)) {
+              if (splitPersonalAndArchiveQuestion(text) case (
+                _,
+                final archive,
+              )) {
                 return archive;
               }
               if (isMeetingPreferenceFollowUp(text) ||
@@ -2588,6 +2596,7 @@ class DesktopController extends ChangeNotifier {
               capabilities: registration.capabilities,
               memory: memoryAgent,
               structuredArchiveQueries: true,
+              archiveComponentAnswers: _archiveComponentAnswers,
             ).run(
               query: question,
               archiveFacetOnly: mixedQuestion != null,
@@ -2669,7 +2678,9 @@ class DesktopController extends ChangeNotifier {
                 recallSelection == null)
               'I couldn’t verify a saved personal preference for that question.',
           ];
-          if (answer.evidence.isEmpty && answer.noteCitations.isEmpty) {
+          if (!answer.validatedArchiveComponents &&
+              answer.evidence.isEmpty &&
+              answer.noteCitations.isEmpty) {
             answerText =
                 'I couldn’t verify an answer to “${mixedQuestion.$2}” '
                 'from the meeting records.';
@@ -2688,7 +2699,8 @@ class DesktopController extends ChangeNotifier {
             result.toolCalls > 0 &&
             answer.evidence.isEmpty &&
             answer.noteCitations.isEmpty) {
-          answerText = 'I couldn’t verify a saved personal preference for '
+          answerText =
+              'I couldn’t verify a saved personal preference for '
               '“$personalQuestion”.';
         }
         if (explicitLearning) {
