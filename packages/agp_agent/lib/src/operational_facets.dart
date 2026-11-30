@@ -179,7 +179,11 @@ final class _OperationalFacets {
           if (fact == null) {
             // An unparsed assertion about the same item might change the
             // answer. Keep the full writer path for that case.
-            if (_mentionsRecord(body, request.item)) _unresolved.add(request);
+            if (_mentionsRecord(body, request.item) ||
+                (request.field == _OperationalField.responsibility &&
+                    _mentionsRequestedAction(body, request.item))) {
+              _unresolved.add(request);
+            }
             continue;
           }
           (_rows[request] ??= []).add((
@@ -309,11 +313,24 @@ final class _OperationalFacets {
         return _deadlineValue.hasMatch(clause) || _recordClock.hasMatch(clause);
       });
 
+  static bool _mentionsRequestedAction(String body, String item) {
+    final nominal = _nominalAction.firstMatch(item);
+    if (nominal == null) return false;
+    final object = RegExp.escape(nominal[1]!);
+    final action = RegExp.escape(nominal[2]!);
+    return RegExp(
+      '\\b$action(?:s|es|ed|ing)? (?:the )?$object\\b',
+      caseSensitive: false,
+    ).hasMatch(body);
+  }
+
+  static final _nominalAction = RegExp(r'^(.+) (\w+?)(?:ion|ment)$');
+
   // Compare an action and its nominal form without dropping any object
   // words. Keep order within the object phrase.
   static bool _sameAction(String a, String b) {
     final action = RegExp(r'^(\w+) (?:the )?(.+)$').firstMatch(a);
-    final noun = RegExp(r'^(.+) (\w+?)(?:ion|ment)$').firstMatch(b);
+    final noun = _nominalAction.firstMatch(b);
     return action != null &&
         noun != null &&
         action[1] == noun[2] &&

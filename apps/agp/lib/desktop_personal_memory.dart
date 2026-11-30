@@ -1612,20 +1612,17 @@ _PreferenceMeaning? _preferenceMeaning(
               }).isEmpty)) ||
       (source &&
           terms.intersection({'map', 'maps'}).isNotEmpty &&
-          terms.difference({
-            'map',
-            'maps',
-            'laminated',
-            'folded',
-            'paper',
-            'printed',
-            'annotated',
-            'digital',
-            'large',
-            'small',
-            'detailed',
-            'simple',
-          }).isEmpty)) {
+          terms
+              .difference({
+                'map',
+                'maps',
+                'paper',
+                'digital',
+                'large',
+                'small',
+                'simple',
+              })
+              .every(_materialModifier.hasMatch))) {
     return _PreferenceMeaning.wayfindingMaterial;
   }
   if (terms.intersection(writing).isNotEmpty &&
@@ -1636,6 +1633,8 @@ _PreferenceMeaning? _preferenceMeaning(
   }
   return null;
 }
+
+final _materialModifier = RegExp(r'^[a-z]{3,}ed$');
 
 const _genericAttributeTerms = {'format', 'style', 'kind', 'type'};
 const _attributeFraming = {
