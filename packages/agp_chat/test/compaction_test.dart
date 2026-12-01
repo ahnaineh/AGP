@@ -214,64 +214,70 @@ void main() {
     },
   );
 
-  test('retains structured operation outcomes and rejects stale evidence and late receipts', () async {
-    await start(1);
-    await chat.intendTool(
-      writer,
-      ToolIntended('r1', 'operation-1', 'call-1', 'writePage', {
-        'private': 'sealed input',
-      }),
-    );
-    await chat.reserveDispatch(writer, 'operation-1');
-    await chat.finish(writer, 'r1', RunStatus.failed);
-    await start(2);
-    await answer(2);
-    await start(3);
-    await answer(3);
-    await start(4);
-    await answer(4);
-    await start(5);
-    final staleInput = await assemble(5, (input) async {
-      final payload = jsonEncode(input.toJson());
-      expect(payload, contains('operation-1'));
-      expect(payload, contains('unresolved'));
-      expect(payload, isNot(contains('sealed input')));
-      expect(payload, contains('Answer 2'));
-      return 'Operation-1 is unresolved. Answer 2 was saved.';
-    });
-    archive.revision++;
-    await expectLater(
-      staleInput.ensureCurrent(),
-      throwsA(isA<ChatContextException>()),
-    );
-    final rebuilt = await assemble(5, (input) async {
-      expect(input.previous, isNull);
-      expect(jsonEncode(input.toJson()), isNot(contains('Answer 2')));
-      return 'Operation-1 is unresolved.';
-    });
-    await chat.recordReceipt(
-      writer,
-      ToolReceipted(
-        'r1',
-        'operation-1',
-        'receipt-1',
-        ReceiptOutcome.succeeded,
-        {'private': 'sealed result'},
-      ),
-    );
-    await expectLater(
-      rebuilt.ensureCurrent(),
-      throwsA(isA<ChatContextException>()),
-    );
-    final reconciled = await assemble(5, (input) async {
-      expect(input.previous, isNull);
-      final payload = jsonEncode(input.toJson());
-      expect(payload, contains('"state":"succeeded","receiptId":"receipt-1"'));
-      expect(payload, isNot(contains('sealed result')));
-      return 'Operation-1 has a successful receipt.';
-    });
-    expect(reconciled.continuation!.text, contains('successful receipt'));
-  });
+  test(
+    'retains structured operation outcomes and rejects stale evidence and late receipts',
+    () async {
+      await start(1);
+      await chat.intendTool(
+        writer,
+        ToolIntended('r1', 'operation-1', 'call-1', 'writePage', {
+          'private': 'sealed input',
+        }),
+      );
+      await chat.reserveDispatch(writer, 'operation-1');
+      await chat.finish(writer, 'r1', RunStatus.failed);
+      await start(2);
+      await answer(2);
+      await start(3);
+      await answer(3);
+      await start(4);
+      await answer(4);
+      await start(5);
+      final staleInput = await assemble(5, (input) async {
+        final payload = jsonEncode(input.toJson());
+        expect(payload, contains('operation-1'));
+        expect(payload, contains('unresolved'));
+        expect(payload, isNot(contains('sealed input')));
+        expect(payload, contains('Answer 2'));
+        return 'Operation-1 is unresolved. Answer 2 was saved.';
+      });
+      archive.revision++;
+      await expectLater(
+        staleInput.ensureCurrent(),
+        throwsA(isA<ChatContextException>()),
+      );
+      final rebuilt = await assemble(5, (input) async {
+        expect(input.previous, isNull);
+        expect(jsonEncode(input.toJson()), isNot(contains('Answer 2')));
+        return 'Operation-1 is unresolved.';
+      });
+      await chat.recordReceipt(
+        writer,
+        ToolReceipted(
+          'r1',
+          'operation-1',
+          'receipt-1',
+          ReceiptOutcome.succeeded,
+          {'private': 'sealed result'},
+        ),
+      );
+      await expectLater(
+        rebuilt.ensureCurrent(),
+        throwsA(isA<ChatContextException>()),
+      );
+      final reconciled = await assemble(5, (input) async {
+        expect(input.previous, isNull);
+        final payload = jsonEncode(input.toJson());
+        expect(
+          payload,
+          contains('"state":"succeeded","receiptId":"receipt-1"'),
+        );
+        expect(payload, isNot(contains('sealed result')));
+        return 'Operation-1 has a successful receipt.';
+      });
+      expect(reconciled.continuation!.text, contains('successful receipt'));
+    },
+  );
 
   test('an unusable or stale summary cannot replace a valid prefix', () async {
     for (var i = 1; i <= 3; i++) {

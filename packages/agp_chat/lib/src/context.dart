@@ -972,11 +972,13 @@ ORDER BY sequence LIMIT ?
     final buffer = StringBuffer();
     var bytes = 0;
     for (final chunk in chunks) {
-      final data = ChatEventData.decode(
-        'textAppended',
-        chunk.read<String>('payload'),
-        chunk.read<int>('payload_version'),
-      ) as TextAppended;
+      final data =
+          ChatEventData.decode(
+                'textAppended',
+                chunk.read<String>('payload'),
+                chunk.read<int>('payload_version'),
+              )
+              as TextAppended;
       bytes += utf8.encode(data.text).length;
       if (bytes > maxBytes) return (null, true);
       buffer.write(data.text);

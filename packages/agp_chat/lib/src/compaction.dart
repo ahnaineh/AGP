@@ -231,10 +231,11 @@ ORDER BY sequence DESC
         ContextMeetingActivity._(
           row.read<int>('sequence'),
           ChatEventData.decode(
-            'meetingActivity',
-            row.read<String>('payload'),
-            row.read<int>('payload_version'),
-          ) as MeetingActivity,
+                'meetingActivity',
+                row.read<String>('payload'),
+                row.read<int>('payload_version'),
+              )
+              as MeetingActivity,
         ),
     ];
   }
