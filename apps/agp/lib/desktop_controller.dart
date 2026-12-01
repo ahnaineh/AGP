@@ -14,17 +14,13 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
-import 'desktop_investigation_continuation.dart';
 import 'desktop_note_corrections.dart';
-import 'desktop_note_evidence.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
-import 'desktop_personal_memory_synthesis.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
-import 'memory_preflight.dart';
 import 'transcript_limits.dart';
 
 export 'desktop_provider_profiles.dart' show SessionProvider;
@@ -48,55 +44,40 @@ class SavedTurn {
         ..encodedAnswer = encodedAnswer
         ..status = status
         ..reason = reason
-        ..bookmarked = bookmarked
-        .._partialEvidence = _partialEvidence;
+        ..bookmarked = bookmarked;
 
   final String runId, question;
-  AnswerPresentation? get presentation {
-    final saved = answer;
-    if (saved == null || !saved.containsKey('presentation')) return null;
-    return AnswerPresentation.restore(
-      saved['presentation'],
-      (saved['evidence'] as List<Object?>).map(
-        (ref) => SourceRef.fromJson(ref as Map<String, dynamic>),
-      ),
-    );
-  }
+  AnswerPresentation? get presentation =>
+      AnswerPresentation.restore(answer?['presentation']);
 
   List<NoteLink> get noteLinks => decodeNoteLinks(answer?['noteLinks']);
   List<NoteCitation> get noteCitations =>
       _decodeNoteCitations(answer?['noteEvidence']);
-  List<PersonalMemoryCitation> get personalCitations =>
-      _decodePersonalCitations(answer?['personalEvidence']);
-  String? get meetingNoteText {
-    final saved = answer;
-    if (saved == null) return null;
-    if (saved['meetingText'] case final String text) {
-      return text.isEmpty ? null : text;
-    }
-    // A mixed reply's local preference is never attributed to a meeting.
-    if (saved.containsKey('personalEvidence')) return null;
-    return saved['text'] as String;
-  }
+
+  /// Personal memory entries the answer relied on.
+  List<int> get personalEntryIds => [
+    for (final item
+        in answer?['personalEvidence'] as List<Object?>? ?? const [])
+      if (item case {'entry': final int id}) id,
+  ];
+
+  /// Caveats the host attached to the answer (corrected sources, cut-offs).
+  List<String> get limitations => [
+    for (final item in answer?['limitations'] as List<Object?>? ?? const [])
+      if (item is String) item,
+  ];
+
+  String? get meetingNoteText => answer?['text'] as String?;
 
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
   bool bookmarked = false;
-  PartialInvestigationEvidence? _partialEvidence;
-  List<SourceRef> get partialEvidence =>
-      status == RunStatus.failed && reason == 'deadline'
-      ? List.unmodifiable(
-          _partialEvidence?.passages.map(_partialSourceRef) ?? [],
-        )
-      : const [];
-
   Map<String, dynamic>? get answer {
     if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
     final version = decoded['version'];
-    if ((version != 1 && version != 2) ||
-        (version == 2 && decoded['internalOperations'] is! int) ||
+    if (version != 2 ||
         decoded['text'] is! String ||
         decoded['provider'] is! String ||
         decoded['model'] is! String ||
@@ -110,11 +91,6 @@ class SavedTurn {
       SourceRef.fromJson(value as Map<String, dynamic>);
     }
     _decodeNoteCitations(decoded['noteEvidence']);
-    _decodePersonalCitations(decoded['personalEvidence']);
-    if (decoded.containsKey('meetingText') &&
-        decoded['meetingText'] is! String) {
-      throw const FormatException('Unsupported meeting answer text');
-    }
     return Map.unmodifiable(decoded);
   }
 
@@ -123,42 +99,25 @@ class SavedTurn {
       NoteCitation.fromJson(item as Map<String, dynamic>),
   ];
 
-  static List<PersonalMemoryCitation> _decodePersonalCitations(Object? value) =>
-      [
-        for (final item in value as List<Object?>? ?? const [])
-          PersonalMemoryCitation.fromJson(item as Map<String, dynamic>),
-      ];
-
-  String get failureDescription {
-    if (reason == 'child_result_budget') {
-      return 'The archive investigation returned more evidence than the assistant can use in one answer. Ask a narrower question.';
-    }
-    final code = reason.startsWith('child_') ? reason.substring(6) : reason;
-    return switch (code) {
-      'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
-      'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
-      'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
-      'provider_rate_limit' => 'The provider rate limit was reached. Wait before explicitly sending again.',
-      'stale_context_retry' => 'Chat history or archive evidence changed during this investigation. Send the question again to use the current context.',
-      'deadline' || 'provider_timeout' =>
-        'The request timed out. Provider charges may still apply.',
-      'investigation_progress_unavailable' => 'Saved progress is no longer usable. Restart to search the current archive.',
-      'encoding_budget' =>
-        'The investigation reached its local semantic search limit.',
-      'encoding_input_budget' =>
-        'The semantic search query was too long. Try a shorter question.',
-      'model_budget' || 'tool_budget' || 'provider_request_budget' => 'An earlier attempt stopped at its work limit. You can continue the investigation.',
-      'context_budget' => 'The investigation exceeded the amount of text it can process at once. Ask a narrower question.',
-      'tool_result_context_budget' => 'The retrieved evidence exceeded the investigation’s text limit. Ask about a specific meeting, topic, or time range.',
-      'provider_input_budget' || 'provider_context_overflow' => 'The current question and working context could not fit the selected model.',
-      'investigation_repeated_action' => 'The model repeated the same action without making progress. You can continue from the saved work.',
-      'provider_status' ||
-      'model_protocol' ||
-      'malformed_input_or_output' ||
-      'provider_unsupported_part' => 'The model response did not match the adapter protocol. Check model compatibility.',
-      _ => 'Investigation stopped ($reason). No automatic retry was made.',
-    };
-  }
+  String get failureDescription => switch (reason) {
+    'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
+    'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+    'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
+    'provider_rate_limit' =>
+      'The provider rate limit was reached. Wait before sending again.',
+    'stale_context_retry' =>
+      'The conversation changed while answering. Send the question again.',
+    'evidence_withdrawn' => 'A meeting the answer relied on was deleted or excluded while answering, so the answer was withheld.',
+    'deadline' || 'provider_timeout' =>
+      'The request timed out. Provider charges may still apply.',
+    'context_budget' ||
+    'provider_input_budget' ||
+    'provider_context_overflow' => 'The question and its evidence did not fit the selected model. Ask a narrower question.',
+    'model_budget' || 'tool_budget' || 'provider_request_budget' =>
+      'The answer reached its work limit. Ask a narrower question.',
+    'provider_status' || 'model_protocol' || 'provider_unsupported_part' => 'The model response did not match the adapter protocol. Check model compatibility.',
+    _ => 'The answer stopped ($reason). No automatic retry was made.',
+  };
 }
 
 // New source-free replies can carry dialogue. Older uncited answers have no
@@ -176,13 +135,6 @@ HistoricalAnswer? _decodeContextAnswer(String encoded) {
   }
   return HistoricalAnswer.decodeInvestigation(encoded);
 }
-
-SourceRef _partialSourceRef(InvestigationPassageRef ref) => SourceRef(
-  sourceId: ref.sourceId,
-  revision: ref.revision,
-  startUtf16: ref.startUtf16,
-  endUtf16: ref.endUtf16,
-);
 
 final class _ArchiveEvidenceReader implements ContextEvidenceReader {
   _ArchiveEvidenceReader(this.memory);
@@ -217,6 +169,7 @@ String? _askContextFailure(Object error) => switch (error) {
     ContextFailure.staleChat ||
     ContextFailure.staleEvidence => 'stale_context_retry',
   },
+  MemoryException(code: 'evidence_withdrawn') => 'evidence_withdrawn',
   MemoryException(code: 'context_conflict' || 'policy_denied') =>
     'stale_context_retry',
   _ => null,
@@ -260,7 +213,6 @@ class DesktopController extends ChangeNotifier {
   Set<String> get deletedMeetings => Set.unmodifiable(_deletedMeetings);
   bool get deletingMeeting => _meetingDeletion != null;
   String? meetingDeletionError;
-  bool personalMemoryLearning = false;
   String? personalMemoryError;
   final RandomAccessFile _lock;
   late WriterToken _writer;
@@ -530,154 +482,24 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration? investigationTimeout;
-  static const investigationTokenInterval = 100000;
-  @visibleForTesting
-  int investigationTokenStep = investigationTokenInterval;
-  InvestigationTokens? _checkInTokens;
 
-  InvestigationTokens? investigationCheckInUsage(String runId) =>
-      _activeRunId == runId && _checkInDecision != null
-      ? _checkInTokens
-      : _pendingInvestigations[runId]?.tokens;
-  Completer<void>? _checkInDecision;
-
-  bool isInvestigationCheckIn(String runId) =>
-      (_activeRunId == runId && _checkInDecision != null) ||
-      _pendingInvestigations[runId]?.awaitingCheckIn == true;
-  late final _investigations = DesktopInvestigationContinuations(directory);
-  Map<String, DesktopInvestigationContinuation> _pendingInvestigations = {};
-  Timer? _investigationExpiry;
-  Map<String, List<String>> _investigationGroups = {};
-  @visibleForTesting
-  DateTime Function() investigationClock = DateTime.now;
-
-  String _writerRoute(SessionProvider provider) =>
-      jsonEncode([provider.provider.name, provider.modelId, provider.upstream]);
-
-  bool hasSavedWriterHandoff(String runId) {
-    final saved = _pendingInvestigations[runId];
-    return saved != null && hasSavedInvestigationWriter(saved.work);
-  }
-
-  bool canContinueInvestigation(String runId) {
-    final pending = _pendingInvestigations[runId];
-    final config = configuration;
-    return pending != null &&
-        (!hasSavedWriterHandoff(runId) ||
-            config == null ||
-            pending.writerRoute == _writerRoute(config)) &&
-        !pending.expired(investigationClock()) &&
-        (pending.awaitingCheckIn || pending.work.isNotEmpty);
-  }
-
-  Future<void> continueInvestigation(
-    String runId, {
-    http.Client? client,
-  }) async {
-    if (_closing) return;
-    final decision = _checkInDecision;
-    if (_activeRunId == runId && decision != null) {
-      if (!decision.isCompleted) decision.complete();
-      return;
-    }
-    if (providerBusy || configuration == null) return;
-    final saved = _pendingInvestigations[runId];
-    if (saved == null || !canContinueInvestigation(runId)) return;
-    final origin = turns.firstWhere((turn) => turn.runId == runId);
-    await _ask(
-      origin.question,
-      client: client,
-      continuation: saved,
-      retryRunId: runId,
-      originSequence: origin.submissionSequence,
-    );
-  }
-
-  bool canRestartInvestigation(String runId) {
-    final turn = turns.where((turn) => turn.runId == runId).firstOrNull;
+  /// Failed, cancelled and interrupted answers can be sent again in place.
+  bool canRetry(String runId) {
+    final turn = turns.where((t) => t.runId == runId).firstOrNull;
     return turn != null &&
-        !canContinueInvestigation(runId) &&
-        investigationMayRetry((status: turn.status, reason: turn.reason));
+        const {
+          RunStatus.failed,
+          RunStatus.cancelled,
+          RunStatus.interrupted,
+        }.contains(turn.status);
   }
 
-  Future<void> restartInvestigation(String runId, {http.Client? client}) async {
-    if (_closing ||
-        providerBusy ||
-        configuration == null ||
-        !canRestartInvestigation(runId)) {
+  Future<void> retry(String runId, {http.Client? client}) async {
+    if (_closing || providerBusy || configuration == null || !canRetry(runId)) {
       return;
     }
-    final turn = turns.firstWhere((turn) => turn.runId == runId);
-    await _ask(
-      turn.question,
-      client: client,
-      continuation: _pendingInvestigations[runId]?.withoutWork(),
-      retryRunId: runId,
-      originSequence: turn.submissionSequence,
-    );
-  }
-
-  Future<void> discardInvestigation(String runId) async {
-    if (_closing) return;
-    if (_activeRunId == runId && _checkInDecision != null) {
-      cancel();
-      final active = _active;
-      await active?.future;
-    } else if (providerBusy) {
-      return;
-    }
-    final saved = _pendingInvestigations.remove(runId);
-    if (saved != null) {
-      if (hasSavedInvestigationWriter(saved.work) && saved.tokens != null) {
-        // Discard the answer handoff while retaining an unknown dispatch charge.
-        final accounting = saved.withoutWork(keepCheckIn: false);
-        await _investigations.save(accounting);
-        _pendingInvestigations[runId] = accounting;
-      } else {
-        await _investigations.remove(saved.origin);
-      }
-    }
-    if (!_closing) notifyListeners();
-  }
-
-  String? _savedOverview;
-  ({int visited, int total})? _overviewProgress;
-  ({int visited, int total})? get overviewProgress => _overviewProgress;
-  ({int visited, int total})? get pendingOverview {
-    final saved = _savedOverview;
-    if (saved == null) return null;
-    final decoded = jsonDecode(saved);
-    if (decoded case {
-      'version': 1,
-      'complete': false,
-      'offset': final int visited,
-      'total': final int total,
-    }) {
-      return (visited: visited, total: total);
-    }
-    return null;
-  }
-
-  File get _overviewFile =>
-      File(p.join(directory.path, 'meeting-overview.json'));
-
-  Future<String?> _readOverviewCheckpoint(Map<String, SavedTurn> byRun) async {
-    if (!await _overviewFile.exists() || await _overviewFile.length() > 9000) {
-      return null;
-    }
-    try {
-      final entry = jsonDecode(await _overviewFile.readAsString());
-      if (entry is! Map) return null;
-      final turn = byRun[entry['runId']];
-      if (turn == null) return null;
-      // Publication supersedes the in-flight checkpoint for the same run.
-      final checkpoint =
-          turn.answer?['meetingOverviewCheckpoint'] ?? entry['checkpoint'];
-      if (checkpoint is! String || jsonDecode(checkpoint) is! Map) return null;
-      return checkpoint;
-    } on FormatException {
-      return null;
-    }
+    final turn = turns.firstWhere((t) => t.runId == runId);
+    await _ask(turn.question, client: client, retryRunId: runId);
   }
 
   static const branch = 'desktop-main';
@@ -706,7 +528,6 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
-      validateMemoryOwnership(File(p.join(directory.path, 'memory.sqlite')));
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
       );
@@ -753,7 +574,6 @@ class DesktopController extends ChangeNotifier {
       }
       controller.notes.recoverInterruptedCaptures();
       await controller._syncRecordingTimeline(project: false);
-      await controller._protectPersonalSources();
       await controller.refresh();
       await controller._providerProfiles.load();
       await controller._restoreBackgroundSynthesis();
@@ -763,16 +583,6 @@ class DesktopController extends ChangeNotifier {
       await controller.close();
       rethrow;
     }
-  }
-
-  Future<void> _protectPersonalSources() async {
-    final submissions = personalMemory.protectedSubmissions;
-    if (submissions.isEmpty) return;
-    await chat.withholdPriorSubmissions(
-      _writer,
-      branchId: branch,
-      submissionIds: submissions,
-    );
   }
 
   Future<List<ChatEvent>> _events() async {
@@ -800,13 +610,11 @@ class DesktopController extends ChangeNotifier {
     }
     meetings = all;
     final byRun = <String, SavedTurn>{};
-    final liveSubmissions = <String, String>{};
     final items = <Object>[];
     final lineage = <String, String>{};
     for (final event in await _events()) {
       switch (event.data) {
-        case UserSubmitted(:final runId, :final submissionId, :final text):
-          liveSubmissions[submissionId] = text;
+        case UserSubmitted(:final runId, :final text):
           final turn = SavedTurn(
             runId,
             text,
@@ -823,13 +631,8 @@ class DesktopController extends ChangeNotifier {
         case TextAppended(:final runId, :final text):
           byRun[runId]?.encodedAnswer += text;
         case RunChanged(:final runId, :final status, :final reason):
-          if (status == RunStatus.running) {
-            byRun[runId]?._partialEvidence = null;
-          }
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
-        case final PartialInvestigationEvidence evidence:
-          byRun[evidence.runId]?._partialEvidence = evidence;
         case TurnBookmarkChanged(:final runId, :final bookmarked):
           byRun[runId]?.bookmarked = bookmarked;
         case TurnDeleted(:final runId):
@@ -838,7 +641,6 @@ class DesktopController extends ChangeNotifier {
           break;
       }
     }
-    personalMemory.reconcileSubmissions(liveSubmissions);
     // Keep all canonical events, including the older separately submitted
     // attempts. Only an explicit checkpoint or journal link joins turns.
 
@@ -848,38 +650,6 @@ class DesktopController extends ChangeNotifier {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
-    _savedOverview =
-        await _readOverviewCheckpoint(byRun) ??
-        byRun.values
-            .toList()
-            .reversed
-            .map((turn) => turn.answer?['meetingOverviewCheckpoint'])
-            .whereType<String>()
-            .firstOrNull;
-    _pendingInvestigations = await _investigations.refresh(
-      {
-        for (final turn in byRun.values)
-          turn.runId: (status: turn.status, reason: turn.reason),
-      },
-      now: investigationClock(),
-      hasProgress: (work) => hasUsableInvestigationWork(memory, work),
-      linkLegacy: (origin, attempt) async {
-        final first = byRun[origin]!;
-        final next = byRun[attempt]!;
-        if (lineage.containsKey(attempt) ||
-            first.submissionSequence! >= next.submissionSequence! ||
-            first.question != next.question) {
-          return;
-        }
-        await chat.linkLegacyInvestigation(
-          _writer,
-          branchId: branch,
-          originRunId: origin,
-          attemptRunId: attempt,
-        );
-        lineage[attempt] = origin;
-      },
-    );
     String root(String id) {
       var current = id;
       while (lineage.containsKey(current)) {
@@ -892,9 +662,6 @@ class DesktopController extends ChangeNotifier {
     for (final id in byRun.keys) {
       groups.putIfAbsent(root(id), () => []).add(id);
     }
-    _investigationGroups = {
-      for (final group in groups.values) group.last: group,
-    };
     timeline = [];
     for (final item in items) {
       if (item is! SavedTurn) {
@@ -910,30 +677,6 @@ class DesktopController extends ChangeNotifier {
       );
     }
     turns = timeline.whereType<SavedTurn>().toList();
-    _investigationExpiry?.cancel();
-    void expireInvestigations() {
-      if (_closing) return;
-      if (providerBusy) {
-        _investigationExpiry = Timer(
-          const Duration(seconds: 1),
-          expireInvestigations,
-        );
-      } else {
-        unawaited(refresh());
-      }
-    }
-
-    final expirations = _pendingInvestigations.values
-        .where((entry) => !entry.awaitingCheckIn)
-        .map((entry) => entry.expiresAt)
-        .toList();
-    if (!_closing && expirations.isNotEmpty) {
-      final next = expirations.reduce((a, b) => a.isBefore(b) ? a : b);
-      _investigationExpiry = Timer(
-        next.difference(investigationClock()),
-        expireInvestigations,
-      );
-    }
     if (notify) notifyListeners();
   }
 
@@ -1721,23 +1464,21 @@ class DesktopController extends ChangeNotifier {
     if (_closing ||
         busy ||
         changingProvider ||
-        (enabled &&
-            (configuration == null ||
-                providerForRole(ProviderRole.memory) == null))) {
-      throw StateError('Connect chat and memory providers first.');
+        (enabled && configuration == null)) {
+      throw StateError('Connect a chat provider first.');
     }
     _personalMemoryEnabled = enabled;
     personalMemoryError = null;
     notifyListeners();
   }
 
-  void editPersonalMemory(int id, String title, String statement) {
-    personalMemory.edit(id, title: title, statement: statement);
+  void editPersonalMemory(int id, String statement, String? topic) {
+    personalMemory.edit(id, statement: statement, topic: topic);
     notifyListeners();
   }
 
-  void resolvePersonalMemory(int id) {
-    personalMemory.resolve(id);
+  void restorePersonalMemory(int id) {
+    personalMemory.restore(id);
     notifyListeners();
   }
 
@@ -1756,11 +1497,7 @@ class DesktopController extends ChangeNotifier {
   );
 
   Future<void> retireTurnForMaintenance(String runId) => _editTurn(
-    () => chat.deleteTurns(
-      _writer,
-      branchId: branch,
-      runIds: _investigationGroups[runId] ?? [runId],
-    ),
+    () => chat.deleteTurns(_writer, branchId: branch, runIds: [runId]),
   );
 
   Future<void> _editTurn(Future<void> Function() edit) async {
@@ -1779,71 +1516,8 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<List<PersonalMemoryEntry>> _learnPersonalMemory({
-    required Genkit ai,
-    required SessionProvider config,
-    required ContextRequest source,
-    required PersonalMemoryAuthorization authorization,
-    required DateTime recordedAt,
-    required CancellationToken cancel,
-    http.Client? client,
-    void Function(int)? onApplied,
-  }) async {
-    if (!personalMemoryEnabled ||
-        cancel.isCancelled ||
-        !permitsPersonalMemoryLearning(source.text)) {
-      return const [];
-    }
-    personalMemoryLearning = true;
-    personalMemoryError = null;
-    RequestJournal? journal;
-    try {
-      await refresh();
-      journal = RequestJournal.create(
-        p.join(directory.path, 'personal-memory-${source.runId}.jsonl'),
-      );
-      final registration = LiveModelRegistration(
-        ai: ai,
-        provider: config.provider,
-        credential: config.credential,
-        modelName: config.modelId,
-        upstream: config.upstream,
-        journal: journal,
-        client: client,
-        limits: const ProviderLimits(
-          maxRequests: 1,
-          maxOutputTokens: 1600,
-          maxBodyBytes: 30000,
-          timeout: Duration(seconds: 20),
-        ),
-      );
-      return await synthesizePersonalMemory(
-        store: personalMemory,
-        source: source,
-        authorization: authorization,
-        recordedAt: recordedAt,
-        generate: registration.generate,
-        sourceIsLive: () async =>
-            !(await chat.run(source.runId)).isDeleted && personalMemoryEnabled,
-        onApplied: onApplied,
-        cancel: cancel,
-      );
-    } catch (_) {
-      if (!cancel.isCancelled) {
-        personalMemoryError =
-            'This turn could not be saved to personal memory.';
-      }
-      return const [];
-    } finally {
-      personalMemoryLearning = false;
-      journal?.close();
-    }
-  }
-
   NoteChatRequest? _noteRequest(String question) =>
-      explicitlyAssertsPersonalPreference(question)
-      ? null
-      : NoteChatRequest.parse(question);
+      NoteChatRequest.parse(question);
 
   bool canSend(String question) =>
       !_closing &&
@@ -1920,7 +1594,6 @@ class DesktopController extends ChangeNotifier {
         'model': 'note action',
         'modelCalls': 0,
         'toolCalls': 0,
-        'internalOperations': 0,
         'sourceSequence': 0,
         'localNoteAction': true,
         'showNoteText': request.kind == NoteChatKind.showCorrections,
@@ -1968,23 +1641,14 @@ class DesktopController extends ChangeNotifier {
   Future<void> ask(
     String question, {
     http.Client? client,
-    bool primeDecisionSearch = true,
     String? activeRecordingId,
-  }) => _ask(
-    question,
-    client: client,
-    primeDecisionSearch: primeDecisionSearch,
-    activeRecordingId: activeRecordingId,
-  );
+  }) => _ask(question, client: client, activeRecordingId: activeRecordingId);
 
   Future<void> _ask(
     String question, {
     http.Client? client,
-    bool primeDecisionSearch = true,
     String? activeRecordingId,
-    DesktopInvestigationContinuation? continuation,
     String? retryRunId,
-    int? originSequence,
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
@@ -2001,7 +1665,6 @@ class DesktopController extends ChangeNotifier {
       throw StateError('Configure a provider first.');
     }
     busy = true;
-    _overviewProgress = null;
     _active = Completer<void>();
     error = null;
     final cancellation = _cancellation = CancellationController();
@@ -2009,79 +1672,12 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
     final attemptId = newId();
     final id = retryRunId ?? attemptId;
-    final submittedAt = DateTime.now();
-    final recordAsOf = continuation?.recordAsOf ?? investigationClock();
-    // Edits and referent clarifications are dialogue or note actions.
-    final usePersonalMemory =
-        personalMemoryEnabled && isPersonalMemorySource(question);
-    final canLearn =
-        usePersonalMemory &&
-        permitsPersonalMemoryLearning(question) &&
-        retryRunId == null;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal, compactionJournal;
     var started = false;
     var published = false;
-    DesktopInvestigationContinuation? progress;
-    var tokens =
-        continuation?.tokens ??
-        InvestigationTokens(threshold: investigationTokenStep);
-    Future<void> saveProgress(String work, {bool checkIn = false}) async {
-      final entry = DesktopInvestigationContinuation(
-        origin: continuation?.origin ?? _investigationGroups[id]?.first ?? id,
-        attempt: id,
-        writtenAt: investigationClock(),
-        firstInterruption: checkIn || continuation?.awaitingCheckIn == true
-            ? null
-            : continuation?.firstInterruption,
-        work: work,
-        recordAsOf: recordAsOf,
-        writerRoute: _writerRoute(config),
-        awaitingCheckIn: checkIn,
-        tokens: tokens,
-      );
-      await _investigations.save(entry);
-      progress = entry;
-    }
-
-    Future<void> checkInIfDue() async {
-      if (isCancelled() || tokens.total < tokens.threshold) return;
-      await saveProgress(progress?.work ?? '', checkIn: true);
-      if (isCancelled()) return;
-      _checkInTokens = tokens;
-      final decision = _checkInDecision = Completer<void>();
-      notifyListeners();
-      try {
-        await decision.future;
-        if (!isCancelled()) {
-          tokens = tokens.grant(investigationTokenStep);
-          await saveProgress(progress!.work);
-        }
-      } finally {
-        _checkInDecision = null;
-        _checkInTokens = null;
-        if (!_closing) notifyListeners();
-      }
-    }
-
-    Future<void> account(
-      String route,
-      int number,
-      int count, {
-      required bool estimated,
-    }) async {
-      final admission = '$attemptId/$route/$number';
-      tokens = estimated
-          ? tokens.reserve(admission, count)
-          : tokens.settle(admission, count);
-      await saveProgress(progress?.work ?? '');
-    }
-
     try {
       await _recordingTimelineWrite;
-      // Learning and chat have separate stores. Apply durable source
-      // protection before assembling any new provider request.
-      await _protectPersonalSources();
       if (retryRunId == null) {
         await chat.submit(
           _writer,
@@ -2090,8 +1686,6 @@ class DesktopController extends ChangeNotifier {
           submissionId: 'submission-$id',
           runId: id,
           text: question,
-          withholdFromContext:
-              personalMemory.isForgottenSubmission(question) || canLearn,
         );
         await chat.startRun(_writer, id);
       } else {
@@ -2108,110 +1702,23 @@ class DesktopController extends ChangeNotifier {
       started = true;
       _activeRunId = id;
       if (isCancelled()) cancel();
-      final forgetSelector = usePersonalMemory && retryRunId == null
-          ? personalForgetSelector(question)
-          : null;
-      if (forgetSelector != null && !isCancelled()) {
-        final selection = personalMemory.forgetSelection(forgetSelector);
-        final target = selection.target;
-        final revision = personalMemory.revision;
-        final encoded = jsonEncode({
-          'version': 2,
-          'text': target == null
-              ? selection.choices.isEmpty
-                    ? 'I couldn’t identify one saved preference. Specify its name and project or topic.'
-                    : 'Which saved preference should I forget?\n\n'
-                          '${selection.choices.map((choice) => '• $choice').join('\n')}'
-              : 'Forgot the saved preference.',
-          'evidence': const <Object?>[],
-          'automaticContext': false,
-          'provider': config.provider.name,
-          'model': config.modelId,
-          'modelCalls': 0,
-          'toolCalls': 0,
-          'internalOperations': 0,
-          'sourceSequence': await memory.sequence,
-        });
-        await chat.completeText(
-          _writer,
-          id,
-          _answerChunks(encoded),
-          isCancelled: isCancelled,
-          beforeCommit: () async {
-            await beforeAnswerCommit?.call();
-            if (!personalMemoryEnabled || revision != personalMemory.revision) {
-              throw const ChatContextException(ContextFailure.staleChat);
-            }
-            if (isCancelled()) {
-              throw const ChatContextException(ContextFailure.cancelled);
-            }
-            if (target != null) personalMemory.forget(target);
-          },
-        );
-        published = true;
-        _activeRunId = null;
-        return;
-      }
-      final usableWork = continuation?.work.isNotEmpty == true;
-      if (continuation?.awaitingCheckIn == true && !isCancelled()) {
-        tokens = tokens.grant(investigationTokenStep);
-      }
-      if (continuation != null) {
-        await saveProgress(usableWork ? continuation.work : '');
-      }
       await refresh();
       await embeddings.quiesce();
-      // Use one archive frontier from pre-assembly through durable publication.
-      final archive = await memory.observeRun(() async => null);
-      ChatContext? answerContext;
-      Future<void> Function()? checkCompactionDispatch;
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$attemptId.jsonl'),
       );
-      final hybridRetrieval = await embeddings.capability();
-      final mixedQuestion = splitPersonalAndArchiveQuestion(question);
-      final personalQuestion = mixedQuestion?.$1 ?? question;
-      var personalRevision = usePersonalMemory ? personalMemory.revision : null;
-      final personalAuthorization = usePersonalMemory
-          ? personalMemory.resolveScope(personalQuestion)
-          : null;
-      final recallChoices = personalAuthorization != null
-          ? personalMemory.ambiguousRecallChoices(
-              personalQuestion,
-              personalAuthorization,
-            )
-          : const <String>[];
-      final recallSelection = recallChoices.isEmpty
-          ? null
-          : 'Which saved preference did you mean?\n\n'
-                '${recallChoices.map((choice) => '• $choice').join('\n')}';
-      final clarifyRecall = mixedQuestion == null && recallSelection != null;
-      final noteEvidence = DesktopNoteEvidence(notes, memory);
-      void checkPersonalMemory() {
-        if (personalRevision != null &&
-            personalMemory.revision != personalRevision) {
-          throw const ChatContextException(ContextFailure.staleChat);
-        }
-      }
-
       final timeout = investigationTimeout;
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
+      ChatContext? answerContext;
+      Future<void> Function()? checkCompactionDispatch;
       Future<void> checkDispatch() async {
         await beforeProviderDispatch?.call();
-        await checkInIfDue();
         try {
-          await memory.observeRun(
-            () async => null,
-            expectedSequence: archive.sequence,
-            expectedPolicy: archive.policyVersion,
-          );
           if (answerContext case final context?) {
             await context.ensureCurrent(isCancelled: isCancelled);
           } else {
-            await checkCompactionDispatch!();
+            await checkCompactionDispatch?.call();
           }
-          checkPersonalMemory();
-          noteEvidence.checkCurrent();
         } catch (e) {
           final code = _askContextFailure(e);
           if (code != null) throw AgentFailure(code);
@@ -2219,11 +1726,6 @@ class DesktopController extends ChangeNotifier {
         }
       }
 
-      final hasCompactionOverride =
-          providerRoute(ProviderRole.compaction) != null;
-      final compactionProvider = hasCompactionOverride
-          ? providerForRole(ProviderRole.compaction)
-          : null;
       final registration = LiveModelRegistration(
         ai: ai,
         provider: config.provider,
@@ -2235,9 +1737,12 @@ class DesktopController extends ChangeNotifier {
         limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
-        reserveUsage: (n, count) => account('chat', n, count, estimated: true),
-        settleUsage: (n, count) => account('chat', n, count, estimated: false),
       );
+      final hasCompactionOverride =
+          providerRoute(ProviderRole.compaction) != null;
+      final compactionProvider = hasCompactionOverride
+          ? providerForRole(ProviderRole.compaction)
+          : null;
       final compactionRegistration = retryRunId != null
           ? null
           : !hasCompactionOverride
@@ -2258,17 +1763,7 @@ class DesktopController extends ChangeNotifier {
               limits: const ProviderLimits(maxRequests: 1),
               deadline: deadline,
               beforeDispatch: checkDispatch,
-              reserveUsage: (n, count) =>
-                  account('compaction', n, count, estimated: true),
-              settleUsage: (n, count) =>
-                  account('compaction', n, count, estimated: false),
             );
-      final prior = turns.where((turn) => turn.runId != id).lastOrNull;
-      final priorSubject = prior?.answer?['personalRecallSubject'];
-      final mayNeedScope =
-          personalRevision != null &&
-          priorSubject is int &&
-          personalMemory.needsPreferenceScope(question, priorSubject);
       final context = answerContext =
           await ChatContextAssembler(
             chat,
@@ -2280,7 +1775,6 @@ class DesktopController extends ChangeNotifier {
             runId: id,
             isCancelled: isCancelled,
             limits: ContextLimits(
-              // A long Unicode request can use space otherwise reserved for history.
               maxBytes: max(
                 registration.chatContextBytes,
                 utf8.encode(jsonEncode(question)).length + 512,
@@ -2289,10 +1783,7 @@ class DesktopController extends ChangeNotifier {
               maxEvidenceChecks: 64,
             ),
             loadContinuation: retryRunId != null,
-            compaction:
-                compactionRegistration == null ||
-                    mayNeedScope ||
-                    recallChoices.isNotEmpty
+            compaction: compactionRegistration == null
                 ? null
                 : ChatCompaction(
                     maxInputBytes: registration.continuationInputBytes,
@@ -2300,12 +1791,7 @@ class DesktopController extends ChangeNotifier {
                       2800,
                       registration.chatContextBytes ~/ 3,
                     ),
-                    withPublicationFence: (commit) =>
-                        memory.withRunPublicationFence(
-                          commit,
-                          expectedSequence: archive.sequence,
-                          expectedPolicy: archive.policyVersion,
-                        ),
+                    withPublicationFence: (commit) => commit(),
                     summarize: (input, ensureCurrent) async {
                       checkCompactionDispatch = ensureCurrent;
                       try {
@@ -2315,17 +1801,8 @@ class DesktopController extends ChangeNotifier {
                               cancel: cancellation.token,
                             );
                       } on AgentFailure catch (error) {
-                        if ({
-                          'provider_status',
-                          'provider_unsupported_part',
-                          'provider_missing_continuation',
-                          'provider_protocol_or_transport',
-                          'provider_http',
-                          'provider_timeout',
-                          'provider_input_budget',
-                        }.contains(error.code)) {
-                          return null;
-                        }
+                        // A failed summary falls back to plain history.
+                        if (error.code.startsWith('provider_')) return null;
                         rethrow;
                       } finally {
                         checkCompactionDispatch = null;
@@ -2333,233 +1810,58 @@ class DesktopController extends ChangeNotifier {
                     },
                   ),
           );
-      final previousPreference = asksPersonalPreferenceHistory(
-        personalQuestion,
-      );
-      final implicitCurrent = isImplicitCurrentPreference(question);
-      final implicitPreference =
-          implicitCurrent || isImplicitPreferenceHistory(question);
-
-      int? priorRecallSubject() {
-        if (personalRevision == null) return null;
-        final sequence = context.current.sequence;
-        final prior = turns
-            .where((turn) => (turn.submissionSequence ?? sequence) < sequence)
-            .lastOrNull;
-        if (prior == null ||
-            prior.status != RunStatus.succeeded ||
-            prior.runId != context.history.lastOrNull?.request.runId) {
-          return null;
-        }
-        // The journal stores only a local entry ID. Private answer prose never
-        // enters context, and the slot is revalidated on each recall.
-        final saved = prior.answer;
-        if (saved?['personalRecallSubject'] case final int subject) {
-          return subject;
-        }
-        return null;
-      }
-
-      final conversationSubject = priorRecallSubject();
-      final authorizedAdjacent =
-          personalRevision != null &&
-          personalMemory.canResolveAdjacentPreference(
-            context.current.text,
-            conversationSubject,
-            authorization: personalAuthorization,
-          );
-      final clarifyPreference =
-          mixedQuestion == null &&
-          personalRevision != null &&
-          personalMemory.needsPreferenceScope(
-            context.current.text,
-            conversationSubject,
-            authorization: personalAuthorization,
-          );
-      final resolveAdjacent =
-          !implicitPreference && !previousPreference && authorizedAdjacent;
-      final recalledSubject = implicitPreference || resolveAdjacent
-          ? conversationSubject
-          : previousPreference || personalRevision == null
-          ? null
-          : personalMemory.recallSubject(
-              context.current.text,
-              authorization: personalAuthorization,
-            );
-      var recalledPersonalMemory = false;
-      var anchorRecalled = false;
-      var relationUnresolved = false;
-      List<Map<String, Object?>> searchPersonalMemory(String query) {
-        checkPersonalMemory();
-        final matches = previousPreference
-            ? personalMemory.previousPreference(
-                context.current.text,
-                conversationSubject: conversationSubject,
-                authorization: personalAuthorization,
-              )
-            : implicitCurrent
-            ? personalMemory.currentPreference(
-                authorizedAdjacent ? conversationSubject : null,
-              )
-            : personalMemory.searchForProvider(
-                query,
-                userTurn: personalQuestion,
-                authorization: personalAuthorization!,
-              );
-        recalledPersonalMemory |= matches.isNotEmpty;
-        // Only the original question or a validated implicit follow-up can
-        // establish a scope. A child tool query cannot create a recall anchor.
-        anchorRecalled |=
-            matches.isNotEmpty &&
-            recalledSubject != null &&
-            query == context.current.text;
-        return matches;
-      }
-
-      List<Map<String, Object?>> resolvePersonalRecall(
-        PersonalRecallRelation relation,
-      ) {
-        checkPersonalMemory();
-        relationUnresolved = relation == PersonalRecallRelation.unresolved;
-        final matches = personalMemory.resolveAdjacentPreference(
-          context.current.text,
-          conversationSubject!,
-          relation,
-          authorization: personalAuthorization,
-        );
-        recalledPersonalMemory |= matches.isNotEmpty;
-        anchorRecalled |= matches.isNotEmpty;
-        return matches;
-      }
-
-      final unresolvedCorrection =
-          personalAuthorization != null &&
-          (asksOwnPersonalPreference(personalQuestion) || previousPreference) &&
-          personalMemory.hasUnresolvedCorrection(
-            personalQuestion,
-            personalAuthorization,
-          );
-      const correctionGap =
-          'An earlier correction left conflicting saved preferences. '
-          'Review their evidence in Personal memory.';
-      final localPersonal = {
-        if (personalAuthorization != null && recallSelection == null)
-          for (final entry
-              in mixedQuestion != null
-                  ? personalMemory.mixedRecall(
-                      personalQuestion,
-                      authorization: personalAuthorization,
-                      previous: previousPreference,
-                    )
-                  : personalMemory.localParaphrasedRecall(
-                      personalQuestion,
-                      personalAuthorization,
-                    ))
-            ?personalMemory.cite(entry): entry,
-      };
-      final localRecall = mixedQuestion == null && localPersonal.isNotEmpty;
-      anchorRecalled |= localRecall && recalledSubject != null;
-      recalledPersonalMemory |=
-          localPersonal.isNotEmpty ||
-          unresolvedCorrection ||
-          recallSelection != null;
-      final memoryAgent = MemoryAgent(
-        boundedPassages: true,
-        primeDecisionSearch: primeDecisionSearch,
-        readMeetingNotes: noteEvidence.read,
-        onMeetingNoteDelivered: noteEvidence.recordDelivery,
-        personalMemorySearch:
-            personalRevision == null || resolveAdjacent || mixedQuestion != null
-            ? null
-            : searchPersonalMemory,
-        hybridRetrieval: hybridRetrieval,
-        ai: ai,
-        model: registration.model,
-        capabilities: registration.capabilities,
-      );
-      final noMeetingEvidence = mixedQuestion != null && meetings.isEmpty;
-      final recallConflict = mixedQuestion == null && unresolvedCorrection;
-      final result =
-          clarifyPreference ||
-              clarifyRecall ||
-              noMeetingEvidence ||
-              recallConflict ||
-              localRecall
-          ? AssistantOutcome(
-              answer: AssistantAnswer(
-                clarifyRecall
-                    ? recallSelection
-                    : clarifyPreference
-                    ? 'Which project or topic is this preference for?'
-                    : recallConflict
-                    ? correctionGap
-                    : localRecall
-                    ? localPersonal.values
-                          .map((entry) => entry.statement)
-                          .join('\n\n')
-                    : 'I couldn’t verify a team decision from the meeting records.',
-                const [],
-              ),
-              receipts: const [],
-              usage: const [],
-              modelCalls: 0,
-              toolCalls: 0,
-              peakContextCharacters: 0,
+      final history = <ChatTurn>[
+        if (context.continuation case final summary?)
+          ChatTurn.assistant(
+            'Summary of our earlier conversation: ${summary.text}',
+          ),
+        for (final turn in context.history) ...[
+          ChatTurn.user(turn.request.text),
+          if (turn.assistantText case final text?) ChatTurn.assistant(text),
+        ],
+      ];
+      final semanticScores = await embeddings.semanticScores();
+      final personal = personalMemoryEnabled
+          ? PersonalMemoryTools(
+              personalMemory,
+              canSave: retryRunId == null,
+              sourceRunId: id,
             )
-          : await AssistantAgent(
-              ai: ai,
-              model: registration.model,
-              capabilities: registration.capabilities,
-              memory: memoryAgent,
-              structuredArchiveQueries: true,
-            ).run(
-              query: question,
-              archiveFacetOnly: mixedQuestion != null,
-              recordAsOf: recordAsOf,
-              store: memory,
-              identities: (i) => DelegationIds(
-                runId: '$attemptId-child-$i',
-                operationId: '$attemptId-op-$i',
-              ),
-              allowUpdates: false,
-              allowedLocalities: {
-                ModelLocality.remote,
-                if (hybridRetrieval != null ||
-                    config.provider == LiveProvider.local)
-                  ModelLocality.sameMachine,
-              },
-              budget: RequestBudget.modelLed(),
-              chatContext: context,
-              personalContext:
-                  personalRevision == null ||
-                      resolveAdjacent ||
-                      mixedQuestion != null
-                  ? const []
-                  : searchPersonalMemory(context.current.text),
-              adjacentPersonalRecall: resolveAdjacent
-                  ? resolvePersonalRecall
-                  : null,
-              cancel: cancellation.token,
-              deadline: deadline,
-              savedMeetingOverview: _savedOverview,
-              savedInvestigationWork: usableWork ? continuation!.work : null,
-              investigationWriterRoute: _writerRoute(config),
-              investigationOriginSequence: originSequence,
-              onInvestigationProgress: saveProgress,
-              onMeetingOverviewProgress: (checkpoint, visited, total) async {
-                final temporary = File('${_overviewFile.path}.tmp');
-                await temporary.writeAsString(
-                  jsonEncode({'runId': id, 'checkpoint': checkpoint}),
-                  flush: true,
-                );
-                await temporary.rename(_overviewFile.path);
-                _overviewProgress = (visited: visited, total: total);
-                if (!_closing) notifyListeners();
-              },
-              retainInterruptedEvidence: true,
-              compactTemporalEvidence: true,
-              offerPresentation: mixedQuestion == null,
-            );
+          : null;
+      final outcome =
+          await AssistantAgent(
+            ai: ai,
+            model: registration.model,
+            capabilities: registration.capabilities,
+            semanticScores: semanticScores,
+            userNotes: (meetingId) async => [
+              for (final note in notes.anchoredNotes(meetingId))
+                if (note.author == 'user')
+                  UserNote(
+                    meetingId: note.meetingId,
+                    noteId: note.id,
+                    revision: note.revision,
+                    text: note.text,
+                    offsetMs: note.milliseconds,
+                  ),
+            ],
+            personalMemory: personal,
+          ).answer(
+            run: await AnswerRun.start(memory, runId: id),
+            question: context.current.text,
+            history: history,
+            budget: RequestBudget(),
+            allowedLocalities: {
+              ModelLocality.remote,
+              ModelLocality.sameMachine,
+            },
+            cancel: cancellation.token,
+            deadline: deadline,
+          );
+      if (outcome.saved.isNotEmpty || outcome.forgotten.isNotEmpty) {
+        notifyListeners();
+      }
+      final answer = outcome.answer;
       if (isCancelled()) {
         cancel();
         await _cancelWrite;
@@ -2569,138 +1871,31 @@ class DesktopController extends ChangeNotifier {
           RunStatus.cancelled,
           reason: 'cancelled',
         );
-      } else if (result.succeeded ||
-          (localPersonal.isNotEmpty &&
-              const {
-                'context_budget',
-                'tool_result_context_budget',
-                'provider_input_budget',
-                'malformed_input_or_output',
-                'child_malformed_input_or_output',
-              }.contains(result.failure))) {
-        final answer = result.answer ?? AssistantAnswer('', const []);
-        final explicitLearning =
-            explicitlyAssertsPersonalPreference(question) && retryRunId == null;
-        var answerText = answer.text;
-        Map<String, String>? mixedSections;
-        if (mixedQuestion != null) {
-          final personal = [
-            for (final entry in localPersonal.values) entry.statement,
-            ?recallSelection,
-            if (unresolvedCorrection) correctionGap,
-            if (personalAuthorization != null &&
-                localPersonal.isEmpty &&
-                !unresolvedCorrection &&
-                recallSelection == null)
-              'I couldn’t verify a saved personal preference for that question.',
-          ];
-          if (answer.evidence.isEmpty && answer.noteCitations.isEmpty) {
-            answerText =
-                'I couldn’t verify an answer to “${mixedQuestion.$2}” '
-                'from the meeting records.';
-          }
-          final label = previousPreference
-              ? 'Previous personal preference'
-              : 'Personal preference';
-          final personalText = personal.join('\n\n');
-          if (personal.isNotEmpty && !explicitLearning && !relationUnresolved) {
-            mixedSections = {
-              'personalLabel': label,
-              'personal': personalText,
-              'meeting': answerText,
-            };
-          }
-          answerText = [
-            if (personal.isNotEmpty) '$label — $personalText',
-            'Meeting records — $answerText',
-          ].join('\n\n');
-        }
-        if (explicitLearning) {
-          checkPersonalMemory();
-          final saved = usePersonalMemory
-              ? await _learnPersonalMemory(
-                  ai: ai,
-                  config: providerForRole(ProviderRole.memory)!,
-                  source: context.current,
-                  authorization: personalAuthorization!,
-                  recordedAt: submittedAt,
-                  cancel: cancellation.token,
-                  client: client,
-                  onApplied: (revision) => personalRevision = revision,
-                )
-              : const <PersonalMemoryEntry>[];
-          answerText = saved.isEmpty
-              ? 'No personal preference was saved.'
-              : saved
-                    .map(
-                      (entry) => entry.status == PersonalMemoryStatus.conflict
-                          ? 'Saved as a conflicting preference: ${entry.statement}'
-                          : 'Saved to personal memory: ${entry.statement}',
-                    )
-                    .join('\n');
-        }
-        final noteCitations = explicitLearning
-            ? const <NoteCitation>[]
-            : answer.noteCitations;
-        final citedNotes = {
-          for (final citation in noteCitations)
-            (meetingId: citation.meetingId, noteId: citation.noteId),
-        };
-        final corrections = await DesktopNoteCorrections(
-          notes,
-          memory,
-          meetings,
-        ).matchingAnswer(mixedQuestion?.$2 ?? question, answer.evidence);
-        final correctionLinks = corrections.where(
-          (link) => !citedNotes.contains(link),
-        );
+      } else if (answer != null) {
         final encoded = jsonEncode({
           'version': 2,
-          'text': relationUnresolved
-              ? 'Which project or topic is this preference for?'
-              : answerText,
-          'mixedSections': ?mixedSections,
-          if (!explicitLearning) 'presentation': ?answer.presentation?.toJson(),
-          'evidence': explicitLearning
-              ? const <Object?>[]
-              : answer.evidence.map((e) => e.toJson()).toList(),
-          if (mixedQuestion != null)
-            'meetingText':
-                answer.evidence.isNotEmpty || noteCitations.isNotEmpty
-                ? answer.text
-                : '',
-          if (localPersonal.isNotEmpty)
-            'personalEvidence': localPersonal.keys
-                .map((ref) => ref.toJson())
-                .toList(),
-          if (noteCitations.isNotEmpty)
-            'noteEvidence': noteCitations.map((note) => note.toJson()).toList(),
+          'text': answer.text,
+          'status': answerStatusName(answer.status),
+          'evidence': answer.sources.map((e) => e.toJson()).toList(),
+          if (answer.notes.isNotEmpty)
+            'noteEvidence': answer.notes.map((n) => n.toJson()).toList(),
+          if (answer.personal.isNotEmpty)
+            'personalEvidence': [
+              for (final item in answer.personal) {'entry': item.id},
+            ],
+          if (answer.limitations.isNotEmpty) 'limitations': answer.limitations,
+          'presentation': ?answer.presentation?.toJson(),
+          'automaticContext': answer.sources.isEmpty,
           'provider': config.provider.name,
           'model': config.modelId,
-          if (!result.succeeded) 'meetingFailure': result.failure,
-          'modelCalls': result.modelCalls,
-          'toolCalls': result.toolCalls,
-          'internalOperations': result.internalOperations,
-          'contextCompactions': result.contextCompactions,
-          'encodingCalls': result.encodingCalls,
-          'investigationTokens': tokens.toJson(),
-          // Recall can be paraphrased, including when it came from a child
-          // tool call. Keep the reply visible but out of replay and compaction.
-          if (anchorRecalled) 'personalRecallSubject': recalledSubject,
-          if (recalledPersonalMemory || noteEvidence.wasDelivered)
-            'automaticContext': false
-          else if (result.toolCalls == 0)
-            'automaticContext': true,
-          if (!recalledPersonalMemory &&
-              result.investigationCheckpoints.isNotEmpty)
-            'investigationCheckpoints': result.investigationCheckpoints,
-          if (!recalledPersonalMemory)
-            'meetingOverviewCheckpoint': ?result.meetingOverviewCheckpoint,
-          'sourceSequence': archive.sequence,
-          if (correctionLinks.isNotEmpty)
-            'noteLinks': correctionLinks.map(encodeNoteLink).toList(),
+          'modelCalls': outcome.modelCalls,
+          'toolCalls': outcome.toolCalls,
+          'encodingCalls': outcome.encodingCalls,
+          'recoveredErrors': outcome.recoveredErrors,
+          'sourceSequence': await memory.sequence,
         });
-        await memory.withRunPublicationFence(
+        await memory.publishWithCitations(
+          answer.sources,
           () => chat.completeText(
             _writer,
             id,
@@ -2709,75 +1904,28 @@ class DesktopController extends ChangeNotifier {
             basedOn: context,
             beforeCommit: () async {
               await beforeAnswerCommit?.call();
-              checkPersonalMemory();
-              noteEvidence.checkCurrent();
+              for (final note in answer.notes) {
+                final current = notes.readNote((
+                  meetingId: note.meetingId,
+                  noteId: note.noteId,
+                ));
+                if (current?.revision != note.revision) {
+                  throw const ChatContextException(
+                    ContextFailure.staleEvidence,
+                  );
+                }
+              }
             },
           ),
-          expectedSequence: archive.sequence,
-          expectedPolicy: archive.policyVersion,
         );
         published = true;
         _activeRunId = null;
-        if (canLearn &&
-            !explicitLearning &&
-            mixedQuestion == null &&
-            !clarifyPreference &&
-            !recallConflict &&
-            !previousPreference &&
-            !implicitCurrent &&
-            !resolveAdjacent) {
-          await _learnPersonalMemory(
-            ai: ai,
-            config: providerForRole(ProviderRole.memory)!,
-            source: context.current,
-            authorization: personalAuthorization!,
-            recordedAt: submittedAt,
-            cancel: cancellation.token,
-            client: client,
-          );
-        }
-      } else if (result.interruptedPassages.isNotEmpty) {
-        await memory.withRunPublicationFence(
-          () async {
-            final confirmed = <InvestigationPassageRef>[];
-            for (final opened in result.interruptedPassages) {
-              final ref = (
-                sourceId: opened.source.sourceId,
-                revision: opened.source.revision,
-                generation: opened.generation,
-                startUtf16: opened.start,
-                endUtf16: opened.end,
-              );
-              final current = await memory.readCitedPassage(
-                _partialSourceRef(ref),
-              );
-              if (current?.generation != opened.generation ||
-                  current?.text != opened.text) {
-                throw const ChatContextException(ContextFailure.staleEvidence);
-              }
-              confirmed.add(ref);
-            }
-            await chat.failWithPartialEvidence(
-              _writer,
-              PartialInvestigationEvidence(
-                id,
-                archive.policyVersion,
-                confirmed,
-              ),
-              basedOn: context,
-              isCancelled: isCancelled,
-              beforeCommit: beforePartialEvidenceCommit,
-            );
-          },
-          expectedSequence: archive.sequence,
-          expectedPolicy: archive.policyVersion,
-        );
       } else {
         await chat.finish(
           _writer,
           id,
           RunStatus.failed,
-          reason: result.failure ?? 'execution_failed',
+          reason: outcome.failure ?? 'execution_failed',
         );
       }
     } catch (e) {
@@ -2786,10 +1934,9 @@ class DesktopController extends ChangeNotifier {
       final failure =
           _askContextFailure(e) ?? (e is AgentFailure ? e.code : null);
       if (!cancelled && failure == null) {
-        error = 'Investigation failed. Check provider settings, network and local disk. No automatic retry was made.';
+        error = 'The answer failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
       if (!started && retryRunId == null) {
-        // Submission can commit before startup fails. Close that queued turn.
         try {
           await chat.cancel(_writer, id);
         } on ChatConflict {
@@ -2809,19 +1956,11 @@ class DesktopController extends ChangeNotifier {
         );
       }
     } finally {
-      final interruptedAt = investigationClock();
       try {
         compactionJournal?.close();
         journal?.close();
         await ai.shutdown();
         await _cancelWrite;
-        if (progress case final entry?) {
-          if (published) {
-            await _investigations.remove(entry.origin);
-          } else if (entry.firstInterruption == null) {
-            await _investigations.save(entry.interrupted(interruptedAt));
-          }
-        }
       } finally {
         _cancelWrite = null;
         _activeRunId = null;
@@ -2830,7 +1969,6 @@ class DesktopController extends ChangeNotifier {
           await refresh(notify: false);
         } finally {
           busy = false;
-          _overviewProgress = null;
           _active?.complete();
           _active = null;
           if (_recordingTimelinePending || recordingTimelineError != null) {
@@ -2848,8 +1986,6 @@ class DesktopController extends ChangeNotifier {
 
   void cancel() {
     _cancellation?.cancel();
-    final decision = _checkInDecision;
-    if (decision != null && !decision.isCompleted) decision.complete();
     final id = _activeRunId;
     if (id != null && _cancelWrite == null) {
       // Record the request as soon as the store is writable. If publication
@@ -2864,7 +2000,6 @@ class DesktopController extends ChangeNotifier {
   Future<void> _close() async {
     _closing = true;
     integrations.dispose();
-    _investigationExpiry?.cancel();
     _stopBackgroundSynthesis();
     cancel();
     await _noteSuggestions?.close();

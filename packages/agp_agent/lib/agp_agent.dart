@@ -17,5 +17,6 @@ export 'src/assistant.dart'
         SemanticScores,
         UserNotesReader;
 export 'src/core.dart';
+export 'src/presentation.dart';
 export 'src/live_provider.dart';
 export 'src/meeting_synthesis.dart';

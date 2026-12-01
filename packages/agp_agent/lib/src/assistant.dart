@@ -6,6 +6,7 @@ import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
 import 'core.dart';
+import 'presentation.dart';
 import 'prompts.dart';
 
 part 'tools.dart';
@@ -67,6 +68,7 @@ class AssistantAnswer {
     List<NoteCitation> notes = const [],
     List<PersonalMemoryItem> personal = const [],
     List<String> limitations = const [],
+    this.presentation,
   }) : sources = List.unmodifiable(sources),
        notes = List.unmodifiable(notes),
        personal = List.unmodifiable(personal),
@@ -81,6 +83,9 @@ class AssistantAnswer {
 
   /// Host-observed caveats: cut-off investigations, corrected sources.
   final List<String> limitations;
+
+  /// Optional table, timeline or chart of cited evidence.
+  final AnswerPresentation? presentation;
 }
 
 class AssistantOutcome {
@@ -316,6 +321,13 @@ class AssistantAgent<C> {
         );
         usage.add(TurnUsage(models, response.usage));
         check();
+        // Genkit reports a failed model call on the response, not by throwing.
+        switch (response.cause) {
+          case final AgentFailure failure:
+            throw failure;
+          case final Object _:
+            throw const AgentFailure('provider_failed');
+        }
         final message = response.message;
         if (message == null ||
             message.role != Role.model ||
@@ -391,6 +403,7 @@ class AssistantAgent<C> {
               parsed.status,
               parsed.citations.where((h) => !unknown.contains(h)).toList(),
               toolbox,
+              presentation: parsed.presentation,
               [
                 if (unknown.isNotEmpty)
                   'Removed ${unknown.length} citation(s) to evidence the assistant was not shown.',
@@ -481,8 +494,9 @@ class AssistantAgent<C> {
     AnswerStatus status,
     List<String> handles,
     _Tools tools,
-    List<String> limitations,
-  ) async {
+    List<String> limitations, {
+    Object? presentation,
+  }) async {
     final refs = [for (final h in handles) ?tools.sources[h]];
     final report = await run.release(refs);
     if (report.withdrawn.isNotEmpty) {
@@ -509,6 +523,58 @@ class AssistantAgent<C> {
         if (report.superseded.isNotEmpty)
           '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
       ],
+      presentation: report.superseded.isEmpty
+          ? _presentation(presentation, tools)
+          : null,
+    );
+  }
+
+  /// Builds the optional presentation only when every row cites a handle the
+  /// model was shown and quotes that evidence verbatim.
+  AnswerPresentation? _presentation(Object? raw, _Tools tools) {
+    if (raw is! Map) return null;
+    final kind = AnswerPresentationKind.values
+        .where((k) => k.name == raw['kind'])
+        .firstOrNull;
+    final rows = raw['rows'];
+    if (kind == null || rows is! List || rows.length < 2 || rows.length > 6) {
+      return null;
+    }
+    final metric = raw['metric'];
+    if ((kind == AnswerPresentationKind.chart) !=
+        (metric is String && metric.trim().isNotEmpty)) {
+      return null;
+    }
+    final built = <AnswerPresentationRow>[];
+    for (final row in rows) {
+      if (row is! Map) return null;
+      final handle = row['cite'];
+      final quote = row['quote'];
+      final value = row['value'];
+      final ref = handle is String ? tools.sources[handle] : null;
+      final shown = handle is String ? tools.sourceTexts[handle] : null;
+      if (ref == null ||
+          shown == null ||
+          quote is! String ||
+          quote.trim().length < 3 ||
+          !shown.contains(quote.trim()) ||
+          (kind != AnswerPresentationKind.table &&
+              (value is! String || value.trim().isEmpty))) {
+        return null;
+      }
+      built.add(
+        AnswerPresentationRow(
+          ref,
+          quote.trim(),
+          tools.sourceMeetings[handle],
+          value is String ? value.trim() : null,
+        ),
+      );
+    }
+    return AnswerPresentation(
+      kind,
+      kind == AnswerPresentationKind.chart ? (metric as String).trim() : null,
+      built,
     );
   }
 }
@@ -546,10 +612,13 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
 }
 
 class ParsedAnswer {
-  ParsedAnswer(this.answer, this.status, this.citations);
+  ParsedAnswer(this.answer, this.status, this.citations, [this.presentation]);
   final String answer;
   final AnswerStatus status;
   final List<String> citations;
+
+  /// The model's optional presentation request, unvalidated.
+  final Object? presentation;
 }
 
 /// Tolerant final-answer parser: accepts code fences and surrounding prose,
@@ -581,7 +650,7 @@ ParsedAnswer? parseFinalAnswer(String raw) {
       citations.add(handle.trim());
     }
   }
-  return ParsedAnswer(answer, status, citations);
+  return ParsedAnswer(answer, status, citations, decoded['presentation']);
 }
 
 // Model generation and query encoding stop waiting on cancellation.

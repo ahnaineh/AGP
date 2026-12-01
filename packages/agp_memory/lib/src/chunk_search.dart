@@ -509,3 +509,88 @@ extension ChunkSearch on MemoryStore {
         );
       });
 }
+
+extension SemanticChunkScores on MemoryStore {
+  /// Cosine scores of the active embedding index against [query], projected
+  /// onto search chunks by span overlap (each chunk keeps its best score).
+  /// Null when no compatible index is active. Only current, active sources.
+  Future<Map<(String, int), double>?> semanticChunkScores(
+    ProfileVector query, {
+    int limit = 100,
+  }) => _db.transaction(() async {
+    final active = await _rows(
+      'SELECT generation_id FROM embedding_active WHERE id=1',
+    );
+    if (active.isEmpty) return null;
+    final generation = await _generation(
+      active.single.read<String>('generation_id'),
+    );
+    if (generation.read<String>('profile_id') != query.profileId) return null;
+    _validateVector(generation, query);
+    final q = query.values;
+    var qNorm = 0.0;
+    for (final x in q) {
+      qNorm += x * x;
+    }
+    qNorm = math.sqrt(qNorm);
+    final rows = await _rows(
+      "SELECT e.source_id, e.start_utf16, e.end_utf16, e.vector, h.revision "
+      "FROM embedding_chunks e "
+      "JOIN embedding_manifests m ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
+      "JOIN source_heads h ON h.id = e.source_id AND h.revision = m.source_revision "
+      "WHERE e.generation_id = ? AND e.vector IS NOT NULL AND h.state = 'active'",
+      [active.single.read<String>('generation_id')],
+    );
+    final spans = <(String, int, int, int, double)>[];
+    for (final row in rows) {
+      final values = (jsonDecode(row.read<String>('vector')) as List)
+          .cast<num>();
+      var dot = 0.0, norm = 0.0;
+      for (var i = 0; i < values.length && i < q.length; i++) {
+        dot += values[i] * q[i];
+        norm += values[i] * values[i];
+      }
+      if (norm == 0 || qNorm == 0) continue;
+      spans.add((
+        row.read<String>('source_id'),
+        row.read<int>('revision'),
+        row.read<int>('start_utf16'),
+        row.read<int>('end_utf16'),
+        dot / (math.sqrt(norm) * qNorm),
+      ));
+    }
+    spans.sort((a, b) => b.$5.compareTo(a.$5));
+    final scores = <(String, int), double>{};
+    for (final (sourceId, revision, start, end, score) in spans.take(limit)) {
+      final chunks = await _rows(
+        'SELECT chunk_index FROM source_chunks WHERE source_id = ? AND revision = ? '
+        'AND start_char < ? AND end_char > ?',
+        [sourceId, revision, end, start],
+      );
+      for (final c in chunks) {
+        final key = (sourceId, c.read<int>('chunk_index'));
+        if ((scores[key] ?? double.negativeInfinity) < score) {
+          scores[key] = score;
+        }
+      }
+    }
+    return scores;
+  });
+}
+
+extension CitationFence on MemoryStore {
+  /// Runs [publish] while holding the store's write lock, after checking that
+  /// no cited source has been excluded or deleted. A deletion therefore
+  /// either lands before the check (and the answer is withheld) or waits
+  /// until the answer is published.
+  Future<T> publishWithCitations<T>(
+    List<SourceRef> citations,
+    Future<T> Function() publish,
+  ) => _write(() async {
+    final report = await checkCitations(citations);
+    if (report.withdrawn.isNotEmpty) {
+      _fail('evidence_withdrawn', 'A cited source was removed');
+    }
+    return publish();
+  });
+}

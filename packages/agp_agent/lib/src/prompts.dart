@@ -54,7 +54,12 @@ When you are done, reply with ONLY this JSON object:
 {"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1", "N2"]}
 - answer: direct and specific (names, numbers, dates, conditions), in the user's language.
 - status: "answered", "partial" (only part is answered) or "not_found". Plain conversation is "answered" with no citations.
-- citations: the handles (S…, N…, P…) shown next to the evidence you relied on. Use only handles you were given.''';
+- citations: the handles (S…, N…, P…) shown next to the evidence you relied on. Use only handles you were given.
+- Optionally add "presentation" when a visual genuinely helps (2–6 rows, each from a different S… handle you cite):
+  table: {"kind": "table", "rows": [{"cite": "S1", "quote": "exact words from that passage"}]}
+  timeline: {"kind": "timeline", "rows": [{"cite": "S1", "quote": "...", "value": "14 May 2031"}]} (full dates as written)
+  chart: {"kind": "chart", "metric": "open tickets", "rows": [{"cite": "S1", "quote": "...", "value": "12"}]} (comparable explicit counts only)
+  Each quote must be copied exactly from the cited passage. Omit presentation otherwise.''';
 }
 
 String _personal(bool canSave) =>

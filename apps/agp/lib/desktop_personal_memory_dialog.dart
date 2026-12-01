@@ -1,11 +1,8 @@
-import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
-
-import 'desktop_settings_form.dart';
 
 import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
-import 'desktop_provider_profiles.dart';
+import 'desktop_settings_form.dart';
 
 Future<void> showPersonalMemorySettings(
   BuildContext context,
@@ -15,62 +12,44 @@ Future<void> showPersonalMemorySettings(
   builder: (_) => PersonalMemorySettingsPanel(controller),
 );
 
+/// Shows the personal memory entries an answer relied on.
 Future<void> showPersonalReplyEvidence(
   BuildContext context,
   DesktopPersonalMemory memory,
-  List<PersonalMemoryCitation> citations,
-) => _showPersonalEvidence(context, [
-  for (final citation in citations) ?memory.readCitation(citation),
-]);
-
-Future<void> _showPersonalEvidence(
-  BuildContext context,
-  List<({PersonalMemoryEntry entry, List<PersonalMemorySource> sources})>
-  evidence,
+  List<int> entryIds,
 ) {
+  final entries = [for (final id in entryIds) ?memory.entry(id)];
   final dates = MaterialLocalizations.of(context);
   return openSettingsDetail<void>(
     context: context,
     builder: (context) => SettingsForm(
       showPageTitle: true,
       scrollable: true,
-      title: Text(
-        evidence.length == 1
-            ? evidence.single.entry.title
-            : 'Preference evidence',
-      ),
+      title: const Text('From personal memory'),
       content: SizedBox(
         width: 485,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (evidence.isEmpty)
-              const Text('This preference evidence is no longer available.'),
-            for (final (entry: entry, sources: sources) in evidence)
+            if (entries.isEmpty)
+              const Text('These entries were forgotten or are unavailable.'),
+            for (final entry in entries)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SelectableText(entry.statement),
-                    if (entry.edited) const Text('Edited in Personal memory'),
-                    for (final source in sources)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              dates.formatMediumDate(
-                                source.recordedAt.toLocal(),
-                              ),
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                            SelectableText(source.quote),
-                          ],
-                        ),
-                      ),
+                    Text(
+                      [
+                        entry.topic ?? 'General',
+                        dates.formatMediumDate(entry.recordedAt.toLocal()),
+                        if (entry.edited) 'edited',
+                        if (!entry.current) 'replaced since',
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
                   ],
                 ),
               ),
@@ -90,27 +69,29 @@ Future<void> _showPersonalEvidence(
 class PersonalMemorySettingsPanel extends StatelessWidget {
   const PersonalMemorySettingsPanel(this.controller, {super.key});
   final DesktopController controller;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
-      final configuration = controller.providerForRole(ProviderRole.memory);
+      final connected = controller.configuration != null;
       final enabled = controller.personalMemoryEnabled;
-      final groups =
-          <(PersonalMemoryScope, String), List<PersonalMemoryEntry>>{};
-      final unresolved = controller.personalMemory.unresolvedCorrectionSlots();
-      for (final entry in controller.personalMemory.entries()) {
-        final label = personalMemoryWords(entry.label).join(' ');
-        groups.putIfAbsent((entry.scope, label), () => []).add(entry);
+      final all = controller.personalMemory.entries();
+      final byId = {for (final e in all) e.id: e};
+      // Group current entries by topic; replaced versions follow the entry
+      // that replaced them.
+      final groups = <String, List<PersonalMemoryEntry>>{};
+      for (final entry in all.where((e) => e.current)) {
+        groups.putIfAbsent(entry.topic ?? '', () => []).add(entry);
       }
-      final sections = groups.values.toList()
+      final orphans = all.where(
+        (e) =>
+            !e.current && (e.replacedBy == null || byId[e.replacedBy] == null),
+      );
+      final topics = groups.keys.toList()
         ..sort((a, b) {
-          final scope = a.first.scope.index.compareTo(b.first.scope.index);
-          return scope == 0
-              ? a.first.label.toLowerCase().compareTo(
-                  b.first.label.toLowerCase(),
-                )
-              : scope;
+          if (a.isEmpty != b.isEmpty) return a.isEmpty ? -1 : 1;
+          return a.toLowerCase().compareTo(b.toLowerCase());
         });
       final theme = Theme.of(context);
       return SettingsForm(
@@ -124,64 +105,50 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Learn and recall in this session'),
+                title: const Text('Remember what I tell you'),
                 subtitle: Text(
-                  configuration == null || controller.configuration == null
-                      ? 'Connect chat and memory providers to turn on personal memory.'
-                      : 'Permission resets when you reconnect or restart AGP.',
+                  connected
+                      ? 'Permission resets when you reconnect or restart AGP.'
+                      : 'Connect a chat provider to turn on personal memory.',
                 ),
                 value: enabled,
                 onChanged:
-                    configuration == null ||
-                        controller.configuration == null ||
-                        controller.busy ||
-                        controller.changingProvider
+                    !connected || controller.busy || controller.changingProvider
                     ? null
                     : controller.setPersonalMemoryEnabled,
               ),
-              if (configuration != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'AGP saves entries and chat quotes on this device. After a '
-                    'successful answer, it can send your message and related '
-                    'entries to ${configuration.routeLabel} for one extra request. Relevant '
-                    'entries can also be sent with chat and investigation requests. '
-                    'Provider charges may apply.',
-                    style: theme.textTheme.bodySmall,
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Entries stay on this device. When you ask something that '
+                  'depends on your preferences, the assistant can look them up '
+                  'and send the relevant entries to your chat provider. While '
+                  'this is on, it saves lasting preferences you state in chat.',
+                  style: theme.textTheme.bodySmall,
                 ),
-              const SizedBox(height: 8),
-              Text(
-                'Ordinary chat continues in the same thread. Messages linked '
-                'to saved claims and replies that use personal recall stay '
-                'visible here and are excluded from automatic history replay.',
-                style: theme.textTheme.bodySmall,
               ),
-              if (controller.personalMemoryLearning)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: LinearProgressIndicator(),
+              const SizedBox(height: 18),
+              if (all.isEmpty)
+                const Text(
+                  'Nothing saved yet. Tell the assistant a lasting preference to get started.',
                 ),
-              if (controller.personalMemoryError case final error?)
+              for (final topic in topics) ...[
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.only(top: 8, bottom: 4),
                   child: Text(
-                    error,
-                    style: TextStyle(color: theme.colorScheme.error),
+                    topic.isEmpty ? 'General' : topic,
+                    style: theme.textTheme.titleSmall,
                   ),
                 ),
-              const SizedBox(height: 18),
-              if (sections.isEmpty)
-                const Text(
-                  'No saved entries. Share a lasting preference or routine in chat to get started.',
-                ),
-              for (final entries in sections)
-                _MemorySection(
-                  controller: controller,
-                  entries: entries,
-                  unresolved: unresolved,
-                ),
+                for (final entry in groups[topic]!)
+                  _EntryTile(
+                    controller: controller,
+                    entry: entry,
+                    history: _history(entry, all),
+                  ),
+              ],
+              for (final entry in orphans)
+                _EntryTile(controller: controller, entry: entry, history: []),
             ],
           ),
         ),
@@ -195,186 +162,125 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
       );
     },
   );
-}
 
-class _MemorySection extends StatelessWidget {
-  const _MemorySection({
-    required this.controller,
-    required this.entries,
-    required this.unresolved,
-  });
-
-  final DesktopController controller;
-  final List<PersonalMemoryEntry> entries;
-  final Set<String> unresolved;
-
-  @override
-  Widget build(BuildContext context) {
-    final first = entries.first;
-    final subjects = <String, List<PersonalMemoryEntry>>{};
-    for (final entry in entries) {
-      subjects.putIfAbsent(entry.subjectId, () => []).add(entry);
+  /// Older versions this entry replaced, newest first.
+  static List<PersonalMemoryEntry> _history(
+    PersonalMemoryEntry entry,
+    List<PersonalMemoryEntry> all,
+  ) {
+    final chain = <PersonalMemoryEntry>[];
+    var cursor = entry.id;
+    while (true) {
+      final older = all.where((e) => e.replacedBy == cursor).firstOrNull;
+      if (older == null || chain.contains(older)) return chain;
+      chain.add(older);
+      cursor = older.id;
     }
-    final heading = switch (first.scope) {
-      PersonalMemoryScope.global => 'General',
-      PersonalMemoryScope.project => 'Project · ${first.label}',
-      PersonalMemoryScope.topic => 'Topic · ${first.label}',
-    };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 5),
-            child: Text(heading, style: Theme.of(context).textTheme.titleSmall),
-          ),
-          for (final versions in subjects.values)
-            _MemoryCard(
-              key: ValueKey(versions.first.subjectId),
-              controller: controller,
-              versions: versions,
-              unresolved: unresolved.contains(versions.first.subjectId),
-            ),
-        ],
-      ),
-    );
   }
 }
 
-class _MemoryCard extends StatelessWidget {
-  const _MemoryCard({
-    super.key,
+class _EntryTile extends StatelessWidget {
+  const _EntryTile({
     required this.controller,
-    required this.versions,
-    required this.unresolved,
+    required this.entry,
+    required this.history,
   });
-
   final DesktopController controller;
-  final List<PersonalMemoryEntry> versions;
-  final bool unresolved;
+  final PersonalMemoryEntry entry;
+  final List<PersonalMemoryEntry> history;
 
   @override
   Widget build(BuildContext context) {
-    final active = versions
-        .where((entry) => entry.status != PersonalMemoryStatus.superseded)
-        .toList();
-    final current = active
-        .where((entry) => entry.status == PersonalMemoryStatus.current)
-        .firstOrNull;
-    final entry = current ?? active.firstOrNull ?? versions.first;
-    final conflicting = active.any(
-      (entry) => entry.status == PersonalMemoryStatus.conflict,
-    );
     final theme = Theme.of(context);
-    return Card.outlined(
-      margin: const EdgeInsets.only(bottom: 5),
-      clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        dense: true,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-        title: Text(entry.title, style: theme.textTheme.titleMedium),
-        subtitle: Text(
-          unresolved
-              ? 'Unresolved correction · review evidence'
-              : conflicting
-              ? 'Conflicting values · choose which to use'
-              : current == null
-              ? 'Earlier values · nothing used for recall'
-              : entry.statement,
-        ),
-        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        children: [
-          if (conflicting)
-            for (final value in active)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(value.statement),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => _showEvidence(context, value),
-                          child: const Text('Evidence'),
-                        ),
-                        TextButton(
-                          onPressed: () => _mutate(
-                            context,
-                            () => controller.resolvePersonalMemory(value.id),
-                          ),
-                          child: const Text('Keep this value'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-          Wrap(
-            spacing: 8,
-            children: [
-              if (!conflicting)
-                TextButton(
-                  onPressed: () => _showEvidence(context, entry),
-                  child: const Text('Evidence'),
-                ),
-              if (active.isNotEmpty)
-                TextButton(
-                  onPressed: () => _edit(context, entry),
-                  child: const Text('Edit'),
-                ),
-              TextButton(
-                onPressed: () => _forget(context, entry),
-                child: Text(
-                  'Forget',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ),
-            ],
-          ),
-          if (versions.any(
-            (entry) =>
-                entry.status == PersonalMemoryStatus.superseded &&
-                (current != null || entry.id != versions.first.id),
-          ))
-            ExpansionTile(
-              dense: true,
-              tilePadding: EdgeInsets.zero,
-              title: const Text('Earlier values'),
+    final dates = MaterialLocalizations.of(context);
+    String meta(PersonalMemoryEntry e) => [
+      dates.formatMediumDate(e.recordedAt.toLocal()),
+      if (e.edited) 'edited',
+      if (!e.current) 'replaced',
+    ].join(' · ');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                for (final version in versions.where(
-                  (value) =>
-                      value.status == PersonalMemoryStatus.superseded &&
-                      (current != null || value.id != versions.first.id),
-                ))
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(version.statement),
-                    trailing: TextButton(
-                      onPressed: () => _showEvidence(context, version),
-                      child: const Text('Evidence'),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(entry.statement),
+                      Text(meta(entry), style: theme.textTheme.labelSmall),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _edit(context),
+                ),
+                if (!entry.current)
+                  IconButton(
+                    tooltip: 'Make current again',
+                    icon: const Icon(Icons.restore),
+                    onPressed: () => _mutate(
+                      context,
+                      () => controller.restorePersonalMemory(entry.id),
                     ),
                   ),
+                IconButton(
+                  tooltip: 'Forget',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _forget(context, entry),
+                ),
               ],
             ),
-        ],
+            if (history.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  'Earlier: ${history.length} replaced',
+                  style: theme.textTheme.labelMedium,
+                ),
+                children: [
+                  for (final old in history)
+                    ListTile(
+                      dense: true,
+                      title: Text(old.statement),
+                      subtitle: Text(meta(old)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Make current again',
+                            icon: const Icon(Icons.restore),
+                            onPressed: () => _mutate(
+                              context,
+                              () => controller.restorePersonalMemory(old.id),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Forget',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _forget(context, old),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  Future<void> _showEvidence(BuildContext context, PersonalMemoryEntry entry) =>
-      _showPersonalEvidence(context, [
-        (entry: entry, sources: controller.personalMemory.sources(entry.id)),
-      ]);
-
-  Future<void> _edit(BuildContext context, PersonalMemoryEntry entry) async {
-    final changes = await openSettingsDetail<(String, String)>(
+  Future<void> _edit(BuildContext context) async {
+    final changes = await openSettingsDetail<(String, String?)>(
       context: context,
-      builder: (context) => _EditMemoryDialog(entry: entry),
+      builder: (_) => _EditMemoryDialog(entry: entry),
     );
     if (changes == null || !context.mounted) return;
     _mutate(
@@ -383,30 +289,28 @@ class _MemoryCard extends StatelessWidget {
     );
   }
 
-  Future<void> _forget(BuildContext context, PersonalMemoryEntry entry) async {
+  Future<void> _forget(BuildContext context, PersonalMemoryEntry target) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Forget ${entry.title}?'),
-        content: const Text(
-          'AGP removes all saved versions of this subject. Linked messages '
-          'stay visible in chat and are excluded from automatic context. '
-          'Copies already shared with a provider are outside AGP’s control.',
+        title: const Text('Forget this?'),
+        content: Text(
+          '“${target.statement}” will be permanently deleted from this device.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget subject'),
+            child: const Text('Forget'),
           ),
         ],
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    _mutate(context, () => controller.forgetPersonalMemory(entry.id));
+    _mutate(context, () => controller.forgetPersonalMemory(target.id));
   }
 
   void _mutate(BuildContext context, VoidCallback update) {
@@ -440,13 +344,13 @@ class _EditMemoryDialog extends StatefulWidget {
 
 class _EditMemoryDialogState extends State<_EditMemoryDialog> {
   final _form = GlobalKey<FormState>();
-  late final _title = TextEditingController(text: widget.entry.title);
   late final _statement = TextEditingController(text: widget.entry.statement);
+  late final _topic = TextEditingController(text: widget.entry.topic ?? '');
 
   @override
   void dispose() {
-    _title.dispose();
     _statement.dispose();
+    _topic.dispose();
     super.dispose();
   }
 
@@ -464,18 +368,20 @@ class _EditMemoryDialogState extends State<_EditMemoryDialog> {
           children: [
             TextFormField(
               autofocus: true,
-              controller: _title,
-              maxLength: PersonalMemoryProposal.maxTitle,
-              decoration: const InputDecoration(labelText: 'Title'),
-              validator: (value) =>
-                  _validate(value, PersonalMemoryProposal.maxTitle),
+              controller: _statement,
+              maxLength: 500,
+              maxLines: null,
+              decoration: const InputDecoration(labelText: 'Statement'),
+              validator: (value) => (value?.trim().isEmpty ?? true)
+                  ? 'Enter what to remember.'
+                  : null,
             ),
             TextFormField(
-              controller: _statement,
-              maxLength: PersonalMemoryProposal.maxStatement,
-              decoration: const InputDecoration(labelText: 'Saved statement'),
-              validator: (value) =>
-                  _validate(value, PersonalMemoryProposal.maxStatement),
+              controller: _topic,
+              maxLength: 80,
+              decoration: const InputDecoration(
+                labelText: 'Project or topic (optional)',
+              ),
             ),
           ],
         ),
@@ -489,9 +395,10 @@ class _EditMemoryDialogState extends State<_EditMemoryDialog> {
       FilledButton(
         onPressed: () {
           if (_form.currentState!.validate()) {
+            final topic = _topic.text.trim();
             Navigator.pop(context, (
-              _title.text.trim(),
               _statement.text.trim(),
+              topic.isEmpty ? null : topic,
             ));
           }
         },
@@ -499,9 +406,4 @@ class _EditMemoryDialogState extends State<_EditMemoryDialog> {
       ),
     ],
   );
-
-  String? _validate(String? value, int limit) =>
-      validMemoryText(value?.trim() ?? '', limit)
-      ? null
-      : 'Enter text on one line.';
 }

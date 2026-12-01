@@ -1630,16 +1630,6 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             if (c.busy && c.turns.every((turn) => turn.status.isTerminal))
               const _TypingIndicator(),
-            if (!c.busy && c.pendingOverview != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: c.providerBusy || c.configuration == null
-                      ? null
-                      : () => act(() => c.ask('Continue the overview')),
-                  child: const Text('Continue overview'),
-                ),
-              ),
             _composer(),
           ],
         ),
@@ -1992,7 +1982,7 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   Widget? _personalSources(SavedTurn turn) {
-    final preferences = turn.personalCitations;
+    final preferences = turn.personalEntryIds;
     if (preferences.isEmpty) return null;
     return TextButton.icon(
       onPressed: () => act(
@@ -2047,20 +2037,6 @@ class _DesktopShellState extends State<DesktopShell>
 
   Widget _chatTurn(SavedTurn turn) {
     final savedAnswer = turn.answer;
-    final sections = savedAnswer?['mixedSections'];
-    final mixed = switch (sections) {
-      {
-        'personalLabel': final String label,
-        'personal': final String personal,
-        'meeting': final String meeting,
-      }
-          when (label == 'Personal preference' ||
-                  label == 'Previous personal preference') &&
-              savedAnswer?['text'] ==
-                  '$label — $personal\n\nMeeting records — $meeting' =>
-        (label: label, personal: personal, meeting: meeting),
-      _ => null,
-    };
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 30),
@@ -2131,28 +2107,20 @@ class _DesktopShellState extends State<DesktopShell>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (savedAnswer case final answer?) ...[
-                      if (mixed != null) ...[
-                        Text(mixed.label, style: theme.textTheme.titleSmall),
-                        SelectableText(
-                          mixed.personal,
-                          style: theme.textTheme.bodyLarge,
+                      SelectableText(
+                        answer['text'] as String,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          height: 1.55,
                         ),
-                        ?_personalSources(turn),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Meeting records',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        SelectableText(
-                          mixed.meeting,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        ?_meetingSources(turn, answer),
-                      ] else
-                        SelectableText(
-                          answer['text'] as String,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            height: 1.55,
+                      ),
+                      for (final note in turn.limitations)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            note,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       const SizedBox(height: 10),
@@ -2199,23 +2167,7 @@ class _DesktopShellState extends State<DesktopShell>
                       if (c.notes.correctionFromTurn(turn.runId)
                           case final recovered?)
                         _correctionLinks([recovered], showText: false),
-                      if (c.isInvestigationCheckIn(turn.runId)) ...[
-                        const Text('Still investigating. Continue?'),
-                        if (c.investigationCheckInUsage(turn.runId)
-                            case final usage?)
-                          Text(
-                            '${usage.metered} reported tokens'
-                            '${usage.estimated > 0 ? ' + ${usage.estimated} estimated tokens' : ''}',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ] else if (c.hasSavedWriterHandoff(turn.runId))
-                        Text(
-                          c.canContinueInvestigation(turn.runId)
-                              ? 'The answer stopped after the investigation. '
-                                    'Retrying sends one new answer request and may incur a charge.'
-                              : 'The saved answer request uses a different provider route.',
-                        )
-                      else if (turn.status.isTerminal)
+                      if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {
                             RunStatus.failed => turn.failureDescription,
@@ -2232,82 +2184,19 @@ class _DesktopShellState extends State<DesktopShell>
                         _TypingIndicator(
                           cancelling: turn.status == RunStatus.cancelRequested,
                         ),
-                      if (turn.partialEvidence case final passages
-                          when passages.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        const Text('Partial investigation evidence'),
-                        const Text(
-                          'The investigation ended before an answer was ready. You can still open the passages it reviewed.',
-                        ),
-                        SavedEvidence(
-                          controller: c,
-                          evidence: passages,
-                          act: act,
-                          present: _presentCitation,
-                          interruptedRunId: turn.runId,
-                        ),
-                      ],
                     ],
-                    if (c.isInvestigationCheckIn(turn.runId))
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: () =>
-                                act(() => c.continueInvestigation(turn.runId)),
-                            child: const Text('Continue'),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                act(() => c.discardInvestigation(turn.runId)),
-                            child: const Text('Stop'),
-                          ),
-                        ],
-                      )
-                    else if (c.canContinueInvestigation(turn.runId))
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: c.providerBusy || c.configuration == null
-                                ? null
-                                : () => act(
-                                    () => c.continueInvestigation(turn.runId),
-                                  ),
-                            child: Text(
-                              c.hasSavedWriterHandoff(turn.runId)
-                                  ? 'Retry answer'
-                                  : 'Continue investigation',
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: c.providerBusy
-                                ? null
-                                : () => act(
-                                    () => c.discardInvestigation(turn.runId),
-                                  ),
-                            child: const Text('Discard progress'),
-                          ),
-                        ],
-                      ),
-                    if (c.canRestartInvestigation(turn.runId))
+                    if (c.canRetry(turn.runId))
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
                           onPressed: c.providerBusy || c.configuration == null
                               ? null
-                              : () => act(
-                                  () => c.restartInvestigation(turn.runId),
-                                ),
-                          child: const Text('Restart investigation'),
+                              : () => act(() => c.retry(turn.runId)),
+                          child: const Text('Try again'),
                         ),
                       ),
                     if (turn.status.isTerminal)
-                      _replyFooter(
-                        turn,
-                        savedAnswer,
-                        showSources: mixed == null,
-                      ),
+                      _replyFooter(turn, savedAnswer, showSources: true),
                   ],
                 ),
               ),
@@ -2627,9 +2516,9 @@ class _ReplyModelState extends State<_ReplyModel> {
   Widget build(BuildContext context) {
     final answer = widget.answer;
     final model = answer['model'] as String;
-    final legacy = answer['version'] == 1;
-    String count(String key, String label) {
-      final value = answer[key] as int;
+    String? count(String key, String label) {
+      final value = answer[key];
+      if (value is! int) return null;
       return '$value $label${value == 1 ? '' : 's'}';
     }
 
@@ -2637,9 +2526,10 @@ class _ReplyModelState extends State<_ReplyModel> {
       key: _tooltip,
       message: [
         "${answer['provider']} / $model",
-        count('modelCalls', 'model call'),
-        count('toolCalls', legacy ? 'total operation' : 'model tool call'),
-        if (!legacy) count('internalOperations', 'internal operation'),
+        ?count('modelCalls', 'model call'),
+        ?count('toolCalls', 'tool call'),
+        ?count('encodingCalls', 'semantic search'),
+        ?count('recoveredErrors', 'recovered mistake'),
       ].join('\n'),
       constraints: const BoxConstraints(maxWidth: 320),
       child: TextButton(

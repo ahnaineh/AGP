@@ -136,17 +136,21 @@ class _Tools {
   int maxResultCharacters = 7000;
   int encodings = 0;
   final sources = <String, SourceRef>{};
+  final sourceTexts = <String, String>{};
+  final sourceMeetings = <String, String?>{};
   final notes = <String, NoteCitation>{};
   final personal = <String, PersonalMemoryItem>{};
   final saved = <PersonalMemoryItem>[];
   final forgotten = <int>[];
   final _handleOf = <String, String>{};
 
-  String _sourceHandle(SourceRef ref) {
+  String _sourceHandle(SourceRef ref, String text, String? meetingId) {
     final key = jsonEncode(ref.toJson());
     return _handleOf[key] ??= () {
       final h = 'S${sources.length + 1}';
       sources[h] = ref;
+      sourceTexts[h] = text;
+      sourceMeetings[h] = meetingId;
       return h;
     }();
   }
@@ -257,7 +261,7 @@ class _Tools {
     final passages = [
       for (final p in result.passages)
         {
-          'cite': _sourceHandle(p.ref),
+          'cite': _sourceHandle(p.ref, p.text, p.meetingId),
           'source_id': p.ref.sourceId,
           'revision': p.ref.revision,
           'chunk': p.chunkIndex,
@@ -325,7 +329,7 @@ class _Tools {
     }
     final input = window.input;
     return {
-      'cite': _sourceHandle(window.ref),
+      'cite': _sourceHandle(window.ref, window.text, input.meetingId),
       'source_id': id,
       'revision': window.ref.revision,
       if (input.meetingId != null) 'meeting_id': input.meetingId,

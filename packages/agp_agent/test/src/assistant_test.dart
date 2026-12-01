@@ -480,6 +480,13 @@ void main() {
     expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
   });
 
+  test('a provider failure keeps its own error code', () async {
+    final outcome = await ask(
+      agent((r) => throw const AgentFailure('provider_auth')),
+    );
+    expect(outcome.failure, 'provider_auth');
+  });
+
   test('a disallowed provider locality is refused before any call', () async {
     final outcome = await agent((r) => throw StateError('not called')).answer(
       run: await AnswerRun.start(store, runId: 'x'),
@@ -489,6 +496,51 @@ void main() {
     );
     expect(outcome.failure, 'provider_policy');
     expect(outcome.modelCalls, 0);
+  });
+
+  test('a presentation is kept only when every quote is verbatim', () async {
+    Future<AssistantOutcome> withRows(
+      List<Map<String, Object?>> Function(List<String>) rows,
+    ) => ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) {
+          return toolCall('agp_search', {'query': 'dollars', 'limit': 5});
+        }
+        final cites = [
+          for (final p in (outputs.last! as Map)['passages'] as List)
+            p['cite'] as String,
+        ];
+        return text(
+          jsonEncode({
+            'answer': 'Two dollars, from lira.',
+            'citations': cites,
+            'presentation': {'kind': 'table', 'rows': rows(cites)},
+          }),
+        );
+      }),
+    );
+    final kept = await withRows(
+      (c) => [
+        {'cite': c[0], 'quote': 'Two dollars flat'},
+        {'cite': c[0], 'quote': 'lira per delivery'},
+      ],
+    );
+    final presentation = kept.answer!.presentation!;
+    expect(presentation.kind, AnswerPresentationKind.table);
+    expect(presentation.rows.first.source.startUtf16, isNotNull);
+    expect(
+      AnswerPresentation.restore(presentation.toJson())!.rows,
+      hasLength(2),
+    );
+    final invented = await withRows(
+      (c) => [
+        {'cite': c[0], 'quote': 'Three dollars flat'},
+        {'cite': c[0], 'quote': 'lira per delivery'},
+      ],
+    );
+    expect(invented.answer!.presentation, isNull);
+    expect(invented.answer!.text, 'Two dollars, from lira.');
   });
 
   test('parseFinalAnswer tolerates prose, aliases and object citations', () {

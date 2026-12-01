@@ -1,4 +1,4 @@
-import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_agent/agp_agent.dart' show NoteCitation;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
@@ -8,33 +8,31 @@ import 'desktop_notes.dart';
 import 'desktop_meeting_picker.dart';
 import 'desktop_speech_run.dart';
 
-/// Resolves a saved span from the pinned original under the archive read fence.
-Future<({EvidenceExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
+/// The exact text a saved citation points to.
+typedef SavedExcerpt = ({String text});
+
+/// Opens a saved citation on its pinned revision; reports whether a newer
+/// revision of the source exists.
+Future<({SavedExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
   MemoryStore memory,
   SourceRef ref,
 ) async {
-  final observation = await memory.observeRun(() async {
-    final head = await memory.readSource(ref.sourceId);
-    final exact = head?.input.revision == ref.revision
-        ? head
-        : await memory.readSource(ref.sourceId, revision: ref.revision);
-    final excerpt = exact == null
-        ? null
-        : EvidenceExcerpt.fromSource(ref, exact);
-    if (head?.state != SourceState.active || excerpt == null) {
-      throw StateError('Citation passage is unavailable.');
-    }
-    return (
-      excerpt: excerpt,
-      newerRevision: head!.input.revision > ref.revision,
-    );
-  });
-  await memory.observeRun(
-    () async => null,
-    expectedSequence: observation.sequence,
-    expectedPolicy: observation.policyVersion,
+  final head = await memory.readSource(ref.sourceId);
+  final exact = head?.input.revision == ref.revision
+      ? head
+      : await memory.readSource(ref.sourceId, revision: ref.revision);
+  if (head?.state != SourceState.active || exact == null) {
+    throw StateError('Citation passage is unavailable.');
+  }
+  final content = exact.input.content;
+  final start = ref.startUtf16, end = ref.endUtf16;
+  final text = start != null && end != null && end <= content.length
+      ? content.substring(start, end)
+      : content;
+  return (
+    excerpt: (text: text),
+    newerRevision: head!.input.revision > ref.revision,
   );
-  return observation.value;
 }
 
 /// A verified transcript citation, ready for the dialog or desktop inspector.

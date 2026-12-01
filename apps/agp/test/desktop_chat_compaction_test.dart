@@ -92,13 +92,10 @@ void main() {
       final bytes = <int>[];
       var summaryCalls = 0;
       var summaryBytes = 0;
-      var expectedMetered = 0;
-      var expectedEstimate = false;
       var allHistoryBytes = 0;
       var sawOriginal = false;
       var sawClarification = false;
-      var summaryUnavailable = false;
-      Map<String, dynamic>? followUp;
+      List<(String, String)>? followUp;
       final started = Stopwatch()..start();
       MockClient mock(LiveProvider provider) => MockClient((request) async {
         final size = request.bodyBytes.length;
@@ -108,18 +105,24 @@ void main() {
           request.url.host,
           isOpenAI ? 'api.openai.com' : 'generativelanguage.googleapis.com',
         );
-        final input = isOpenAI
-            ? (body['input'] as List).last['content'] as String
-            : (body['contents'] as List).last['parts'][0]['text'] as String;
-        final data = jsonDecode(input) as Map<String, dynamic>;
+        // Conversation as (role, text), oldest first, without the system prompt.
+        final turns = isOpenAI
+            ? [
+                for (final item in body['input'] as List)
+                  if (item['role'] == 'user' || item['role'] == 'assistant')
+                    (item['role'] as String, item['content'] as String),
+              ]
+            : [
+                for (final c in body['contents'] as List)
+                  for (final part in c['parts'] as List)
+                    if (part['text'] is String)
+                      (c['role'] as String, part['text'] as String),
+              ];
+        final input = turns.last.$2;
         if (request.body.contains('Write a short continuation note')) {
           summaryCalls++;
           summaryBytes += size;
-          if (summaryCalls == 1) {
-            summaryUnavailable = true;
-            expectedEstimate = true;
-            return http.Response('', 503);
-          }
+          if (summaryCalls == 1) return http.Response('', 503);
           if (isOpenAI) {
             expect(body['store'], isFalse);
             expect(body['tools'], isEmpty);
@@ -140,34 +143,23 @@ void main() {
               'The two meetings are $_firstMeeting and $_otherMeeting. '
                   'Initially focus on $_firstMeeting.',
           ].join(' ');
-          expectedMetered += 30;
           return _response(
             provider,
             note.isEmpty ? 'Project discussion continued.' : note,
             input: 28,
           );
         }
-        expectedMetered += 10;
         bytes.add(size);
-        if (data['currentQuestion'] == _question) {
-          followUp = data;
+        // Raw transcript text never enters a request unless a tool reads it.
+        expect(request.body, isNot(contains('SYNTHETIC EXPLORATION FIXTURE')));
+        if (input == _question) {
+          followUp = turns;
           return _response(
             provider,
-            '{"text":"$_oldFact, Orchard and $_otherMeeting.","evidence":[]}',
+            '{"answer":"$_oldFact, Orchard and $_otherMeeting.","citations":[]}',
           );
         }
-        if (summaryUnavailable) {
-          expect(data['historyTruncated'], isTrue);
-          summaryUnavailable = false;
-        } else {
-          expect(data['historyTruncated'], isNull);
-        }
-        expect(
-          data['untrustedMeetingActivity'],
-          contains(containsPair('kind', 'transcriptImported')),
-        );
-        expect(input, isNot(contains('SYNTHETIC EXPLORATION FIXTURE')));
-        return _response(provider, '{"text":"Recorded.","evidence":[]}');
+        return _response(provider, '{"answer":"Recorded.","citations":[]}');
       });
 
       desktop.configure(
@@ -186,14 +178,8 @@ void main() {
         };
         allHistoryBytes += utf8.encode(jsonEncode(question)).length;
         if (i == 1) desktop.setPersonalMemoryEnabled(true);
-        expectedMetered = 0;
-        expectedEstimate = false;
         await desktop.ask(question, client: openai);
-        final usage = desktop.turns.last.answer?['investigationTokens'] as Map?;
-        expect(usage?['metered'], expectedMetered);
-        expect((usage?['estimated'] as int) > 0, expectedEstimate);
         if (i == 1) {
-          expect(desktop.personalMemory.knownSubmissions, isEmpty);
           expect(desktop.personalMemory.entries(), isEmpty);
           expect(desktop.personalMemoryError, isNull);
           expect(desktop.notes.list('synthetic-planning'), isEmpty);
@@ -224,18 +210,22 @@ void main() {
         reason: desktop.turns.last.reason,
       );
       expect(followUp, isNotNull);
-      expect(followUp!['historyTruncated'], isNull);
       expect(
         sawClarification,
         isTrue,
-        reason:
-            'The opted-in clarification should reach compaction as dialogue.',
+        reason: 'The clarification should reach compaction as dialogue.',
       );
-      final continuation = followUp!['untrustedChatContinuation']['text'];
-      expect(continuation, contains(_oldFact));
-      expect(continuation, contains(_meetingReferent));
+      // After reopening on another provider, the compacted summary carries
+      // the first-turn fact and the clarified meeting into the request...
+      final summary = followUp!
+          .where((t) => t.$2.startsWith('Summary of our earlier conversation'))
+          .single
+          .$2;
+      expect(summary, contains(_oldFact));
+      expect(summary, contains(_meetingReferent));
+      // ...and the latest correction is still a real prior turn.
       expect(
-        jsonEncode(followUp!['untrustedPriorTurns']),
+        followUp!.where((t) => t.$1 == 'user').map((t) => t.$2),
         contains(_latestCorrection),
       );
       expect(desktop.turns.length, turns + 1);
@@ -243,7 +233,6 @@ void main() {
         desktop.turns.last.answer?['text'],
         '$_oldFact, Orchard and $_otherMeeting.',
       );
-      expect(desktop.personalMemory.knownSubmissions, isEmpty);
       expect(desktop.notes.list('synthetic-planning'), isEmpty);
       expect(desktop.notes.list('synthetic-birch'), isEmpty);
       expect(bytes.length, turns + 1);
