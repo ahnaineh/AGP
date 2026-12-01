@@ -1,6 +1,6 @@
 # Technology and package selection memo
 
-Status: **Dart/Flutter, Drift and Genkit Dart core selected**. Checked 2026-11-09 against official documentation, pub.dev metadata and published Dart source. Genkit core was accepted following the review. No AGP dependencies have been installed. Temporary dependency checks and selected fake-model tests were run; no live model benchmarks or paid calls were made. Versions identify inspected releases, not pins. Detailed implementation policies remain proposals.
+This memo records the Dart/Flutter, Drift, and Genkit Dart core review from 2026-11-09. Package versions are the releases examined at that time. See the [current architecture](architecture.md) for the implemented system.
 
 ## Recommendation
 
@@ -39,7 +39,7 @@ Record actual/estimated/unknown usage and monetary cost separately. Cancellation
 
 ## Storage and embedding decisions
 
-Drift/SQLite is selected. See [desktop storage](platform/storage-and-lifecycle.md) for files, database isolation and recovery, and [embedding lifecycle](platform/embedding-index.md) for the agreed single-local-model default and explicit index migration. Model execution and Responses integration are maintained in [providers](platform/models-and-providers.md).
+Drift/SQLite is selected. See [desktop storage](platform/storage-and-lifecycle.md) for files, database isolation and recovery, and [embedding lifecycle](platform/embedding-index.md) for the bundled model and derived index. Model execution and Responses integration are maintained in [providers](platform/models-and-providers.md).
 
 ## Completed comparison and rationale
 
@@ -69,6 +69,6 @@ Executed the published Genkit tests in `generate_cancel_test.dart`, `generate_te
 
 No cloud/local model quality, real HTTP cancellation, Windows build, Flutter release build, memory synthesis quality or production latency was verified. Review logs and resolved versions were kept outside the repository; no app code, fixture contracts or repository dependencies changed.
 
-### Implementation consequence
+### Current implementation
 
-Proceed with Genkit core as the selected baseline and focus the first implementation on application-owned context/run boundaries, fake-model replay and the two memory tools. Add one chosen provider adapter, then validate a local model path. Integration checks now verify a concrete choice; another open-ended framework comparison is not proposed. The [chat/context draft](subsystems/chat/context-and-compaction.md) remains a proposal requiring design work.
+The desktop uses Genkit core for a single assistant tool loop, with app-owned history and evidence checks. The [model platform](platform/models-and-providers.md) and [chat context guide](subsystems/chat/context-and-compaction.md) describe the current implementation.

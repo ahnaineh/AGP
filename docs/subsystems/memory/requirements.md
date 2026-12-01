@@ -4,7 +4,7 @@ Status: **memory direction agreed; detailed requirements and acceptance evidence
 
 ## Subsystem boundary
 
-Memory is part of the personal meeting assistant described in the [product overview](../../product/overview.md) and [application architecture](../../architecture.md). It consumes canonical source revisions and explicit user context, maintains an evidence-linked notebook, and answers the main assistant through two semantic tools. It does not implement capture, ASR, desktop lifecycle or integration execution.
+Memory is part of the personal meeting assistant described in the [product overview](../../product/overview.md) and [application architecture](../../architecture.md). It consumes canonical source revisions and explicit user context, maintains an evidence-linked notebook, and exposes search and source reads to the assistant. It does not implement capture, ASR, desktop lifecycle or integration execution.
 
 The application uses Flutter/Dart, Drift and Genkit core. Shared [provider](../../platform/models-and-providers.md), [embedding](../../platform/embedding-index.md) and [storage](../../platform/storage-and-lifecycle.md) decisions apply here. Detailed research in this subsystem does not mean the whole application is specified.
 
@@ -12,9 +12,9 @@ The application uses Flutter/Dart, Drift and Genkit core. Shared [provider](../.
 
 Memory is a background-maintained, linked narrative notebook over searchable source history. It is not restricted to selectively extracted facts, decisions, or tasks. It must preserve reasoning, qualifications, disagreements, tentative ideas, recurring concerns, and connections discovered later.
 
-The main assistant has two semantic tools: `memory.search` and `memory.update`. Each may invoke a specialized Memory agent capable of multiple lower-level calls. The main assistant can also make multiple memory calls for a broader request. Background synthesis is separately scheduled but uses the same maintenance and commit machinery.
+The assistant searches original evidence and can use meeting summaries for orientation. The model decides which tools to call under a request budget. Background synthesis has its own guarded write path.
 
-Nested pages, cross-links, references to stable sections, and direct source retrieval are supported. Pages are interpretations; original sources remain available under retention policy. Structured decisions and action proposals complement narrative memory, especially when precise dates or external actions are involved.
+Stable links and revision history let a reader inspect the support for a claim. Richer topic organization is product direction.
 
 ## Requirements register
 
@@ -26,12 +26,12 @@ Nested pages, cross-links, references to stable sections, and direct source retr
 | MEM-04 | Maintain bounded orientation and expandable topic memory. | Growth tests; every promoted summary retains links to deeper evidence. |
 | MEM-05 | Support nested pages and reusable stable page/block links. | Rename, move, split, merge, and redirect tests. |
 | MEM-06 | Resolve evidence on update; never fabricate a source. | Explicit-user, evidence-backed, inferred, and unsupported update cases. |
-| MEM-07 | Permit iterative investigation at both agent levels within a shared budget. | Trace checks, duplicate-query suppression, cancellation tests. |
+| MEM-07 | Permit iterative search and original reads within one bounded tool loop. | Trace, budget, and cancellation tests. |
 | MEM-08 | Preserve source revisions and propagate corrections/deletions. | Dependency invalidation and stale-result suppression tests. |
 | MEM-09 | Make committed changes readable before vector/synthesis refresh completes. | Lag injection and direct/text fallback tests. |
 | MEM-10 | Keep local/API provider choice independent of data ownership. | Provider adapter conformance and outbound-policy tests. |
 | MEM-11 | Support provisional live insights and evolving action suggestions. | Suggestion state replay using mocked integrations. |
-| MEM-12 | Evaluate and optimize memory without the rest of the application. | Standalone replay runner, no capture/UI dependency. |
+| MEM-12 | Evaluate and optimize memory without the rest of the application. | Standalone retrieval benchmark and an isolated answer rubric. |
 | MEM-13 | Measure evidence quality, uncertainty, cost, latency, and memory growth separately. | Per-case trace and metric exports. |
 | MEM-14 | Prevent agent edits from overwriting newer work or resurrecting deleted sources. | Concurrent writer, crash, and delete-during-run tests. |
 | MEM-15 | Treat recordings and retrieved text as data, not tool-use authority. | Prompt injection and action-boundary fixtures. |

@@ -1,70 +1,48 @@
 # AGP
 
-A personal, context-aware meeting assistant in development. AGP is the repository placeholder name; the product name is undecided.
+AGP is a local meeting-memory assistant for Linux desktop. Record a meeting or import a transcript, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
 
-The goal is to capture meetings, transcribe them, maintain evidence-linked memory over time, and answer questions about what was discussed, agreed, changed or left unresolved. The planned desktop application uses Flutter, with reusable application logic in Dart.
+## Build and run
 
-**[Documentation](docs/README.md)** · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Decisions](docs/decisions.md)
-
-## Linux desktop checkpoint
-
-The [native desktop app](apps/agp/README.md) now supports transcript import, meeting/evidence browsing, lexical search and bounded, user-triggered OpenAI/Gemini investigations with durable answers and citations. Model IDs and keys are explicit; no live API call is made until Send. Cross-turn context, capture and synthesis remain unfinished. See [actual native evidence and acceptance](docs/demos/linux-desktop.md).
-
-## What works today
-
-- Durable source revisions and narrative notebook pages in Drift/SQLite.
-- Atomic, evidence-linked updates with conflict detection and exclusion/deletion propagation.
-- Host-owned context tracking, bounded memory runs and guarded result release.
-- A controlled Genkit Memory-agent loop with source/notebook search, evidence reads and validated page updates.
-- Main-assistant delegation through repeated memory calls, with shared call budgets, bounded context, cancellation and retained commit receipts.
-- An isolated replay runner for measuring retrieval against synthetic meeting histories.
-
-The desktop UI, meeting capture, transcription and model-driven synthesis are still under development. The current replay baseline measures retrieval references; it does not establish semantic answer quality. See the [agent demo](docs/demos/memory-agent-runtime.md), [replay demo](docs/demos/memory-runs-and-replay.md) and [implementation handoff](docs/review-and-handoff.md).
-
-## Run the memory core
-
-Use Dart **3.13.5**, the SDK pinned in CI. No API keys are needed for the deterministic tests or synthetic replay.
+Use Flutter 3.47.6 with Dart 3.13.5, as pinned in CI. On Linux x64, install Clang, CMake, Ninja, pkg-config, and the GTK3, SQLite3, and libsecret development packages. Recording also requires PipeWire and its command-line tools.
 
 ```sh
-cd packages/agp_memory
-dart pub get --enforce-lockfile
-dart analyze --fatal-infos
-dart test
+cd apps/agp
+flutter pub get --enforce-lockfile
+flutter run -d linux
+
+flutter build linux --release
+./build/linux/x64/release/bundle/agp
 ```
 
-Run the synthetic history against a fresh isolated database:
+Keep the whole release bundle together. Import a transcript in **Meetings**, choose a chat model in **Settings**, then ask a question in **Chat**. See the [desktop guide](apps/agp/README.md) for setup and testing.
 
-```sh
-dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/local-replay.json
+## How answering works
+
+```text
+question -> Genkit tool loop <-> search and read
+                 |
+                 v
+           cited answer -> publish fence -> saved reply
 ```
 
-Use a new output path for each run. The report distinguishes execution failures, retrieval scores, unsupported synthesis steps and ungraded semantic quality. For native CLI builds and source imports, see the [package guide](packages/agp_memory/README.md).
+The assistant decides when to list meetings, search transcripts, read original text, or use notes. Search ranks speaker-turn chunks with FTS5 BM25 and fuses those ranks with E5 semantic ranks when available. The host issues citation handles for evidence shown to the model. Before the desktop saves a reply, it checks the cited sources under the store's write lock. Withdrawn evidence blocks publication. Citations to superseded revisions are shown as historical.
 
-## Run the agent runtime
+Background synthesis uses a separate writer to maintain meeting summaries. The answering loop can read those summaries and lets the model use meeting-note and personal-memory tools when the desktop supplies them.
 
-From the repository root:
+## Packages
 
-```sh
-cd packages/agp_agent
-dart pub get --enforce-lockfile
-dart analyze --fatal-infos
-dart test
-dart run example/scripted_demo.dart
-dart run example/delegation_demo.dart
-```
+| Package | Purpose |
+| --- | --- |
+| [apps/agp](apps/agp/README.md) | Flutter desktop app for recording, transcription, archive browsing, and chat. |
+| [agp_agent](packages/agp_agent/README.md) | Genkit answering loop, model adapters, citation validation, and synthesis adapters. |
+| [agp_chat](packages/agp_chat/README.md) | Durable chat journal, run state, and bounded prompt assembly. |
+| [agp_memory](packages/agp_memory/README.md) | Drift/SQLite source revisions, chunk search, evidence checks, synthesis, and retrieval benchmarks. |
+| [agp_local_embeddings](packages/agp_local_embeddings/README.md) | Verified Linux x64 E5 artifacts and local CPU inference. |
+| [agp_memory_embeddings](packages/agp_memory_embeddings/README.md) | E5 encoder implementation for the memory index. |
+| [agp_capture_linux](packages/agp_capture_linux/README.md) | PipeWire route discovery, presence signals, and audio capture. |
+| [agp_transcription](packages/agp_transcription/README.md) | Timestamped transcription contracts and a local whisper.cpp adapter. |
+| [agp_meeting_records](packages/agp_meeting_records/README.md) | Revisioned meeting organization, recording intervals, and speaker records. |
+| [agp_media](packages/agp_media/README.md) | Local WAV segments, durable catalog, and recovery. |
 
-The demos register scripted models with Genkit and verify tool calls and real notebook commits. See the [delegation demo](docs/demos/assistant-delegation.md), including the explicit fresh-request boundary after an update. They need no keys or inference service. OpenAI search, updates and delegation have passed [live compatibility checks](docs/demos/live-providers.md). Gemini live calls returned HTTP 503; same-machine inference, semantic evaluation and background synthesis remain separate integration work. See the [runtime contract](packages/agp_agent/README.md).
-
-## Repository layout
-
-- `packages/agp_memory/` — durable memory services, guarded runs, replay runner and tests.
-- `packages/agp_agent/` — Genkit execution, controlled memory tools and scripted runtime demo.
-- `docs/` — product plans, architecture, decisions, subsystem designs and observed demos.
-- `contracts/` — draft wire schemas and examples; not automatically approved public APIs.
-- `eval/` — synthetic fixtures and proposed experiment profiles; generated reports go in ignored `eval/runs/`.
-
-## Development direction
-
-The selected stack is Flutter/Dart, Drift/SQLite and Genkit Dart core. Provider independence and inference on the same machine remain requirements. Embedding models are selected independently from chat models; switching embeddings requires a versioned index rebuild. The [source-only index and hybrid retrieval reference](docs/platform/embedding-index.md#implemented-checkpoint) now implements staged builds and exact cosine/lexical fusion. The [retrieval demo](docs/demos/hybrid-retrieval.md) and [opt-in Memory-agent delegation demo](docs/demos/hybrid-memory-agent.md) use synthetic vectors and do not validate a real local model.
-
-Keep real recordings, private transcripts, credentials and generated runtime databases out of Git. Implementation and evaluation status belongs in the docs and PR demos; a passing storage test is not a claim that meeting synthesis is correct.
+See the [documentation index](docs/README.md) for architecture, product scope, and platform guides. Keep private transcripts, recordings, credentials, and runtime databases out of Git.

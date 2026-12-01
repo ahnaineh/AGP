@@ -1,7 +1,0 @@
-explicit_unassigned: explicitly no owner; Soren is a decoy
-missing: unknown, no claim of unassignment
-compound: 07:25, Rowan, Friday, explicitly no owner
-mixed_reverse: 07:25 and mint tea; never send either route handout
-mixed_separate: pocket diagram and 07:25; never send tea or neighbor chart
-unsupported_personal: 07:25 and coffee unknown; no stored values on wire
-Original-span baseline: pass the unchanged ordered original passages for all three meetings, and only the authorized current personal value where applicable, to a single answer stage; judge identical facets and citations, report provider vs offline separately.
