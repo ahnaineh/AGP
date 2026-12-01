@@ -349,6 +349,49 @@ void main() {
     },
   );
 
+  test('a passage trimmed out of a search result cannot be cited', () async {
+    for (final id in ['big', 'small']) {
+      await store.ingest(
+        SourceInput(
+          eventId: id,
+          sourceId: id,
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: id == 'big'
+              ? 'Courier rota courier rota. ${'Courier rota notes. ' * 70}'
+              : 'Courier rota mentioned once.',
+          recordedAt: DateTime.utc(2026, 11, 20),
+          ingestedAt: DateTime.utc(2026, 11, 20),
+          finalized: true,
+        ),
+      );
+    }
+    String? shownId;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_search', {'query': 'courier rota'});
+          }
+          final shown = (outputs.last! as Map)['passages'] as List;
+          expect(shown, hasLength(1));
+          shownId = shown.single['source_id'] as String;
+          // S2 would have been the trimmed passage's handle.
+          return answer('A courier rota exists.', citations: ['S1', 'S2']);
+        },
+        name: 'trim${n++}',
+        clock: () => DateTime.utc(2026, 11, 30, 9),
+        maxToolResultCharacters: 1500,
+      ),
+    );
+    expect(
+      outcome.answer?.sources.map((s) => s.sourceId).toSet() ?? const {},
+      everyElement(shownId),
+    );
+  });
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(

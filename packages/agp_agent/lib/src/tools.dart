@@ -277,10 +277,22 @@ class _Tools {
         vectorScores: vectorScores,
       ),
     );
+    // Handles are issued only for passages kept after trimming; until then
+    // each passage carries the handle it would get.
+    final pending = <String, String>{};
+    String provisional(SourceRef ref) {
+      final key = jsonEncode(ref.toJson());
+      return _handleOf[key] ??
+          pending.putIfAbsent(
+            key,
+            () => 'S${sources.length + pending.length + 1}',
+          );
+    }
+
     final passages = [
       for (final p in result.passages)
         {
-          'cite': _sourceHandle(p.ref, p.text, p.meetingId),
+          'cite': provisional(p.ref),
           'source_id': p.ref.sourceId,
           'revision': p.ref.revision,
           'chunk': p.chunkIndex,
@@ -307,7 +319,11 @@ class _Tools {
           'Lower-ranked passages omitted; narrow the search to see more.';
     }
     // Only passages kept in the response reached the model.
-    run.recordShown(result.passages.take(passages.length).map((p) => p.ref));
+    final kept = result.passages.take(passages.length).toList();
+    for (final p in kept) {
+      _sourceHandle(p.ref, p.text, p.meetingId);
+    }
+    run.recordShown(kept.map((p) => p.ref));
     return out;
   }
 
