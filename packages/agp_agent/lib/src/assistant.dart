@@ -465,7 +465,11 @@ class AssistantAgent<C> {
             errors++;
             output = {'error': e.code, 'message': e.message};
           } on MemoryException catch (e) {
-            if (e.code == 'policy_denied' || e.code == 'cancelled') rethrow;
+            if (e.code == 'policy_denied' ||
+                e.code == 'cancelled' ||
+                e.code == 'evidence_withdrawn') {
+              rethrow;
+            }
             errors++;
             output = {'error': e.code, 'message': e.message};
           } on FormatException catch (e) {

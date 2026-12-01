@@ -1,6 +1,8 @@
 import 'package:agp_memory/agp_memory.dart';
 import 'package:test/test.dart';
 
+import '../../example/synthetic_chunk_encoder.dart';
+
 final _t0 = DateTime.utc(2026, 10, 5, 7);
 var _event = 0;
 
@@ -66,6 +68,19 @@ void main() {
         ).single.offsetEndMs,
         60000,
       );
+    });
+
+    test('long turns never split a surrogate pair', () {
+      final text = '${'a' * 899}😀${'b' * 800}';
+      final chunks = chunkSource(text);
+      expect(chunks.length, greaterThan(1));
+      for (final c in chunks) {
+        for (final edge in [c.startChar, c.endChar]) {
+          if (edge == 0 || edge == text.length) continue;
+          final before = text.codeUnitAt(edge - 1);
+          expect(before >= 0xd800 && before <= 0xdbff, isFalse);
+        }
+      }
     });
 
     test('supports "Name (mm:ss):" and untimed recurring labels', () {
@@ -332,6 +347,37 @@ void main() {
         isNotEmpty,
       );
     });
+
+    test(
+      'semantic scores reach a filtered meeting past 100 better matches',
+      () async {
+        final crowd = _meeting('crowd', 50, 'Crowd');
+        for (var i = 0; i < 110; i++) {
+          await store.ingestMeetingSource(
+            crowd,
+            _source('crowd-$i', 'rider schedule!', meetingId: 'crowd'),
+          );
+        }
+        final encoder = SyntheticChunkEncoder(maxTokens: 64);
+        while (!(await buildEmbeddingBatch(store, 'g', encoder)).complete) {}
+        await store.activateEmbeddingGeneration('g');
+        final scores = await store.semanticChunkScores(
+          await encoder.encodeQuery('rider schedule'),
+        );
+        expect(scores, isNotNull);
+        // Every chunk is scored, not only the archive-wide top 100.
+        expect(scores!.keys.where((k) => k.$1 == 'src-m4'), isNotEmpty);
+        final scoped = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'zzzqx',
+            meetingIds: {'m4'},
+            vectorScores: scores,
+          ),
+        );
+        expect(scoped.passages, isNotEmpty);
+        expect(scoped.passages.every((p) => p.meetingId == 'm4'), isTrue);
+      },
+    );
 
     test('semantic scores fuse with BM25 and respect filters', () async {
       final result = await store.searchChunks(

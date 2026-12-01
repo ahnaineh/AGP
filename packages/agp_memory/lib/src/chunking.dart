@@ -31,7 +31,7 @@ class SourceChunk {
 }
 
 /// Identity of the chunking algorithm; part of any index built on chunks.
-const chunkingVersion = 'turn-window-v1';
+const chunkingVersion = 'turn-window-v2';
 
 const _targetChars = 900, _maxChars = 1600, _overlapTurnChars = 400;
 
@@ -277,7 +277,7 @@ List<(int, int)> _splitLong(String content, int start, int end) {
   final pieces = <(int, int)>[];
   var cursor = start;
   while (end - cursor > _maxChars) {
-    var cut = cursor + _targetChars;
+    int? cut;
     for (var i = cursor + _targetChars ~/ 2; i < cursor + _maxChars - 1; i++) {
       final c = content[i];
       if ((c == '.' || c == '!' || c == '?' || c == '؟') &&
@@ -285,6 +285,19 @@ List<(int, int)> _splitLong(String content, int start, int end) {
         cut = i + 1;
         break;
       }
+    }
+    // No sentence end: cut after the last space before the target, else at
+    // the target, never between the two halves of a surrogate pair.
+    if (cut == null) {
+      cut = cursor + _targetChars;
+      for (var i = cut; i > cursor + _targetChars ~/ 2; i--) {
+        if (_isSpace(content.codeUnitAt(i - 1))) {
+          cut = i;
+          break;
+        }
+      }
+      final unit = content.codeUnitAt(cut! - 1);
+      if (unit >= 0xd800 && unit <= 0xdbff) cut++;
     }
     pieces.add((cursor, cut));
     cursor = cut;

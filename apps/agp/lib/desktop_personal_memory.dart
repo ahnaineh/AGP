@@ -196,15 +196,28 @@ class DesktopPersonalMemory {
     },
   );
 
-  /// Makes a replaced entry current again (and the one that replaced it,
-  /// replaced), when the user says the older preference is right.
+  /// Makes a replaced entry current again when the user says the older
+  /// preference is right. The current end of its replacement chain
+  /// (A → B → C: C) is retired in its favour; the rest of the history stays.
   void restore(int id) => _transaction(() {
     final e = entry(id);
     if (e == null || e.current) return;
-    if (e.replacedBy != null) {
+    final seen = <int>{id};
+    var next = e.replacedBy;
+    PersonalMemoryEntry? head;
+    while (next != null && seen.add(next)) {
+      final step = entry(next);
+      if (step == null) break;
+      if (step.current) {
+        head = step;
+        break;
+      }
+      next = step.replacedBy;
+    }
+    if (head != null) {
       _db.execute(
         "UPDATE memories SET status = 'replaced', replaced_by = ? WHERE id = ?",
-        [id, e.replacedBy],
+        [id, head.id],
       );
     }
     _db.execute(

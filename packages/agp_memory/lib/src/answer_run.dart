@@ -7,7 +7,8 @@ import 'models.dart';
 /// It records which source revisions reached the model, so citations can be
 /// checked against what was actually shown. Unrelated store activity (a live
 /// transcript arriving, an index build, background notes) never invalidates
-/// it; only a policy change or cancellation stops it. A failed call is
+/// it; a policy change, cancellation, or withdrawal of a source it already
+/// delivered stops it. A failed call is
 /// reported to the caller and the run continues.
 class AnswerRun {
   AnswerRun._(this.store, this.runId, this.policyVersion);
@@ -38,13 +39,26 @@ class AnswerRun {
 
   void cancel() => _cancelled = true;
 
-  /// Gate before sending context to a model.
+  /// Gate before sending context to a model. Text already shown to the model
+  /// stays in its context, so a source deleted or excluded since then stops
+  /// the run before that text is sent again. Corrections do not: the earlier
+  /// revision remains readable as history.
   Future<void> checkpoint() async {
     if (_cancelled) _fail('cancelled');
     if (_released) _fail('run_closed');
     if (await store.policyVersion != policyVersion) {
       _cancelled = true;
       _fail('policy_denied');
+    }
+    if (_delivered.isNotEmpty) {
+      final report = await store.checkCitations([
+        for (final (id, revision) in _delivered)
+          SourceRef(sourceId: id, revision: revision, historical: true),
+      ]);
+      if (report.withdrawn.isNotEmpty) {
+        _cancelled = true;
+        _fail('evidence_withdrawn');
+      }
     }
   }
 

@@ -308,6 +308,8 @@ void main() {
     );
     expect(outcome.failure, 'evidence_withdrawn');
     expect(outcome.answer, isNull);
+    // The deleted text is never sent to the model again.
+    expect(outcome.modelCalls, 2);
   });
 
   test('a correction after reading makes the citation historical', () async {

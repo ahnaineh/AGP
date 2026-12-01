@@ -514,11 +514,13 @@ extension ChunkSearch on MemoryStore {
 extension SemanticChunkScores on MemoryStore {
   /// Cosine scores of the active embedding index against [query], projected
   /// onto search chunks by span overlap (each chunk keeps its best score).
-  /// Null when no compatible index is active. Only current, active sources.
+  /// Every chunk of a current, active source is scored, so a filtered search
+  /// (meeting, date, speaker) still finds its in-scope candidates; the search
+  /// applies its filters before ranking. Null when no compatible index is
+  /// active.
   Future<Map<(String, int), double>?> semanticChunkScores(
-    ProfileVector query, {
-    int limit = 100,
-  }) => _db.transaction(() async {
+    ProfileVector query,
+  ) => _db.transaction(() async {
     final active = await _rows(
       'SELECT generation_id FROM embedding_active WHERE id=1',
     );
@@ -560,16 +562,27 @@ extension SemanticChunkScores on MemoryStore {
         dot / (math.sqrt(norm) * qNorm),
       ));
     }
-    spans.sort((a, b) => b.$5.compareTo(a.$5));
+    // One pass over the chunk table instead of a query per span.
+    final bySource = <(String, int), List<(int, int, int)>>{};
+    for (final row in await _rows(
+      'SELECT c.source_id, c.revision, c.chunk_index, c.start_char, c.end_char '
+      'FROM source_chunks c JOIN source_heads h ON h.id = c.source_id '
+      "AND h.revision = c.revision WHERE h.state = 'active'",
+    )) {
+      (bySource[(row.read<String>('source_id'), row.read<int>('revision'))] ??=
+              [])
+          .add((
+            row.read<int>('chunk_index'),
+            row.read<int>('start_char'),
+            row.read<int>('end_char'),
+          ));
+    }
     final scores = <(String, int), double>{};
-    for (final (sourceId, revision, start, end, score) in spans.take(limit)) {
-      final chunks = await _rows(
-        'SELECT chunk_index FROM source_chunks WHERE source_id = ? AND revision = ? '
-        'AND start_char < ? AND end_char > ?',
-        [sourceId, revision, end, start],
-      );
-      for (final c in chunks) {
-        final key = (sourceId, c.read<int>('chunk_index'));
+    for (final (sourceId, revision, start, end, score) in spans) {
+      for (final (index, chunkStart, chunkEnd)
+          in bySource[(sourceId, revision)] ?? const <(int, int, int)>[]) {
+        if (chunkStart >= end || chunkEnd <= start) continue;
+        final key = (sourceId, index);
         if ((scores[key] ?? double.negativeInfinity) < score) {
           scores[key] = score;
         }
