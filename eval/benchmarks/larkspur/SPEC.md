@@ -9,7 +9,7 @@ tuned to its wording.
 Everything here is fictional. Do not reuse names, products or events from
 `qamar-pilot` or from any real company.
 
-## The world
+## The setting
 
 **Larkspur Audio** is a 40-person hardware startup in Lisbon making its first
 product: **Wren**, a battery-powered smart speaker. The corpus covers about
