@@ -183,10 +183,12 @@ void main() {
             'output': '{"found":true}',
           });
           return http.Response(
-            jsonEncode(openai([
-              {...message('Checking the original.'), 'phase': 'commentary'},
-              {...message('done'), 'phase': 'final_answer'},
-            ])),
+            jsonEncode(
+              openai([
+                {...message('Checking the original.'), 'phase': 'commentary'},
+                {...message('done'), 'phase': 'final_answer'},
+              ]),
+            ),
             200,
           );
         }),
@@ -360,33 +362,36 @@ void main() {
     );
   }
 
-  test('reports inactive billing without retrying or exposing provider text', () async {
-    var requests = 0;
-    final registration = register(
-      MockClient((_) async {
-        requests++;
-        return http.Response(
-          '{"error":{"code":"billing_not_active","message":"PRIVATE DETAIL"}}',
-          429,
-        );
-      }),
-    );
-    await expectLater(
-      registration.generate(ModelRequest(messages: [])),
-      throwsA(
-        isA<AgentFailure>().having(
-          (e) => e.code,
-          'code',
-          'provider_billing_not_active',
+  test(
+    'reports inactive billing without retrying or exposing provider text',
+    () async {
+      var requests = 0;
+      final registration = register(
+        MockClient((_) async {
+          requests++;
+          return http.Response(
+            '{"error":{"code":"billing_not_active","message":"PRIVATE DETAIL"}}',
+            429,
+          );
+        }),
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_billing_not_active',
+          ),
         ),
-      ),
-    );
-    expect(requests, 1);
-    expect(
-      File('${dir.path}/journal').readAsStringSync(),
-      isNot(contains('PRIVATE DETAIL')),
-    );
-  });
+      );
+      expect(requests, 1);
+      expect(
+        File('${dir.path}/journal').readAsStringSync(),
+        isNot(contains('PRIVATE DETAIL')),
+      );
+    },
+  );
 
   test('request and byte limits reject before further dispatch', () async {
     var n = 0;
@@ -830,106 +835,82 @@ void main() {
   );
 
   for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
-    for (final mode in ['search', 'update', 'assistant']) {
-      test(
-        'offline runner ${provider.name} $mode through real Genkit main and child loops',
-        () async {
-          var turn = 0;
-          final registration = register(
-            MockClient((r) async {
-              final body = jsonDecode(r.body) as Map;
-              final tools = provider == LiveProvider.openai
-                  ? body['tools'] as List
-                  : body['tools'][0]['functionDeclarations'] as List;
-              final main = tools.any((t) => t['name'] == 'memory_search');
-              final results = provider == LiveProvider.openai
-                  ? (body['input'] as List)
-                        .where((v) => v['type'] == 'function_call_output')
-                        .toList()
-                  : (body['contents'] as List)
-                        .expand((c) => c['parts'] as List)
-                        .where((p) => p['functionResponse'] != null)
-                        .toList();
-              final output = <Object?>[reasoning];
-              if (main) {
-                output.add(
-                  results.isEmpty
-                      ? call('memory_search', {
-                          'query': 'When is launch? Read original source.',
-                        }, 'call-${turn++}')
-                      : message(finalText),
-                );
-              } else {
-                final index = results.length;
-                output.add(switch (index) {
-                  0 => call('agp_read_source', {
-                    'id': 'source-1',
-                    'revision': 1,
-                  }, 'call-${turn++}'),
-                  1 when mode == 'update' => call('agp_read_page', {
-                    'id': 'launch',
-                  }, 'call-${turn++}'),
-                  2 when mode == 'update' => call('agp_propose_pages', {
-                    'pages': [
-                      {
-                        'id': 'launch',
-                        'title': 'Launch',
-                        'reason': 'record timing',
-                        'blocks': [
-                          {
-                            'id': 'timing',
-                            'heading': 'Timing',
-                            'body': 'The launch is Friday.',
-                            'evidence': [
-                              {'id': 'source-1', 'revision': 1},
-                            ],
-                          },
-                        ],
-                      },
-                    ],
-                  }, 'call-${turn++}'),
-                  _ => message(finalText),
-                });
-              }
-              if (provider == LiveProvider.gemini) {
-                final parts = output
-                    .where((v) => (v as Map)['type'] != 'reasoning')
-                    .map((v) {
-                      final item = v as Map;
-                      return item['type'] == 'function_call'
-                          ? {
-                              'functionCall': {
-                                'name': item['name'],
-                                'id': item['call_id'],
-                                'args': jsonDecode(item['arguments'] as String),
-                              },
-                              'thoughtSignature': 'opaque-signature',
-                            }
-                          : {'text': item['content'][0]['text']};
-                    })
-                    .toList();
-                return http.Response(
+    test(
+      'offline assistant loop over ${provider.name}: read, cite, release',
+      () async {
+        var turn = 0;
+        String? handle;
+        final registration = register(
+          MockClient((r) async {
+            final body = jsonDecode(r.body) as Map;
+            final results = provider == LiveProvider.openai
+                ? (body['input'] as List)
+                      .where((v) => v['type'] == 'function_call_output')
+                      .map((v) => jsonDecode(v['output'] as String))
+                      .toList()
+                : (body['contents'] as List)
+                      .expand((c) => c['parts'] as List)
+                      .where((p) => p['functionResponse'] != null)
+                      .map((p) => p['functionResponse']['response']['output'])
+                      .toList();
+            final output = <Object?>[reasoning];
+            if (results.isEmpty) {
+              output.add(
+                call('agp_read_source', {
+                  'source_id': 'source-1',
+                }, 'call-${turn++}'),
+              );
+            } else {
+              handle = (results.last as Map)['cite'] as String;
+              output.add(
+                message(
                   jsonEncode({
-                    'candidates': [
-                      {
-                        'finishReason': 'STOP',
-                        'content': {'role': 'model', 'parts': parts},
-                      },
-                    ],
+                    'answer': 'The launch is Friday.',
+                    'status': 'answered',
+                    'citations': [handle],
                   }),
-                  200,
-                );
-              }
-              return http.Response(jsonEncode(openai(output)), 200);
-            }),
-            provider: provider,
-          );
-          final result = await executeScenario(ai, registration, mode);
-          expect(result['passed'], true, reason: jsonEncode(result));
-          expect(registration.attemptedRequests, mode == 'search' ? 2 : 4);
-        },
-      );
-    }
+                ),
+              );
+            }
+            if (provider == LiveProvider.gemini) {
+              final parts = output
+                  .where((v) => (v as Map)['type'] != 'reasoning')
+                  .map((v) {
+                    final item = v as Map;
+                    return item['type'] == 'function_call'
+                        ? {
+                            'functionCall': {
+                              'name': item['name'],
+                              'id': item['call_id'],
+                              'args': jsonDecode(item['arguments'] as String),
+                            },
+                            'thoughtSignature': 'opaque-signature',
+                          }
+                        : {'text': item['content'][0]['text']};
+                  })
+                  .toList();
+              return http.Response(
+                jsonEncode({
+                  'candidates': [
+                    {
+                      'finishReason': 'STOP',
+                      'content': {'role': 'model', 'parts': parts},
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            return http.Response(jsonEncode(openai(output)), 200);
+          }),
+          provider: provider,
+        );
+        final result = await executeScenario(ai, registration);
+        expect(result['passed'], true, reason: jsonEncode(result));
+        expect(handle, 'S1');
+        expect(registration.attemptedRequests, 2);
+      },
+    );
   }
 }
 

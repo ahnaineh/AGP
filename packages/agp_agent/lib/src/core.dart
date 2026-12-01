@@ -1,0 +1,159 @@
+import 'package:genkit/genkit.dart';
+
+/// Where a model runs. Synthetic means a scripted test model.
+enum ModelLocality { sameMachine, remote, synthetic }
+
+class ModelCapabilities {
+  const ModelCapabilities({
+    required this.modelName,
+    required this.locality,
+    required this.toolCalling,
+    required this.maxContextCharacters,
+    this.transportCancellation = false,
+    this.constrainedJson = false,
+    this.requiredToolChoice = false,
+  });
+  final String modelName;
+  final ModelLocality locality;
+  final bool toolCalling;
+
+  /// Conservative bound on serialized history, in UTF-16 code units.
+  final int maxContextCharacters;
+  final bool transportCancellation;
+
+  /// The adapter can send a provider-native JSON schema on a tool-free turn.
+  final bool constrainedJson;
+
+  /// The adapter can require a tool call while leaving the choice to the model.
+  final bool requiredToolChoice;
+}
+
+class AgentFailure implements Exception {
+  const AgentFailure(this.code);
+  final String code;
+  @override
+  String toString() => 'AgentFailure($code)';
+}
+
+/// Host-owned budget shared by every model/tool call of one user request,
+/// including delegated memory investigations.
+class RequestBudget {
+  RequestBudget({
+    this.maxModelCalls = 24,
+    this.maxToolCalls = 120,
+    this.maxEncodingCalls = 24,
+  }) {
+    if (maxModelCalls < 0 || maxToolCalls < 0 || maxEncodingCalls < 0) {
+      throw ArgumentError('Negative budget');
+    }
+  }
+  final int maxModelCalls, maxToolCalls, maxEncodingCalls;
+  int _models = 0, _tools = 0, _encodings = 0;
+  int get modelCalls => _models;
+  int get toolCalls => _tools;
+  int get encodingCalls => _encodings;
+  int get remainingModelCalls => maxModelCalls - _models;
+  int get remainingToolCalls => maxToolCalls - _tools;
+
+  void reserveModel() {
+    if (_models >= maxModelCalls) throw const AgentFailure('model_budget');
+    _models++;
+  }
+
+  void reserveTool() {
+    if (_tools >= maxToolCalls) throw const AgentFailure('tool_budget');
+    _tools++;
+  }
+
+  bool tryReserveEncoding() {
+    if (_encodings >= maxEncodingCalls) return false;
+    _encodings++;
+    return true;
+  }
+}
+
+/// Provider-reported usage for one model turn. Null means unknown.
+class TurnUsage {
+  TurnUsage(this.turn, GenerationUsage? usage)
+    : reported = usage == null
+          ? null
+          : Map.unmodifiable({
+              for (final e in usage.toJson().entries)
+                if (e.key != 'custom') e.key: e.value,
+            });
+  TurnUsage.shifted(TurnUsage other, int offset)
+    : turn = other.turn + offset,
+      reported = other.reported;
+  final int turn;
+  final Map<String, Object?>? reported;
+  Map<String, Object?> toJson() => {'turn': turn, 'reported': reported};
+}
+
+/// A user-written note attached to a meeting, as the host serves it.
+class UserNote {
+  const UserNote({
+    required this.meetingId,
+    required this.noteId,
+    required this.revision,
+    required this.text,
+    this.offsetMs,
+  });
+  final String meetingId, noteId, revision, text;
+
+  /// Time into the meeting the note refers to, when anchored.
+  final int? offsetMs;
+}
+
+/// Persistent identity of a cited user-authored note revision.
+final class NoteCitation {
+  NoteCitation({
+    required this.meetingId,
+    required this.noteId,
+    required this.revision,
+  }) : author = 'user';
+
+  factory NoteCitation.fromJson(Map<String, dynamic> json) {
+    final meetingId = json['meeting_id'], noteId = json['note_id'];
+    final revision = json['note_revision'], author = json['author'];
+    if (meetingId is! String ||
+        noteId is! String ||
+        revision is! String ||
+        author != 'user') {
+      throw const FormatException('Invalid note citation');
+    }
+    return NoteCitation(
+      meetingId: meetingId,
+      noteId: noteId,
+      revision: revision,
+    );
+  }
+
+  final String meetingId, noteId, revision, author;
+
+  Map<String, Object?> toJson() => {
+    'meeting_id': meetingId,
+    'note_id': noteId,
+    'note_revision': revision,
+    'author': author,
+  };
+}
+
+bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;
+bool isAsciiLowerAlnum(int c) => isAsciiDigit(c) || (c >= 0x61 && c <= 0x7A);
+bool isAsciiAlnum(int c) => isAsciiLowerAlnum(c) || (c >= 0x41 && c <= 0x5A);
+
+/// True when [value] has 1..[maxLength] code units, its first satisfies
+/// [first] and every other one satisfies [rest].
+bool validIdentifier(
+  String value, {
+  required int maxLength,
+  required bool Function(int) first,
+  required bool Function(int) rest,
+}) {
+  if (value.isEmpty || value.length > maxLength) return false;
+  if (!first(value.codeUnitAt(0))) return false;
+  for (var i = 1; i < value.length; i++) {
+    if (!rest(value.codeUnitAt(i))) return false;
+  }
+  return true;
+}

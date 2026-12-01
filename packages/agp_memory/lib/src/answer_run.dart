@@ -1,0 +1,136 @@
+import 'chunk_search_models.dart';
+import 'memory_store.dart';
+import 'models.dart';
+
+/// Read-only evidence ledger for one answer.
+///
+/// It records which source revisions reached the model, so citations can be
+/// checked against what was actually shown. Unrelated store activity (a live
+/// transcript arriving, an index build, background notes) never invalidates
+/// it; only a policy change or cancellation stops it. A failed call is
+/// reported to the caller and the run continues.
+class AnswerRun {
+  AnswerRun._(this.store, this.runId, this.policyVersion);
+
+  static Future<AnswerRun> start(
+    MemoryStore store, {
+    required String runId,
+  }) async {
+    if (runId.trim().isEmpty) throw ArgumentError('Run ID required');
+    return AnswerRun._(store, runId, await store.policyVersion);
+  }
+
+  final MemoryStore store;
+  final String runId;
+  final int policyVersion;
+  bool _cancelled = false, _released = false;
+  final _delivered = <(String, int)>{};
+  final _trace = <Map<String, Object?>>[];
+
+  bool get isCancelled => _cancelled;
+
+  /// Metadata only; no content or query text.
+  List<Map<String, Object?>> get trace => List.unmodifiable(_trace);
+
+  /// Whether this exact source revision's text reached the model.
+  bool delivered(SourceRef ref) =>
+      _delivered.contains((ref.sourceId, ref.revision));
+
+  void cancel() => _cancelled = true;
+
+  /// Gate before sending context to a model.
+  Future<void> checkpoint() async {
+    if (_cancelled) _fail('cancelled');
+    if (_released) _fail('run_closed');
+    if (await store.policyVersion != policyVersion) {
+      _cancelled = true;
+      _fail('policy_denied');
+    }
+  }
+
+  Never _fail(String code) =>
+      throw MemoryException(code: code, message: 'Answer run cannot proceed');
+
+  Future<T> _call<T>(String kind, Future<T> Function() body) async {
+    await checkpoint();
+    try {
+      final result = await body();
+      _trace.add({'operation': kind, 'status': 'ok'});
+      return result;
+    } catch (error) {
+      _trace.add({
+        'operation': kind,
+        'status': 'error',
+        'code': error is MemoryException ? error.code : 'invalid_request',
+      });
+      rethrow;
+    }
+  }
+
+  Future<ChunkSearchResult> search(ChunkSearchRequest request) =>
+      _call('search', () async {
+        final result = await store.searchChunks(request);
+        for (final p in result.passages) {
+          _delivered.add((p.ref.sourceId, p.ref.revision));
+        }
+        return result;
+      });
+
+  Future<List<MeetingSummary>> meetings({
+    DateTime? startedFrom,
+    DateTime? startedBefore,
+    int limit = 50,
+  }) => _call(
+    'meetings',
+    () => store.meetingSummaries(
+      startedFrom: startedFrom,
+      startedBefore: startedBefore,
+      limit: limit,
+    ),
+  );
+
+  Future<SourceWindow?> readSource(
+    String id, {
+    int? revision,
+    int? aroundChunk,
+    int radius = 1,
+    int? offsetFromMs,
+    int? offsetToMs,
+    int maxChars = 6000,
+  }) => _call('read_source', () async {
+    final window = await store.readSourceWindow(
+      id,
+      revision: revision,
+      aroundChunk: aroundChunk,
+      radius: radius,
+      offsetFromMs: offsetFromMs,
+      offsetToMs: offsetToMs,
+      maxChars: maxChars,
+    );
+    if (window != null) _delivered.add((id, window.ref.revision));
+    return window;
+  });
+
+  Future<List<NotebookPageHit>> findNotes(String query, {int limit = 5}) =>
+      _call(
+        'find_notes',
+        () async => (await store.searchNotebook(query, limit: limit)).hits,
+      );
+
+  Future<PageSnapshot?> readNotesPage(String id) =>
+      _call('read_notes_page', () => store.readNotebookPage(id));
+
+  /// Final gate before an answer leaves the host. Closes the run.
+  Future<ReleaseReport> release(List<SourceRef> citations) async {
+    await checkpoint();
+    _released = true;
+    final report = await store.checkCitations(citations);
+    _trace.add({
+      'operation': 'release',
+      'citations': citations.length,
+      'superseded': report.superseded.length,
+      'withdrawn': report.withdrawn.length,
+    });
+    return report;
+  }
+}

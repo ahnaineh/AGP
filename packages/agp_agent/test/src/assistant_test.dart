@@ -1,546 +1,503 @@
-import 'dart:async';
 import 'dart:convert';
+
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:test/test.dart';
-import '../../example/scripted_demo.dart' as f;
-import '../../example/delegation_demo.dart' as d;
 
-void main() {
-  late Genkit ai;
-  late MemoryStore store;
-  late RequestBudget budget;
-  late MemoryAgent<dynamic> memory;
-  var identity = 0;
-  setUp(() async {
-    ai = Genkit(isDevEnv: false, promptDir: null);
-    store = MemoryStore.inMemory();
-    await store.ingest(f.syntheticSource());
-    memory = f.scriptedAgent(ai);
-    budget = RequestBudget(maxModelCalls: 30, maxToolCalls: 150);
-  });
-  tearDown(() async {
-    await store.close();
-    await ai.shutdown();
-  });
-  Future<AssistantOutcome> run(
-    AssistantAgent<dynamic, dynamic> agent, {
-    bool update = false,
-    CancellationToken? cancel,
-    DateTime? deadline,
-    int context = 32000,
-    int childCap = 8000,
-    Set<ModelLocality> allowed = const {ModelLocality.synthetic},
-  }) => agent.run(
-    query: 'launch',
-    store: store,
-    allowUpdates: update,
-    identities: (_) => DelegationIds(
-      runId: 'child-${identity++}',
-      operationId: 'operation-$identity',
-    ),
-    budget: budget,
-    allowedLocalities: allowed,
-    cancel: cancel,
-    deadline: deadline,
-    maxContextCharacters: context,
-    maxChildResultCharacters: childCap,
-  );
-  AssistantAgent<dynamic, dynamic> mainAgent(
-    FutureOr<ModelResponse> Function(ModelRequest) script,
-  ) => d.assistant(ai, memory, script: (req) async => script(req));
-  int turn(ModelRequest req) =>
-      req.messages.where((m) => m.role == Role.tool).length;
-  ModelResponse call(int n, {bool update = false}) => f.toolCall(
-    update ? 'memory_update' : 'memory_search',
-    {'query': update ? 'Update launch' : 'launch'},
-    n,
-  );
-  ModelResponse batch(List<ModelResponse> responses) => ModelResponse(
-    finishReason: FinishReason.stop,
-    message: Message(
-      role: Role.model,
-      content: responses.expand((r) => r.message!.content).toList(),
-    ),
-  );
+import '../../example/scripted_demo.dart';
 
-  test(
-    'concurrent invocations share limits but retain their own counts',
-    () async {
-      final bothStarted = Completer<void>();
-      var started = 0;
-      final agent = mainAgent((_) async {
-        if (++started == 2) bothStarted.complete();
-        await bothStarted.future;
-        return f.answer(refs: []);
-      });
-      final results = await Future.wait([run(agent), run(agent)]);
-      expect(budget.modelCalls, 2);
-      expect(results.every((r) => r.succeeded), isTrue);
-      expect(results.map((r) => r.modelCalls), [1, 1]);
-      expect(results.map((r) => r.toolCalls), [0, 0]);
-      expect(budget.toolCalls, 0);
-      expect(results.map((r) => r.internalOperations), [4, 4]);
-      expect(budget.internalOperations, 8);
-      expect(results.map((r) => r.usage.single.turn), [1, 1]);
-    },
-  );
+const _kickoff = '''
+[00:00:04] Rania: Okay, let's start the kickoff for the delivery pilot.
+[00:02:00] Karim: I proposed a hundred and fifty thousand lira per delivery.
+[00:02:05] Lina: I don't want to price in lira. Two dollars flat.
+[00:02:30] Rania: Decision: delivery fee is two dollars flat. Agreed?
+[00:02:40] Karim: Yes.
+''';
 
-  test(
-    'repeated real children combine bounded results without child trace',
-    () async {
-      final agent = mainAgent((req) {
-        if (turn(req) < 2) return call(turn(req));
-        final results = req.messages.where((m) => m.role == Role.tool).toList();
-        expect(results, hasLength(2));
-        for (final result in results) {
-          final wire = jsonEncode(result.toJson());
-          expect(wire, contains('The launch is Friday.'));
-          expect(wire, isNot(contains('agp_read_source')));
-          expect(wire, isNot(contains('recorded_at')));
-        }
-        return f.answer();
-      });
-      final result = await run(agent);
-      expect(result.failure, isNull);
-      expect(result.modelCalls, 9);
-      expect(budget.modelCalls, 9);
-      expect(result.toolCalls, 6);
-      expect(budget.toolCalls, 6);
-      expect(result.internalOperations, 30);
-      expect(budget.internalOperations, 30);
-      expect(result.answer!.evidence.single.sourceId, 'source-1');
-      expect(jsonEncode(result.toMetadata()), isNot(contains('Friday')));
-    },
-  );
-  test(
-    'normal mixed search hands only selected originals to the writer',
-    () async {
-      const original = 'The launch is Friday. The shipment was collected.';
-      const notebookOnly = 'Unsupported release timing claim.';
-      await store.ingest(
-        SourceInput(
-          eventId: 'dispatch-event',
-          sourceId: 'dispatch',
-          revision: 1,
-          kind: SourceKind.userMessage,
-          content: original,
-          recordedAt: DateTime.utc(2026),
-          ingestedAt: DateTime.utc(2026),
-          finalized: true,
-        ),
+class _Personal implements PersonalMemoryStore {
+  _Personal({this.canSave = true});
+  @override
+  final bool canSave;
+  final items = <PersonalMemoryItem>[];
+  @override
+  Future<List<PersonalMemoryItem>> search(String query) async => [
+    for (final i in items)
+      if (words(query).any(words(i.statement).contains)) i,
+  ];
+  @override
+  Future<PersonalMemoryItem> save({
+    required String statement,
+    String? topic,
+    int? replaces,
+  }) async {
+    if (replaces != null) {
+      final old = items.indexWhere((i) => i.id == replaces);
+      items[old] = PersonalMemoryItem(
+        id: items[old].id,
+        statement: items[old].statement,
+        topic: items[old].topic,
+        recordedAt: items[old].recordedAt,
+        current: false,
       );
-      final notebook = await MemoryRun.start(
-        store,
-        runId: 'make-dispatch-note',
-      );
-      await notebook.readSource('dispatch');
-      await notebook.readPage('dispatch-note');
-      final evidence = SourceRef(
-        sourceId: 'dispatch',
-        revision: 1,
-        startUtf16: 0,
-        endUtf16: original.length,
-      );
-      await notebook.commit(
-        operationId: 'record-note',
-        pages: [
-          PageDraft(
-            id: 'dispatch-note',
-            title: 'Release status',
-            reason: 'Track dispatch',
-            blocks: [
-              MemoryBlock(
-                id: 'release-timing',
-                heading: 'Release timing',
-                body: notebookOnly,
-                evidence: [evidence],
-              ),
-            ],
-          ),
-        ],
-      );
-      await notebook.finish();
-      final model = ai.defineModel(
-        name: 'mixed-child',
-        fn: (req, _) async {
-          if (turn(req) == 0) {
-            return f.toolCall('agp_search_passages', {
-              'query': 'release timing',
-            }, 0);
-          }
-          final result =
-              req.messages.last.content.single.toolResponse!.output as Map;
-          final hit = (result['hits'] as List).single as Map;
-          expect(hit['discovery'], 'notebook_citation');
-          expect(hit['text'], original);
-          expect(hit['source'], evidence.toJson());
-          expect(jsonEncode(result), isNot(contains(notebookOnly)));
-          return f.answer(
-            refs: [Map<String, Object>.from(hit['source'] as Map)],
-          );
-        },
-      );
-      memory = MemoryAgent(
-        ai: ai,
-        model: model,
-        capabilities: ModelCapabilities(
-          modelName: model.name,
-          locality: ModelLocality.synthetic,
-          toolCalling: true,
-          maxContextCharacters: 32000,
-        ),
-        boundedPassages: true,
-      );
-      final agent = mainAgent((req) {
-        if (turn(req) == 0) return call(0);
-        final result =
-            req.messages.last.content.single.toolResponse!.output as Map;
-        final excerpt = (result['excerpts'] as List).single as Map;
-        expect(excerpt['text'], original);
-        expect(excerpt['source'], evidence.toJson());
-        expect(jsonEncode(result), isNot(contains(notebookOnly)));
-        expect(jsonEncode(result), isNot(contains('notebook_citation')));
-        return f.answer(
-          refs: [Map<String, Object>.from(excerpt['source'] as Map)],
-        );
-      });
-      final result = await run(agent);
-      expect(result.failure, isNull);
-      expect(result.toolCalls, 2);
-      expect(result.answer!.excerpts.single.text, original);
-    },
-  );
-
-  test('parent may only cite spans delivered in the child answer', () async {
-    final model = ai.defineModel(
-      name: 'bounded-child',
-      fn: (req, _) async => turn(req) == 0
-          ? f.toolCall('agp_search_passages', {'query': 'launch'}, 0)
-          : f.answer(),
+    }
+    final item = PersonalMemoryItem(
+      id: items.length + 1,
+      statement: statement,
+      topic: topic,
+      recordedAt: DateTime.utc(2026, 11, 30),
     );
-    memory = MemoryAgent(
-      ai: ai,
-      model: model,
-      capabilities: ModelCapabilities(
-        modelName: model.name,
-        locality: ModelLocality.synthetic,
-        toolCalling: true,
-        maxContextCharacters: 32000,
-      ),
-      boundedPassages: true,
-    );
-    final agent = mainAgent((req) {
-      if (turn(req) == 0) return call(0);
-      final result =
-          req.messages.last.content.single.toolResponse!.output as Map;
-      final excerpt = (result['excerpts'] as List).single as Map;
-      expect(excerpt['text'], f.syntheticSource().content);
-      final ref = Map<String, Object>.from(excerpt['source'] as Map);
-      ref['end_utf16'] = (ref['end_utf16'] as int) - 1;
-      return f.answer(refs: [ref]);
-    });
-    final result = await run(agent);
-    expect(result.failure, 'unread_evidence');
-    expect(result.answer, isNull);
-  });
-
-  test(
-    'conversation without evidence succeeds, invented evidence cannot leak between invocations',
-    () async {
-      final valid = await run(d.assistant(ai, memory));
-      expect(valid.succeeded, isTrue);
-      final forged = await run(mainAgent((_) => f.answer()));
-      expect(forged.failure, 'unread_evidence');
-      final chat = await run(mainAgent((_) => f.answer(refs: [])));
-      expect(chat.succeeded, isTrue);
-      expect(chat.answer!.evidence, isEmpty);
-    },
-  );
-  test('unauthorized later update prevents every child in batch', () async {
-    final result = await run(
-      mainAgent((_) => batch([call(0), call(1, update: true)])),
-    );
-    expect(result.failure, 'update_permission');
-    expect(result.modelCalls, 1);
-    expect(await store.readPage('launch'), isNull);
-  });
-  for (final bad in ['malformed', 'duplicate', 'unknown']) {
-    test('later $bad request prevents writable child', () async {
-      final result = await run(
-        mainAgent(
-          (_) => batch([
-            call(0, update: true),
-            bad == 'malformed'
-                ? f.toolCall('memory_search', {'query': 4}, 1)
-                : bad == 'duplicate'
-                ? call(0)
-                : f.toolCall('erase', {}, 1),
-          ]),
-        ),
-        update: true,
-      );
-      expect(
-        result.failure,
-        bad == 'malformed'
-            ? 'malformed_input_or_output'
-            : bad == 'duplicate'
-            ? 'tool_protocol'
-            : 'unknown_tool',
-      );
-      expect(result.modelCalls, 1);
-      expect(result.receipts, isEmpty);
-      expect(await store.readPage('launch'), isNull);
-    });
+    items.add(item);
+    return item;
   }
-  test('shared model exhaustion in child is failure', () async {
-    budget = RequestBudget(maxModelCalls: 2, maxToolCalls: 100);
-    final result = await run(mainAgent((_) => call(0)));
-    expect(result.failure, 'child_model_budget');
-    expect(result.modelCalls, 2);
-    expect(result.answer, isNull);
-  });
-  test('shared host fence exhaustion prevents dispatch', () async {
-    budget = RequestBudget(maxModelCalls: 20, maxToolCalls: 1);
-    final result = await run(mainAgent((_) => call(0)));
-    expect(result.failure, 'tool_budget');
-    expect(result.modelCalls, 0);
-  });
-  test(
-    'own update preserves receipt and never redispatches old main context',
-    () async {
-      final result = await run(
-        mainAgent((req) => call(turn(req), update: true)),
-        update: true,
-      );
-      expect(result.failure, 'stale_context_retry');
-      expect(result.receipts, hasLength(1));
-      expect(result.modelCalls, 6); // main + five child turns
-      expect((await store.readPage('launch'))!.revision, 1);
-    },
-  );
-  for (final mutation in ['exclude', 'policy', 'delete']) {
-    test('$mutation in final main turn suppresses release', () async {
-      final agent = mainAgent((req) async {
-        if (turn(req) == 0) return call(0);
-        if (mutation == 'exclude') {
-          await store.excludeSource('source-1', operationId: 'exclude');
-        } else if (mutation == 'delete') {
-          await store.deleteSource('source-1', operationId: 'delete');
-        } else {
-          await store.setPolicyVersion(1, 2);
-        }
-        return f.answer();
-      });
-      final result = await run(agent);
-      expect(result.failure, 'stale_context_retry');
-      expect(result.answer, isNull);
-    });
-  }
-  test(
-    'mutation after first child prevents second child or main dispatch',
-    () async {
-      var finals = 0;
-      final model = ai.defineModel(
-        name: 'mutator',
-        fn: (req, _) async {
-          final response = f.script(req);
-          if (turn(req) == 2 && ++finals == 1) {
-            await store.excludeSource('source-1', operationId: 'excluded');
-          }
-          return response;
-        },
-      );
-      memory = MemoryAgent(
-        ai: ai,
-        model: model,
-        capabilities: ModelCapabilities(
-          modelName: model.name,
-          locality: ModelLocality.synthetic,
-          toolCalling: true,
-          maxContextCharacters: 32000,
-        ),
-      );
-      final result = await run(mainAgent((_) => batch([call(0), call(1)])));
-      expect(result.failure, startsWith('child_'));
-      expect(result.modelCalls, 4);
-    },
-  );
-  test(
-    'successful child prose is never redispatched after host exclusion',
-    () async {
-      memory = MutatingMemory(
-        memory,
-        () => store.excludeSource('source-1', operationId: 'after-child'),
-      );
-      var mainTurns = 0;
-      final result = await run(
-        mainAgent((_) {
-          mainTurns++;
-          return call(0);
-        }),
-      );
-      expect(result.failure, 'stale_context_retry');
-      expect(mainTurns, 1);
-      expect(result.answer, isNull);
-    },
-  );
-  test(
-    'own commit after prior search invalidates earlier delivered prose',
-    () async {
-      final result = await run(
-        mainAgent((req) => call(turn(req), update: turn(req) > 0)),
-        update: true,
-      );
-      expect(result.failure, 'stale_context_retry');
-      expect(result.receipts, hasLength(1));
-      expect(result.modelCalls, 10);
-      expect((await store.readPage('launch'))!.revision, 1);
-    },
-  );
-  test('main cancellation returns when provider ignores token', () async {
-    final entered = Completer<void>(), reply = Completer<ModelResponse>();
-    final controller = CancellationController();
-    final agent = mainAgent((_) {
-      entered.complete();
-      return reply.future;
-    });
-    final future = run(agent, cancel: controller.token);
-    await entered.future;
-    controller.cancel();
-    final result = await future.timeout(const Duration(seconds: 2));
-    reply.completeError(StateError('late provider failure'));
-    expect(result.failure, 'cancelled');
-    expect(result.answer, isNull);
-  });
-  test('child cancellation after commit retains receipt at parent', () async {
-    final controller = CancellationController();
-    memory = f.scriptedAgent(
-      ai,
-      fn: (req) {
-        if (turn(req) == 4) controller.cancel();
-        return f.script(req);
-      },
-    );
-    final result = await run(
-      mainAgent((_) => call(0, update: true)),
-      update: true,
-      cancel: controller.token,
-    );
-    expect(result.failure, 'cancelled');
-    expect(result.receipts, hasLength(1));
-    expect((await store.readPage('launch'))!.revision, 1);
-  });
-  test('main policy, context and deadline gate before model', () async {
-    final agent = mainAgent((_) => f.answer(refs: []));
-    expect((await run(agent, allowed: {})).failure, 'provider_policy');
-    expect((await run(agent, context: 10)).failure, 'context_budget');
-    expect(
-      (await run(
-        agent,
-        deadline: DateTime.now().subtract(const Duration(seconds: 1)),
-      )).failure,
-      'deadline',
-    );
-    expect(budget.modelCalls, 0);
-  });
-  test('oversized child result fails without truncation', () async {
-    final result = await run(mainAgent((_) => call(0)), childCap: 10);
-    expect(result.failure, 'child_result_budget');
-    expect(result.answer, isNull);
-  });
-  test('unsupported finish protocol and repeated correlation fail', () async {
-    final invalid = await run(
-      mainAgent(
-        (_) => ModelResponse(
-          finishReason: FinishReason.length,
-          message: f.answer().message,
-        ),
-      ),
-    );
-    expect(invalid.failure, 'model_protocol');
-    final duplicate = await run(mainAgent((_) => call(0)));
-    expect(duplicate.failure, 'tool_protocol');
-  });
-  for (final historical in [false, true]) {
-    test(
-      'main requires exact historical flag delivered by child: $historical',
-      () async {
-        await store.ingest(
-          SourceInput.fromJson(
-            f.syntheticSource().toJson()
-              ..['event_id'] = 'correction'
-              ..['revision'] = 2
-              ..['reason'] = 'Correction'
-              ..['content'] = 'The launch is Monday.',
-          ),
-        );
-        memory = f.scriptedAgent(
-          ai,
-          fn: (req) => turn(req) == 0
-              ? f.toolCall('agp_read_source', {
-                  'id': 'source-1',
-                  'revision': 1,
-                }, 0)
-              : f.answer(
-                  refs: [
-                    {'id': 'source-1', 'revision': 1, 'historical': true},
-                  ],
-                ),
-        );
-        final result = await run(
-          mainAgent(
-            (req) => turn(req) == 0
-                ? call(0)
-                : f.answer(
-                    refs: [
-                      {
-                        'id': 'source-1',
-                        'revision': 1,
-                        if (historical) 'historical': true,
-                      },
-                    ],
-                  ),
-          ),
-        );
-        expect(result.failure, historical ? isNull : 'unread_evidence');
-      },
-    );
+
+  @override
+  Future<bool> forget(int id) async {
+    final before = items.length;
+    items.removeWhere((i) => i.id == id);
+    return items.length < before;
   }
 }
 
-// Keeps the real registered child loop, adding a deterministic host mutation
-// after successful finish and before the parent can admit the result.
-class MutatingMemory extends MemoryAgent<dynamic> {
-  MutatingMemory(MemoryAgent<dynamic> original, this.after)
-    : super(
-        ai: original.ai,
-        model: original.model,
-        capabilities: original.capabilities,
-      );
-  final Future<void> Function() after;
-  @override
-  Future<AgentOutcome> search({
-    required MemoryRun run,
-    required String query,
-    required RequestBudget budget,
-    required Set<ModelLocality> allowedLocalities,
-    CancellationToken? cancel,
-    DateTime? deadline,
-    int maxContextCharacters = 32000,
-  }) async {
-    final result = await super.search(
-      run: run,
-      query: query,
-      budget: budget,
-      allowedLocalities: allowedLocalities,
-      cancel: cancel,
-      deadline: deadline,
-      maxContextCharacters: maxContextCharacters,
+void main() {
+  late MemoryStore store;
+  late Genkit ai;
+  var n = 0;
+  setUp(() async {
+    store = MemoryStore.inMemory();
+    ai = Genkit(isDevEnv: false, promptDir: null);
+    await store.ingestMeetingSource(
+      Meeting(
+        id: 'm1',
+        title: 'Kickoff',
+        startedAt: DateTime.utc(2026, 10, 5),
+        timezone: 'UTC',
+      ),
+      SourceInput(
+        eventId: 'e1',
+        sourceId: 'src-m1',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: _kickoff,
+        recordedAt: DateTime.utc(2026, 10, 5),
+        ingestedAt: DateTime.utc(2026, 10, 5),
+        finalized: true,
+        meetingId: 'm1',
+      ),
     );
-    if (!result.succeeded) throw StateError('Expected successful real child');
-    await after();
-    return result;
-  }
+  });
+  tearDown(() => store.close());
+
+  AssistantAgent<dynamic> agent(
+    ModelResponse Function(ModelRequest) fn, {
+    int context = 60000,
+    PersonalMemoryStore? personal,
+    UserNotesReader? notes,
+    SemanticScores? semantic,
+  }) => scriptedAgent(
+    ai,
+    fn,
+    name: 'm${n++}',
+    maxContextCharacters: context,
+    clock: () => DateTime.utc(2026, 11, 30, 9),
+    personalMemory: personal,
+    userNotes: notes,
+    semanticScores: semantic,
+  );
+
+  Future<AssistantOutcome> ask(
+    AssistantAgent<dynamic> a, {
+    String question = 'What is the delivery fee?',
+    List<ChatTurn> history = const [],
+    int maxModelCalls = 10,
+  }) async => a.answer(
+    run: await AnswerRun.start(store, runId: 'r${n++}'),
+    question: question,
+    history: history,
+    budget: RequestBudget(maxModelCalls: maxModelCalls),
+    allowedLocalities: {ModelLocality.synthetic},
+  );
+
+  String firstCite(Object? output) =>
+      ((output! as Map)['passages'] as List).first['cite'] as String;
+
+  test('searches, reads context and releases an exact span citation', () async {
+    late String system;
+    final outcome = await ask(
+      agent((r) {
+        system = r.messages.first.text;
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) {
+          return toolCall('agp_search', {'query': 'delivery fee'});
+        }
+        if (outputs.length == 1) {
+          final p = ((outputs.last! as Map)['passages'] as List).first as Map;
+          return toolCall('agp_read_source', {
+            'source_id': p['source_id'],
+            'chunk': p['chunk'],
+          });
+        }
+        expect((outputs.last! as Map)['text'], contains('Two dollars flat'));
+        return answer(
+          'Two dollars flat, agreed at the kickoff.',
+          citations: [(outputs.last! as Map)['cite'] as String],
+        );
+      }),
+    );
+    expect(outcome.failure, isNull);
+    final ref = outcome.answer!.sources.single;
+    expect(ref.sourceId, 'src-m1');
+    expect(ref.startUtf16, isNotNull);
+    expect(
+      _kickoff.substring(ref.startUtf16!, ref.endUtf16!),
+      contains('two dollars flat'),
+    );
+    expect(system, contains('2026-11-30'));
+    expect(system, contains('m1 | 2026-10-05 | Kickoff'));
+  });
+
+  test('tool mistakes come back as errors the model can fix', () async {
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        return switch (outputs.length) {
+          0 => toolCall('agp_nonexistent', {}),
+          1 => toolCall('agp_search', {'order': 'sideways', 'query': 'fee'}),
+          2 => toolCall('agp_search', {'query': 'fee'}),
+          _ => answer('Two dollars.', citations: [firstCite(outputs.last)]),
+        };
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.recoveredErrors, 2);
+    expect(outcome.answer!.sources, hasLength(1));
+  });
+
+  test(
+    'fenced JSON is accepted; malformed replies get another chance',
+    () async {
+      var finals = 0;
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+          if (finals++ == 0) return text('The fee is two dollars.');
+          return text(
+            '```json\n${jsonEncode({
+              'answer': 'Two dollars.',
+              'citations': [firstCite(outputs.last)],
+            })}\n```',
+          );
+        }),
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.recoveredErrors, 1);
+      expect(outcome.answer!.text, 'Two dollars.');
+    },
+  );
+
+  test('inventing a citation handle triggers feedback, not failure', () async {
+    var tries = 0;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (tries++ == 0) return answer('Two dollars.', citations: ['S99']);
+        return answer('Two dollars.', citations: [firstCite(outputs.last)]);
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.recoveredErrors, 1);
+    expect(outcome.answer!.sources.single.sourceId, 'src-m1');
+  });
+
+  test('when the budget runs out the model answers with what it has', () async {
+    final offered = <bool>[];
+    final outcome = await ask(
+      agent((r) {
+        offered.add(r.tools?.isNotEmpty ?? false);
+        if (r.tools?.isEmpty ?? true) {
+          expect(r.messages.last.text, contains('Stop investigating'));
+          return answer('Probably two dollars.', status: 'partial');
+        }
+        return toolCall('agp_search', {
+          'query': 'fee ${toolOutputs(r).length}',
+        });
+      }),
+      maxModelCalls: 3,
+    );
+    expect(offered, [true, true, false]);
+    expect(outcome.answer!.status, AnswerStatus.partial);
+    expect(outcome.answer!.limitations.join(), contains('cut short'));
+  });
+
+  test('a transcript arriving mid-answer is harmless', () async {
+    var ingested = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!ingested) {
+          ingested = true;
+          store.ingest(
+            SourceInput(
+              eventId: 'live',
+              sourceId: 'live',
+              revision: 1,
+              kind: SourceKind.userMessage,
+              content: 'Unrelated note about lunch.',
+              recordedAt: DateTime.utc(2026, 11, 30),
+              ingestedAt: DateTime.utc(2026, 11, 30),
+              finalized: true,
+            ),
+          );
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.sources, hasLength(1));
+  });
+
+  test('deleting a cited source mid-answer withholds the answer', () async {
+    var deleted = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!deleted) {
+          deleted = true;
+          store.deleteSource('src-m1', operationId: 'privacy');
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, 'evidence_withdrawn');
+    expect(outcome.answer, isNull);
+  });
+
+  test('a correction after reading makes the citation historical', () async {
+    var corrected = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!corrected) {
+          corrected = true;
+          store.ingest(
+            SourceInput(
+              eventId: 'fix',
+              sourceId: 'src-m1',
+              revision: 2,
+              kind: SourceKind.transcript,
+              content: _kickoff.replaceAll('Two dollars', 'Three dollars'),
+              recordedAt: DateTime.utc(2026, 10, 5),
+              ingestedAt: DateTime.utc(2026, 10, 6),
+              finalized: true,
+              meetingId: 'm1',
+              reason: 'Transcription fix',
+              replaces: [SourceRef(sourceId: 'src-m1', revision: 1)],
+            ),
+          );
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.sources.single.historical, isTrue);
+    expect(outcome.answer!.limitations.join(), contains('corrected'));
+  });
+
+  test('earlier conversation is part of the context', () async {
+    late List<Message> seen;
+    await ask(
+      agent((r) {
+        seen = r.messages;
+        return answer('You asked about the fee.');
+      }),
+      question: 'What did I just ask?',
+      history: const [
+        ChatTurn.user('What is the delivery fee?'),
+        ChatTurn.assistant('Two dollars flat.'),
+      ],
+    );
+    expect(seen[1].role, Role.user);
+    expect(seen[1].text, 'What is the delivery fee?');
+    expect(seen[2].role, Role.model);
+    expect(seen.last.text, 'What did I just ask?');
+  });
+
+  test(
+    'personal memory: the model saves, replaces and cites entries',
+    () async {
+      final personal = _Personal();
+      final save = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_personal_save', {
+              'statement': 'Prefers weekly summaries on Monday',
+              'topic': 'pilot',
+            });
+          }
+          return answer('Noted.');
+        }, personal: personal),
+        question: 'For the pilot, I like weekly summaries on Monday.',
+      );
+      expect(save.saved.single.statement, contains('Monday'));
+      final update = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_personal_search', {'query': 'summaries'});
+          }
+          if (outputs.length == 1) {
+            final id = ((outputs.last! as Map)['entries'] as List).first['id'];
+            return toolCall('agp_personal_save', {
+              'statement': 'Prefers weekly summaries on Friday',
+              'topic': 'pilot',
+              'replaces': id,
+            });
+          }
+          final cite =
+              ((outputs.last! as Map)['saved'] as Map)['cite'] as String;
+          return answer('Updated to Friday.', citations: [cite]);
+        }, personal: personal),
+        question: 'Actually, make the summaries Friday.',
+      );
+      expect(update.failure, isNull);
+      expect(personal.items.first.current, isFalse);
+      expect(update.answer!.personal.single.statement, contains('Friday'));
+    },
+  );
+
+  test('saving is not offered without consent', () async {
+    late List<String> offered;
+    await ask(
+      agent((r) {
+        offered = [for (final t in r.tools ?? <ToolDefinition>[]) t.name];
+        return answer('Okay.');
+      }, personal: _Personal(canSave: false)),
+    );
+    expect(offered, contains('agp_personal_search'));
+    expect(offered, isNot(contains('agp_personal_save')));
+  });
+
+  test('user notes are readable and citable', () async {
+    final outcome = await ask(
+      agent(
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          final cite =
+              ((outputs.last! as Map)['notes'] as List).first['cite'] as String;
+          return answer('Your note says to check the fee.', citations: [cite]);
+        },
+        notes: (meeting) async => [
+          UserNote(
+            meetingId: meeting,
+            noteId: 'note-1',
+            revision: 'r1',
+            text: 'Check the fee with Lina.',
+            offsetMs: 125000,
+          ),
+        ],
+      ),
+    );
+    expect(outcome.answer!.notes.single.noteId, 'note-1');
+    expect(outcome.answer!.notes.single.toJson()['author'], 'user');
+  });
+
+  test('semantic scores are fused into search when allowed', () async {
+    String? query;
+    final outcome = await ask(
+      agent(
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_search', {'query': 'price per delivery'});
+          }
+          return answer('Two dollars.', citations: [firstCite(outputs.last)]);
+        },
+        semantic: (q) async {
+          query = q;
+          return {('src-m1', 0): 0.9};
+        },
+      ),
+    );
+    expect(query, 'price per delivery');
+    expect(outcome.encodingCalls, 1);
+  });
+
+  test('bursts of parallel searches cannot overflow the context', () async {
+    for (var i = 0; i < 8; i++) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'burst$i',
+          sourceId: 'burst$i',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(80, 'note $i on pricing and fees.').join(' '),
+          recordedAt: DateTime.utc(2026, 10, 10 + i),
+          ingestedAt: DateTime.utc(2026, 10, 10 + i),
+          finalized: true,
+        ),
+      );
+    }
+    var turn = 0;
+    final outcome = await ask(
+      agent((r) {
+        if (r.tools?.isEmpty ?? true) {
+          return answer('Not recorded.', status: 'not_found');
+        }
+        turn++;
+        return ModelResponse(
+          finishReason: FinishReason.stop,
+          message: Message(
+            role: Role.model,
+            content: [
+              for (var i = 0; i < 6; i++)
+                ToolRequestPart(
+                  toolRequest: ToolRequest(
+                    name: 'agp_search',
+                    ref: 't$turn-$i',
+                    input: {'query': 'pricing fees $i $turn', 'limit': 15},
+                  ),
+                ),
+            ],
+          ),
+        );
+      }, context: 20000),
+      maxModelCalls: 12,
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.status, AnswerStatus.notFound);
+    expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
+  });
+
+  test('a disallowed provider locality is refused before any call', () async {
+    final outcome = await agent((r) => throw StateError('not called')).answer(
+      run: await AnswerRun.start(store, runId: 'x'),
+      question: 'q',
+      budget: RequestBudget(),
+      allowedLocalities: {ModelLocality.sameMachine},
+    );
+    expect(outcome.failure, 'provider_policy');
+    expect(outcome.modelCalls, 0);
+  });
+
+  test('parseFinalAnswer tolerates prose, aliases and object citations', () {
+    final p = parseFinalAnswer(
+      'Here: {"text": "x", "evidence": ["S1", {"cite": "N2"}, 5], "status": "not_found"} done',
+    )!;
+    expect(p.answer, 'x');
+    expect(p.status, AnswerStatus.notFound);
+    expect(p.citations, ['S1', 'N2']);
+    expect(parseFinalAnswer('no json'), isNull);
+  });
 }

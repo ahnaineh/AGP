@@ -9,7 +9,7 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
-import 'runtime.dart';
+import 'core.dart';
 
 part 'text_adapters.dart';
 
@@ -25,22 +25,53 @@ enum LiveProvider {
   bool get speechOnly => this == speechmatics || this == deepgram;
 }
 
+bool _modelChar(int c) =>
+    isAsciiAlnum(c) || c == 0x2E || c == 0x5F || c == 0x2D;
+bool _pinChar(int c) => isAsciiLowerAlnum(c) || c == 0x2D;
+
 bool validProviderModel(LiveProvider provider, String model) {
   if (provider == LiveProvider.openrouter) {
-    return RegExp(
-          r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?::free)?$',
-        ).hasMatch(model) &&
+    final name = model.endsWith(':free')
+        ? model.substring(0, model.length - 5)
+        : model;
+    final parts = name.split('/');
+    return parts.length == 2 &&
+        validIdentifier(
+          parts[0],
+          maxLength: 64,
+          first: isAsciiAlnum,
+          rest: _modelChar,
+        ) &&
+        validIdentifier(
+          parts[1],
+          maxLength: 128,
+          first: isAsciiAlnum,
+          rest: _modelChar,
+        ) &&
         !model.toLowerCase().startsWith('openrouter/');
   }
-  return (provider == LiveProvider.local
-          ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$')
-          : RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'))
-      .hasMatch(model);
+  return validIdentifier(
+    model,
+    maxLength: 128,
+    first: isAsciiAlnum,
+    rest: provider == LiveProvider.local
+        ? (c) => _modelChar(c) || c == 0x3A
+        : _modelChar,
+  );
 }
 
-bool validOpenRouterPin(String pin) =>
-    RegExp(r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$')
-        .hasMatch(pin);
+bool validOpenRouterPin(String pin) {
+  final parts = pin.split('/');
+  return parts.length <= 2 &&
+      parts.every(
+        (p) => validIdentifier(
+          p,
+          maxLength: 64,
+          first: isAsciiLowerAlnum,
+          rest: _pinChar,
+        ),
+      );
+}
 
 Map<String, Object> openRouterRouting(String pin) {
   if (!validOpenRouterPin(pin)) {
@@ -57,7 +88,7 @@ Map<String, Object> openRouterRouting(String pin) {
 class ProviderCredential {
   ProviderCredential(this.provider, String value) : _value = value {
     if ((provider != LiveProvider.local && value.trim().isEmpty) ||
-        value.contains(RegExp(r'[\x00-\x20\x7f]')) ||
+        value.codeUnits.any((c) => c <= 0x20 || c == 0x7F) ||
         (provider == LiveProvider.local && value.isNotEmpty)) {
       throw const AgentFailure('provider_credential');
     }
@@ -536,8 +567,7 @@ class LiveModelRegistration {
         throw AgentFailure(switch (response.statusCode) {
           400 || 413 || 422 when overflow => 'provider_context_overflow',
           401 || 403 => 'provider_auth',
-          429 when billingInactive =>
-            'provider_billing_not_active',
+          429 when billingInactive => 'provider_billing_not_active',
           429 => 'provider_rate_limit',
           _ => 'provider_http',
         });
@@ -704,10 +734,19 @@ class LiveModelRegistration {
   }
 
   bool _responseModelMatches(Object? actual) =>
-      actual is String &&
-      (actual == modelId ||
-          RegExp('^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$')
-              .hasMatch(actual));
+      actual is String && (actual == modelId || _datedSnapshot(actual));
+
+  /// `<model>-YYYY-MM-DD`: a dated snapshot of the configured model.
+  bool _datedSnapshot(String actual) {
+    if (!actual.startsWith('$modelId-')) return false;
+    final date = actual.substring(modelId.length + 1);
+    if (date.length != 10) return false;
+    for (var i = 0; i < 10; i++) {
+      final c = date.codeUnitAt(i);
+      if (i == 4 || i == 7 ? c != 0x2D : !isAsciiDigit(c)) return false;
+    }
+    return true;
+  }
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];
@@ -850,9 +889,11 @@ class LiveModelRegistration {
       throw const AgentFailure('provider_status');
     }
     final items = (d['output'] as List).cast<Map<String, dynamic>>();
-    final hasAnswer = items.any((item) =>
-        item['type'] == 'function_call' ||
-        (item['type'] == 'message' && item['phase'] == 'final_answer'));
+    final hasAnswer = items.any(
+      (item) =>
+          item['type'] == 'function_call' ||
+          (item['type'] == 'message' && item['phase'] == 'final_answer'),
+    );
     final parts = <Part>[];
     for (final item in items) {
       switch (item['type']) {

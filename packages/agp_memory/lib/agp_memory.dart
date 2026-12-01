@@ -7,6 +7,7 @@ export 'src/chunking.dart'
 export 'src/memory_store.dart';
 export 'src/models.dart';
 
+export 'src/answer_run.dart';
 export 'src/memory_run.dart';
 export 'src/evaluation.dart';
 
