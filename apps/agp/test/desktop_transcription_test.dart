@@ -28,7 +28,11 @@ void main() {
   late File weights;
 
   setUp(() async {
-    root = await Directory.systemTemp.createTemp('agp-transcription-test-');
+    // Resolve so Windows 8.3 short names (RUNNER~1) match resolved paths.
+    root = Directory(
+      (await Directory.systemTemp.createTemp('agp-transcription-test-'))
+          .resolveSymbolicLinksSync(),
+    );
     media = Directory('${root.path}/media');
     workspace = Directory('${root.path}/workspace');
     exe = await File('${root.path}/cli').writeAsString('fixture cli');
