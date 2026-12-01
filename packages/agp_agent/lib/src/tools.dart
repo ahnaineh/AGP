@@ -423,6 +423,7 @@ class _Tools {
     // shortened rather than dropped.
     final perNote = (maxResultCharacters - 400).clamp(400, 1 << 20);
     final page = <Map<String, Object?>>[];
+    final shown = <UserNote>[];
     var used = 200, next = offset;
     while (next < found.length) {
       final n = found[next];
@@ -437,9 +438,11 @@ class _Tools {
         'text': text,
         if (text.length != n.text.length) 'shortened': true,
       });
+      shown.add(n);
       used += cost;
       next++;
     }
+    if (shown.isNotEmpty) agent.onUserNotesShown?.call(shown);
     return {
       'notes': page,
       if (next < found.length) 'next_offset': next,

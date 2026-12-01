@@ -959,6 +959,62 @@ void main() {
     },
   );
 
+  test('deleting a source withholds an uncited follow-up paraphrase from later context', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    var requests = 0;
+    List<(String, String)>? afterDelete;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        case 1:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          final cite =
+              ((jsonDecode(output['output'] as String) as Map)['passages']
+                      as List)
+                  .first['cite'];
+          return openAiResponse(
+            message(
+              jsonEncode({
+                'answer': 'Jon books the room.',
+                'citations': [cite],
+              }),
+            ),
+          );
+        case 2:
+          // Paraphrases the earlier sourced answer without citing new spans.
+          return openAiResponse(
+            message('{"answer":"Still Jon.","citations":[]}'),
+          );
+        default:
+          afterDelete = [
+            for (final item in input)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          return openAiResponse(
+            message('{"answer":"I have no record of that.","citations":[]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Who books the telescope room?', client: client);
+    await c.ask('Who was that again?', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.turns.last.answer!['evidence'], isEmpty);
+    await c.memory.deleteSource(planningSource, operationId: 'deleted');
+    await c.ask('Remind me one more time.', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(afterDelete, isNot(contains(('assistant', 'Jon books the room.'))));
+    expect(afterDelete, isNot(contains(('assistant', 'Still Jon.'))));
+  });
+
   test(
     'an unanchored note is readable, and editing it mid-answer stops it',
     () async {
@@ -1004,6 +1060,48 @@ void main() {
     },
   );
 
+  test('editing a note on an unread page does not abort the answer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final meeting = c.meetings.single.id;
+    c.notes.addUser(meeting, 'note-1', 'First page note ${'a' * 6000}');
+    c.notes.addUser(meeting, 'note-2', 'Second page note ${'b' * 6000}');
+    final ordered = c.notes.list(meeting);
+    expect(ordered, hasLength(2));
+    final unread = ordered.last;
+    var requests = 0;
+    Map<String, dynamic>? page;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+          );
+        default:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          page = jsonDecode(output['output'] as String) as Map<String, dynamic>;
+          // Edit the note on page 2, which was not returned to the model.
+          c.notes.edit(meeting, unread.id, 'Edited unread note.');
+          return openAiResponse(
+            message('{"answer":"Read the first note.","citations":["N1"]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('What is my latest note?', client: client);
+    expect(page!['notes'], hasLength(1));
+    expect(page!['next_offset'], 1);
+    expect(
+      c.turns.last.status,
+      RunStatus.succeeded,
+      reason: c.turns.last.reason,
+    );
+    expect(c.turns.last.answer!['text'], 'Read the first note.');
+  });
+
   test('a revise never overwrites a note the user edited meanwhile', () async {
     await c.seedSynthetic();
     c.configure(offlineProvider());
@@ -1036,6 +1134,103 @@ void main() {
     addTearDown(client.close);
     await c.ask('Change my note to Sam.', client: client);
     expect(c.notes.readNote(link)!.text, 'Ask Mia about the projector.');
+  });
+
+  test(
+    'a failed turn that persisted a note write cannot be retried in place',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      var requests = 0;
+      final client = MockClient((request) async {
+        if (requests++ == 0) {
+          return openAiResponse(
+            call('agp_note_add', {
+              'meeting_id': meeting,
+              'text': 'The open evening is Saturday.',
+            }, 'add'),
+          );
+        }
+        return http.Response('upstream error', 500);
+      });
+      addTearDown(client.close);
+      await c.ask('Note that the open evening is Saturday.', client: client);
+      final runId = c.turns.single.runId;
+      expect(c.turns.single.status, RunStatus.failed);
+      expect(
+        c.notes.list(meeting).single.text,
+        'The open evening is Saturday.',
+      );
+      expect(c.canRetry(runId), isFalse);
+      var retryRequests = 0;
+      final retryClient = MockClient((_) async {
+        retryRequests++;
+        return openAiResponse(message('{"answer":"Done.","citations":[]}'));
+      });
+      addTearDown(retryClient.close);
+      await c.retry(runId, client: retryClient);
+      expect(retryRequests, 0);
+      expect(await c.chat.attempts(runId), hasLength(1));
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.canRetry(runId), isFalse);
+    },
+  );
+
+  test('active recording identity is given to the assistant and accepted by the note writer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final startedAt = DateTime.utc(2032, 6, 21, 14, 40);
+    final captureId = 'capture-${startedAt.microsecondsSinceEpoch}-bb';
+    c.notes.startCapture(captureId, startedAt);
+    var requests = 0;
+    String? systemText;
+    Map<String, dynamic>? toolResult;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final input = body['input'] as List;
+      if (requests++ == 0) {
+        systemText =
+            (input.firstWhere((item) => item['role'] == 'system')
+                    as Map)['content']
+                as String?;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': captureId,
+            'text': 'Check the mic level.',
+          }, 'add-recording-note'),
+        );
+      }
+      final output = input.lastWhere(
+        (item) => item['type'] == 'function_call_output',
+      );
+      toolResult =
+          jsonDecode(output['output'] as String) as Map<String, dynamic>;
+      return openAiResponse(
+        message(
+          '{"answer":"Added your note to this recording.","citations":[]}',
+        ),
+      );
+    });
+    addTearDown(client.close);
+    await c.ask(
+      'Add a note to this recording: check the mic level.',
+      activeRecordingId: captureId,
+      client: client,
+    );
+    expect(
+      systemText,
+      contains('Active recording right now ("this recording"): $captureId'),
+    );
+    expect(
+      systemText,
+      contains('Currently open meeting ("this meeting"): synthetic-planning'),
+    );
+    expect(toolResult, contains('saved'));
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.notes.list(captureId).single.text, 'Check the mic level.');
+    expect(c.turns.last.noteLinks.single.meetingId, captureId);
   });
 
   test('personal memory edited while answering withholds the answer', () async {
