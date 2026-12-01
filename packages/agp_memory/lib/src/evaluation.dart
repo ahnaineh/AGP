@@ -194,6 +194,7 @@ class BenchmarkQuestion {
       'forbidden_claims',
       'expect_abstain',
       'notes',
+      'fact_ids',
     };
     final unknown = j.keys.toSet().difference(allowed);
     if (unknown.isNotEmpty) throw FormatException('Unknown keys: $unknown');

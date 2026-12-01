@@ -125,7 +125,7 @@ Rules for questions:
 - Abstention questions: `expect_abstain: true`, empty `evidence`, and the
   answer must truly be absent. Check every likely wording in the transcripts.
 - Each question also carries `fact_ids` (bible ids it depends on). The loader
-  ignores unknown fields.
+  accepts this field and rejects any other unknown one.
 
 ## Files
 
