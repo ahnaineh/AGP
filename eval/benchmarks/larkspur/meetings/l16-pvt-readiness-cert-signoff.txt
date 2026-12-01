@@ -192,7 +192,7 @@ timezone: Europe/Lisbon
 [00:42:37] Helena: Welcome to the dark side, Bruno. At least Marvila is right near Braço de Prata station if the trains behave.
 [00:42:45] Marta: Speaking of trains and Marvila, I actually took an Uber this morning because I didn't trust the ferry or the metro in this downpour, and the driver spent twenty minutes explaining why Portuguese soccer referees are biased against northern clubs.
 [00:43:00] Diogo: Ha, standard rainy-Friday Lisbon Uber experience.
-[00:43:05] Bruno: At least we don't have to haul boxes down the Santos stairs in rain like this—let's pray November twenty-eighth is dry when Sofia's moving vans show up.
+[00:43:05] Bruno: At least we don't have to haul boxes down the Santos stairs in rain like this—let's pray it's dry when Sofia's moving vans show up.
 [00:43:15] Helena: Oh man, carrying oscilloscopes and DVT speakers in November rain would be a nightmare. I already told Sofia we're shrink-wrapping every lab cart twice regardless of the weather forecast.
 [00:43:28] Marta: Smart move. Wait—while we're talking about the acoustic lab setup in Marvila, did we verify whether the new room has dedicated fifteen-amp circuits for the thermal soak chamber?
 [00:43:40] Diogo: Yeah, I walked through with the electrician last Tuesday—two separate circuits on the lab wall, plus proper grounding for our ESD mats. Way cleaner than the daisy-chained power strips we've been surviving on here in Santos.
