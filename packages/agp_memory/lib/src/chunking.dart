@@ -316,7 +316,15 @@ List<SourceChunk> chunkSource(
     int? endMs = baseEndMs;
     if (timed.isNotEmpty) {
       final next = nextIndex < turns.length ? turns[nextIndex].offsetMs : null;
-      endMs = base + (next ?? timed.last.offsetMs!);
+      // The next turn's start ends this chunk. The last chunk ends at the
+      // source's known end, else at its last utterance's start; time filters
+      // treat a source's last chunk as open-ended either way.
+      final lastStart = base + timed.last.offsetMs!;
+      endMs = next != null
+          ? base + next
+          : (baseEndMs != null && baseEndMs > lastStart
+                ? baseEndMs
+                : lastStart);
     }
     chunks.add(
       SourceChunk(

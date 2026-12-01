@@ -1778,7 +1778,10 @@ class DesktopController extends ChangeNotifier {
                 )),
             ],
           'presentation': ?answer.presentation?.toJson(),
-          'automaticContext': answer.sources.isEmpty,
+          // Sourced answers rejoin later context through source
+          // revalidation. Notes and personal memory cannot be revalidated
+          // the same way, so answers that used them are withheld.
+          'automaticContext': answer.notes.isEmpty && answer.personal.isEmpty,
           'provider': config.provider.name,
           'model': config.modelId,
           'modelCalls': outcome.modelCalls,

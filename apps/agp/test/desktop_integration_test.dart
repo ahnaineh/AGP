@@ -862,6 +862,53 @@ void main() {
     },
   );
 
+  test('a sourced answer stays in the history of the next question', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    var requests = 0;
+    List<(String, String)>? followUp;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      final input = body['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        case 1:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          final cite =
+              ((jsonDecode(output['output'] as String) as Map)['passages']
+                      as List)
+                  .first['cite'];
+          return openAiResponse(
+            message(
+              jsonEncode({
+                'answer': 'Jon books the room.',
+                'citations': [cite],
+              }),
+            ),
+          );
+        default:
+          followUp = [
+            for (final item in input)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          return openAiResponse(
+            message('{"answer":"Yes, still Jon.","citations":[]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Who books the telescope room?', client: client);
+    expect(c.turns.single.status, RunStatus.succeeded);
+    await c.ask('Is that still the case?', client: client);
+    expect(followUp, contains(('assistant', 'Jon books the room.')));
+  });
+
   test('exit cancels in-flight generation before releasing stores', () async {
     c.configure(
       SessionProvider(

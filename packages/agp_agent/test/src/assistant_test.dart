@@ -473,6 +473,51 @@ void main() {
     },
   );
 
+  test('a note found with agp_user_notes is revised by its handle', () async {
+    final writer = _Notes();
+    late Object? bad;
+    final outcome = await ask(
+      agent(
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          if (outputs.length == 1) {
+            return toolCall('agp_note_revise', {'note': 'N9', 'text': 'x'});
+          }
+          if (outputs.length == 2) {
+            bad = outputs.last;
+            final cite =
+                ((outputs.first! as Map)['notes'] as List).first['cite']
+                    as String;
+            return toolCall('agp_note_revise', {
+              'note': cite,
+              'text': 'Check the fee with Rania.',
+            });
+          }
+          return answer('Updated your note.');
+        },
+        notes: (meeting) async => [
+          UserNote(
+            meetingId: meeting,
+            noteId: 'note-1',
+            revision: 'r1',
+            text: 'Check the fee with Lina.',
+          ),
+        ],
+        writer: writer,
+      ),
+      question: 'Change my note to say Rania, not Lina.',
+    );
+    expect((bad! as Map)['error'], isNotNull);
+    final revised = outcome.notesWritten.single;
+    expect(
+      (revised.meetingId, revised.noteId, revised.revision),
+      ('m1', 'note-1', 'r2'),
+    );
+  });
+
   test('semantic scores are fused into search when allowed', () async {
     String? query;
     final outcome = await ask(
@@ -560,8 +605,9 @@ void main() {
 
   test('a presentation is kept only when every quote is verbatim', () async {
     Future<AssistantOutcome> withRows(
-      List<Map<String, Object?>> Function(List<String>) rows,
-    ) => ask(
+      List<Map<String, Object?>> Function(List<String>) rows, {
+      bool citeAll = true,
+    }) => ask(
       agent((r) {
         final outputs = toolOutputs(r);
         if (outputs.isEmpty) {
@@ -574,7 +620,7 @@ void main() {
         return text(
           jsonEncode({
             'answer': 'Two dollars, from lira.',
-            'citations': cites,
+            'citations': citeAll ? cites : const <String>[],
             'presentation': {'kind': 'table', 'rows': rows(cites)},
           }),
         );
@@ -601,6 +647,15 @@ void main() {
     );
     expect(invented.answer!.presentation, isNull);
     expect(invented.answer!.text, 'Two dollars, from lira.');
+    // A row whose source the answer does not cite skipped the release check.
+    final uncited = await withRows(
+      (c) => [
+        {'cite': c[0], 'quote': 'Two dollars flat'},
+        {'cite': c[0], 'quote': 'lira per delivery'},
+      ],
+      citeAll: false,
+    );
+    expect(uncited.answer!.presentation, isNull);
   });
 
   test('parseFinalAnswer tolerates prose, aliases and object citations', () {

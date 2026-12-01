@@ -56,6 +56,14 @@ void main() {
       expect(chunks.single.speakers, ['Rania', 'Karim']);
       expect(chunks.single.offsetStartMs, 4000);
       expect(chunks.single.offsetEndMs, 3723000);
+      // A known end of the source is kept for the last chunk.
+      expect(
+        chunkSource(
+          '[00:00:04] Rania: Hello.',
+          baseEndMs: 60000,
+        ).single.offsetEndMs,
+        60000,
+      );
     });
 
     test('supports "Name (mm:ss):" and untimed recurring labels', () {
@@ -292,6 +300,15 @@ void main() {
       );
       expect(range!.text, contains('strike'));
       expect(range.ref.startUtf16, isNotNull);
+      // The last utterance stays reachable from its own timestamp.
+      final last = await store.readSourceWindow('src-m4', offsetFromMs: 117000);
+      expect(last!.text, contains('two dollars fifty flat'));
+      expect(
+        await search(
+          ChunkSearchRequest(query: 'delivery fee', offsetFromMs: 117000),
+        ),
+        isNotEmpty,
+      );
     });
 
     test('semantic scores fuse with BM25 and respect filters', () async {

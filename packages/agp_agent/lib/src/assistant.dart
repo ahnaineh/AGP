@@ -533,14 +533,19 @@ class AssistantAgent<C> {
           '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
       ],
       presentation: report.superseded.isEmpty
-          ? _presentation(presentation, tools)
+          ? _presentation(presentation, tools, handles.toSet())
           : null,
     );
   }
 
   /// Builds the optional presentation only when every row cites a handle the
-  /// model was shown and quotes that evidence verbatim.
-  AnswerPresentation? _presentation(Object? raw, _Tools tools) {
+  /// answer also cites (so it passed the release check) and quotes that
+  /// evidence verbatim.
+  AnswerPresentation? _presentation(
+    Object? raw,
+    _Tools tools,
+    Set<String> cited,
+  ) {
     if (raw is! Map) return null;
     final kind = AnswerPresentationKind.values
         .where((k) => k.name == raw['kind'])
@@ -564,6 +569,7 @@ class AssistantAgent<C> {
       final shown = handle is String ? tools.sourceTexts[handle] : null;
       if (ref == null ||
           shown == null ||
+          !cited.contains(handle) ||
           quote is! String ||
           quote.trim().length < 3 ||
           !shown.contains(quote.trim()) ||

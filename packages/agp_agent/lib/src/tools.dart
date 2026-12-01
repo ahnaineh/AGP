@@ -27,7 +27,8 @@ const _descriptions = {
       'Record a note or correction on a meeting (meeting_id, text). Pass cite with the S… handle of the '
       'passage it is about, when there is one.',
   'agp_note_revise':
-      'Change the text of one of the user\'s notes (meeting_id, note_id, text).',
+      'Change the text of one of the user\'s notes: note is its N… handle from agp_user_notes or agp_note_add; '
+      'text is the full new text.',
   'agp_personal_search':
       'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
   'agp_personal_save':
@@ -77,11 +78,7 @@ Map<String, Object?> _schema(String name) => {
     'agp_read_summary' => {'page_id': _string},
     'agp_user_notes' => {'meeting_id': _string},
     'agp_note_add' => {'meeting_id': _string, 'text': _string, 'cite': _string},
-    'agp_note_revise' => {
-      'meeting_id': _string,
-      'note_id': _string,
-      'text': _string,
-    },
+    'agp_note_revise' => {'note': _string, 'text': _string},
     'agp_personal_search' => {'query': _string},
     'agp_personal_save' => {
       'statement': _string,
@@ -97,7 +94,7 @@ Map<String, Object?> _schema(String name) => {
     'agp_read_summary' => ['page_id'],
     'agp_user_notes' => ['meeting_id'],
     'agp_note_add' => ['meeting_id', 'text'],
-    'agp_note_revise' => ['meeting_id', 'note_id', 'text'],
+    'agp_note_revise' => ['note', 'text'],
     'agp_personal_search' => ['query'],
     'agp_personal_save' => ['statement'],
     'agp_personal_forget' => ['id'],
@@ -399,15 +396,7 @@ class _Tools {
       'notes': [
         for (final n in found)
           {
-            'cite': () {
-              final h = 'N${notes.length + 1}';
-              notes[h] = NoteCitation(
-                meetingId: n.meetingId,
-                noteId: n.noteId,
-                revision: n.revision,
-              );
-              return h;
-            }(),
+            'cite': _noteHandle(n),
             if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
             'text': n.text,
           },
@@ -441,19 +430,44 @@ class _Tools {
     );
     notesWritten.add(note);
     return {
-      'saved': {'note_id': note.noteId, 'meeting_id': note.meetingId},
+      'saved': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
     };
   }
 
+  /// One handle per note; revising a note keeps its handle current.
+  String _noteHandle(UserNote n) {
+    final citation = NoteCitation(
+      meetingId: n.meetingId,
+      noteId: n.noteId,
+      revision: n.revision,
+    );
+    for (final e in notes.entries) {
+      if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {
+        notes[e.key] = citation;
+        return e.key;
+      }
+    }
+    final h = 'N${notes.length + 1}';
+    notes[h] = citation;
+    return h;
+  }
+
   Future<Object?> _noteRevise(Map<String, dynamic> a) async {
+    final target = notes[_required(a, 'note')];
+    if (target == null) {
+      throw _ToolError(
+        'invalid_arguments',
+        'note must be an N… handle from agp_user_notes or agp_note_add.',
+      );
+    }
     final note = await agent.notesWriter!.revise(
-      meetingId: _required(a, 'meeting_id'),
-      noteId: _required(a, 'note_id'),
+      meetingId: target.meetingId,
+      noteId: target.noteId,
       text: _required(a, 'text'),
     );
     notesWritten.add(note);
     return {
-      'revised': {'note_id': note.noteId, 'meeting_id': note.meetingId},
+      'revised': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
     };
   }
 

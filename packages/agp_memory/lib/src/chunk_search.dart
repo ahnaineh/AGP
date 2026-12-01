@@ -196,7 +196,13 @@ extension ChunkSearch on MemoryStore {
       args.addAll(r.speakers!.map((s) => '|${s.trim().toLowerCase()}'));
     }
     if (r.offsetFromMs != null) {
-      where.add('COALESCE(c.offset_end_ms, c.offset_start_ms) > ?');
+      // A source's last timed chunk is open-ended: its last utterance runs
+      // past the recorded start of that utterance.
+      where.add(
+        '(c.offset_end_ms > ? OR (c.offset_start_ms IS NOT NULL AND '
+        'c.chunk_index = (SELECT max(x.chunk_index) FROM source_chunks x '
+        'WHERE x.source_id = c.source_id AND x.revision = c.revision)))',
+      );
       args.add(r.offsetFromMs!);
     }
     if (r.offsetToMs != null) {
@@ -439,6 +445,8 @@ extension ChunkSearch on MemoryStore {
           if ((offsetToMs == null ||
                   (c.readNullable<int>('offset_start_ms') ?? 0) < offsetToMs) &&
               (offsetFromMs == null ||
+                  (c.readNullable<int>('offset_start_ms') != null &&
+                      i == chunks.length - 1) ||
                   (c.readNullable<int>('offset_end_ms') ??
                           c.readNullable<int>('offset_start_ms') ??
                           0) >
