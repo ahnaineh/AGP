@@ -381,7 +381,9 @@ extension ChunkSearch on MemoryStore {
     int limit = 50,
   }) => _db.transaction(() async {
     final meetings =
-        (await _rows('SELECT payload FROM meeting_records'))
+        (await _rows(
+              "SELECT payload FROM meeting_records WHERE payload<>'null'",
+            ))
             .map((r) => Meeting.fromJson(_decode(r.read<String>('payload'))))
             .where(
               (m) =>
