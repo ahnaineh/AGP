@@ -959,6 +959,62 @@ void main() {
     },
   );
 
+  test('deleting a source withholds an uncited follow-up paraphrase from later context', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    var requests = 0;
+    List<(String, String)>? afterDelete;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        case 1:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          final cite =
+              ((jsonDecode(output['output'] as String) as Map)['passages']
+                      as List)
+                  .first['cite'];
+          return openAiResponse(
+            message(
+              jsonEncode({
+                'answer': 'Jon books the room.',
+                'citations': [cite],
+              }),
+            ),
+          );
+        case 2:
+          // Paraphrases the earlier sourced answer without citing new spans.
+          return openAiResponse(
+            message('{"answer":"Still Jon.","citations":[]}'),
+          );
+        default:
+          afterDelete = [
+            for (final item in input)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          return openAiResponse(
+            message('{"answer":"I have no record of that.","citations":[]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Who books the telescope room?', client: client);
+    await c.ask('Who was that again?', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.turns.last.answer!['evidence'], isEmpty);
+    await c.memory.deleteSource(planningSource, operationId: 'deleted');
+    await c.ask('Remind me one more time.', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(afterDelete, isNot(contains(('assistant', 'Jon books the room.'))));
+    expect(afterDelete, isNot(contains(('assistant', 'Still Jon.'))));
+  });
+
   test(
     'an unanchored note is readable, and editing it mid-answer stops it',
     () async {

@@ -89,6 +89,10 @@ class SavedTurn {
     for (final value in decoded['evidence'] as List<dynamic>) {
       SourceRef.fromJson(value as Map<String, dynamic>);
     }
+    for (final value
+        in decoded['contextEvidence'] as List<Object?>? ?? const []) {
+      SourceRef.fromJson(value as Map<String, dynamic>);
+    }
     _decodeNoteCitations(decoded['noteEvidence']);
     return Map.unmodifiable(decoded);
   }
@@ -121,6 +125,27 @@ class SavedTurn {
   };
 }
 
+List<ContextSourceRef>? _decodeContextRefs(Object? value) {
+  if (value == null) return const [];
+  if (value is! List<Object?>) return null;
+  final refs = <ContextSourceRef>[];
+  for (final entry in value) {
+    if (entry is! Map<String, Object?> ||
+        entry['type'] != 'source' ||
+        entry['id'] is! String ||
+        entry['revision'] is! int ||
+        (entry.containsKey('historical') && entry['historical'] is! bool)) {
+      return null;
+    }
+    refs.add((
+      sourceId: entry['id'] as String,
+      revision: entry['revision'] as int,
+      historical: entry['historical'] == true,
+    ));
+  }
+  return refs;
+}
+
 // New source-free replies can carry dialogue. Older uncited answers have no
 // provenance marker, so keep the historical evidence requirements for them.
 HistoricalAnswer? _decodeContextAnswer(String encoded) {
@@ -130,9 +155,12 @@ HistoricalAnswer? _decodeContextAnswer(String encoded) {
     'version': 2,
     'automaticContext': true,
     'text': final String text,
-    'evidence': [],
+    'evidence': final List<Object?> evidence,
   }) {
-    return HistoricalAnswer(text);
+    final direct = _decodeContextRefs(evidence);
+    final inherited = _decodeContextRefs(answer['contextEvidence']);
+    if (direct == null || inherited == null) return null;
+    return HistoricalAnswer(text, references: {...direct, ...inherited});
   }
   return HistoricalAnswer.decodeInvestigation(encoded);
 }
@@ -1784,11 +1812,40 @@ class DesktopController extends ChangeNotifier {
           reason: 'cancelled',
         );
       } else if (answer != null) {
+        final directRefs = {
+          for (final ref in answer.sources)
+            (
+              sourceId: ref.sourceId,
+              revision: ref.revision,
+              historical: ref.historical,
+            ),
+        };
+        final inheritedRefs = [
+          for (final ref in context.checkedReferences)
+            if (!directRefs.contains(ref)) ref,
+        ];
+        // Sourced answers rejoin later context through source revalidation.
+        // Notes and personal memory cannot be revalidated the same way, and
+        // ChatContext checks at most 64 references per answer, so withhold
+        // answers whose dependencies cannot be preserved.
+        final automaticContext =
+            answer.notes.isEmpty &&
+            answer.personal.isEmpty &&
+            directRefs.length + inheritedRefs.length <= 64;
         final encoded = jsonEncode({
           'version': 2,
           'text': answer.text,
           'status': answerStatusName(answer.status),
           'evidence': answer.sources.map((e) => e.toJson()).toList(),
+          if (automaticContext && inheritedRefs.isNotEmpty)
+            'contextEvidence': [
+              for (final ref in inheritedRefs)
+                SourceRef(
+                  sourceId: ref.sourceId,
+                  revision: ref.revision,
+                  historical: ref.historical,
+                ).toJson(),
+            ],
           if (answer.notes.isNotEmpty)
             'noteEvidence': answer.notes.map((n) => n.toJson()).toList(),
           if (answer.personal.isNotEmpty)
@@ -1805,10 +1862,7 @@ class DesktopController extends ChangeNotifier {
                 )),
             ],
           'presentation': ?answer.presentation?.toJson(),
-          // Sourced answers rejoin later context through source
-          // revalidation. Notes and personal memory cannot be revalidated
-          // the same way, so answers that used them are withheld.
-          'automaticContext': answer.notes.isEmpty && answer.personal.isEmpty,
+          'automaticContext': automaticContext,
           'provider': config.provider.name,
           'model': config.modelId,
           'modelCalls': outcome.modelCalls,
