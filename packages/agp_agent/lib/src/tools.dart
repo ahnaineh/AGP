@@ -503,11 +503,17 @@ class _Tools {
       throw _ToolError('not_allowed', 'Saving personal memory is turned off.');
     }
     final topic = (a['topic'] as String?)?.trim();
-    final item = await memory.save(
-      statement: _required(a, 'statement'),
-      topic: topic == null || topic.isEmpty ? null : topic,
-      replaces: a['replaces'] as int?,
-    );
+    final PersonalMemoryItem item;
+    try {
+      item = await memory.save(
+        statement: _required(a, 'statement'),
+        topic: topic == null || topic.isEmpty ? null : topic,
+        replaces: a['replaces'] as int?,
+      );
+    } on ArgumentError catch (e) {
+      // The store's validation (length, unknown replaces id) is correctable.
+      throw _ToolError('invalid_arguments', '${e.message}');
+    }
     saved.add(item);
     return {'saved': _personalJson(item)};
   }

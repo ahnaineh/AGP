@@ -61,6 +61,9 @@ class _Personal implements PersonalMemoryStore {
     String? topic,
     int? replaces,
   }) async {
+    if (statement.length > 500) {
+      throw ArgumentError('A statement of 1 to 500 characters is required');
+    }
     if (replaces != null) {
       final old = items.indexWhere((i) => i.id == replaces);
       items[old] = PersonalMemoryItem(
@@ -555,6 +558,28 @@ void main() {
     expect(outcome.answer!.text, 'Two dollars.');
     expect(outcome.toolCalls, 4);
     expect(finalTools, 0); // the next turn was forced to answer
+  });
+
+  test('an invalid personal save is a recoverable tool error', () async {
+    final personal = _Personal();
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) {
+          return toolCall('agp_personal_save', {'statement': 'x' * 600});
+        }
+        if (outputs.length == 1) {
+          expect((outputs.last! as Map)['error'], 'invalid_arguments');
+          return toolCall('agp_personal_save', {
+            'statement': 'I prefer short answers.',
+          });
+        }
+        return answer('Noted.');
+      }, personal: personal),
+      question: 'Remember that I prefer short answers.',
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.saved.single.statement, 'I prefer short answers.');
   });
 
   test('semantic scores are fused into search when allowed', () async {

@@ -101,7 +101,11 @@ Future<void> main(List<String> args) async {
               run: await AnswerRun.start(store, runId: 'eval-${q.id}'),
               question: q.query,
               budget: RequestBudget(),
-              allowedLocalities: {ModelLocality.remote},
+              // The E5 encoder runs on this machine.
+              allowedLocalities: {
+                ModelLocality.remote,
+                ModelLocality.sameMachine,
+              },
             );
       } catch (e) {
         crash = '$e';
@@ -164,6 +168,7 @@ Future<void> main(List<String> args) async {
         },
         'model_calls': outcome?.modelCalls,
         'tool_calls': outcome?.toolCalls,
+        'encoding_calls': outcome?.encodingCalls,
         'recovered_errors': outcome?.recoveredErrors,
         'elapsed_ms': watch.elapsedMilliseconds,
       };
@@ -192,6 +197,11 @@ Future<void> main(List<String> args) async {
       'incorrect': count('incorrect'),
       'failed_runs': rs.where((r) => r['status'] == 'failed').length,
       'judge_errors': rs.where((r) => r.containsKey('judge_error')).length,
+      // Proof that semantic search ran: E5 query encodings across answers.
+      'encoding_calls': rs.fold<int>(
+        0,
+        (sum, r) => sum + ((r['encoding_calls'] as int?) ?? 0),
+      ),
       'grounded_citation_rate': g.isEmpty
           ? null
           : g.where((r) => r['grounded_citations'] == true).length / g.length,

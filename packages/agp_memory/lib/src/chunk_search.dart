@@ -193,7 +193,8 @@ extension ChunkSearch on MemoryStore {
       where.add(
         '(${r.speakers!.map((_) => 'instr(lower(c.speakers), ?) > 0').join(' OR ')})',
       );
-      args.addAll(r.speakers!.map((s) => '|${s.trim().toLowerCase()}'));
+      // Both delimiters, so "Ann" does not match "Anna".
+      args.addAll(r.speakers!.map((s) => '|${s.trim().toLowerCase()}|'));
     }
     if (r.offsetFromMs != null) {
       where.add('(c.offset_end_ms > ? OR c.open_end = 1)');
@@ -456,6 +457,9 @@ extension ChunkSearch on MemoryStore {
     var truncated = false;
     if (end - start > maxChars) {
       end = start + maxChars;
+      // Never end between the two halves of a surrogate pair.
+      final unit = snapshot.input.content.codeUnitAt(end - 1);
+      if (unit >= 0xd800 && unit <= 0xdbff) end--;
       truncated = true;
       to = chunks.lastIndexWhere((c) => c.read<int>('start_char') < end);
     }

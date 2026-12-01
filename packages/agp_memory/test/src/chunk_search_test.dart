@@ -226,6 +226,13 @@ void main() {
         ChunkSearchRequest(query: 'two dollars', speakers: {'tarek'}),
       );
       expect(bySpeaker.every((p) => p.speakers.contains('Tarek')), isTrue);
+      // A name that is a prefix of another speaker matches only that name.
+      expect(
+        await search(
+          ChunkSearchRequest(query: 'two dollars', speakers: {'tar'}),
+        ),
+        isEmpty,
+      );
       expect(
         await search(ChunkSearchRequest(query: 'x', meetingIds: {})),
         isEmpty,
@@ -307,6 +314,14 @@ void main() {
         containsAll(['Rania', 'Karim', 'Lina', 'Tarek']),
       );
       expect(meetings.last.durationMs, greaterThan(0));
+    });
+
+    test('a truncated window never ends inside a surrogate pair', () async {
+      final text = '${'a' * 9}😀 rest of the line';
+      await store.ingest(_source('emoji', text));
+      final window = await store.readSourceWindow('emoji', maxChars: 10);
+      expect(window!.ref.endUtf16, 9);
+      expect(await store.readCitedPassage(window.ref), isNotNull);
     });
 
     test('windows around a chunk or over a time range', () async {
