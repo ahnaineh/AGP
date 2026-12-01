@@ -316,6 +316,12 @@ void main() {
       expect(meetings.last.durationMs, greaterThan(0));
     });
 
+    test('a deleted meeting is left out of the meeting list', () async {
+      await store.deleteMeeting('m4');
+      final meetings = await store.meetingSummaries();
+      expect(meetings.map((m) => m.meeting.id), ['m1']);
+    });
+
     test('a truncated window never ends inside a surrogate pair', () async {
       final text = '${'a' * 9}😀 rest of the line';
       await store.ingest(_source('emoji', text));
