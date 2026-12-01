@@ -56,12 +56,6 @@ ModelRef<dynamic> defineOpenRouterModel(
   return ai.defineModel(
     name: 'openrouter/$modelId',
     fn: (request, ctx) async {
-      if (ledger.spentUsd >= ledger.capUsd) {
-        throw OpenRouterFailure(
-          'spend_cap',
-          '${ledger.spentUsd} >= ${ledger.capUsd}',
-        );
-      }
       final body = jsonEncode({
         'model': modelId,
         'messages': _messages(request.messages),
@@ -90,6 +84,13 @@ ModelRef<dynamic> defineOpenRouterModel(
       final http.Client c = client ?? http.Client();
       try {
         for (var attempt = 0; ; attempt++) {
+          // Checked before every paid attempt, retries included.
+          if (ledger.spentUsd >= ledger.capUsd) {
+            throw OpenRouterFailure(
+              'spend_cap',
+              '${ledger.spentUsd} >= ${ledger.capUsd}',
+            );
+          }
           ledger.requests++;
           final http.Response response;
           try {

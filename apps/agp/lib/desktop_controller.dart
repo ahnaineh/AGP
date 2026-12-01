@@ -106,6 +106,7 @@ class SavedTurn {
       'The provider rate limit was reached. Wait before sending again.',
     'stale_context_retry' =>
       'The conversation changed while answering. Send the question again.',
+    'note_changed' => 'A note the answer used was edited while answering. Send the question again.',
     'personal_memory_changed' => 'Something you told me about yourself was edited or forgotten while answering. Send the question again.',
     'evidence_withdrawn' => 'A meeting the answer relied on was deleted or excluded while answering, so the answer was withheld.',
     'deadline' || 'provider_timeout' =>
@@ -1596,12 +1597,18 @@ class DesktopController extends ChangeNotifier {
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
       ChatContext? answerContext;
       PersonalMemoryTools? personalTools;
+      // Revision of every note shown to the model or written by this Send.
+      final deliveredNotes = <NoteLink, String>{};
+      bool notesUnchanged() => deliveredNotes.entries.every(
+        (e) => notes.readNote(e.key)?.revision == e.value,
+      );
       Future<void> Function()? checkCompactionDispatch;
       Future<void> checkDispatch() async {
         await beforeProviderDispatch?.call();
         if (personalTools?.deliveredUnchanged == false) {
           throw const AgentFailure('personal_memory_changed');
         }
+        if (!notesUnchanged()) throw const AgentFailure('note_changed');
         try {
           if (answerContext case final context?) {
             await context.ensureCurrent(isCancelled: isCancelled);
@@ -1724,17 +1731,32 @@ class DesktopController extends ChangeNotifier {
             capabilities: registration.capabilities,
             semanticScores: semanticScores,
             userNotes: (meetingId) async => [
-              for (final note in notes.anchoredNotes(meetingId))
+              for (final note in notes.list(meetingId))
                 if (note.author == 'user')
-                  UserNote(
-                    meetingId: note.meetingId,
-                    noteId: note.id,
-                    revision: note.revision,
-                    text: note.text,
-                    offsetMs: note.milliseconds,
-                  ),
+                  () {
+                    deliveredNotes[note.link] = note.revision;
+                    return UserNote(
+                      meetingId: note.meetingId,
+                      noteId: note.id,
+                      revision: note.revision,
+                      text: note.text,
+                      offsetMs: note.anchorUnavailable
+                          ? null
+                          : note.milliseconds,
+                    );
+                  }(),
             ],
-            notesWriter: _NotesWriter(notes, meetings, id),
+            notesWriter: _NotesWriter(
+              notes,
+              meetings,
+              id,
+              onWritten: (note) =>
+                  deliveredNotes[(
+                        meetingId: note.meetingId,
+                        noteId: note.noteId,
+                      )] =
+                      note.revision,
+            ),
             personalMemory: personal,
           ).answer(
             run: await AnswerRun.start(memory, runId: id),
@@ -1810,6 +1832,7 @@ class DesktopController extends ChangeNotifier {
               if (personal?.deliveredUnchanged == false) {
                 throw const AgentFailure('personal_memory_changed');
               }
+              if (!notesUnchanged()) throw const AgentFailure('note_changed');
               for (final note in answer.notes) {
                 final current = notes.readNote((
                   meetingId: note.meetingId,
@@ -1949,21 +1972,24 @@ Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
 
 /// Lets the assistant record corrections and notes on meetings.
 final class _NotesWriter implements MeetingNotesWriter {
-  _NotesWriter(this.notes, this.meetings, this.runId);
+  _NotesWriter(this.notes, this.meetings, this.runId, {this.onWritten});
   final DesktopNotes notes;
   final List<Meeting> meetings;
   final String runId;
+  final void Function(UserNote note)? onWritten;
   var _count = 0;
 
   UserNote _read(NoteLink link) {
     final note = notes.readNote(link)!;
-    return UserNote(
+    final written = UserNote(
       meetingId: note.meetingId,
       noteId: note.id,
       revision: note.revision,
       text: note.text,
       offsetMs: note.milliseconds,
     );
+    onWritten?.call(written);
+    return written;
   }
 
   void _requireMeeting(String id) {

@@ -959,6 +959,51 @@ void main() {
     },
   );
 
+  test(
+    'an unanchored note is readable, and editing it mid-answer stops it',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      final link = c.notes.applyCorrection(
+        runId: 'manual-note',
+        meetingId: meeting,
+        text: 'Ask Jon about the projector.',
+      );
+      var requests = 0;
+      String? noteText;
+      final client = MockClient((request) async {
+        final input = (jsonDecode(request.body) as Map)['input'] as List;
+        switch (requests++) {
+          case 0:
+            return openAiResponse(
+              call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+            );
+          default:
+            final output = input.lastWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            noteText =
+                ((jsonDecode(output['output'] as String) as Map)['notes']
+                            as List)
+                        .first['text']
+                    as String;
+            // The user edits the note in the dialog while the answer runs.
+            c.notes.edit(meeting, link.noteId, 'Ask Mia about the projector.');
+            return openAiResponse(
+              message('{"answer":"Ask Jon.","citations":["N1"]}'),
+            );
+        }
+      });
+      addTearDown(client.close);
+      await c.ask('What did I note for this meeting?', client: client);
+      expect(noteText, 'Ask Jon about the projector.');
+      expect(c.turns.last.status, RunStatus.failed);
+      expect(c.turns.last.reason, 'note_changed');
+      expect(c.turns.last.encodedAnswer, isEmpty);
+    },
+  );
+
   test('personal memory edited while answering withholds the answer', () async {
     c.configure(offlineProvider());
     c.setPersonalMemoryEnabled(true);
