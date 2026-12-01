@@ -138,25 +138,62 @@ String? _browserMeeting(Uri url) {
   }
   final host = url.host;
   final path = url.path;
-  if (host == 'meet.google.com' &&
-      RegExp(r'^/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$').hasMatch(path)) {
+  if (host == 'meet.google.com' && _googleMeetPath(path)) {
     return 'Google Meet';
   }
   if ((host == 'zoom.us' || host.endsWith('.zoom.us')) &&
-      RegExp(
-        r'^/(j/[0-9]+|wc/(join/)?[0-9]+(/join)?|my/[^/]+)/?$',
-      ).hasMatch(path)) {
+      _zoomMeetingPath(path)) {
     return 'Zoom';
   }
   if ((host == 'teams.microsoft.com' ||
           host == 'teams.live.com' ||
           host == 'teams.cloud.microsoft') &&
-      RegExp(r'^/(l/meetup-join|meet)/[^/]+').hasMatch(path)) {
+      (_hasMeetingId(path, '/l/meetup-join/') ||
+          _hasMeetingId(path, '/meet/'))) {
     return 'Microsoft Teams';
   }
   if (host.endsWith('.webex.com') &&
-      RegExp(r'^/(meet|join)/[^/]+').hasMatch(path)) {
+      (_hasMeetingId(path, '/meet/') || _hasMeetingId(path, '/join/'))) {
     return 'Webex';
   }
   return null;
 }
+
+bool _googleMeetPath(String path) {
+  if (!(path.length == 13 || (path.length == 14 && path.endsWith('/'))) ||
+      !path.startsWith('/') ||
+      path[4] != '-' ||
+      path[9] != '-') {
+    return false;
+  }
+  for (var i = 1; i < 13; i++) {
+    if (i == 4 || i == 9) continue;
+    final code = path.codeUnitAt(i);
+    if (code < 0x61 || code > 0x7a) return false;
+  }
+  return true;
+}
+
+bool _zoomMeetingPath(String path) {
+  if (!path.startsWith('/')) return false;
+  final end = path.endsWith('/') ? path.length - 1 : path.length;
+  if (end <= 1) return false;
+  return switch (path.substring(1, end).split('/')) {
+    ['j', final id] ||
+    ['wc', final id] ||
+    ['wc', 'join', final id] ||
+    ['wc', final id, 'join'] ||
+    ['wc', 'join', final id, 'join'] => _isMeetingNumber(id),
+    ['my', final name] => name.isNotEmpty,
+    _ => false,
+  };
+}
+
+bool _isMeetingNumber(String value) =>
+    value.isNotEmpty &&
+    value.codeUnits.every((code) => code >= 0x30 && code <= 0x39);
+
+bool _hasMeetingId(String path, String prefix) =>
+    path.startsWith(prefix) &&
+    path.length > prefix.length &&
+    path[prefix.length] != '/';

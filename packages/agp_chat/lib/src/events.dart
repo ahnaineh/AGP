@@ -435,7 +435,7 @@ final class ChatEvent {
 }
 
 String checkedId(String value) {
-  if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$').hasMatch(value)) {
+  if (!_isChatId(value)) {
     throw ArgumentError.value(
       value,
       'id',
@@ -444,6 +444,26 @@ String checkedId(String value) {
   }
   return value;
 }
+
+bool _isChatId(String value) {
+  if (value.isEmpty ||
+      value.length > 128 ||
+      !_isAsciiAlphanumeric(value.codeUnitAt(0))) {
+    return false;
+  }
+  for (var i = 1; i < value.length; i++) {
+    if (!_isAsciiAlphanumeric(value.codeUnitAt(i)) &&
+        !'_.:/-'.contains(value[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _isAsciiAlphanumeric(int code) =>
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a);
 
 String checkedText(
   String value, {

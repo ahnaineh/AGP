@@ -21,12 +21,12 @@ final class E5ArtifactPin {
     required this.bytes,
   }) {
     if (path.isEmpty ||
-        !RegExp(r'^[A-Za-z0-9_./-]+$').hasMatch(path) ||
+        !path.codeUnits.every(_isArtifactPathCharacter) ||
         p.posix.isAbsolute(path) ||
         path
             .split('/')
             .any((part) => part.isEmpty || part == '.' || part == '..') ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256Hex) ||
+        !_isLowerHex(sha256Hex, 64) ||
         bytes < 1) {
       throw ArgumentError(
         'Expected a relative path, SHA-256 and positive length',
@@ -42,6 +42,21 @@ final class E5ArtifactPin {
   };
 }
 
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isArtifactPathCharacter(int code) =>
+    _isAsciiDigit(code) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code == 0x5f || // _
+    (code >= 0x2d && code <= 0x2f); // - . /
+
+bool _isLowerHex(String value, int length) =>
+    value.length == length &&
+    value.codeUnits.every(
+      (code) => _isAsciiDigit(code) || (code >= 0x61 && code <= 0x66),
+    );
+
 /// A trusted provisioning manifest, supplied separately from downloaded bytes.
 /// The identity includes every artifact and encoding-affecting runtime setting.
 /// This package neither downloads nor creates trusted hashes from an install.
@@ -53,7 +68,7 @@ final class E5BundleManifest {
     required this.quantization,
     required Map<E5ArtifactRole, E5ArtifactPin> artifacts,
   }) : artifacts = Map.unmodifiable(artifacts) {
-    if (!RegExp(r'^[a-f0-9]{40}$').hasMatch(modelRevision) ||
+    if (!_isLowerHex(modelRevision, 40) ||
         [
           runtimeIdentity,
           tokenizerIdentity,

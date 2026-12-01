@@ -769,18 +769,32 @@ final class _IntervalDraft {
 }
 
 String _seconds(int ms) {
-  final fraction = (ms % 1000).toString().padLeft(3, '0');
-  return ms % 1000 == 0
-      ? '${ms ~/ 1000}'
-      : '${ms ~/ 1000}.${fraction.replaceFirst(RegExp(r'0+$'), '')}';
+  final remainder = ms % 1000;
+  if (remainder == 0) return '${ms ~/ 1000}';
+  final fraction = remainder.toString().padLeft(3, '0');
+  var end = fraction.length;
+  while (fraction[end - 1] == '0') {
+    end--;
+  }
+  return '${ms ~/ 1000}.${fraction.substring(0, end)}';
 }
 
 int? _milliseconds(String text) {
-  final match = RegExp(r'^(\d{1,9})(?:\.(\d{1,3}))?$').firstMatch(text.trim());
-  if (match == null) return null;
-  return int.parse(match[1]!) * 1000 +
-      int.parse((match[2] ?? '').padRight(3, '0'));
+  final value = text.trim();
+  final dot = value.indexOf('.');
+  final whole = dot == -1 ? value : value.substring(0, dot);
+  if (!_isDurationDigits(whole, 9)) return null;
+  final seconds = int.parse(whole) * 1000;
+  if (dot == -1) return seconds;
+  final fraction = value.substring(dot + 1);
+  if (!_isDurationDigits(fraction, 3)) return null;
+  return seconds + int.parse(fraction.padRight(3, '0'));
 }
+
+bool _isDurationDigits(String value, int maxLength) =>
+    value.isNotEmpty &&
+    value.length <= maxLength &&
+    value.codeUnits.every((code) => code >= 0x30 && code <= 0x39);
 
 String _range(RecordingInterval interval) =>
     '${_seconds(interval.startMs)}–${_seconds(interval.endMs)} s';

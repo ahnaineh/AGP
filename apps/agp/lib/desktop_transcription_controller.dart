@@ -58,8 +58,6 @@ final class DesktopTranscriptionController extends ChangeNotifier {
         end,
       ]);
 
-  static final _sessionId = RegExp(r'^capture-(\d+)-[a-f0-9]+$');
-
   Future<List<SavedCapture>> recordings({
     bool unfinishedWhisper = false,
   }) async {
@@ -338,8 +336,7 @@ final class DesktopTranscriptionController extends ChangeNotifier {
   }
 
   static DateTime? _startedAt(String id) {
-    final match = _sessionId.firstMatch(id);
-    final micros = int.tryParse(match?[1] ?? '');
+    final micros = _captureMicros(id);
     return micros == null
         ? null
         : DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
@@ -425,4 +422,22 @@ Future<Uint8List> _readWindow(
     data.setInt16(44 + i * 2, sum ~/ count, Endian.little);
   }
   return data.buffer.asUint8List();
+}
+
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isLowerHexDigit(int code) =>
+    (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66);
+
+int? _captureMicros(String id) {
+  const prefix = 'capture-';
+  if (!id.startsWith(prefix)) return null;
+  final separator = id.indexOf('-', prefix.length);
+  if (separator <= prefix.length || separator == id.length - 1) return null;
+  final micros = id.substring(prefix.length, separator);
+  if (!micros.codeUnits.every(_isAsciiDigit) ||
+      !id.codeUnits.skip(separator + 1).every(_isLowerHexDigit)) {
+    return null;
+  }
+  return int.tryParse(micros);
 }

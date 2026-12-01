@@ -98,6 +98,59 @@ void main() {
   }
 
   test(
+    'stored profile names and keyring IDs keep their original character bounds',
+    () async {
+      final profilesFile = File('${workspace.path}/provider-profiles-v1.json');
+      final id = '0a' * 16;
+      final speechSlot = 'transcription-${'b9' * 16}';
+      Future<ProviderProfiles> load(
+        String storedId,
+        String name,
+        String slot,
+      ) async {
+        await profilesFile.writeAsString(
+          jsonEncode({
+            'version': 2,
+            'profiles': [
+              {
+                'id': storedId,
+                'name': name,
+                'provider': 'openai',
+                'model': 'offline-model',
+                'keyringId': slot,
+              },
+            ],
+            'retiredKeyringIds': <String>[],
+            'roles': <String, Object?>{},
+          }),
+        );
+        final profiles = ProviderProfiles(workspace, keyring);
+        await profiles.load();
+        return profiles;
+      }
+
+      for (final (storedId, name, slot, valid) in [
+        (id, 'Équipe', speechSlot, true),
+        (id, 'Saved model', id, true),
+        (id.toUpperCase(), 'Saved model', id, false),
+        (id.substring(1), 'Saved model', id, false),
+        (id, 'Saved\tmodel', id, false),
+        (id, 'Saved\u007fmodel', id, false),
+        (id, 'Saved model', '${speechSlot}a', false),
+        (id, 'Saved model', speechSlot.toUpperCase(), false),
+      ]) {
+        final profiles = await load(storedId, name, slot);
+        expect(
+          profiles.loadError,
+          valid ? isNull : isNotNull,
+          reason: '$storedId $slot',
+        );
+        if (valid) expect(profiles.profiles.single.name, name);
+      }
+    },
+  );
+
+  test(
     'profiles persist, session connection and consent reset on reopen',
     () async {
       await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-key-a');
