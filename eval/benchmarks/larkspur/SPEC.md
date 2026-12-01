@@ -41,7 +41,7 @@ Required traps:
 ## What makes it hard (required ingredients)
 
 Every item below must appear several times across the corpus. The fact ids
-in the bible (see below) must make each instance traceable.
+in the world file (see below) must make each instance traceable.
 
 1. **Paraphrase gap.** Facts are said the way people talk ("we'd be eating
    about eleven percent on every unit"), never in the wording a question
@@ -65,7 +65,7 @@ in the bible (see below) must make each instance traceable.
 7. **Leadership summaries that are slightly wrong.** In the staff or board-prep
    meetings someone misstates a workstream fact, and the workstream meeting has
    the truth. Gold answers follow the more authoritative and more recent
-   statement. Decide which in the bible.
+   statement. Decide which in the world file.
 8. **Cross-meeting chains.** At least 10 answers that need two or three
    meetings together ("Did the battery change affect the certification
    timeline?").
@@ -110,7 +110,7 @@ between dev and test.
 | `abstain_false_premise` | 4 | The question assumes something that never happened |
 
 Rules for questions:
-- Write each question from the bible, the way a team member would ask it a
+- Write each question from the world file, the way a team member would ask it a
   week later. Do not copy transcript wording.
 - `required_propositions`: atomic, checkable statements. 1–4 per question.
 - `forbidden_claims`: the tempting wrong answers (a stale value, the
@@ -124,7 +124,7 @@ Rules for questions:
   October board prep..."); otherwise omit, so the system must search.
 - Abstention questions: `expect_abstain: true`, empty `evidence`, and the
   answer must truly be absent. Check every likely wording in the transcripts.
-- Each question also carries `fact_ids` (bible ids it depends on). The loader
+- Each question also carries `fact_ids` (world-file fact ids it depends on). The loader
   accepts this field and rejects any other unknown one.
 
 ## Files
@@ -132,13 +132,13 @@ Rules for questions:
 ```
 eval/benchmarks/larkspur/
   SPEC.md            this file
-  bible.json         the world: people, facts with full timelines, meeting plan
+  world.json         the world: people, facts with full timelines, meeting plan
   meetings/l01-....txt
   questions.json     {id, description, questions: [...]}
   README.md          how it was built, validation results, known issues
 ```
 
-`bible.json` shape:
+`world.json` shape:
 
 ```json
 {
@@ -166,7 +166,7 @@ eval/benchmarks/larkspur/
    shares few content words with its evidence. Rewrite outliers.
 3. Abstention check: search the transcripts for the key terms of every
    abstention question.
-4. Oracle check: a strong model is given the bible-relevant meetings in full
+4. Oracle check: a strong model is given the relevant meetings (from the world file) in full
    and answers each question. Disagreements with the labels are reviewed and
    either the label or the transcript is fixed.
 
