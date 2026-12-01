@@ -625,9 +625,9 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
     for (final (i, m) in messages.indexed)
       if (m.role == Role.tool) i,
   ];
-  for (final i in indexes.take(
-    keepLatest ? indexes.length - 1 : indexes.length,
-  )) {
+  // No tool results yet (a long prompt or history): nothing to compact.
+  final count = keepLatest ? indexes.length - 1 : indexes.length;
+  for (final i in indexes.take(count < 0 ? 0 : count)) {
     messages[i] = Message(
       role: Role.tool,
       content: [

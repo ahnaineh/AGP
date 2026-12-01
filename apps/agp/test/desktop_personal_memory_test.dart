@@ -40,4 +40,14 @@ void main() {
     expect(store.entry(b.id)!.current, isFalse);
     expect(store.entry(b.id)!.replacedBy, a.id);
   });
+
+  test('replacing an already replaced entry replaces the current one', () {
+    final a = store.save(statement: 'I prefer tea.');
+    final b = store.save(statement: 'I prefer coffee.', replaces: a.id);
+    final c = store.save(statement: 'I prefer water.', replaces: a.id);
+
+    expect(store.entries().where((e) => e.current).map((e) => e.id), [c.id]);
+    expect(store.entry(b.id)!.replacedBy, c.id);
+    expect(store.entry(a.id)!.replacedBy, b.id);
+  });
 }

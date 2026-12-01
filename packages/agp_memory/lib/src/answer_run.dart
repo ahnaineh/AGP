@@ -131,8 +131,21 @@ class AnswerRun {
         () async => (await store.searchNotebook(query, limit: limit)).hits,
       );
 
+  /// A summary carries content from its source transcripts, so those sources
+  /// are recorded as delivered and rechecked like any other.
   Future<PageSnapshot?> readNotesPage(String id) =>
-      _call('read_notes_page', () => store.readNotebookPage(id));
+      _call('read_notes_page', () async {
+        final page = await store.readNotebookPage(id);
+        if (page?.page != null) {
+          for (final read in await store.pageReadSet(
+            id,
+            revision: page!.revision,
+          )) {
+            _delivered.add((read.sourceId, read.revision));
+          }
+        }
+        return page;
+      });
 
   /// Final gate before an answer leaves the host. Closes the run.
   Future<ReleaseReport> release(List<SourceRef> citations) async {

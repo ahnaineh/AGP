@@ -158,9 +158,15 @@ class DesktopPersonalMemory {
     if (text.isEmpty || text.length > 500) {
       throw ArgumentError('A statement of 1 to 500 characters is required');
     }
-    if (replaces != null && entry(replaces) == null) {
-      throw ArgumentError('No entry $replaces to replace');
+    final requested = replaces;
+    if (requested != null && entry(requested) == null) {
+      throw ArgumentError('No entry $requested to replace');
     }
+    // Replacing an already replaced entry replaces the current end of its
+    // chain, so there is never more than one current version.
+    final target = requested == null
+        ? null
+        : _currentHead(requested) ?? requested;
     final cleanTopic = topic?.trim();
     _db.execute(
       "INSERT INTO memories(statement, topic, recorded_at, status, source_run) VALUES (?,?,?,'current',?)",
@@ -172,10 +178,10 @@ class DesktopPersonalMemory {
       ],
     );
     final id = _db.lastInsertRowId;
-    if (replaces != null) {
+    if (target != null) {
       _db.execute(
         "UPDATE memories SET status = 'replaced', replaced_by = ? WHERE id = ?",
-        [id, replaces],
+        [id, target],
       );
     }
     _bump();
@@ -196,28 +202,30 @@ class DesktopPersonalMemory {
     },
   );
 
+  /// The current entry at the end of [id]'s replacement chain, if any.
+  int? _currentHead(int id) {
+    final seen = <int>{};
+    int? next = id;
+    while (next != null && seen.add(next)) {
+      final step = entry(next);
+      if (step == null) return null;
+      if (step.current) return step.id;
+      next = step.replacedBy;
+    }
+    return null;
+  }
+
   /// Makes a replaced entry current again when the user says the older
   /// preference is right. The current end of its replacement chain
   /// (A → B → C: C) is retired in its favour; the rest of the history stays.
   void restore(int id) => _transaction(() {
     final e = entry(id);
     if (e == null || e.current) return;
-    final seen = <int>{id};
-    var next = e.replacedBy;
-    PersonalMemoryEntry? head;
-    while (next != null && seen.add(next)) {
-      final step = entry(next);
-      if (step == null) break;
-      if (step.current) {
-        head = step;
-        break;
-      }
-      next = step.replacedBy;
-    }
+    final head = e.replacedBy == null ? null : _currentHead(e.replacedBy!);
     if (head != null) {
       _db.execute(
         "UPDATE memories SET status = 'replaced', replaced_by = ? WHERE id = ?",
-        [id, head.id],
+        [id, head],
       );
     }
     _db.execute(

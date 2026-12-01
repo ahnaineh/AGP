@@ -582,6 +582,21 @@ void main() {
     expect(outcome.saved.single.statement, 'I prefer short answers.');
   });
 
+  test('a long prompt before any tool result still gets an answer', () async {
+    var calls = 0;
+    final outcome = await ask(
+      agent((r) {
+        calls++;
+        return answer('Two dollars.');
+      }, context: 30000),
+      // Prompt plus question lands between 85% and 100% of the context.
+      question: 'What is the fee? ${'x' * 23500}',
+    );
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.text, 'Two dollars.');
+    expect(calls, 1);
+  });
+
   test('semantic scores are fused into search when allowed', () async {
     String? query;
     final outcome = await ask(
