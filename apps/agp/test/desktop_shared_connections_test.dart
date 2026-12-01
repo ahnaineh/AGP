@@ -367,7 +367,7 @@ void main() {
         final tools = wire['tools'] as List? ?? const [];
         final readTool = tools
             .map((t) => t['function']['name'])
-            .where((name) => name == 'memory_search')
+            .where((name) => name == 'agp_search')
             .firstOrNull;
         if (!toolIssued && readTool != null) {
           toolIssued = true;
@@ -404,7 +404,7 @@ void main() {
           toolContinued = true;
         }
         return jsonResponse(
-          chatReply(wire, '{"text":"Recorded.","evidence":[]}'),
+          chatReply(wire, '{"answer":"Recorded.","citations":[]}'),
         );
       });
       addTearDown(client.close);

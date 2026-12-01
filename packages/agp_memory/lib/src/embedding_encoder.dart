@@ -142,9 +142,12 @@ class _PlanningBudget {
   }
 }
 
-/// Greedily extends by Unicode scalar while the *entire prepared input* fits.
-/// Stops at first overflow (does not assume tokenizer count monotonicity).
-/// Bounds span size separately to bound each preparation call's input size.
+/// Plans chunks whose *entire prepared input* fits the profile's token limit.
+/// Each chunk's end is found by binary search over scalar boundaries (about
+/// log2(maxUtf16Units) preparations instead of one per character), then moved
+/// back to the last line break in the chunk's second half so speaker turns
+/// stay whole. Every accepted chunk is verified, so tokenizer non-monotonicity
+/// can only make a chunk shorter than optimal, never oversize.
 /// Admission/preparation/chunk bounds fail explicitly; no partial plan escapes.
 Future<List<EmbeddingChunk>> planEmbeddingChunks(
   String text,
@@ -182,37 +185,71 @@ Future<List<EmbeddingChunk>> _planEmbeddingChunks(
   if (config == null) throw ArgumentError('Chunk profile required');
   final chunks = <EmbeddingChunk>[];
   var start = 0;
+  Future<PreparedEmbeddingInput?> fits(int end) async {
+    budget.prepare();
+    await revalidate?.call();
+    final input = await encoder.prepareDocument(text.substring(start, end));
+    input.validate(config);
+    return input.tokenCount > config.maxTokens ? null : input;
+  }
+
   do {
     budget.chunk();
-    var end = start;
+    var limit = start + config.maxUtf16Units;
+    if (limit >= text.length) {
+      limit = text.length;
+    } else if (!_atScalar(text, limit)) {
+      limit--;
+    }
     PreparedEmbeddingInput? accepted;
     var acceptedEnd = start;
-    do {
-      if (end < text.length) {
-        final unit = text.codeUnitAt(end);
-        end +=
-            unit >= 0xd800 &&
-                unit <= 0xdbff &&
-                end + 1 < text.length &&
-                text.codeUnitAt(end + 1) >= 0xdc00 &&
-                text.codeUnitAt(end + 1) <= 0xdfff
-            ? 2
-            : 1;
+    if (limit == start) {
+      // Empty source: one empty chunk, as before.
+      accepted = await fits(start);
+    } else {
+      final whole = await fits(limit);
+      if (whole != null) {
+        accepted = whole;
+        acceptedEnd = limit;
+      } else {
+        // Invariant: lo fits (or is start), hi does not.
+        var lo = start, hi = limit;
+        while (hi - lo > 1) {
+          var mid = lo + (hi - lo) ~/ 2;
+          if (!_atScalar(text, mid)) mid++;
+          if (mid >= hi) break;
+          final input = await fits(mid);
+          if (input != null) {
+            lo = mid;
+            accepted = input;
+          } else {
+            hi = mid;
+          }
+        }
+        acceptedEnd = lo;
       }
-      if (end - start > config.maxUtf16Units) break;
-      budget.prepare();
-      await revalidate?.call();
-      final input = await encoder.prepareDocument(text.substring(start, end));
-      input.validate(config);
-      if (input.tokenCount > config.maxTokens) break;
-      accepted = input;
-      acceptedEnd = end;
-    } while (end < text.length);
-    if (accepted == null) {
+    }
+    if (accepted == null || (acceptedEnd == start && text.isNotEmpty)) {
       throw MemoryException(
         code: 'input_too_large',
         message: 'One scalar plus document formatting exceeds token capacity',
       );
+    }
+    if (acceptedEnd < text.length) {
+      // Prefer ending at a speaker-turn (line) boundary, then a sentence end,
+      // then a word boundary, as long as the chunk keeps at least half its size.
+      final cut = _naturalCut(
+        text,
+        start + (acceptedEnd - start) ~/ 2,
+        acceptedEnd,
+      );
+      if (cut != null) {
+        final input = await fits(cut);
+        if (input != null) {
+          accepted = input;
+          acceptedEnd = cut;
+        }
+      }
     }
     chunks.add(
       EmbeddingChunk(
@@ -309,4 +346,29 @@ Future<IndexCoverage> _buildChunkBatch(
     }
   }
   return store.embeddingCoverage(generationId);
+}
+
+bool _atScalar(String text, int offset) =>
+    offset <= 0 ||
+    offset >= text.length ||
+    !(text.codeUnitAt(offset - 1) >= 0xd800 &&
+        text.codeUnitAt(offset - 1) <= 0xdbff &&
+        text.codeUnitAt(offset) >= 0xdc00 &&
+        text.codeUnitAt(offset) <= 0xdfff);
+
+/// The latest natural break in (from, to]: after a newline, else after
+/// sentence punctuation followed by a space, else after a space.
+int? _naturalCut(String text, int from, int to) {
+  int? sentence, word;
+  for (var i = to - 1; i > from; i--) {
+    final c = text.codeUnitAt(i - 1);
+    if (c == 0x0A) return i;
+    if (sentence == null &&
+        text.codeUnitAt(i) == 0x20 &&
+        (c == 0x2E || c == 0x3F || c == 0x21 || c == 0x061F)) {
+      sentence = i + 1;
+    }
+    if (word == null && c == 0x20) word = i;
+  }
+  return sentence ?? word;
 }

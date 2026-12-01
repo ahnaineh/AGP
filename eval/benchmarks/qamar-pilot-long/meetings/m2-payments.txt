@@ -1,0 +1,393 @@
+id: m2
+title: Vendors, payments and legal follow-up
+started_at: 2025-10-19T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:03] Rania: Morning. Let's start with updates. Tarek, pharmacies.
+[00:00:08] Tarek: Two signed. Pharmacie Mazen in Hamra, which we knew, and Saidaliyat Al Amal in Achrafieh. The third one, Pharmacy Nour in Hamra, is still thinking. The owner wants to see the app first.
+[00:00:21] Rania: That's fair. Maya, can we show him the mockups?
+[00:00:24] Maya: Yes, I can show him the prototype. It's clickable now.
+[00:00:28] Tarek: Also, the signed contracts, the paper ones, I put them in the blue binder in my drawer, the one labeled QAMAR-OPS-9. In case anyone needs them while I'm away next week.
+[00:00:38] Lina: Wait, you're away next week?
+[00:00:40] Tarek: Monday to Wednesday, my cousin's wedding in Zahle.
+[00:00:43] Lina: Mabrouk!
+[00:00:44] Tarek: Thanks.
+[00:00:46] Rania: Okay. Legal. Lina?
+[00:00:48] Lina: So I spoke to Me Haddad. Short version: for most prescription medication, a photo is not enough, the pharmacy has to keep the original paper prescription. So Maya's flow is correct, the rider collects the paper at the door. For controlled substances, like some painkillers and anxiety medication, we can't deliver them at all. They must be picked up in person.
+[00:01:08] Maya: So we need a flag on products: controlled, not deliverable.
+[00:01:11] Karim: The pharmacies' product lists don't have that flag. We'd have to maintain it ourselves.
+[00:01:16] Rania: Then we maintain it ourselves. It's a legal requirement, not optional. Karim, can you add a "pickup only" flag to the catalog?
+[00:01:23] Karim: Yes. I'll make a ticket. It's small. QMR-217.
+[00:01:27] Rania: Great. Payments. Karim, quotes.
+[00:01:30] Karim: Paylane came back. It's four thousand five hundred dollars setup, plus two point five percent per transaction.
+[00:01:37] Lina: That's a lot of money for a pilot.
+[00:01:39] Karim: Yeah. CedarPay, the wallet, has no setup fee, and one point two percent per transaction, and the integration is a redirect, maybe three days of work.
+[00:01:48] Lina: Sorry, Karim, can I correct something? I looked at the Paylane email you forwarded, it's not four thousand five hundred. It's three thousand eight hundred setup, and one point eight percent per transaction. The four five was their old price list.
+[00:02:00] Karim: Oh, you're right, I mixed up the two attachments. Three thousand eight hundred and one point eight percent. Still expensive.
+[00:02:06] Rania: Still expensive, yes. So what do we do?
+[00:02:09] Lina: My proposal: cash on delivery plus CedarPay for the pilot. No Paylane. If the diaspora use case shows up in the data, we revisit card payments after the pilot.
+[00:02:18] Maya: But the diaspora use case can't show up in the data if there's no way for them to pay from abroad.
+[00:02:23] Lina: CedarPay accepts international cards for top-ups, no? So my aunt-in-Montreal example still works, she tops up the wallet.
+[00:02:30] Karim: It does, I checked. International top-up works.
+[00:02:33] Maya: Okay then I'm convinced.
+[00:02:35] Rania: Decision: for the pilot we support cash on delivery and CedarPay. No Paylane, we revisit card gateways after the pilot. Karim builds the CedarPay redirect.
+[00:02:45] Karim: Yes.
+[00:02:46] Rania: Design update, Maya.
+[00:02:49] Maya: Mockups are done, both languages. I tested with five people, three in Arabic. Main finding: people didn't understand "pickup only" when it was an icon, so I'm using text. Also two people were confused that the delivery fee only appears at checkout, they want to see it on the first screen.
+[00:03:07] Rania: Then show it on the first screen. Two dollars, big and clear.
+[00:03:11] Tarek: About that two dollars. I've now done the numbers with RideFast for two weeks of test runs. Across districts we're losing money on almost every order. I'd like to propose two dollars fifty.
+[00:03:21] Lina: We agreed two dollars for the pilot.
+[00:03:23] Tarek: I know, that's why I'm proposing a change.
+[00:03:25] Rania: I hear you. But I don't want to change the price before we even launch. Let's keep two dollars and look at it again when we have real orders, not test runs.
+[00:03:33] Tarek: Okay. But I'm writing it down that I raised it twice.
+[00:03:37] Rania: Duly noted, ya Tarek.
+[00:03:39] Karim: Backend status: the order flow is adapted, rider assignment works, I'm now on the pharmacist approval screen. I'm about a week behind my four-week estimate because the grocery backend assumed every item is in stock.
+[00:03:52] Rania: A week behind means launch slips?
+[00:03:55] Karim: Not necessarily. If QA starts November second, we can still make mid-November. But there's no buffer anymore.
+[00:04:02] Rania: Okay. Then QA starts November second, hard date. Anything else?
+[00:04:07] Lina: Budget. With RideFast and CedarPay fees, the eight-week pilot costs about eleven thousand dollars, assuming three hundred orders a week. Most of it is riders.
+[00:04:17] Rania: Eleven thousand, fine, that's within what we planned. Okay, action items: Karim, QMR-217 pickup-only flag and CedarPay redirect. Maya, show the prototype to Pharmacy Nour with Tarek, and move the fee to the first screen. Lina, send me the budget sheet. Tarek, after your wedding, chase Nour.
+[00:04:36] Tarek: Not my wedding, my cousin's!
+[00:04:38] Rania: Ha, sorry. Okay, thanks all.
+[00:04:58] Rania: Okay, let's move on. Karim, the grocery app. You said the crash reports are piling up?
+[00:05:06] Karim: Yeah. Since Android 15 rolled out on Samsung two weeks ago, the crash-free rate on those devices is ninety-one percent. It used to be ninety-nine.
+[00:05:19] Lina: Ninety-one? That's bad.
+[00:05:21] Karim: It's bad. Roughly one session in eleven.
+[00:05:27] Tarek: Is it on startup or in the middle of something?
+[00:05:31] Karim: Two different crashes, actually. One on launch, and one when you open the order tracking screen.
+[00:05:39] Maya: Which one is worse?
+[00:05:42] Karim: The launch one. About sixty percent of the crashes. It's a foreground service problem. We start the tracking service from a boot receiver and from a push handler, and Android 15 restricts that.
+[00:05:58] Tarek: Sorry, can you say it for the non-engineers?
+[00:06:02] Karim: Ya3ni, Android decided apps can't start certain background things whenever they feel like it. We were doing it the old way.
+[00:06:11] Lina: So Google broke us.
+[00:06:13] Karim: Google announced the change a year ago and we ignored the warning. So, us.
+[00:06:19] Maya: Honest.
+[00:06:21] Rania: How long to fix?
+[00:06:24] Karim: The launch crash, one day, maybe two. I replace the service with a normal notification update and a scheduled job.
+[00:06:34] Rania: And the tracking screen one?
+[00:06:37] Karim: That one I can't reproduce. It's mostly on phones with a big font size set. I think a layout breaks and a view comes back null.
+[00:06:49] Lina: Big font. My mother has the giant font on her phone. She uses the grocery app every week.
+[00:06:56] Karim: Then your mother is our QA.
+[00:06:59] Lina: She'll be thrilled. She'll want a salary.
+[00:07:03] Tarek: Does she have Android 15, though?
+[00:07:06] Lina: No, I think she's on Android 12. I'll check. But I can borrow her phone for a day and set the font to maximum.
+[00:07:15] Karim: That actually helps. I have a Pixel on 15, but I never touched the font settings.
+[00:07:22] Rania: Do we have any other Android 15 phones in the office?
+[00:07:26] Karim: Just the Pixel. And my Samsung is on 14, I keep postponing the update.
+[00:07:32] Maya: Don't update. Please. Keep one phone alive.
+[00:07:36] Karim: That's my strategy. Laziness as testing.
+[00:07:41] Tarek: My brother-in-law has a Galaxy S24, he's on the new update for sure. I can borrow it for a couple of days.
+[00:07:49] Karim: Yes, please. Samsung has its own skin on top, so that's the one that matters.
+[00:07:55] Rania: Tarek, you'll bring it?
+[00:07:57] Tarek: Tomorrow. I'll tell him it's for work and he must not call me every hour.
+[00:08:03] Lina: He will call you every hour.
+[00:08:05] Tarek: Inshallah not.
+[00:08:08] Rania: Okay. Karim, what's the plan, in order?
+[00:08:12] Karim: One, fix the launch crash today and tomorrow. Two, test on the Samsung and with a big font, and reproduce the tracking crash. Three, release a hotfix. I'd say Thursday if nothing weird shows up.
+[00:08:28] Rania: Can we do a staged rollout? Not everyone at once.
+[00:08:32] Karim: Yes. Ten percent, then fifty, then everyone. If the crash rate goes up we stop.
+[00:08:39] Maya: Should I look at the tracking screen? Maybe the layout is too tight for big text anyway.
+[00:08:45] Karim: Yes, that would help. If the design has a fixed height somewhere, that's probably the culprit.
+[00:08:52] Maya: I think the status timeline has a fixed height. I made it that way two years ago. Sorry.
+[00:08:59] Karim: Don't apologize, I'm the one who implemented it literally.
+[00:09:04] Lina: Okay, can we stop the blame circle? It's a Wednesday.
+[00:09:08] Tarek: It's Tuesday.
+[00:09:10] Lina: Even worse.
+[00:09:13] Rania: Is there anything we tell users meanwhile? There are people who can't open the app at all.
+[00:09:20] Karim: We could put a note on the Play Store page. And a message on the website.
+[00:09:26] Lina: I can write it. Short and honest: "Some Android 15 phones have a problem, we're fixing it this week."
+[00:09:34] Rania: Yes. No excuses, no technical words.
+[00:09:38] Lina: "We're fixing it" is not an excuse.
+[00:09:41] Rania: I know, I know. I'm saying keep it like that.
+[00:09:46] Tarek: Could we say "sorry" in Arabic too? People like that.
+[00:09:51] Lina: I'll write both. Short Arabic, short English.
+[00:09:56] Karim: One more thing. I want to bump the target SDK to 35 while I'm there. If I don't, we'll have the same problem again later.
+[00:10:05] Rania: What's the risk?
+[00:10:07] Karim: Other behavior changes. Edge-to-edge is the visible one. The toolbar will go under the status bar if we don't handle insets.
+[00:10:17] Maya: That one's mine then. I'll check every screen.
+[00:10:21] Rania: How many screens?
+[00:10:23] Maya: Maybe twenty-two. Some are the same layout, so less work. But I need Karim to send me builds.
+[00:10:31] Karim: I'll send a build to your phone tonight, if you have Android.
+[00:10:36] Maya: I have an iPhone.
+[00:10:38] Karim: Right. Then you'll use the emulator, I'll send the instructions.
+[00:10:43] Maya: Please make the instructions for humans.
+[00:10:46] Karim: They'll be four steps. Maximum five.
+[00:10:50] Rania: Hold on. Are we doing too much in one hotfix? Launch fix plus SDK bump plus layout?
+[00:10:57] Karim: You're right. Maybe it should be two releases. Hotfix first with only the launch crash, then the SDK bump the week after.
+[00:11:07] Rania: Yes. Small and boring first.
+[00:11:10] Karim: Small and boring. Fine.
+[00:11:14] Lina: Can I ask something? How many people actually use the grocery app now? Because Tarek says we should think about whether to keep investing in it.
+[00:11:24] Tarek: I didn't say stop. I said think.
+[00:11:28] Karim: Active users are around eleven thousand a month. Android is about seventy percent of them.
+[00:11:35] Rania: So roughly eight thousand people on Android. It's not small.
+[00:11:41] Lina: Okay, then definitely we fix it.
+[00:11:44] Tarek: I wasn't saying don't. Khalas, I take it back.
+[00:11:49] Rania: Nobody is attacking you, Tarek.
+[00:11:52] Tarek: Good. I'm sensitive on Tuesdays.
+[00:11:56] Maya: Now it's Tuesday.
+[00:11:58] Lina: Now he agrees it's Tuesday.
+[00:12:02] Karim: One more point on the crash numbers. I want a dashboard alert if the crash-free rate drops under ninety-seven. Right now I find out when someone on the team complains.
+[00:12:14] Rania: Yes, set it up. Who gets the alert?
+[00:12:18] Karim: Me and whoever is on call.
+[00:12:21] Lina: We have an on-call?
+[00:12:23] Karim: Informally. It's me.
+[00:12:26] Rania: That's not an on-call, that's a hostage.
+[00:12:29] Karim: Yes, a bit.
+[00:12:32] Rania: Let's put Lina as the second person to get the alert. She can at least tell me if it's on fire.
+[00:12:39] Lina: I'm not going to fix it but I can panic professionally.
+[00:12:44] Karim: That's all I need. A professional panicker.
+[00:12:48] Rania: Okay. Action items. Karim, hotfix for the launch crash, staged rollout, target Thursday. Tarek, bring the Samsung tomorrow. Lina, borrow your mother's phone and write the notice. Maya, the tracking layout.
+[00:13:06] Lina: I'll write the notice today. The phone, I need to ask my mother nicely.
+[00:13:12] Tarek: Tell her it's for her own good.
+[00:13:15] Lina: She will say "what did I do now".
+[00:13:19] Maya: Can I add one thing about the tracking screen? Do you want me to fix only the height, or should I redo the timeline? Because I've wanted to redo it for a year.
+[00:13:30] Rania: Only the height. We're not redesigning a screen in the middle of a crash.
+[00:13:36] Maya: Understood. Boring and small.
+[00:13:39] Karim: You're learning.
+[00:13:42] Rania: Okay. Next. Lina, you had something about a Play Store review.
+[00:13:48] Lina: Yes. There's a one-star review from three days ago that has a lot of likes. Let me read it. "Ordered vegetables, got the wrong things. Tried to report it in the app, the app closed. Wrote to support, nobody answers. Deleting."
+[00:14:05] Tarek: Ouch.
+[00:14:07] Lina: And forty-two people pressed "helpful" on it.
+[00:14:11] Maya: Forty-two? For a complaint about vegetables?
+[00:14:15] Lina: People love a complaint. It's a national sport.
+[00:14:19] Karim: The app closed when he tried to report it, so that might be the same crash.
+[00:14:25] Lina: Probably. The date matches the Android 15 timing, at least. And the support part is the part I care about, because it's not true that nobody answered. I checked the inbox.
+[00:14:37] Rania: What did you find?
+[00:14:39] Lina: There's an email from him, from last Thursday, in the shared inbox. Nobody replied. It was marked as read, though.
+[00:14:48] Tarek: Marked as read by who?
+[00:14:51] Lina: Not me. I'm saying that now before you look at me.
+[00:14:55] Karim: Not me either. I never open that inbox, I'd remember the pain.
+[00:15:00] Maya: I opened it once to find an old invoice. I didn't touch anything.
+[00:15:06] Rania: Okay, I'm not looking for a culprit. The problem is that the inbox has no owner.
+[00:15:12] Lina: Exactly. So I propose that I own it, with a rule: every message gets a reply within one working day, in the language the person wrote in.
+[00:15:23] Rania: Can you actually manage that with your other work?
+[00:15:27] Lina: Most days it's maybe ten emails. It's fine. Now it's a mess because nobody knows who's responsible.
+[00:15:35] Tarek: I can take Arabic ones when you're busy. My Arabic writing is better than yours.
+[00:15:41] Lina: My Arabic writing is excellent, thank you.
+[00:15:44] Tarek: Excellent at WhatsApp Arabic. With numbers instead of letters.
+[00:15:49] Lina: That's a legitimate script.
+[00:15:52] Maya: It's literally a script. People have written papers.
+[00:15:57] Rania: Okay, okay. Lina owns the inbox, Tarek is backup. Now the review itself. Do we reply publicly?
+[00:16:06] Lina: Yes. I want to reply publicly and politely, and say we've fixed the problem, or are fixing it, and that I'll write to him personally.
+[00:16:16] Karim: Should we wait until the hotfix is out? Otherwise we say "we're fixing it" and then he sees it crash again.
+[00:16:24] Lina: Good point. But if I wait until Thursday, the review sits there with no answer for a week.
+[00:16:31] Rania: Reply today. Say sorry, say the problem is being fixed this week, and say we'll write to him directly. Then reply again after the hotfix.
+[00:16:42] Lina: Okay. Two replies.
+[00:16:45] Tarek: Can we ask him to change the rating after we fix it?
+[00:16:50] Lina: We can ask politely. We cannot offer him anything for it. Google doesn't allow that.
+[00:16:57] Tarek: What about a small thing? Like a free delivery next order...
+[00:17:02] Rania: No. Don't offer anything in exchange for a review. We just fix it and ask nicely.
+[00:17:09] Tarek: Fine, fine. I thought a small gesture.
+[00:17:13] Rania: A small gesture for the wrong vegetables is fine, privately, by email. Just not connected to the review.
+[00:17:22] Lina: I'll handle it like that. Credit for the wrong order, in the email, nothing about the review.
+[00:17:29] Karim: Related proposal. We could add an in-app prompt asking for a rating. Right now almost nobody leaves a good review because nobody asks.
+[00:17:39] Maya: When would it appear?
+[00:17:41] Karim: After a successful order, maybe the third one. Not after a crash, obviously.
+[00:17:48] Rania: I like that, but only after the crash rate is back to normal. If people get asked to rate while the app is breaking, we collect one-stars.
+[00:17:58] Karim: Fair. I'll add it in the release after the SDK bump.
+[00:18:03] Lina: And please, a "report a problem" button that doesn't need the app to work perfectly. Like, it opens an email.
+[00:18:11] Karim: A mailto link. Fine. It's the simplest thing in the world.
+[00:18:16] Lina: Then do it first. It's the most important thing.
+[00:18:20] Karim: First in the second release. Or, okay, I'll try to sneak it into the hotfix, since it's ten lines.
+[00:18:28] Rania: Karim.
+[00:18:29] Karim: Ten lines!
+[00:18:31] Rania: Small and boring first. We said it five minutes ago.
+[00:18:36] Karim: Okay. Second release. I hear you.
+[00:18:40] Maya: He heard you. He didn't agree.
+[00:18:43] Karim: I agreed in my heart.
+[00:18:47] Rania: Moving on. The office lease. Lina, you got the letter from the landlord?
+[00:18:54] Lina: Yes. The lease for the fourth floor ends on the thirty-first of next month. He sent a letter proposing renewal with a new rent.
+[00:19:04] Tarek: How much more?
+[00:19:06] Lina: We pay two thousand eight hundred a month now. He wants three thousand four hundred.
+[00:19:13] Maya: That's six hundred more. Per month?
+[00:19:16] Lina: Per month. And he wants it in cash dollars, same as now.
+[00:19:22] Tarek: Six hundred more for the same office. With the elevator that works two days a week.
+[00:19:28] Karim: Three days. I counted.
+[00:19:31] Lina: Also the generator subscription is separate and he says that's going up too.
+[00:19:37] Rania: Okay. Before we react, what are our options? Lina, you looked at alternatives?
+[00:19:44] Lina: A bit. Option one, we renew at his price. Option two, we negotiate. Option three, we move. I found a coworking space in Gemmayzeh, three hundred fifty dollars per desk.
+[00:19:58] Karim: Five desks is seventeen fifty. That's less than half.
+[00:20:03] Lina: Yes, but six people, with Tarek's laptop and everything. And meeting rooms are limited.
+[00:20:10] Tarek: Hold on. I have calls with owners all day. In a coworking space I'm sitting next to someone doing their own call. I can't.
+[00:20:19] Maya: And I need a place where I can leave my screen setup and my printed samples. I can't carry all that every day.
+[00:20:27] Karim: Also the internet. Here we have our own line and the backup. I don't trust shared internet.
+[00:20:34] Rania: Okay. So the coworking idea is a no for me. It's cheaper but it breaks how we work.
+[00:20:42] Lina: I thought so, but I wanted to say it out loud.
+[00:20:46] Rania: Good that you did. Khalas, we cross it off.
+[00:20:50] Tarek: What about the third floor? I heard there's an empty unit.
+[00:20:55] Lina: There is. Smaller, about sixty square meters. We have a hundred and forty.
+[00:21:01] Rania: Do we need a hundred and forty?
+[00:21:04] Karim: We use maybe ninety. The back room is basically storage.
+[00:21:09] Maya: It's not storage, it's my future photo studio.
+[00:21:12] Karim: It's been your future photo studio for a year and a half.
+[00:21:16] Maya: It's under construction.
+[00:21:19] Lina: Sixty square meters is too small for six people plus a meeting table. I measured the plan. Maybe seventy-five would work.
+[00:21:29] Rania: Okay. I don't want to move anyway. Moving means a week of chaos, new internet, new generator contract, everything. I'd rather negotiate.
+[00:21:40] Tarek: What's our argument? He wants more because everything is more expensive.
+[00:21:46] Rania: Our argument is that we're a reliable tenant. We pay on time, we've been there three years, and the elevator and the AC are not his best moments.
+[00:21:56] Lina: And that an empty fourth floor is worse for him than a tenant paying a bit less than he wants.
+[00:22:03] Karim: Is it empty a long time if we leave? Honestly in this area it fills quickly.
+[00:22:09] Lina: Probably not that long. But he doesn't know we won't leave for the third floor. That's leverage, even if we don't use it.
+[00:22:18] Rania: I don't love bluffing. But I'm happy for him to know we looked at options.
+[00:22:25] Tarek: That's not a bluff, you did look.
+[00:22:28] Rania: Exactly. What number do we aim for?
+[00:22:32] Lina: I'd say aim for three thousand, with a two-year term so he gets stability.
+[00:22:39] Karim: Two years is long for a startup. What if we need to change?
+[00:22:44] Lina: That's why I'd ask for a clause to leave after twelve months with two months' notice.
+[00:22:51] Rania: Would he accept that?
+[00:22:53] Lina: Maybe not. People don't like clauses. But we ask.
+[00:22:58] Tarek: And I add: we want the elevator and the AC repaired in writing, with dates.
+[00:23:04] Rania: Yes. And the rent fixed for the whole term. No surprise increases in the middle.
+[00:23:11] Maya: And the generator, can we negotiate that too?
+[00:23:15] Lina: It's a separate subscription with the building. He probably doesn't control it. I'll ask for the actual numbers though, so we're not guessing.
+[00:23:25] Rania: Good. Who talks to him? He knows me, but it's maybe better if it's a calmer person.
+[00:23:32] Tarek: Calmer than you? That's everyone.
+[00:23:35] Rania: Thank you, Tarek.
+[00:23:38] Tarek: I'm joking! I'm joking. You're calm.
+[00:23:42] Rania: I'll go with Lina. Lina does the numbers and the contract, I do the relationship.
+[00:23:49] Lina: Fine. I'll send him a message today to book a meeting, and I'll read the old contract again to see what we already have.
+[00:23:58] Karim: Is it a good idea to say no to the first number before the meeting? Or we just show up?
+[00:24:05] Lina: I'd reply politely that we received it and want to discuss. No numbers by message.
+[00:24:12] Rania: Agreed. Nothing in writing until we sit down.
+[00:24:17] Maya: Can I ask for something, completely selfish? A window blind in my corner. The afternoon sun makes my screen unreadable.
+[00:24:26] Lina: I'll add it to the list. Elevator, AC, Maya's blind.
+[00:24:31] Karim: Put Maya's blind first. It's the one he can actually fix.
+[00:24:36] Maya: Thank you, Karim, that's the nicest thing you've said today.
+[00:24:41] Tarek: What if he says no to everything and just insists on three four?
+[00:24:46] Rania: Then we decide. I'd pay maybe three one, three two for one year if everything is repaired. Above that, I'd look at the third floor seriously.
+[00:24:57] Lina: Let's agree on that so we don't improvise in the meeting. Walk-away number is three two hundred.
+[00:25:04] Karim: And if he says yes to three thousand?
+[00:25:07] Lina: Then I faint, and Rania signs.
+[00:25:11] Rania: I sign first, you faint after.
+[00:25:15] Tarek: Can I come? I'll stand behind you looking disappointed.
+[00:25:19] Rania: That's actually useful. But no, two people is enough.
+[00:25:24] Tarek: I'll be disappointed from here.
+[00:25:27] Lina: I'll feel it.
+[00:25:30] Rania: So, summary. We renew, we don't move, we don't do coworking. Lina books a meeting, Rania and Lina go, target three thousand for two years, walk-away three thousand two hundred, repairs in writing. Lina rereads the contract before.
+[00:25:48] Lina: Got it. I'll also bring photos of the elevator.
+[00:25:52] Karim: I have a video of the elevator stuck with me inside, from March.
+[00:25:57] Maya: Karim, no.
+[00:25:59] Karim: It's evidence.
+[00:26:01] Rania: Send it to Lina. We won't show it unless we need to.
+[00:26:06] Karim: Sent. I mean, I'll send it. After the meeting.
+[00:26:11] Rania: Okay. Last item today. Maya, your brand refresh. You've been preparing this for a while.
+[00:26:19] Maya: Yes, finally. Can I share my screen? Wait, which button... okay, can you see it?
+[00:26:28] Tarek: I see a very beautiful empty gray rectangle.
+[00:26:32] Maya: Hold on. Wrong window. Now?
+[00:26:36] Lina: Now I see slides.
+[00:26:39] Maya: Good. So, quick context. Our current look is three years old. The orange is a bit loud, the navy is almost black, and the logo mark is fine but it falls apart when it's small.
+[00:26:54] Karim: Falls apart how?
+[00:26:56] Maya: At sixteen pixels, like in the browser tab, the two little leaves merge into a blob. And in the app icon on some phones it looks like a stain.
+[00:27:08] Tarek: A stain. Okay, that's not good for a food-related app.
+[00:27:13] Maya: Exactly. So the first proposal is a simplified mark: one leaf, same idea, fewer details.
+[00:27:22] Rania: Show me.
+[00:27:24] Maya: This one. Next to the old one.
+[00:27:29] Rania: Oh. That's cleaner. I like it, actually.
+[00:27:33] Lina: It looks more confident. The old one is a bit shy.
+[00:27:38] Karim: I miss the second leaf.
+[00:27:41] Maya: Everyone misses the second leaf, then they forget it in two weeks.
+[00:27:46] Tarek: Can the second leaf be in the loading animation or something? As a little tribute.
+[00:27:52] Maya: Ha. Actually, that's cute. Maybe. Let me note it, but no promises.
+[00:27:58] Rania: Colors next.
+[00:28:00] Maya: Okay. Current orange is this one, a very saturated orange. The problem is that on white it fails accessibility contrast for text. It's around three to one, and you want four and a half.
+[00:28:15] Karim: So orange text on white is hard to read.
+[00:28:19] Maya: For many people, yes. Especially older users, and on bright screens outside. Which is, you know, Lebanon in July.
+[00:28:28] Tarek: Everything is hard to read in July. Even my own mind.
+[00:28:33] Maya: So the proposal: keep orange for buttons and the logo, but darken it a little and warm it up. This one. And never use it for small text.
+[00:28:45] Lina: The new one looks more like terracotta.
+[00:28:49] Maya: A bit, yes. More earthy. I think it matches food better, honestly.
+[00:28:55] Rania: I'm not sure about terracotta. It feels a little sad. The old orange had energy.
+[00:29:02] Maya: It's a fair concern. I can do a middle version, a bit brighter. Let me show both.
+[00:29:09] Maya: Left is the earthy one, right is the middle one.
+[00:29:14] Tarek: The right one. Definitely.
+[00:29:17] Karim: Right.
+[00:29:18] Lina: Right is nicer on a button. Left is nicer on a poster.
+[00:29:24] Maya: That's actually accurate.
+[00:29:27] Rania: Buttons matter more than posters. Right one.
+[00:29:32] Maya: Okay, right one. Decision noted. Now the navy. Currently it's almost black, so next to the orange it feels heavy. I propose a deeper blue-teal, a little lighter.
+[00:29:46] Karim: Is there a contrast issue with white text on it?
+[00:29:50] Maya: No, it's very good, it passes comfortably. I checked.
+[00:29:55] Karim: Then I'm fine. I'd just need hex codes in the design file, not screenshots.
+[00:30:02] Maya: I'll make a style sheet with all hex codes and a short page of rules. Finally.
+[00:30:09] Rania: Do we have a third color? Or only two?
+[00:30:13] Maya: I'd add a soft off-white for backgrounds instead of pure white, and a light green for success states. Nothing else.
+[00:30:23] Tarek: Can we also have a gradient? Everyone has gradients now. It looks modern.
+[00:30:29] Maya: I can do a gradient. I'm not sure we should.
+[00:30:33] Karim: Gradients print badly and they are a pain on small icons. I vote no.
+[00:30:39] Rania: I vote no too. Keep flat colors. Simple.
+[00:30:44] Tarek: Fine. I thought maybe a little gradient on the logo. Rejected. Okay.
+[00:30:50] Maya: I appreciate you for asking, Tarek.
+[00:30:53] Tarek: My ideas are always welcome and always rejected.
+[00:30:58] Lina: That's called being in a team.
+[00:31:02] Rania: Okay. Typography now. I know you've been fighting with this.
+[00:31:07] Maya: Yes. Currently we use Poppins for Latin text, and for Arabic we use whatever the phone has, which is a disaster. On different phones the Arabic looks different, and the weights don't match the English.
+[00:31:23] Lina: I've noticed that. On my phone the Arabic is thin and the English is bold, it looks like two different companies.
+[00:31:31] Maya: Exactly. So I want one family designed to work in both. Candidates: I tested three. This one, this one, and this one.
+[00:31:41] Karim: Sorry, I can't see the names from here. Can you zoom?
+[00:31:46] Maya: Sure. First one is a Latin font with a matching Arabic companion. Second is IBM Plex with Arabic. Third is Tajawal for Arabic with a separate Latin font.
+[00:32:00] Tarek: Plex looks very serious. Like a bank.
+[00:32:04] Maya: It's quite neutral, yes. Some people like that for trust.
+[00:32:09] Rania: We sell groceries. Do we want trust like a bank?
+[00:32:13] Tarek: A bit. Nobody wants a joyful bank.
+[00:32:17] Lina: Some people do.
+[00:32:19] Tarek: Those people don't have a bank account.
+[00:32:22] Maya: Okay, let me explain why I'm leaning to the first one. It's friendly, round, and the Arabic version has the same weight and the same height proportions. When you put "طلب" next to "Order" on a button, they look like the same voice.
+[00:32:39] Rania: That's what I want. The same voice.
+[00:32:42] Karim: Technical question. Are these free? And how heavy are the font files?
+[00:32:48] Maya: All three are open-source and free for commercial use. The first one is about two hundred kilobytes per weight. I'd use only three weights.
+[00:32:59] Karim: Two hundred times three, six hundred kilobytes. That's fine. Just not eight weights, please.
+[00:33:06] Maya: Three. Regular, medium, bold. I promise.
+[00:33:11] Karim: I've heard that promise from designers.
+[00:33:14] Maya: And I've heard "it's ten lines" from developers.
+[00:33:18] Karim: Okay, that was fair.
+[00:33:21] Rania: Can you show me the app screen with the first font? A real one, not a slide.
+[00:33:28] Maya: Yes. This is the home screen, with the new orange, the new navy, and the first font. Arabic version on the right.
+[00:33:38] Lina: Oh wow. The Arabic looks so much better. Cleaner.
+[00:33:43] Tarek: And it's readable. My father could read this, and he reads nothing.
+[00:33:48] Rania: I like it. A lot. What's the downside?
+[00:33:52] Maya: The only downside is that numbers. In Arabic mode, do we show Arabic-Indic digits or Western digits? Because people here use both, and the fonts handle them differently.
+[00:34:05] Tarek: Western. Always Western. Nobody in Lebanon reads the other digits comfortably in prices.
+[00:34:12] Lina: I don't agree. Some older people prefer them.
+[00:34:16] Tarek: Older people also prefer the phone call.
+[00:34:19] Maya: In Lebanon, honestly, the Western digits are the usual habit. Prices on shop signs, on receipts, they're mostly Western.
+[00:34:28] Rania: Western digits everywhere. Decision. Less confusion.
+[00:34:33] Lina: Fine. I lose, but I lose peacefully.
+[00:34:37] Karim: Next question. How much work for me? Honestly, if it's just colors and fonts it's not bad, but if the whole layout changes, I need to know.
+[00:34:47] Maya: Layout stays exactly as it is. Only colors, fonts, the logo mark, and the corner radius. I'm making the corners a bit rounder.
+[00:34:58] Karim: Corner radius is one number in the theme. Fine.
+[00:35:02] Rania: Does this apply to the grocery app too? It's older, it looks different.
+[00:35:08] Maya: That's what I wanted to ask. In my opinion, yes eventually. But not now, while it's crashing.
+[00:35:16] Rania: Agreed. For the grocery app, only the icon and the colors, later, after the crash fixes are stable. No new fonts there for now.
+[00:35:26] Karim: Thank you. That's the first reasonable sentence I've heard all day.
+[00:35:31] Lina: Not true, I said several.
+[00:35:34] Karim: Several reasonable sentences, and one joke about my mother. I mean your mother.
+[00:35:40] Lina: Careful.
+[00:35:42] Maya: Can I continue? Last part is the logo lockup, the mark plus the name. I have two options. One is the name in lowercase, one is title case.
+[00:35:55] Rania: Show.
+[00:35:57] Maya: Lowercase on top, title case at the bottom.
+[00:36:02] Tarek: Lowercase looks like a tech startup. Which we are.
+[00:36:07] Rania: But for the shop owners, the people Tarek meets, does lowercase look serious enough?
+[00:36:14] Tarek: I think they won't notice. They'll notice the color and the leaf.
+[00:36:19] Lina: I prefer title case. Lowercase everything feels a little trendy, in two years it will look old.
+[00:36:27] Karim: Lowercase is easier to read in the small header, I think.
+[00:36:32] Maya: Technically at small sizes, lowercase is slightly more readable. But the difference is tiny.
+[00:36:39] Rania: Let's not fight over this. Title case. It's safer.
+[00:36:44] Maya: Okay, title case.
+[00:36:47] Tarek: And the Arabic name? Does the lockup work for both?
+[00:36:52] Maya: Yes. I made an Arabic lockup too. The mark sits on the right, because it reads right to left.
+[00:37:00] Lina: That's the detail that matters. A lot of brands forget.
+[00:37:05] Rania: Good. I'm happy with this. What's the plan to roll it out?
+[00:37:10] Maya: Step one, I finalize the style sheet and export the logo files, svg and png in all sizes. That's maybe four days. Step two, Karim updates the theme in the new app. Step three, the website and the social profiles.
+[00:37:27] Karim: Not before the crash fixes. I can do the theme change in the second week.
+[00:37:33] Maya: Fine with me. It gives me time anyway.
+[00:37:37] Rania: And printed stuff? Stickers, the shop signs?
+[00:37:42] Maya: That's later. I wouldn't print anything before we've used the new look for a month.
+[00:37:49] Tarek: Hmm, I actually need some stickers soon. For the shops that have signed already, to put on their door.
+[00:37:57] Maya: Then let's use the new mark only when it's final. If it's before, I'll make you a small batch with the old one, but let's not print a thousand.
+[00:38:08] Tarek: A hundred.
+[00:38:10] Maya: A hundred is okay. Actually, wait. Let me think. A hundred stickers with the old logo, and then we throw them away after a month?
+[00:38:20] Rania: Don't print old stickers. Tarek waits ten days. If we're sure about the new mark, we print with it.
+[00:38:29] Tarek: Ten days. Okay. I'll tell the shops it's coming and it's prettier.
+[00:38:35] Lina: Tell them it's "limited edition".
+[00:38:38] Tarek: I might. It sounds expensive.
+[00:38:42] Maya: Can I also ask for a decision on one thing? The tagline. Right now there's one under the logo. I'd like to remove it from the logo lock

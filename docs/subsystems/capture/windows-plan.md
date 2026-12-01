@@ -1,10 +1,6 @@
 # Windows capture: research and implementation plan
 
-Research checked on 2026-11-25. This is a proposal, not an implemented Windows
-recorder. The current Windows evidence is a headless saved-audio test; see the
-[validation status](../../validation-status.md) and
-[real-audio report](../../../eval/speech/results/windows-audio-chain-2026-11-25.md).
-Linux remains required. Its native validation is deferred by user direction.
+This implementation proposal draws on research from 2026-11-25. The Windows evidence from that checkpoint covers a headless saved-audio run. [Real-audio report](../../../eval/speech/results/windows-audio-chain-2026-11-25.md).
 
 ## What the current code actually permits
 

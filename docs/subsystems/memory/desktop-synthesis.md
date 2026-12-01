@@ -8,19 +8,17 @@ The model receives current evidence in recorded order. It proposes short account
 
 The dialog shows the current account, exact citations and the 20 most recent source-trigger jobs, including blocked outcomes and coverage on completed receipts. If a proposed account is identical, the worker records coverage and a no-change receipt without a new account revision. An unchanged result requires an identical validated proposal. There is no semantic equivalence check. The local request journal records provider/model, reported usage when available and reservation metadata. It omits transcript content, generated prose and credentials. The journal filename records the prompt version. The durable job receipt is the authority for publication.
 
-An oversized meeting is blocked with an explicit reason. The original remains complete and available through transcript browsing and passage investigations. Blocked jobs are visible after restart. **Run next window step** can resume a job blocked by the full-meeting size limit.
+An oversized meeting is blocked with an explicit reason. The original remains complete and available through transcript browsing and chunk search. Blocked jobs are visible after restart. **Run next window step** can resume a job blocked by the full-meeting size limit.
 
 ## Background synthesis
 
-Open **Background synthesis** in the desktop toolbar after connecting a provider.
-**Enable for this session** authorizes the displayed provider and model to process
+Open **Settings → Advanced → Background synthesis** after connecting a provider.
+The confirmation authorizes the displayed provider and model to process
 eligible queued and future evidence. Imports and saved transcription batches wake
 the worker. A stopped local transcription can leave finalized windows, and an
 account reflects the evidence saved at the time it was synthesized.
 
-Permission starts off on launch and resets on provider change or disconnect.
-**Pause background synthesis** cancels the local run and prevents further
-requests. A request already dispatched may still incur charges. AGP can send
+Authorization for a named route can survive restart. Work waits for the same route and credential. Changing the assigned route clears the saved permission. **Turn off background synthesis** revokes permission and cancels the local run. A request already dispatched may still incur charges. AGP can send
 one full-meeting request, or up to 12 window requests plus one reconciliation
 request, for a given set of finalized evidence. Each request has a 60-second
 limit and a 2,048-output-token cap. Charges depend on the provider and model.
@@ -45,37 +43,6 @@ original transcript remains available.
 
 The planner covers all eligible originals in recorded order, with one boundary span shared by adjacent windows. Spans use half-open UTF-16 offsets into exact source revisions. A plan has up to 12 windows and starts from at most 512 source heads and 256,000 serialized source bytes. The planner first tries smaller windows, then repacks within a larger window budget if needed. The window and provider packet budgets can produce a lower effective limit. Each window records one to four short notes with distinct span IDs. The prompts ask for separate evidence and blocks for material objections and rejected alternatives, with additional citations when the reasons occur elsewhere. Reconciliation receives every selected original, deduplicated across adjacent windows. If the request with timeline summaries exceeds the context limit, reconciliation sends the originals alone. If those exceed the limit, the step blocks before dispatch and retains the reviewed windows. The result links every account block to one or more exact original spans.
 
-The archive checkpoints validated notes and the reconciled proposal locally. Resume uses the same provider, model, compatible checkpoint version, source heads and processing policy. The v2 prompt can read v1 checkpoints. It uses the selections already saved there and applies the expanded limit to subsequent windows. Failed or interrupted admissions count toward three attempts per stage, including attempts whose provider outcome is unknown. A saved proposal can resume publication without another request. Corrections, exclusions, deletions and policy changes discard affected checkpoints. The lease-bound commit checks full current coverage before publishing the account and its receipt together.
+The archive checkpoints validated notes and the reconciled proposal locally. Resume uses the same provider, model, compatible checkpoint version, source heads and processing policy. Failed or interrupted admissions count toward three attempts per stage, including attempts whose provider outcome is unknown. A saved proposal can resume publication without another request. Corrections, exclusions, deletions and policy changes discard affected checkpoints. The lease-bound commit checks full current coverage before publishing the account and its receipt together.
 
-The offline HarborPulse replay exercised all 15 original meeting texts and the complete attachment as a single imported original with a scripted executor. It interrupted a window after the first checkpoint, reopened the archive and verified that only the unfinished stage reran. It also checked coverage against the original text and that the account appeared only after reconciliation. The desktop integration test exercises the same adapter and action with a local mock transport. These tests cover scheduling, citation identity and publication. The completeness and accuracy of real-model accounts remain ungraded.
-
-To repeat the scripted replay, set `transcript` to the HarborPulse revision 2 transcript attachment and run from the repository root.
-
-```sh
-transcript=$(realpath "$transcript")
-packet=$(mktemp)
-PYTHONPATH=eval python3 - "$transcript" "$packet" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-from harborpulse_desktop import parse_transcript, source_originals
-
-text = Path(sys.argv[1]).read_text()
-originals = source_originals(text, parse_transcript(text))
-Path(sys.argv[2]).write_text(json.dumps([source.wire() for source in originals.values()]))
-PY
-(cd packages/agp_memory && AGP_HARBORPULSE_SOURCES="$packet" \
-  AGP_HARBORPULSE_TRANSCRIPT="$transcript" dart test test/src/synthesis_windows_test.dart)
-rm "$packet"
-```
-
-### Live HarborPulse check (3477bb5)
-
-A single 116,369-byte import survived reopen. With GPT-4.1 mini, five of eight
-windows checkpointed; the sixth returned a 273-byte note against the 220-byte
-limit. The job deferred without publishing an account. The subsequent desktop
-investigation missed the January 15, 2027 Mill Creek event. A follow-up after
-reopen recovered the tentative December 18 target but failed to explain the
-supersession. Both answers cited the transcript revision. The 18 requests had
-zero retries. This is a failed chronology acceptance case.
+Run `flutter test test/desktop_synthesis_test.dart` from `apps/agp` to check the desktop path with a scripted transport. Use [application evaluation](../../evaluation.md) for real-model account quality.

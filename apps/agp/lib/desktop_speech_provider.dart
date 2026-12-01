@@ -204,7 +204,7 @@ class SpeechCloud {
       timeout: const Duration(minutes: 15),
     );
     final id = created['id'];
-    if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) {
+    if (id is! String || !_isSpeechmaticsJobId(id)) {
       throw const SpeechFailure('Speechmatics did not return a valid job ID.');
     }
     final job = _smBatch.replace(path: '${_smBatch.path}/$id');
@@ -677,3 +677,15 @@ SpeechWord speechWord(
     overlap: overlap,
   );
 }
+
+bool _isAsciiAlphanumeric(int code) =>
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a);
+
+bool _isSpeechmaticsJobId(String id) =>
+    id.isNotEmpty &&
+    id.length <= 100 &&
+    id.codeUnits.every(
+      (code) => _isAsciiAlphanumeric(code) || code == 0x5f || code == 0x2d,
+    );

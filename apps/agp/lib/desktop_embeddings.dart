@@ -546,9 +546,10 @@ final class DesktopEmbeddings {
     if (!_runnable) throw const _MaintenanceYield();
   }
 
-  /// A compatible, partially covered active index can serve current sources
-  /// while the remainder stays discoverable through lexical retrieval.
-  Future<HybridRetrievalCapability?> capability() async {
+  /// Semantic scoring for search, when the bundled model and a compatible
+  /// index are ready. A partially built index still helps; keyword search
+  /// covers everything regardless.
+  Future<SemanticScores?> semanticScores() async {
     final encoder = _worker?.encoder;
     if (encoder == null) return null;
     final active = await _store.activeEmbeddingCoverage();
@@ -557,12 +558,11 @@ final class DesktopEmbeddings {
         active.profileId != encoder.profile.id) {
       return null;
     }
-    return HybridRetrievalCapability(
-      encoder: encoder,
-      generationId: active.generationId,
-      locality: ModelLocality.sameMachine,
-      maxQueryCharacters: 240,
-    );
+    return (String query) async {
+      // E5 queries are short; longer text adds nothing but latency.
+      final text = query.length > 240 ? query.substring(0, 240) : query;
+      return _store.semanticChunkScores(await encoder.encodeQuery(text));
+    };
   }
 
   Future<void> close() async {

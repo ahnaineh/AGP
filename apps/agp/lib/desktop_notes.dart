@@ -726,3 +726,18 @@ final class DesktopNotes {
     }
   }
 }
+
+Map<String, String> encodeNoteLink(NoteLink link) => {
+  'meetingId': link.meetingId,
+  'noteId': link.noteId,
+};
+
+List<NoteLink> decodeNoteLinks(Object? values) => [
+  if (values is List)
+    for (final value in values)
+      if (value case {
+        'meetingId': final String meetingId,
+        'noteId': final String noteId,
+      })
+        (meetingId: meetingId, noteId: noteId),
+];

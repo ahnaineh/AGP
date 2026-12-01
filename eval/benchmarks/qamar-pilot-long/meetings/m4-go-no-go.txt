@@ -1,0 +1,395 @@
+id: m4
+title: Go / no-go
+started_at: 2025-11-12T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:04] Rania: Okay, this is the go/no-go for the pilot launch on Monday the seventeenth. Karim, load test.
+[00:00:10] Karim: Passed. We re-ran it on Saturday with the push notifications. It held six hundred and fifty concurrent users, confirmations under three seconds. We stopped at six fifty because the test tool hit its own limit, not ours.
+[00:00:24] Maya: Yes!
+[00:00:25] Rania: Amazing. Okay, condition one is met. Tarek, pharmacies.
+[00:00:30] Tarek: Pharmacy Nour said no. Definitely no, he signed with a competitor last week. So we have Mazen in Hamra and Al Amal in Achrafieh.
+[00:00:39] Rania: Okay. So the question from last time: Hamra only, or both?
+[00:00:43] Lina: Both. My position hasn't changed. Al Amal is ready and they've been patient.
+[00:00:48] Tarek: I've talked to RideFast, they can give us two more riders, so six in total, starting the sixteenth. With six riders, both districts work.
+[00:00:57] Karim: From a tech side it doesn't matter, both are configured.
+[00:01:01] Rania: Okay. Then I change my position. We launch in both Hamra and Achrafieh on November seventeenth, with Mazen and Al Amal, and six riders. Hamra-only is off the table.
+[00:01:12] Lina: Great.
+[00:01:13] Rania: Tarek, confirm the two extra riders with RideFast by Saturday the fifteenth.
+[00:01:18] Tarek: Will do. Now. The fee. Can I finally talk about the fee?
+[00:01:22] Rania: Yalla, go.
+[00:01:24] Tarek: Three weeks of test data, plus last week. Average cost per delivery overall is two dollars twenty, cross-district two sixty. At two dollars flat we lose money on sixty percent of orders. My proposal: two dollars fifty flat.
+[00:01:38] Lina: And I have a counter-proposal that I think solves the basket size problem. Two dollars fifty flat, but free delivery for orders above forty dollars. Bigger orders pay for themselves.
+[00:01:48] Karim: Free above forty is easy to implement, it's one rule.
+[00:01:52] Maya: And it's easy to explain on the first screen. "Two fifty, free over forty."
+[00:01:57] Rania: Okay, I like it. Decision: delivery fee is two dollars fifty flat, free for orders above forty dollars. Still priced in USD with lira accepted at the daily rate. This replaces the two dollar fee.
+[00:02:09] Tarek: Finally. Thank you.
+[00:02:11] Lina: I'll update the price list and the budget. With the new fee, the pilot cost drops to around nine thousand.
+[00:02:17] Rania: Good. Maya, Arabic bugs?
+[00:02:20] Maya: Fixed. QMR-231 and 232 are closed. I also did one more round of testing with my grandmother, honestly the best tester, she found that the "confirm" button is too close to "cancel" on small phones.
+[00:02:33] Karim: I'll move it today, that's ten minutes.
+[00:02:36] Rania: Ha, thank your grandmother. Okay. Anything that would stop us launching?
+[00:02:41] Karim: One risk: CedarPay's production keys. We're still in sandbox. They said by Friday the fourteenth. If they're late, we launch cash-only and add CedarPay later.
+[00:02:51] Rania: Okay, so if CedarPay keys are late we launch cash on delivery only. Agreed?
+[00:02:56] Lina: Agreed.
+[00:02:57] Tarek: Agreed.
+[00:02:59] Rania: Then it's a go. Launch Monday November seventeenth, both districts. Action items: Tarek confirms riders by the fifteenth. Lina updates price list and budget. Karim moves the confirm button and chases CedarPay production keys. Maya updates the fee text on the first screen. Next meeting is the launch retro on December first.
+[00:03:20] Maya: Mabrouk everyone!
+[00:03:22] Karim: Don't jinx it.
+[00:03:42] Rania: Okay, next item. The holiday campaign. Maya, you shared the banner folder last night, right?
+[00:03:49] Maya: Yes, it's in the shared drive, "Holiday v1". Fair warning, it's messy. There are eleven Christmas options and four New Year ones.
+[00:03:58] Lina: Only four? New Year's Eve is the bigger night for groceries, honestly.
+[00:04:04] Maya: That's why I'm asking. I ran out of ideas after the tenth tree.
+[00:04:09] Tarek: Eleven trees. Ya3ni we're a tree company now.
+[00:04:13] Maya: Not all trees! Some are stars, and one is, I don't know, a box of mandarins.
+[00:04:19] Rania: Let's decide dates first. When does the Christmas banner go up?
+[00:04:25] Karim: Whenever you want. The banner slots are remote config now, so I don't need a new release. I just need the images a day before.
+[00:04:34] Lina: For all three languages?
+[00:04:37] Karim: Arabic, English, French, each with its own image. Right-to-left is handled.
+[00:04:44] Maya: Which means three versions of every banner. Just so everybody remembers what they're asking for.
+[00:04:51] Rania: Noted. So, date. Lina?
+[00:04:54] Lina: Friday the fifth of December. People start buying chocolates and decorations early, and the first week is when they plan the big dinner.
+[00:05:04] Tarek: Too early. It's still November vibes on the fifth.
+[00:05:09] Lina: In Lebanon Christmas starts when the first neighbor puts up lights, and that's already happening.
+[00:05:16] Tarek: Fair, my neighbor had lights up before Halloween.
+[00:05:21] Rania: Okay, the fifth is fine. Now, how long does it stay up? Until the twenty-fifth?
+[00:05:28] Maya: I'd switch on the twenty-sixth to the New Year banner. Otherwise there's a Christmas banner sitting there on the twenty-seventh looking sad.
+[00:05:37] Karim: I can schedule both in advance so nobody has to be awake at midnight.
+[00:05:43] Rania: Please, nobody should be awake at midnight for a banner.
+[00:05:48] Lina: Wait, one thing. Armenian Christmas is on the sixth of January. Do we do anything for that?
+[00:05:55] Maya: I'd love to. A small banner, not a whole campaign.
+[00:06:00] Tarek: Good point. We have a lot of customers in Bourj Hammoud who'll care about it.
+[00:06:06] Rania: Okay, small banner for the sixth, Maya, put it on the list. Don't make it a whole project.
+[00:06:13] Maya: Khalas, small. One image, three languages. I mean, maybe two languages and Armenian greeting text, if someone can check my spelling.
+[00:06:23] Tarek: My mother can check it. She'll have opinions about the font.
+[00:06:28] Maya: Everyone has opinions about the font.
+[00:06:32] Rania: Okay, what's the message on the Christmas banner? Lina, you wrote the copy?
+[00:06:38] Lina: Three options. One: "Your Christmas table, sorted." Two: "Everything for the feast, in one place." Three: "Ho ho ho, we've got the groceries."
+[00:06:49] Karim: Three is a joke, right?
+[00:06:51] Lina: Three is a joke. I wanted to see who reads till the end.
+[00:06:56] Maya: I read it and I liked it, but I'm worried.
+[00:07:00] Rania: Reject three. One or two?
+[00:07:04] Tarek: One. Shorter. It fits on a small screen.
+[00:07:08] Maya: Shorter is better for the banner too. Two wraps into two lines on the small Androids.
+[00:07:14] Karim: Okay, I can confirm that. On a five-inch screen the second line gets cut off.
+[00:07:20] Rania: Decision: option one, "Your Christmas table, sorted." Lina, translate it properly, not word for word.
+[00:07:28] Lina: Of course. The Arabic is nicer than the English, actually. "سفرة العيد جاهزة" or something like that, I'll polish it.
+[00:07:37] Maya: Can you send me the final text by Tuesday? Otherwise I'll be adjusting the layout after the fact.
+[00:07:43] Lina: Tuesday, yes.
+[00:07:46] Rania: What about the New Year banner? Four options, Maya?
+[00:07:51] Maya: Three are the same idea, gold and black with fireworks. The fourth one is different, it's a table of snacks, a kind of mezze-at-midnight idea.
+[00:08:01] Tarek: The mezze one. Everyone does fireworks.
+[00:08:05] Lina: I agree with the mezze one, it's warmer and it actually shows products.
+[00:08:11] Karim: From the tech side, the one with the products is better too. We can link it straight to a category.
+[00:08:18] Rania: Link it to what, exactly?
+[00:08:21] Karim: A "New Year's Eve" collection page. Snacks, drinks, fruit, nuts, ice. I'd need Tarek to tell me what goes in it.
+[00:08:30] Tarek: I can send you a list. Let me think, what do people actually buy on the thirty-first? Nuts, chips, chocolates, soft drinks, ice, fruit, and the cheese platters.
+[00:08:42] Lina: And the Christmas collection too. Dates, mandarins, chocolates, the log cake if we can get it.
+[00:08:49] Tarek: The Bûche de Noël, ya3ni. I'm not promising anything. I have to ask the bakery if they can do it in volume.
+[00:08:57] Maya: Please call it the "yule log" or "Bûche de Noël" in the app. If we write it wrong, a hundred people will message us.
+[00:09:05] Tarek: A hundred and one, with my mother.
+[00:09:09] Rania: Okay, so two collection pages. Tarek, lists to Karim by when?
+[00:09:15] Tarek: Wednesday the third? I'll have the bakery answer by then.
+[00:09:20] Karim: Wednesday works. I need the photos too, or at least placeholders.
+[00:09:26] Maya: I'll do the photos. Not me personally, I'll get the supplier images and clean them up.
+[00:09:33] Lina: Wait, can I propose something? A countdown timer on the New Year banner. "Order before 6 p.m. on the thirty-first."
+[00:09:42] Karim: I'd rather not. A live timer in the banner means custom code, and if the time zone is wrong on someone's phone it shows nonsense.
+[00:09:51] Lina: It's just a number going down.
+[00:09:54] Karim: It's a number going down in the wrong time zone on every phone that has automatic time turned off. We've seen it.
+[00:10:01] Rania: Reject the timer. Put the cutoff time in plain text.
+[00:10:06] Lina: Fine. Plain text. It's sad, but fine.
+[00:10:10] Tarek: What about Santa? A Santa mascot in the app, he walks across the screen when you open it.
+[00:10:17] Maya: No.
+[00:10:18] Karim: No.
+[00:10:19] Rania: No, Tarek.
+[00:10:21] Tarek: I didn't even get to say he'd be wearing a keffiyeh.
+[00:10:26] Lina: This is why you don't get to design things.
+[00:10:30] Rania: Okay. Is there an offer on these banners or only the message?
+[00:10:36] Lina: I think a small one. A holiday code, ten percent off the first order of the collection, valid until the sixth of January.
+[00:10:45] Tarek: Ten percent on food is a lot. Our margins on groceries are not generous, you know that.
+[00:10:51] Lina: Then a code with a minimum basket. Ten percent above thirty dollars?
+[00:10:57] Tarek: Better. Or five percent, honestly.
+[00:11:01] Rania: Let's not argue it in the air. Tarek, Lina, you two agree on a number by Friday and send it to me. Max ten percent, and with a minimum basket.
+[00:11:12] Lina: Fine, we'll do it by Friday.
+[00:11:15] Tarek: Inshallah we agree.
+[00:11:18] Lina: We will, because I'll be right.
+[00:11:22] Maya: Can I ask about the look? Do we go all red and green, or keep our brand colors with a little gold?
+[00:11:29] Rania: Brand colors with gold. Red and green on top of our orange looks like a pizza shop.
+[00:11:36] Maya: Thank you, that's what I wanted to hear. Honestly, the red-and-green ones were my least favorite.
+[00:11:42] Karim: Also there's the dark mode thing. The gold looks different on a dark background.
+[00:11:48] Maya: I know. I'll check both modes. Can you send me screenshots of how the current banner slot looks in dark mode?
+[00:11:56] Karim: Sure, I'll send them after the meeting.
+[00:12:00] Lina: Should we do something on social, too? Just organic posts, nothing paid.
+[00:12:07] Rania: Yes, organic only. Maya, can the same banners be cropped for stories?
+[00:12:13] Maya: Cropped, yes, but they won't look great. I'd rather make a square version and a tall version. It's another day of work.
+[00:12:22] Rania: Fine, but only for the Christmas one. Skip it for the others unless there's time.
+[00:12:28] Maya: Okay. Christmas gets the full set, New Year gets the app version and maybe the story one.
+[00:12:35] Lina: What's the plan for the first of January? Something like "Happy New Year, back to normal"?
+[00:12:42] Tarek: "Back to normal", in this country? We'd be lying.
+[00:12:47] Maya: Ha. Okay, no, I'd say a simple "Happy New Year" and then the regular banner returns on the second.
+[00:12:55] Rania: Agreed. Karim, the schedule: Christmas on the fifth of December, swap on the twenty-sixth, New Year's Eve collection stays until the first, normal banner on the second, Armenian Christmas small banner on the sixth.
+[00:13:10] Karim: Wait, slow down. Christmas on the fifth, swap on the twenty-sixth, New Year until the first, normal on the second. And the sixth is a separate one?
+[00:13:20] Rania: A separate small one on the fifth and sixth of January only, yes.
+[00:13:26] Karim: Okay. I'm writing it in the schedule doc. If anyone changes a date, tell me, don't just change it in the doc without telling me.
+[00:13:34] Tarek: Who would do that?
+[00:13:36] Karim: Everyone in this room. Everyone has done that.
+[00:13:40] Lina: That's true, I did it once.
+[00:13:44] Rania: Okay, action items for the campaign. Lina, final copy in three languages by Tuesday. Tarek, collection lists by Wednesday the third, and the offer percentage with Lina by Friday. Maya, banners and the small January one. Karim, schedule and collection pages.
+[00:14:02] Maya: When do I show the first designs? I'd like feedback before I do the French and the Arabic.
+[00:14:09] Rania: Show the English one on Monday. If we like the layout, then you do the others.
+[00:14:15] Maya: Perfect, that saves me.
+[00:14:18] Karim: One more thing, small. The collection pages need a name for the link. Do we want "christmas" and "nye" or something in Arabic?
+[00:14:27] Lina: Latin letters in the link, Arabic in the title. Always.
+[00:14:32] Karim: Good. That's how I already did it.
+[00:14:36] Tarek: Question. Does anyone know if the supplier does gift baskets? A lot of companies buy those.
+[00:14:43] Lina: Oh, that's a good idea. A "gift basket" collection.
+[00:14:48] Rania: Interesting, but not now. Put it in the ideas list for next year, we have enough for December.
+[00:14:55] Tarek: Rejected, but with respect.
+[00:14:58] Rania: With great respect.
+[00:15:02] Lina: I'll keep a list of the ideas we rejected today, and we'll be glad later.
+[00:15:08] Maya: Add "Santa in a keffiyeh" to the list.
+[00:15:12] Tarek: Thank you, Maya. At least one of you has vision.
+[00:15:17] Rania: Okay, next. Customer support. Lina, you said there's a backlog?
+[00:15:24] Lina: Yes. As of this morning there are a hundred and forty-two open conversations in the inbox. Two weeks ago it was sixty.
+[00:15:33] Karim: A hundred and forty-two? That's more than double.
+[00:15:37] Lina: Because the app now has more people using it, and because nobody has the job of answering. It's me, and Maya when she has time, and Tarek sometimes.
+[00:15:48] Tarek: I answer when I'm free.
+[00:15:51] Lina: You answer when someone you know writes.
+[00:15:54] Tarek: That's also true.
+[00:15:57] Rania: What are the main topics? Do we know?
+[00:16:01] Lina: I tagged a hundred of them yesterday. About thirty are "wrong or missing item". About twenty-five are login problems, the SMS code doesn't arrive. Around twenty are address pin problems. The rest is mixed: app crashes, questions about substitutions, and some just say thank you.
+[00:16:23] Maya: Thank-you messages count as open? That's ridiculous.
+[00:16:27] Lina: They're open because nobody closed them. I'm not going to close a nice message without replying.
+[00:16:34] Maya: That's the nicest backlog problem I've ever heard.
+[00:16:39] Karim: The SMS code ones, that's mine. Some operators delay the messages in the evening. I can add a "send by WhatsApp" option, or at least a longer wait before they can request another code.
+[00:16:52] Rania: What's quicker?
+[00:16:54] Karim: The longer wait with a clear message is two days. The WhatsApp option is more like a week and a half.
+[00:17:02] Rania: Do the two-day one now. Then look at WhatsApp for January.
+[00:17:08] Karim: Okay. Actually, I could do the two-day one and a small change for the code field, so it accepts the code when you paste it. People are failing because of spaces.
+[00:17:19] Lina: That's probably a third of them! I saw people typing "I paste it and it says wrong."
+[00:17:25] Karim: Yes, that's what I suspected. I'll include it.
+[00:17:30] Maya: Address pin problems, that one's partly mine. The pin icon is small on the map screen, and people don't realize they have to drag it.
+[00:17:40] Rania: Can you make it obvious?
+[00:17:43] Maya: A small hint on first use, "Drag the pin to your door", and a bigger pin. It's easy design-wise. Karim, is it easy for you?
+[00:17:53] Karim: The hint is easy. The bigger pin is easy. Done by Thursday if nothing else breaks.
+[00:18:00] Tarek: What about the wrong-item ones? That's mostly on my side, with the suppliers and the picking.
+[00:18:07] Rania: Is it a pattern? The same products?
+[00:18:11] Tarek: Mostly substitutions. When something's out of stock, we replace it, and the customer doesn't like what we replaced it with.
+[00:18:20] Lina: Or they didn't know we replaced it. They just see a different brand of yogurt and write angry messages.
+[00:18:28] Tarek: Exactly. We should ask before replacing, or at least tell them.
+[00:18:34] Karim: I could add a setting on each order: "replace automatically" or "call me". It's a small thing.
+[00:18:42] Rania: Do it, but keep it simple. Two options only.
+[00:18:47] Karim: Two options, yes. Though "call me" means someone has to call.
+[00:18:53] Tarek: My team will call. Actually, no, we'll send a message first. Ya3ni, a message, then a call if there's no answer.
+[00:19:02] Lina: That's more work for you.
+[00:19:05] Tarek: Less work than the fifty angry messages.
+[00:19:09] Rania: Okay. Is there anyone who can clear the existing backlog? It's still a hundred and forty-two today.
+[00:19:17] Lina: If I do three hours tomorrow and three on Thursday, I can clear most. But I have the campaign copy.
+[00:19:25] Maya: I can take an hour a day. I know the app better than anyone except Karim, and I'm good at being polite to angry people.
+[00:19:34] Karim: She is. It's frightening.
+[00:19:37] Maya: Thank you. I think.
+[00:19:40] Rania: Okay. Decision: a thirty-minute triage every morning, ten o'clock, whoever's free. Lina leads. And Maya, an hour a day this week only, then we reassess.
+[00:19:52] Maya: Yes, one week. I'd like it written down that it's one week.
+[00:19:57] Rania: It's written. Everyone heard.
+[00:20:01] Lina: Can I ask for something? Templates. Saved replies. I write the same message about thirty times a day.
+[00:20:09] Maya: I can write them in Arabic and English. Maybe six or seven to start: login problem, wrong item, address problem, substitution, thanks, sorry.
+[00:20:20] Lina: "Sorry" as a template? That's sad.
+[00:20:24] Maya: It's the one we'll use the most.
+[00:20:27] Tarek: Please, not too formal. Last time someone replied to a customer with "Dear valued client" and the customer thought we were a bank.
+[00:20:36] Lina: That was me, and I was tired.
+[00:20:40] Tarek: I'm not saying who.
+[00:20:42] Lina: You just said it.
+[00:20:45] Rania: Okay, okay. Maya, templates by Thursday, in Lebanese-friendly language. Not formal, not slangy.
+[00:20:54] Maya: "Ahlan, thanks for writing to us" tone. Got it.
+[00:20:59] Karim: Do we have a way to measure this? Like the average time to answer? Right now I have no idea.
+[00:21:06] Lina: The inbox shows it. Last week the median first reply was around nine hours.
+[00:21:13] Rania: Nine hours is bad. What's a good target?
+[00:21:17] Lina: Two hours during working hours. Realistically, four for now.
+[00:21:22] Rania: Then four is the target for the next month. Lina, you report the number every Friday.
+[00:21:29] Lina: Every Friday, fine. I'll put it in the team channel.
+[00:21:34] Tarek: What about weekends? Customers write on Saturday and Sunday more than any other day.
+[00:21:41] Rania: I know. We can't solve everything today. For now, someone checks the inbox on Saturday morning and Sunday morning, thirty minutes each. Let's rotate.
+[00:21:52] Karim: Rotate how? I'm not good at it. I'm too honest with people.
+[00:21:58] Maya: Karim, you once told a customer "that's not a bug, that's you."
+[00:22:03] Karim: It wasn't a bug.
+[00:22:05] Lina: You're out of the weekend rotation. Permanent.
+[00:22:09] Karim: Thank you. I'll accept that sentence.
+[00:22:13] Rania: Okay, so Lina, Maya, Tarek, and I rotate weekends. Lina, make the schedule, one weekend each.
+[00:22:21] Lina: I'll put it in the calendar today.
+[00:22:25] Tarek: Can I swap with someone? I'm away the second weekend of December.
+[00:22:30] Rania: Tell Lina, and swap with Maya or me.
+[00:22:34] Maya: Don't look at me, I have the banners that weekend.
+[00:22:39] Rania: Then me. Fine, put me on that one.
+[00:22:43] Tarek: Thank you, Rania. You're a real leader.
+[00:22:47] Rania: Don't push it.
+[00:22:50] Karim: One more thing about support. Can we add a small "Help" button inside the app that opens a form with the order and the issue already filled in? Right now people write to the general inbox with no context.
+[00:23:04] Lina: Yes, please. Half my time is asking "which order?"
+[00:23:09] Karim: Then the form could ask for the order, a category, and a photo if it's a wrong item.
+[00:23:16] Maya: A photo is great. We'd see right away what arrived.
+[00:23:21] Rania: How long?
+[00:23:23] Karim: With the two things I already promised? Maybe the week after next. Not this week.
+[00:23:30] Rania: Okay, in the plan for the week of the fifteenth. Not before.
+[00:23:36] Karim: Fine. I'll write it.
+[00:23:39] Tarek: Do we tell customers it's coming?
+[00:23:43] Rania: No. Don't promise what's not there.
+[00:23:47] Lina: Agreed. I once promised a feature in a reply, and three people wrote back asking where it was.
+[00:23:55] Maya: I remember that. It was dark mode.
+[00:23:58] Lina: Dark mode, yes, and we still got people asking.
+[00:24:03] Karim: And dark mode exists now, so technically you were right.
+[00:24:08] Lina: Technically I was a prophet.
+[00:24:12] Rania: Let me summarize support so we don't lose it. Karim, SMS wait time and paste fix by Thursday, the pin hint too. Karim, substitution option, when?
+[00:24:25] Karim: Next week. Monday or Tuesday.
+[00:24:29] Rania: Next week. Maya, templates by Thursday, plus an hour a day this week. Lina, daily triage, Friday report, weekend schedule. Tarek, you handle the supplier side of substitutions.
+[00:24:44] Tarek: I'll talk to the suppliers about which items are out of stock most often and warn the team in the morning.
+[00:24:52] Lina: A morning message from you, "these are out today"? That would actually help.
+[00:24:58] Tarek: I'll try. I'll start tomorrow and see.
+[00:25:03] Rania: Good. Okay. Next, the intern. Who's starting in January?
+[00:25:09] Karim: Rania, before this, you said the start date was January the eighth?
+[00:25:14] Rania: The seventh or the eighth. Let me check. It was the eighth, a Thursday, because the university semester starts the week after.
+[00:25:23] Maya: Is it one intern or two? Last time we said maybe two.
+[00:25:28] Rania: One. Money says one, and also we don't have enough desks.
+[00:25:34] Tarek: We don't have enough chairs, to be honest.
+[00:25:38] Lina: We have chairs. We don't have good chairs.
+[00:25:42] Rania: Okay. One intern, three months, part-time, three days a week. The question is what they do.
+[00:25:50] Karim: A developer, obviously. I have a list of small stuff I never get to. Admin pages, tests, translations in the code.
+[00:25:59] Maya: Or a designer. I'm drowning. I made fifteen banners this week.
+[00:26:05] Lina: Or someone for support and content. That's honestly where the pain is today.
+[00:26:11] Tarek: Or someone to help me with the supplier data. I spend half my day in spreadsheets.
+[00:26:18] Rania: Okay, everybody wants an intern for themselves. I expected that.
+[00:26:23] Karim: Because we all need one.
+[00:26:26] Rania: Let me say what I think. A support and operations intern, who also helps Maya with simple design work and Tarek with data. Someone flexible, good in Arabic and English, comfortable with spreadsheets.
+[00:26:41] Karim: So not a developer.
+[00:26:43] Rania: Not this time. If it goes well, we take a developer in the summer.
+[00:26:49] Karim: I'm not happy, but I accept. It's logical, the support backlog is real.
+[00:26:56] Maya: It means the intern will do my easy design tasks, right? Resizing, cropping, story formats?
+[00:27:03] Rania: Yes, some. But the main thing is support.
+[00:27:08] Lina: I'd like to interview them. I'm the one who'll work with them every day.
+[00:27:13] Rania: You and Maya. Tarek, you join the last interview if there's a finalist.
+[00:27:19] Tarek: Good. I want to ask them what they think about spreadsheets.
+[00:27:24] Lina: And what they think about angry customers at nine in the morning.
+[00:27:29] Maya: Do we have candidates?
+[00:27:31] Rania: I have seven CVs from AUB, LAU and USJ. Lina, I'll forward them to you tonight. Pick three by next Monday.
+[00:27:41] Lina: Three by Monday. And can I choose by the CV only, or do I need a short call first?
+[00:27:47] Rania: A fifteen-minute call first. Then a proper interview for the three finalists, in the week of the fifteenth.
+[00:27:55] Karim: The fifteenth is also my busy week. The help form.
+[00:28:00] Rania: You're not in the first interviews. Only if there's a technical question.
+[00:28:06] Karim: Good. I'm terrible at interviews, I ask people to reverse a list.
+[00:28:12] Maya: For a support intern?
+[00:28:14] Karim: That's the problem.
+[00:28:17] Tarek: What do we pay? I don't want to be embarrassed.
+[00:28:21] Rania: A monthly stipend, in dollars. I'll tell you the number separately. It's not a secret, it's just not something we discuss with five people talking.
+[00:28:31] Tarek: Fine. Please make it a number we're not embarrassed about.
+[00:28:36] Rania: It's decent. Not generous, decent.
+[00:28:40] Lina: Who's the mentor? Someone has to be responsible.
+[00:28:45] Rania: Lina, day to day. Maya for design tasks. I check in every two weeks.
+[00:28:52] Lina: Okay. I'll make a first-month plan. I don't want them sitting around on day one watching me answer messages.
+[00:29:00] Maya: The first day should be easy. Coffee, tour, accounts, a small task. Nobody should feel lost on day one.
+[00:29:08] Tarek: I felt lost on day one. Nobody told me where the coffee was.
+[00:29:13] Karim: Nobody told you because nobody knew. There was no coffee.
+[00:29:18] Tarek: That explains it.
+[00:29:21] Rania: Let's do a checklist. Accounts, the shared drive, the inbox, the app on their own phone, a buddy for lunch. Lina, add it to the plan.
+[00:29:32] Lina: A buddy for lunch, I love that.
+[00:29:36] Maya: I'll take the first lunch. I'll take them somewhere decent.
+[00:29:41] Tarek: Please not the place with the cold manoushe.
+[00:29:45] Maya: That was one time!
+[00:29:48] Rania: Does the intern need a laptop? That's something we have to answer.
+[00:29:54] Karim: Yes. I don't want someone using their own laptop with our accounts on it.
+[00:30:00] Lina: And that's a good bridge, because it's the next item. The laptops.
+[00:30:06] Rania: Right. Let's finish the intern first. Any other thing? Working hours, remote days?
+[00:30:13] Lina: Three days in the office, fixed days. Monday, Tuesday, Thursday. That's when we have triage and the team is here.
+[00:30:22] Maya: And not Wednesdays, because that's when I disappear to do design work in peace.
+[00:30:28] Rania: Okay, Monday, Tuesday, Thursday. If it doesn't work, we change it. Is there a risk with the electricity? They'll come to an office with a generator, right?
+[00:30:39] Tarek: The building generator is okay. But it cuts for ten minutes when it switches. Everyone knows.
+[00:30:46] Karim: That's why the laptop battery matters, by the way. It cuts, the desktop dies, the laptop survives.
+[00:30:53] Rania: Perfect, that's the laptop discussion. Let me write: intern, action items. Rania, send CVs tonight. Lina, three finalists by Monday and the first-month plan. Maya, first lunch. Done?
+[00:31:08] Lina: Done. One more: can I ask the intern to write some of the help center articles? It's a good first project.
+[00:31:16] Rania: Yes. Perfect first project.
+[00:31:20] Karim: Okay, so the laptops. Can I start? I have a spreadsheet.
+[00:31:26] Tarek: Of course he has a spreadsheet.
+[00:31:29] Karim: Four models, prices, specs, and what's available in Beirut versus what we'd have to bring from Dubai.
+[00:31:37] Rania: Go.
+[00:31:39] Karim: First, why now. Mine is six years old, the battery lasts forty minutes, and the fan sounds like a plane. Tarek's is similar. And we need one for the intern.
+[00:31:51] Tarek: Mine is fine. It just takes eight minutes to open the spreadsheet.
+[00:31:56] Karim: That's not fine, Tarek.
+[00:31:59] Tarek: It's a calm eight minutes. I make coffee.
+[00:32:03] Maya: My screen has a yellow patch in the corner. Every banner I make looks a little sick.
+[00:32:09] Rania: Okay, I believe it. Replace three, maybe four laptops, plus the intern's. So five at most. What are the options?
+[00:32:18] Karim: Option one, MacBook Air with the M-series chip, thirteen or fifteen inch. Battery is excellent, silent, great screen. Price is around eleven hundred to fourteen hundred depending on the memory.
+[00:32:32] Karim: Option two, the ThinkPad, a T-series. Sturdy, good keyboard, repairable. Around a thousand to twelve hundred.
+[00:32:41] Karim: Option three, a Dell XPS. Beautiful but expensive, and warranty in Lebanon is a headache.
+[00:32:48] Karim: Option four, a cheap Asus or Acer, around six hundred. Fine on paper but the battery and the build are bad.
+[00:32:57] Tarek: Six hundred is attractive, you have to admit.
+[00:33:01] Karim: Until it breaks in eight months and you lose three days.
+[00:33:06] Rania: What matters most for us? Let's say it in order.
+[00:33:11] Karim: Battery, because of the power cuts. Then reliability. Then screen quality for Maya. Then price.
+[00:33:19] Lina: I'd put price before screen quality for people who don't do design. Not everyone needs a perfect screen.
+[00:33:27] Maya: That's why I'm asking for a different one than you.
+[00:33:31] Rania: Okay, can we have two models? One for design and development, one for everyone else?
+[00:33:38] Karim: We can, but it means two kinds of problems to support. I'd rather have one model.
+[00:33:45] Lina: One model is simpler for everything. Chargers, cases, spare parts.
+[00:33:51] Tarek: A charger! I'd forgotten. If everyone has the same charger, we stop stealing each other's.
+[00:33:58] Maya: The charger that goes missing is always mine.
+[00:34:02] Rania: So the case for one model is strong. Which one?
+[00:34:07] Karim: MacBook Air. Fifteen-inch for Maya and me, thirteen for others? They're the same family.
+[00:34:15] Tarek: I don't love Macs. I'm not used to them. The keyboard, the shortcuts, I'll be slow for a month.
+[00:34:23] Lina: I'm on a Mac at home, it's fine after two days.
+[00:34:27] Tarek: Two days of pain.
+[00:34:30] Karim: You'd be fine. Everything you do is in the browser and spreadsheets.
+[00:34:36] Maya: Also, Arabic keyboard layout. Does it work properly on the Mac? People complain about the punctuation.
+[00:34:44] Karim: It works. The layout is standard, you can switch with one key. Some people dislike the printed keys. We can order with Arabic printed keys, it's a bit more.
+[00:34:55] Lina: Printed Arabic keys, definitely. For support, I'm switching languages all day.
+[00:35:01] Rania: How much is the total? If it's five Airs.
+[00:35:06] Karim: At about twelve hundred each, six thousand. With the fifteen-inch ones, maybe sixty-five hundred.
+[00:35:14] Rania: Too much. My ceiling for this quarter is four thousand five hundred.
+[00:35:20] Karim: Then we can't do five Airs.
+[00:35:23] Tarek: I told you. The six-hundred one.
+[00:35:26] Rania: Hold on. What if we buy three now and two next quarter?
+[00:35:32] Karim: Three now: Maya, me, and the intern? Or Maya, me, and Tarek?
+[00:35:39] Lina: Maya's is the worst because of the screen. Karim's is dying. Then Tarek's, because of the eight minutes.
+[00:35:48] Tarek: Thank you, Lina. I'm touched.
+[00:35:51] Lina: I'm being efficient.
+[00:35:54] Rania: And the intern?
+[00:35:56] Karim: I have an old spare laptop in the cupboard. It's slow but works. I can clean it, install a light system, and give it to the intern for the first quarter.
+[00:36:06] Maya: The one with the sticker of the cat?
+[00:36:09] Karim: The sticker stays.
+[00:36:11] Rania: Good, that solves the intern. So three new laptops now. Lina, you keep yours? And mine?
+[00:36:19] Lina: Mine's two years old, it's fine. Not a priority.
+[00:36:24] Rania: Mine too. Okay. Three machines in this quarter's limit of forty-five hundred means up to fifteen hundred each, so the Air is possible, even the fifteen-inch.
+[00:36:37] Karim: Memory matters, though. Sixteen gigabytes minimum. Eight is a trap.
+[00:36:43] Maya: Please explain the trap to me in simple words.
+[00:36:47] Karim: With eight, the computer is okay today and slow in a year. Sixteen costs a bit more now and saves you the whole headache.
+[00:36:56] Rania: Sixteen, then. Everyone. Agreed?
+[00:37:00] Tarek: I agree if I can complain about the keyboard in public.
+[00:37:04] Rania: You have permission to complain for two weeks.
+[00:37:08] Tarek: Two weeks is generous.
+[00:37:11] Lina: Where do we buy? In Beirut it's more expensive but with warranty. From Dubai it's cheaper, but then who goes?
+[00:37:20] Karim: A friend of mine is traveling to Dubai at the end of the month. He could bring them, but then the warranty is international only.
+[00:37:29] Rania: Is international warranty enough for Apple?
+[00:37:33] Karim: For Apple, yes, mostly. Not for everything, but for Apple, it works. They'll repair it in Beirut at the authorized place, I've done it before.
+[00:37:43] Tarek: And if your friend loses the laptops?
+[00:37:46] Karim: He won't lose three laptops, Tarek.
+[00:37:49] Tarek: I'm just thinking about the story.
+[00:37:52] Maya: He's not a courier, he's a friend doing a favor. If something happens, it's a mess for the friendship.
+[00:38:00] Rania: I don't like making a friend responsible for thousands of dollars. Let's buy locally, from a proper shop with an invoice, and negotiate.
+[00:38:10] Karim: Okay. Local means maybe ten percent more.
+[00:38:15] Rania: I'll take ten percent more for no drama. And with an invoice for the company.
+[00:38:21] Lina: That's right. We need an invoice for the accounts anyway.
+[00:38:26] Karim: Okay, so I request quotes from two Beirut shops for three Airs, sixteen gigabytes, Arabic keys, and ask about a bulk price.
+[00:38:36] Rania: Three quotes if you can. Two is not enough to negotiate.
+[00:38:41] Karim: Three. I'll get them by Friday.
+[00:38:45] Maya: One question. The fifteen-inch for me? The screen is bigger, and I really do look at colors all day.
+[00:38:53] Karim: It's about two hundred more. And I'd take the fifteen too, because I have a lot of windows open.
+[00:39:00] Rania: Why do you need fifteen inches, Karim?
+[00:39:03] Karim: Terminal on the left, browser on the right, the app emulator in the middle. On thirteen it's a puzzle.
+[00:39:11] Rania: You can use a monitor in the office for that.
+[00:39:15] Karim: I do. But when the generator switches, I'm on the laptop, and I like not having a puzzle.
+[00:39:22] Tarek: He's saying he wants a bigger screen for the ten minutes of generator.
+[00:39:27] Karim: For the ten minutes of generator, correct.
+[00:39:31] Rania: I'll approve fifteen for Maya, because her work is visual. Karim, thirteen with sixteen gigabytes. If you want more, pay the difference.
+[00:39:42] Karim: That's a fair deal. Actually, no. What if I take a thirteen with more storage instead? I fill up the disk with emulators.
+[00:39:52] Rania: Storage, okay, that's a reason I can respect. Ask for a quote with five hundred and twelve.
+[00:39:59] Karim: Yes, five twelve. Thank you.
+[00:40:02] Lina: And Tarek's? Thirteen, sixteen, normal storage?
+[00:40:07] Tarek: Anything, honestly, as long as it opens the spreadsheet in less than eight minutes.
+[00:40:13] Rania: It will.
+[00:40:15] Tarek: Two minutes, I'd be happy. I'll have to find a new reason to make coffee.
+[00:40:21] Maya: You'll make it an

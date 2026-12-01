@@ -1,0 +1,43 @@
+id: m3
+title: QA and launch readiness
+started_at: 2025-11-02T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:05] Rania: Okay, QA week. Karim, where are we?
+[00:00:08] Karim: Feature complete as of Friday. The pharmacist approval screen works, CedarPay redirect works in sandbox, and the pickup-only flag is live, QMR-217 is closed.
+[00:00:19] Rania: Great. Load testing?
+[00:00:22] Karim: That's the bad news. We ran the load test on Saturday. We need to handle five hundred concurrent users for the launch marketing push. The system fell over at about three hundred. Order confirmations were taking forty seconds and some timed out.
+[00:00:37] Maya: Forty seconds is forever on a phone.
+[00:00:40] Karim: Yes. I think it's the pharmacist approval polling, every open app is polling every two seconds. I want to replace it with push notifications. Maybe four days of work.
+[00:00:50] Rania: Okay. Tarek, pharmacies?
+[00:00:53] Tarek: Pharmacy Nour saw the prototype, he liked it, but he says he wants to wait and see how the first month goes with the others. So it's a soft no for now. Still two pharmacies.
+[00:01:04] Rania: Hmm. Okay. So let me propose the launch plan. Launch date Monday November seventeenth. Condition one: the load test passes at five hundred concurrent users. Condition two: we have the third pharmacy. If we don't have the third pharmacy, we launch in Hamra only, with Mazen, and add Achrafieh later.
+[00:01:23] Tarek: Why Hamra only? Al Amal in Achrafieh is signed and ready.
+[00:01:27] Rania: Because with two pharmacies across two districts the riders are spread thin and we lose money on every cross-district order, as you keep reminding us.
+[00:01:34] Tarek: Ha. Okay, now you're listening to me.
+[00:01:37] Lina: I don't love it. Al Amal signed in good faith, if we leave them out at launch it damages the relationship.
+[00:01:43] Karim: Can we decide this when we know if the load test passes? If it doesn't pass, there's no launch on the seventeenth anyway.
+[00:01:49] Rania: Okay. So what we agree today: target launch November seventeenth, conditional on the load test passing at five hundred concurrent users. The Hamra-only question we decide at the go/no-go meeting. Agreed?
+[00:02:00] Lina: Agreed.
+[00:02:01] Karim: Agreed.
+[00:02:02] Tarek: Agreed.
+[00:02:03] Maya: Yes.
+[00:02:05] Rania: Maya, design QA?
+[00:02:08] Maya: The Arabic layout has bugs. The prices show up mirrored, so two dollars shows as "00.2$" in right to left. And the order status timeline goes the wrong direction. Karim knows, there are tickets.
+[00:02:20] Karim: QMR-231 and QMR-232. Both small.
+[00:02:24] Maya: Also the fee is now on the first screen like we agreed. People in the second round of testing understood it immediately.
+[00:02:30] Tarek: Can I bring up the fee? We've now had three weeks of test deliveries. Average cost per cross-district delivery is two dollars sixty. I propose two fifty flat, or two dollars within a district and three across.
+[00:02:43] Lina: Two-tier pricing is confusing for users.
+[00:02:46] Rania: I don't want to decide the fee change today. We have enough moving pieces. Bring the numbers to the go/no-go meeting.
+[00:02:53] Tarek: Third time I raise it. Fine.
+[00:02:56] Rania: Lina, anything?
+[00:02:58] Lina: Me Haddad sent the written opinion about prescriptions, I uploaded it to the shared drive. And the budget is on track, we spent four thousand two hundred so far, mostly RideFast test runs.
+[00:03:08] Rania: Good. Wait, Karim, sorry, going back. If the push notification change takes four days, when do we re-run the load test?
+[00:03:15] Karim: If I start today, re-run on Friday the seventh. Hmm, actually Saturday the eighth, I need a day to test it properly.
+[00:03:22] Rania: Okay, load test re-run on November eighth. Go/no-go meeting on the twelfth.
+[00:03:27] Maya: Is the twelfth a Wednesday?
+[00:03:29] Rania: Yes, Wednesday the twelfth.
+[00:03:31] Tarek: Also I need to recruit more riders if we launch in both districts. Four is not enough. I'd want six.
+[00:03:37] Rania: Start talking to RideFast about two more, but don't commit until the go/no-go.
+[00:03:42] Tarek: Okay.
+[00:03:44] Rania: Action items. Karim: push notifications instead of polling, load test re-run November eighth, fix QMR-231 and QMR-232. Tarek: rider numbers and the fee data for the go/no-go, and keep Nour warm. Maya: finish Arabic QA. Lina: launch budget update. Thanks everyone.

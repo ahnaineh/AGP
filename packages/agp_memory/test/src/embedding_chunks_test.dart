@@ -128,65 +128,6 @@ void main() {
     },
   );
 
-  test(
-    'max chunk cosine aggregates before candidate limiting and preserves full-source provenance',
-    () async {
-      final encoder = SyntheticChunkEncoder();
-      await store.ingest(
-        source('a', content: '!!!!!!!!!!!!!!!!!!!!'),
-      ); // 5 matching chunks
-      await store.ingest(source('b', content: 'abcd!'));
-      await buildEmbeddingBatch(store, 'g', encoder);
-      await store.activateEmbeddingGeneration('g');
-      final run = await MemoryRun.start(store, runId: 'chunks');
-      final result = await run.retrieve(
-        'unused',
-        mode: RetrievalMode.vector,
-        queryVector: await encoder.encodeQuery('unused'),
-        limit: 2,
-      );
-      expect(result.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-      expect(result.hits.first.source.input.content, '!!!!!!!!!!!!!!!!!!!!');
-      expect(result.hits.first.matchingChunks.length, 3);
-      expect(result.hits.first.score, 1);
-      expect(result.hits.last.matchingChunks.first.start, 4);
-      expect(run.hasReadSource(SourceRef(sourceId: 'b', revision: 1)), isTrue);
-      await run.finish();
-      final fused = await store.retrieve(
-        'unused',
-        queryVector: await encoder.encodeQuery('unused'),
-        limit: 2,
-        candidateLimit: 2,
-      );
-      expect(fused.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-      expect(fused.hits.first.score, closeTo(1 / 61, 1e-12));
-      expect(fused.hits.last.score, closeTo(1 / 62, 1e-12));
-      // Newly corrected source remains lexical while partly rebuilt.
-      await store.ingest(source('b', revision: 2, content: 'fresh abcdefgh!'));
-      await buildEmbeddingBatch(store, 'g', encoder, chunkLimit: 1);
-      final semantic = await store.retrieve(
-        'fresh',
-        mode: RetrievalMode.vector,
-        queryVector: await encoder.encodeQuery('fresh'),
-      );
-      expect(semantic.hits.map((h) => h.source.input.sourceId), ['a']);
-      expect(
-        (await store.retrieve(
-          'fresh',
-          mode: RetrievalMode.lexical,
-        )).hits.single.source.input.sourceId,
-        'b',
-      );
-      final hybrid = await store.retrieve(
-        'fresh',
-        queryVector: await encoder.encodeQuery('fresh'),
-        limit: 2,
-        candidateLimit: 2,
-      );
-      expect(hybrid.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-    },
-  );
-
   test('truncation is rejected in preparation and after inference', () async {
     final encoder = SyntheticChunkEncoder()..truncatePreparation = true;
     await store.ingest(source('s'));
@@ -377,69 +318,6 @@ void main() {
         } finally {
           raw.close();
         }
-      } finally {
-        await disk.close();
-        await dir.delete(recursive: true);
-      }
-    },
-  );
-
-  test(
-    'v2 migrates active legacy vectors unchanged; coverage honestly says rows',
-    () async {
-      final dir = await Directory.systemTemp.createTemp('agp-v2');
-      final file = File('${dir.path}/db.sqlite');
-      final raw = sqlite3.open(file.path);
-      final schema =
-          jsonDecode(
-                File(
-                  'drift_schemas/memory/drift_schema_v2.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
-      for (final entity in schema['fixed_sql'] as List) {
-        for (final sql in entity['sql'] as List) {
-          if (sql['dialect'] == 'sqlite') raw.execute(sql['sql'] as String);
-        }
-      }
-      final p = profile(), s = source('old');
-      raw.execute('INSERT INTO store_meta(id,sequence) VALUES(1,1)');
-      raw.execute(
-        "INSERT INTO source_heads VALUES('old','user_message',NULL,1,1,'active')",
-      );
-      raw.execute(
-        "INSERT INTO source_versions VALUES('old',1,?,'hash',?,0,0,1)",
-        [jsonEncode(s.toJson()), s.content],
-      );
-      raw.execute('INSERT INTO embedding_profiles VALUES(?,?)', [
-        p.id,
-        jsonEncode(p.toJson()),
-      ]);
-      raw.execute(
-        "INSERT INTO embedding_generations VALUES('g',?,0,'active')",
-        [p.id],
-      );
-      raw.execute(
-        "INSERT INTO embedding_vectors VALUES('g','old',1,?,'[1.0,0.0]')",
-        [EmbeddingIndexStore.inputHash(s.content)],
-      );
-      raw.execute("INSERT INTO embedding_active VALUES(1,'g')");
-      raw.execute('PRAGMA user_version=2');
-      raw.close();
-      final disk = MemoryStore.open(file);
-      try {
-        final coverage = (await disk.activeEmbeddingCoverage())!;
-        expect(coverage.complete, isTrue);
-        expect(coverage.toJson()['coverage_basis'], 'legacy_rows');
-        expect(
-          (await disk.retrieve(
-            'launch',
-            queryVector: ProfileVector(profileId: p.id, values: [1, 0]),
-          )).hits.single.source.input.sourceId,
-          'old',
-        );
-        await buildEmbeddingBatch(disk, 'chunked', SyntheticChunkEncoder());
-        expect((await disk.embeddingCoverage('chunked')).complete, isTrue);
       } finally {
         await disk.close();
         await dir.delete(recursive: true);

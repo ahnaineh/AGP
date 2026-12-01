@@ -30,6 +30,7 @@ import 'desktop_workspace.dart';
 import 'desktop_notes_actions.dart';
 import 'desktop_notes_dialog.dart';
 
+import 'desktop_personal_memory_dialog.dart' show showPersonalReplyEvidence;
 import 'desktop_provider_profiles.dart';
 import 'desktop_transcription_controller.dart';
 import 'desktop_speech_dialog.dart';
@@ -1629,16 +1630,6 @@ class _DesktopShellState extends State<DesktopShell>
               ),
             if (c.busy && c.turns.every((turn) => turn.status.isTerminal))
               const _TypingIndicator(),
-            if (!c.busy && c.pendingOverview != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: c.providerBusy || c.configuration == null
-                      ? null
-                      : () => act(() => c.ask('Continue the overview')),
-                  child: const Text('Continue overview'),
-                ),
-              ),
             _composer(),
           ],
         ),
@@ -1950,14 +1941,64 @@ class _DesktopShellState extends State<DesktopShell>
     _questionFocus.requestFocus();
   }
 
-  Widget _replyFooter(SavedTurn turn, Map<String, dynamic>? answer) {
-    final text = answer?['text'] as String?;
+  Widget? _meetingSources(SavedTurn turn, Map<String, dynamic>? answer) {
     final evidence = [
       for (final value in answer?['evidence'] as List? ?? const [])
         SourceRef.fromJson(value as Map<String, dynamic>),
     ];
     final notes = turn.noteCitations;
+    final meetingText = turn.meetingNoteText;
     final count = evidence.length + notes.length;
+    if (count == 0) return null;
+    final colors = Theme.of(context).colorScheme;
+    return TextButton.icon(
+      onPressed: () => act(() async {
+        final selected = await showReplySources(
+          context,
+          controller: c,
+          evidence: evidence,
+          notes: notes,
+        );
+        if (!mounted) return;
+        switch (selected) {
+          case SourceRef ref:
+            await SavedEvidence(
+              controller: c,
+              evidence: evidence,
+              act: act,
+              present: _presentCitation,
+              onSaveNote: meetingText == null
+                  ? null
+                  : (ref) => _saveCitedNote(turn, meetingText, ref),
+            ).open(context, ref);
+          case NoteCitation citation:
+            await showSavedNoteEvidence(context, c.notes, citation);
+        }
+      }),
+      icon: const Icon(Icons.source_outlined, size: 16),
+      label: Text('Sources ($count)'),
+      style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
+    );
+  }
+
+  Widget? _personalSources(SavedTurn turn) {
+    final preferences = turn.personalEntryIds;
+    if (preferences.isEmpty) return null;
+    return TextButton.icon(
+      onPressed: () => act(
+        () => showPersonalReplyEvidence(context, c.personalMemory, preferences),
+      ),
+      icon: const Icon(Icons.person_outline, size: 16),
+      label: const Text('Preference evidence'),
+    );
+  }
+
+  Widget _replyFooter(
+    SavedTurn turn,
+    Map<String, dynamic>? answer, {
+    required bool showSources,
+  }) {
+    final text = answer?['text'] as String?;
     final busy = c.providerBusy;
     final colors = Theme.of(context).colorScheme;
     return Wrap(
@@ -1984,35 +2025,10 @@ class _DesktopShellState extends State<DesktopShell>
                     () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
                   ),
           ),
-        if (count > 0)
-          TextButton.icon(
-            onPressed: () => act(() async {
-              final selected = await showReplySources(
-                context,
-                controller: c,
-                evidence: evidence,
-                notes: notes,
-              );
-              if (!mounted) return;
-              switch (selected) {
-                case SourceRef ref:
-                  await SavedEvidence(
-                    controller: c,
-                    evidence: evidence,
-                    act: act,
-                    present: _presentCitation,
-                    onSaveNote: (ref) => _saveCitedNote(turn, text!, ref),
-                  ).open(context, ref);
-                case NoteCitation citation:
-                  await showSavedNoteEvidence(context, c.notes, citation);
-              }
-            }),
-            icon: const Icon(Icons.source_outlined, size: 16),
-            label: Text('Sources ($count)'),
-            style: TextButton.styleFrom(
-              foregroundColor: colors.onSurfaceVariant,
-            ),
-          ),
+        if (showSources) ...[
+          ?_meetingSources(turn, answer),
+          ?_personalSources(turn),
+        ],
         if (answer != null && answer['localNoteAction'] != true)
           _ReplyModel(answer: answer),
       ],
@@ -2091,6 +2107,23 @@ class _DesktopShellState extends State<DesktopShell>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (savedAnswer case final answer?) ...[
+                      SelectableText(
+                        answer['text'] as String,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          height: 1.55,
+                        ),
+                      ),
+                      for (final note in turn.limitations)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            note,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 10),
                       if (turn.presentation case final presentation?)
                         DesktopAnswerSurface(
                           key: ValueKey(turn.runId),
@@ -2102,11 +2135,13 @@ class _DesktopShellState extends State<DesktopShell>
                               evidence: [row.source],
                               act: act,
                               present: _presentCitation,
-                              onSaveNote: (ref) => _saveCitedNote(
-                                turn,
-                                answer['text'] as String,
-                                ref,
-                              ),
+                              onSaveNote: turn.meetingNoteText == null
+                                  ? null
+                                  : (ref) => _saveCitedNote(
+                                      turn,
+                                      turn.meetingNoteText!,
+                                      ref,
+                                    ),
                             ).open(context, row.source),
                           ),
                           onCopy: (row) => act(() async {
@@ -2116,13 +2151,6 @@ class _DesktopShellState extends State<DesktopShell>
                           onFollowUp: (row) =>
                               act(() => _draftPresentationFollowUp(row)),
                         ),
-                      SelectableText(
-                        answer['text'] as String,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          height: 1.55,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
                       if (turn.noteLinks.isNotEmpty)
                         _correctionLinks(
                           turn.noteLinks,
@@ -2132,11 +2160,8 @@ class _DesktopShellState extends State<DesktopShell>
                         ),
                       if (answer['localNoteAction'] != true) ...[
                         if (widget.capture case final capture?)
-                          _markAnswerNow(
-                            capture,
-                            turn,
-                            answer['text'] as String,
-                          ),
+                          if (turn.meetingNoteText case final meetingText?)
+                            _markAnswerNow(capture, turn, meetingText),
                       ],
                     ] else ...[
                       if (c.notes.correctionFromTurn(turn.runId)
@@ -2159,45 +2184,19 @@ class _DesktopShellState extends State<DesktopShell>
                         _TypingIndicator(
                           cancelling: turn.status == RunStatus.cancelRequested,
                         ),
-                      if (turn.partialEvidence case final passages
-                          when passages.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        const Text('Partial investigation evidence'),
-                        const Text(
-                          'The investigation ended before an answer was ready. You can still open the passages it reviewed.',
-                        ),
-                        SavedEvidence(
-                          controller: c,
-                          evidence: passages,
-                          act: act,
-                          present: _presentCitation,
-                          interruptedRunId: turn.runId,
-                        ),
-                      ],
                     ],
-                    if (c.canContinueInvestigation(turn.runId))
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: c.providerBusy || c.configuration == null
-                                ? null
-                                : () => act(
-                                    () => c.continueInvestigation(turn.runId),
-                                  ),
-                            child: const Text('Continue investigation'),
-                          ),
-                          TextButton(
-                            onPressed: c.providerBusy
-                                ? null
-                                : () => act(
-                                    () => c.discardInvestigation(turn.runId),
-                                  ),
-                            child: const Text('Discard progress'),
-                          ),
-                        ],
+                    if (c.canRetry(turn.runId))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: c.providerBusy || c.configuration == null
+                              ? null
+                              : () => act(() => c.retry(turn.runId)),
+                          child: const Text('Try again'),
+                        ),
                       ),
-                    if (turn.status.isTerminal) _replyFooter(turn, savedAnswer),
+                    if (turn.status.isTerminal)
+                      _replyFooter(turn, savedAnswer, showSources: true),
                   ],
                 ),
               ),
@@ -2339,7 +2338,11 @@ class _ImportDialogState extends State<_ImportDialog> {
                     final timestamp = value(
                       'Started at (ISO 8601, with Z or offset)',
                     );
-                    if (!RegExp(r'(Z|[+-]\d\d:\d\d)$').hasMatch(timestamp)) {
+                    if (!timestamp.endsWith('Z') &&
+                        (timestamp.length < 6 ||
+                            !isUtcOffset(
+                              timestamp.substring(timestamp.length - 6),
+                            ))) {
                       throw ArgumentError('Include Z or a UTC offset.');
                     }
                     await controller.importTranscript(
@@ -2517,9 +2520,9 @@ class _ReplyModelState extends State<_ReplyModel> {
   Widget build(BuildContext context) {
     final answer = widget.answer;
     final model = answer['model'] as String;
-    final legacy = answer['version'] == 1;
-    String count(String key, String label) {
-      final value = answer[key] as int;
+    String? count(String key, String label) {
+      final value = answer[key];
+      if (value is! int) return null;
       return '$value $label${value == 1 ? '' : 's'}';
     }
 
@@ -2527,9 +2530,10 @@ class _ReplyModelState extends State<_ReplyModel> {
       key: _tooltip,
       message: [
         "${answer['provider']} / $model",
-        count('modelCalls', 'model call'),
-        count('toolCalls', legacy ? 'total operation' : 'model tool call'),
-        if (!legacy) count('internalOperations', 'internal operation'),
+        ?count('modelCalls', 'model call'),
+        ?count('toolCalls', 'tool call'),
+        ?count('encodingCalls', 'semantic search'),
+        ?count('recoveredErrors', 'recovered mistake'),
       ].join('\n'),
       constraints: const BoxConstraints(maxWidth: 320),
       child: TextButton(

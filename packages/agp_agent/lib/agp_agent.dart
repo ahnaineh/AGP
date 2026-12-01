@@ -1,7 +1,23 @@
-/// Bounded, non-streaming memory operations using Genkit core.
+/// The AGP meeting assistant: a tool-using agent over meeting memory, plus
+/// provider adapters and meeting-notes synthesis.
 library;
 
-export 'src/runtime.dart';
+export 'src/assistant.dart'
+    show
+        AnswerStatus,
+        answerStatusName,
+        AssistantAgent,
+        AssistantAnswer,
+        AssistantOutcome,
+        ChatTurn,
+        ParsedAnswer,
+        parseFinalAnswer,
+        PersonalMemoryItem,
+        PersonalMemoryStore,
+        SemanticScores,
+        UserNotesReader;
+
+export 'src/core.dart';
+export 'src/presentation.dart';
 export 'src/live_provider.dart';
 export 'src/meeting_synthesis.dart';
-export 'src/personal_memory.dart';

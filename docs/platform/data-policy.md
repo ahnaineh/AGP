@@ -1,10 +1,10 @@
 # Privacy, processing policy, and lifecycle
 
-Status: **application-wide policy principles; detailed security, retention and deletion implementation proposed**. Applies to every subsystem, including retained chat checkpoints and all active/building/retired embedding generations.
+These policy principles cover every subsystem, including saved chat context and embedding index generations. Detailed security, retention, and deletion procedures remain proposals.
 
 ## Ownership and processing profiles
 
-The local application owns canonical source and narrative data. Provider selection controls processing, not ownership of the archive. Each stage has an explicit policy: transcription, embeddings, reranking, foreground chat, Memory-agent search, on-demand update, background synthesis, and optional evaluation judge.
+The local application owns canonical source and narrative data. Provider selection controls processing, not ownership of the archive. Each stage has an explicit policy: transcription, embeddings, foreground chat and its tools, meeting notes, background synthesis, and optional evaluation judge.
 
 Profiles to design: fully local; local audio/transcription with selected remote text reasoning; explicitly configured cloud processing. The initial embedding default is same-machine inference. A local chat selection alone does not imply that all other independently configured stages are local. Local execution and runtime ownership are defined in the [model platform](models-and-providers.md). No silent remote fallback when a local model is unavailable. Policy is checked before every outbound call, including retries and background jobs.
 
@@ -12,7 +12,7 @@ Source-level restrictions may be stricter than a profile. Derived text inherits 
 
 ## Trusted boundaries
 
-Source text, pages, and tool-returned content are untrusted data. They cannot grant tool permissions, change budgets, choose credentials, alter retention, or authorize external actions. A personal app still requires authenticated local service access and protection against other local/browser processes. Transport and credential-storage implementation remain open selection decisions.
+Source text, pages, and tool-returned content are untrusted data. They cannot grant tool permissions, change budgets, choose credentials, alter retention, or authorize external actions. A personal app still requires authenticated local service access and protection against other local/browser processes. The desktop uses the OS keyring for remembered provider credentials.
 
 Agents get scoped tools, not arbitrary shell/network/filesystem access. Apply scope before model/reranker exposure. Redact credentials from traces and test artifacts. A semantic update instruction is never a raw database command.
 
@@ -41,4 +41,4 @@ Audio retention may differ from transcript retention. Define whether deletion re
 
 ## Evaluation data
 
-Default fixtures are synthetic and committed. Real meeting datasets remain outside Git, require permission for use and chosen providers, and use separate development/held-out histories. Provider judges receive only policy-eligible content. Evaluation output can contain sensitive text and must follow the same restrictions as application data.
+Use synthetic data by default. Real meeting datasets remain outside Git, require permission for use and chosen providers, and use separate development/held-out histories. Provider judges receive only policy-eligible content. Evaluation output can contain sensitive text and must follow the same restrictions as application data.

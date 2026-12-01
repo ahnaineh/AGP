@@ -1,70 +1,20 @@
-# Whole-application architecture
+# Application architecture
 
-Status: **agreed subsystem scope and technology direction; proposed component boundaries**. These are logical responsibilities, not a requirement for separate processes, services or databases.
+The Flutter desktop app owns the local workspace, provider settings, and user actions. Capture writes WAV tracks to the media library. Transcription turns selected audio into timestamped source revisions. The memory store indexes those revisions, and the chat store saves questions, answers, and citation references separately.
 
-## System shape
+## Answering
 
-```mermaid
-flowchart TD
-    UI[Flutter desktop shell] --> Capture[Capture and meeting sessions]
-    Capture --> ASR[Transcription and speaker attribution]
-    ASR --> Sources[Canonical source and media records]
-    UI --> Chat[Chat assistant and context manager]
-    Sources --> Memory[Memory subsystem]
-    Chat <--> Memory
-    Sources --> Insights[Live insights]
-    Memory --> Insights
-    Insights --> Actions[Authorized action execution]
-    Actions --> External[Calendar and future integrations]
-    Chat --> Models[Provider adapters and local inference]
-    Memory --> Models
-    ASR --> Models
-    Insights --> Models
-```
+1. **Send** creates or starts a run in `ChatStore`. `ChatContextAssembler` builds a bounded prompt from the conversation and checks eligible prior evidence.
+2. `DesktopController` opens an `AnswerRun` and calls `AssistantAgent.answer` with the selected model. A single Genkit loop can find and read meetings, originals, and summaries. The desktop supplies note tools and, when enabled, personal-memory tools.
+3. The host maps the model's citation handles to the exact original evidence shown during the run. The agent checks source availability at release and marks superseded revisions as historical.
+4. The app rechecks cited sources under the memory write lock before completing the chat transaction. A withdrawn citation blocks the save. Reopening a citation checks the current source state again.
 
-Storage, processing policy, cancellation, job scheduling and evaluation span these components. Arrows describe information flow, not final APIs.
+The loop uses a request budget and reserves a final response without tools. It can compact in-run context and recover from bounded tool errors. See the [tool surface](platform/agent-execution.md) and [chat context guide](subsystems/chat/context-and-compaction.md).
 
-## Subsystems and ownership
+## Background work
 
-| Component | Owns | Boundary |
-| --- | --- | --- |
-| Desktop shell | UI, tray/window behavior, user settings, notifications and permission flows. | Calls application services; widgets do not own memory or provider state. |
-| Capture/session subsystem | Meeting identity/detection, recording state, microphone/system streams and media timelines. | Produces durable media/session records; does not infer meeting facts. |
-| Transcription subsystem | ASR results, timestamps, diarization tracks and transcript corrections. | Publishes source revisions; a speaker label is not a confirmed person identity. |
-| Canonical source service | Stable source IDs, revisions, eligibility, media references and direct passage access. | Shared evidence substrate for chat, memory and insights; accessible without vector search. |
-| Chat subsystem | Conversation/run history, main-assistant loop, context assembly and compaction. | Calls the memory gateway; its summaries are not new primary meeting evidence. |
-| Memory subsystem | Linked narrative notebook, retrieval, evidence-grounded updates and background synthesis. | Offers `memory.search` and `memory.update`; does not own capture, chat UI or external-action execution. |
-| Insight/action subsystem | Provisional suggestions, contradictions, approval state and execution receipts. | An action proposal and an executed external effect are separate records. |
-| Shared model platform | Capability-aware provider adapters, same-machine inference lifecycle and normalized usage. | Genkit core is the model/tool runtime; direct native/provider adapters may serve specialized modalities. |
-| Shared data platform | Drift persistence, managed files, credentials, policy enforcement, recoverable jobs and backups. | Models propose changes; application services validate and commit them. |
+The local E5 index provides optional semantic scores to the same chunk search used by the assistant. Lexical search uses the current transcript revisions directly. See the [embedding lifecycle](platform/embedding-index.md).
 
-The source service is a shared application responsibility even though its detailed proposed entities were first specified in the [memory data model](subsystems/memory/data-model.md). Exact ownership of physical tables and Dart package layout remains open; avoid duplicate source truth stores.
+Background and on-demand synthesis use `MemoryRun` and a fenced publication path for machine-written meeting summaries. User notes and personal preferences have their own stores and editing controls. See the [memory subsystem](subsystems/memory/README.md).
 
-## Three histories that must remain distinct
-
-- **Meeting evidence:** source transcripts/revisions and retained recordings.
-- **Long-term memory:** interpretations, linked topic pages, chronology and references derived from evidence.
-- **Chat history and working context:** conversation/run events plus bounded per-call context snapshots.
-
-Changing a chat provider does not replace the source archive or rebuild embeddings. Compacting a conversation does not delete canonical chat events. Synthesizing a memory page does not replace the transcript. Retention and deletion policies apply across all three.
-
-## Runtime boundaries
-
-App-owned services and the isolated harness are pure Dart. Flutter hosts those services and supplies platform paths and lifecycle events. Capture and local inference may use native libraries through FFI or app-managed helper processes. Neither Genkit nor a Dart isolate supplies an OS background service by itself.
-
-Use Genkit's core generation/tool/middleware APIs for adaptive tool loops. No fixed workflow graph, Firebase service, Google model, or beta Genkit Agents/session API is required by the selected direction. Shared budgets and authorization remain application policy. The main assistant and Memory agent can both iterate; background synthesis is a separately scheduled task using the same validated memory commit path.
-
-## Proposed event flow
-
-1. Capture finalizes media or imports a file; transcription emits versioned passages with timestamps.
-2. Source service persists the revision and publishes an ingestion/change event.
-3. Memory indexes/synthesizes eligible sources; live insights may react before final meeting closure.
-4. Chat assembles a bounded context and asks memory for evidence as needed.
-5. An approved action is executed by the action service, with idempotency and a receipt; neither a model answer nor a memory write proves success.
-6. Corrections and deletion invalidate affected memory, indexes, chat checkpoints and suggestions through their source dependencies.
-
-Event formats and interfaces across capture/transcription/chat/actions are still design work. Existing JSON contracts describe only the proposed memory boundary.
-
-## Design entry points
-
-[Memory](subsystems/memory/README.md), [chat/context](subsystems/chat/context-and-compaction.md), [capture](subsystems/capture/README.md), [transcription](subsystems/transcription/README.md), [insights](subsystems/insights/live-insights.md), [models](platform/models-and-providers.md), [storage](platform/storage-and-lifecycle.md), [embedding migration](platform/embedding-index.md), [policy](platform/data-policy.md).
+Live transcription can feed the [recording heads-up](subsystems/capture/heads-up/README.md). Supported external writes use the desktop's [integration review](subsystems/integrations/desktop.md).

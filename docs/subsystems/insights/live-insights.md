@@ -2,7 +2,7 @@
 
 Status: **live insight direction agreed; detailed state/action contracts proposed**. This application subsystem consumes canonical transcript revisions and [memory](../memory/README.md) evidence. It is separate from memory synthesis and chat compaction.
 
-This is an integration contract and research direction, not a finished notification/UI design. The memory engine can be tested with live transcript events and fake action adapters before capture or calendars exist.
+The current [recording heads-up](../capture/heads-up/README.md) uses finalized attributed turns and can open a reviewed Calendar draft. The following sections describe broader design proposals.
 
 ## Live working state
 
@@ -30,7 +30,7 @@ Missing date, timezone, recipient, or event time stays missing. A deadline may b
 
 `ActionExecution`: execution ID, suggestion ID/version, approved parameters, authorization provenance, connector, idempotency key, requested-at, status, external object ID, response receipt. States include `pending`, `succeeded`, `failed`, `unknown`. A timeout is unknown until reconciled with the provider, not an automatic retry with a fresh key.
 
-Once executed, revised conversation produces an update/cancel proposal associated with the external object. The memory agent cannot silently undo or modify it. Deleting a meeting does not automatically delete an external calendar event; disclose and handle that through a separate authorized workflow.
+After execution, a later change can produce an update or cancellation proposal for the external object. Each change requires its own review. Deleting an external calendar event also requires a separate authorized action.
 
 ## Isolated acceptance cases
 

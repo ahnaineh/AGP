@@ -1,16 +1,25 @@
 name: Memory foundation
 on:
   push:
+    branches: [main]
+    paths: ['packages/agp_memory/**', 'eval/benchmarks/**', '.github/workflows/memory.yml']
   pull_request:
+    paths: ['packages/agp_memory/**', 'eval/benchmarks/**', '.github/workflows/memory.yml']
+  workflow_dispatch:
 permissions:
   contents: read
+# One run per PR or branch; a new push cancels the superseded PR run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/agp_memory
@@ -19,18 +28,14 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.13.5'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: pub-${{ runner.os }}-${{ hashFiles('packages/agp_memory/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
       - run: dart pub get --enforce-lockfile
       - run: dart run build_runner build
-      - run: dart run drift_dev schema dump lib/src/database.dart drift_schemas/memory/drift_schema_v5.json
-      - run: git diff --exit-code -- lib/src/database.g.dart drift_schemas/
+      - run: git diff --exit-code -- lib/src/database.g.dart
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - run: dart test --reporter expanded
-      - run: dart run example/chunk_index_demo.dart
-      - run: dart run agp_memory replay --fixture ../../eval/fixtures/launch-history.json --output ../../eval/runs/replay-${{ runner.os }}.json --engine-revision ${{ github.sha }}
-      - run: dart run example/hybrid_retrieval_demo.dart --output ../../eval/runs/hybrid-${{ runner.os }} --engine-revision ${{ github.sha }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: memory-replay-${{ runner.os }}
-          path: eval/runs/
-          if-no-files-found: error

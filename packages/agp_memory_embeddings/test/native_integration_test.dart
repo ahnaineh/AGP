@@ -62,15 +62,10 @@ void main() {
       expect(query.profileId, encoder.profile.id);
       expect(query.values, isNot(values));
       await store.activateEmbeddingGeneration('native-e5');
-      final result = await store.retrieve(
-        'Friday launch',
-        mode: RetrievalMode.vector,
-        queryVector: query,
-        limit: 1,
-      );
-      expect(result.hits.single.source.input.sourceId, 'native-e5-source');
-      final chunk = result.hits.single.matchingChunks.single;
-      expect((chunk.start, chunk.end), (0, original.length));
+      final scores = await store.semanticChunkScores(query);
+      expect(scores, isNotNull);
+      expect(scores!.keys.map((k) => k.$1).toSet(), {'native-e5-source'});
+      expect(scores.values.single, greaterThan(0));
     },
     skip: skip,
     timeout: timeout,

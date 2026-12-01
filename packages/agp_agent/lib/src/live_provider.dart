@@ -9,7 +9,7 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
-import 'runtime.dart';
+import 'core.dart';
 
 part 'text_adapters.dart';
 
@@ -25,22 +25,53 @@ enum LiveProvider {
   bool get speechOnly => this == speechmatics || this == deepgram;
 }
 
+bool _modelChar(int c) =>
+    isAsciiAlnum(c) || c == 0x2E || c == 0x5F || c == 0x2D;
+bool _pinChar(int c) => isAsciiLowerAlnum(c) || c == 0x2D;
+
 bool validProviderModel(LiveProvider provider, String model) {
   if (provider == LiveProvider.openrouter) {
-    return RegExp(
-          r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?::free)?$',
-        ).hasMatch(model) &&
+    final name = model.endsWith(':free')
+        ? model.substring(0, model.length - 5)
+        : model;
+    final parts = name.split('/');
+    return parts.length == 2 &&
+        validIdentifier(
+          parts[0],
+          maxLength: 64,
+          first: isAsciiAlnum,
+          rest: _modelChar,
+        ) &&
+        validIdentifier(
+          parts[1],
+          maxLength: 128,
+          first: isAsciiAlnum,
+          rest: _modelChar,
+        ) &&
         !model.toLowerCase().startsWith('openrouter/');
   }
-  return (provider == LiveProvider.local
-          ? RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$')
-          : RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'))
-      .hasMatch(model);
+  return validIdentifier(
+    model,
+    maxLength: 128,
+    first: isAsciiAlnum,
+    rest: provider == LiveProvider.local
+        ? (c) => _modelChar(c) || c == 0x3A
+        : _modelChar,
+  );
 }
 
-bool validOpenRouterPin(String pin) => RegExp(
-  r'^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63})?$',
-).hasMatch(pin);
+bool validOpenRouterPin(String pin) {
+  final parts = pin.split('/');
+  return parts.length <= 2 &&
+      parts.every(
+        (p) => validIdentifier(
+          p,
+          maxLength: 64,
+          first: isAsciiLowerAlnum,
+          rest: _pinChar,
+        ),
+      );
+}
 
 Map<String, Object> openRouterRouting(String pin) {
   if (!validOpenRouterPin(pin)) {
@@ -57,7 +88,7 @@ Map<String, Object> openRouterRouting(String pin) {
 class ProviderCredential {
   ProviderCredential(this.provider, String value) : _value = value {
     if ((provider != LiveProvider.local && value.trim().isEmpty) ||
-        value.contains(RegExp(r'[\x00-\x20\x7f]')) ||
+        value.codeUnits.any((c) => c <= 0x20 || c == 0x7F) ||
         (provider == LiveProvider.local && value.isNotEmpty)) {
       throw const AgentFailure('provider_credential');
     }
@@ -103,7 +134,8 @@ class ProviderLimits {
     this.maxInputTokens = 84576,
     this.timeout = const Duration(seconds: 90),
   });
-  final int maxRequests, maxOutputTokens, maxBodyBytes, maxInputTokens;
+  final int? maxRequests;
+  final int maxOutputTokens, maxBodyBytes, maxInputTokens;
   final Duration timeout;
 }
 
@@ -152,6 +184,8 @@ class LiveModelRegistration {
     this.limits = const ProviderLimits(),
     http.Client? client,
     this.beforeDispatch,
+    this.reserveUsage,
+    this.settleUsage,
     this.deadline,
     this.openAiLowReasoning = false,
   }) : _credential = credential,
@@ -178,7 +212,7 @@ class LiveModelRegistration {
         (endpoint != null && endpoint != _endpoint)) {
       throw const AgentFailure('provider_configuration');
     }
-    if (limits.maxRequests < 1 ||
+    if ((limits.maxRequests != null && limits.maxRequests! < 1) ||
         limits.maxOutputTokens < 1 ||
         limits.maxOutputTokens > 2048 ||
         limits.maxBodyBytes < 1 ||
@@ -217,6 +251,12 @@ class LiveModelRegistration {
   /// Host-owned freshness check after request serialization and before admission.
   /// Throw [AgentFailure] to stop the request without reserving or sending it.
   final Future<void> Function()? beforeDispatch;
+
+  /// Persist a conservative estimate before any transport can send bytes.
+  final Future<void> Function(int attempt, int estimatedTokens)? reserveUsage;
+
+  /// Replace the estimate when normalized provider totals are available.
+  final Future<void> Function(int attempt, int reportedTokens)? settleUsage;
   final bool openAiLowReasoning;
 
   /// Shared absolute deadline of a desktop investigation, when provided.
@@ -240,7 +280,7 @@ class LiveModelRegistration {
     limits.maxBodyBytes,
     limits.maxInputTokens -
         8192 -
-        (limits.maxRequests - 1) * limits.maxOutputTokens,
+        max(0, (limits.maxRequests ?? 1) - 1) * limits.maxOutputTokens,
   );
 
   int get continuationInputBytes => min(
@@ -343,27 +383,42 @@ class LiveModelRegistration {
     } catch (_) {
       throw const AgentFailure('provider_request_protocol');
     }
-    if (beforeDispatch case final check?) {
-      await check();
-      if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
-    }
     // UTF-8 bytes upper-bound text tokenization; 8192 extra tokens reserve
-    // framing/tool overhead. Also reserve every prior request's full output
-    // allowance for opaque reasoning, independent of ciphertext size. All
-    // histories must originate from this shared registration; imported opaque
-    // context is outside this reservation profile. Never report this as usage.
-    final inputBound = bytes.length + 8192 + _attempts * limits.maxOutputTokens;
+    // framing/tool overhead. Reserve output allowance per retained opaque
+    // response, including reasoning. Prior compacted requests are accounted
+    // for in the journal and cannot consume this request's input window.
+    final opaqueResponses = request.messages
+        .where((m) => m.metadata?.containsKey(_contextKey) == true)
+        .length;
+    final inputBound =
+        bytes.length + 8192 + opaqueResponses * limits.maxOutputTokens;
     if (bytes.length > limits.maxBodyBytes ||
         inputBound > limits.maxInputTokens) {
       throw const AgentFailure('provider_input_budget');
     }
-    if (_attempts >= limits.maxRequests) {
+    if (limits.maxRequests case final int cap when _attempts >= cap) {
       throw const AgentFailure('provider_request_budget');
+    }
+    checkDeadline();
+    if (beforeDispatch case final check?) {
+      await check();
+      if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
     checkDeadline();
     final reservation =
         (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
     final attempt = ++_attempts;
+    if (reserveUsage case final reserve?) {
+      // The admission bound above is deliberately pessimistic. For usage
+      // gaps, estimate wire text at one token per three UTF-8 bytes, and
+      // allow for unreported completion and retained opaque reasoning.
+      final usageEstimate =
+          (bytes.length + 2) ~/ 3 +
+          (opaqueResponses + 1) * limits.maxOutputTokens;
+      await reserve(attempt, usageEstimate);
+      checkDeadline();
+      if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+    }
     _reserved += reservation;
     journal._append({
       'event': 'admission',
@@ -475,6 +530,29 @@ class LiveModelRegistration {
       }
 
       final response = await Future.any([stopped.future, receive()]);
+      Map<String, dynamic>? data;
+      GenerationUsage? observedUsage;
+      try {
+        data = jsonDecode(response.body) as Map<String, dynamic>;
+        observedUsage = _observedUsage(data);
+      } catch (_) {
+        if (response.statusCode == 200) rethrow;
+        // Error bodies may omit usage or use non-JSON framing.
+      }
+      if (observedUsage != null) {
+        journal._append({
+          'event': 'usage_observed',
+          'attempt': attempt,
+          'usage': observedUsage.toJson(),
+        });
+        final input = observedUsage.inputTokens;
+        final output = observedUsage.outputTokens;
+        final reported = input != null && output != null
+            ? input + output
+            : observedUsage.totalTokens;
+        final settle = settleUsage;
+        if (reported != null && settle != null) await settle(attempt, reported);
+      }
       checkDeadline();
       if (response.statusCode != 200) {
         journal._append({
@@ -482,31 +560,29 @@ class LiveModelRegistration {
           'attempt': attempt,
           'http_status': response.statusCode,
         });
+        final overflow = _isContextOverflow(response);
+        final billingInactive =
+            data?['error'] is Map &&
+            (data!['error'] as Map)['code'] == 'billing_not_active';
         throw AgentFailure(switch (response.statusCode) {
+          400 || 413 || 422 when overflow => 'provider_context_overflow',
           401 || 403 => 'provider_auth',
+          429 when billingInactive => 'provider_billing_not_active',
           429 => 'provider_rate_limit',
           _ => 'provider_http',
         });
       }
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final observedUsage = _observedUsage(data);
-      if (observedUsage != null) {
-        journal._append({
-          'event': 'usage_observed',
-          'attempt': attempt,
-          'usage': observedUsage.toJson(),
-        });
-      }
+      final decoded = data!;
       final result = switch (provider) {
-        LiveProvider.openai => _openaiResponse(data),
-        LiveProvider.gemini => _geminiResponse(data),
-        LiveProvider.anthropic => _anthropicResponse(data),
-        LiveProvider.openrouter || LiveProvider.local => _chatResponse(data),
+        LiveProvider.openai => _openaiResponse(decoded),
+        LiveProvider.gemini => _geminiResponse(decoded),
+        LiveProvider.anthropic => _anthropicResponse(decoded),
+        LiveProvider.openrouter || LiveProvider.local => _chatResponse(decoded),
         LiveProvider.speechmatics || LiveProvider.deepgram =>
           throw const AgentFailure('provider_configuration'),
       };
       if (result.message != null) {
-        _issuedContinuations.add(jsonEncode(result.message!.toJson()));
+        _issuedContinuations.add(_messageDigest(result.message!));
       }
       journal._append({
         'event': 'outcome',
@@ -562,13 +638,29 @@ class LiveModelRegistration {
         totalTokens: _count(raw['total_tokens']),
       );
     }
-    if (provider == LiveProvider.openai || provider == LiveProvider.anthropic) {
+    if (provider == LiveProvider.anthropic) {
+      // Anthropic reports uncached input, cache reads and cache writes as
+      // disjoint buckets. OpenAI cached tokens are contained in input_tokens.
+      final uncached = _count(raw['input_tokens']);
+      final reads = _count(raw['cache_read_input_tokens']) ?? 0;
+      final writes = _count(raw['cache_creation_input_tokens']) ?? 0;
+      return GenerationUsage(
+        inputTokens: uncached == null ? null : uncached + reads + writes,
+        outputTokens: _count(raw['output_tokens']),
+        totalTokens: _count(raw['total_tokens']),
+        cachedContentTokens: reads,
+      );
+    }
+    if (provider == LiveProvider.openai) {
       return GenerationUsage(
         inputTokens: _count(raw['input_tokens']),
         outputTokens: _count(raw['output_tokens']),
         totalTokens: _count(raw['total_tokens']),
         thoughtsTokens: _count(
           (raw['output_tokens_details'] as Map?)?['reasoning_tokens'],
+        ),
+        cachedContentTokens: _count(
+          (raw['input_tokens_details'] as Map?)?['cached_tokens'],
         ),
       );
     }
@@ -583,6 +675,36 @@ class LiveModelRegistration {
     );
   }
 
+  bool _isContextOverflow(http.Response response) {
+    if (![400, 413, 422].contains(response.statusCode)) return false;
+    if (response.statusCode == 413) return true;
+    try {
+      final error = (jsonDecode(response.body) as Map)['error'] as Map;
+      final code = error['code'];
+      if (code == 'context_length_exceeded' ||
+          code == 'context_window_exceeded') {
+        return true;
+      }
+      final message = (error['message'] as String).toLowerCase();
+      return const [
+        'maximum context length',
+        'maximum context window',
+        'exceeds the context window',
+        'prompt is too long',
+        'prompt too long',
+        'exceeds the maximum number of tokens',
+        'input token count exceeds',
+      ].any(message.contains);
+    } on FormatException {
+      return false;
+    } on TypeError {
+      return false;
+    }
+  }
+
+  String _messageDigest(Message message) =>
+      sha256.convert(utf8.encode(jsonEncode(message.toJson()))).toString();
+
   String get _contextKey => 'agp_${provider.name}_continuation';
   List<dynamic>? _opaque(Message m) {
     final metadata = m.metadata;
@@ -592,7 +714,7 @@ class LiveModelRegistration {
         !metadata.containsKey(_contextKey)) {
       throw const AgentFailure('provider_context_mismatch');
     }
-    if (!_issuedContinuations.contains(jsonEncode(m.toJson()))) {
+    if (!_issuedContinuations.contains(_messageDigest(m))) {
       throw const AgentFailure('provider_context_mismatch');
     }
     final envelope = metadata[_contextKey] as Map;
@@ -612,11 +734,19 @@ class LiveModelRegistration {
   }
 
   bool _responseModelMatches(Object? actual) =>
-      actual is String &&
-      (actual == modelId ||
-          RegExp(
-            '^${RegExp.escape(modelId)}-[0-9]{4}-[0-9]{2}-[0-9]{2}\$',
-          ).hasMatch(actual));
+      actual is String && (actual == modelId || _datedSnapshot(actual));
+
+  /// `<model>-YYYY-MM-DD`: a dated snapshot of the configured model.
+  bool _datedSnapshot(String actual) {
+    if (!actual.startsWith('$modelId-')) return false;
+    final date = actual.substring(modelId.length + 1);
+    if (date.length != 10) return false;
+    for (var i = 0; i < 10; i++) {
+      final c = date.codeUnitAt(i);
+      if (i == 4 || i == 7 ? c != 0x2D : !isAsciiDigit(c)) return false;
+    }
+    return true;
+  }
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
     final input = <dynamic>[];
@@ -758,10 +888,14 @@ class LiveModelRegistration {
     if (d['error'] != null || !_responseModelMatches(d['model'])) {
       throw const AgentFailure('provider_status');
     }
-    final items = d['output'] as List;
+    final items = (d['output'] as List).cast<Map<String, dynamic>>();
+    final hasAnswer = items.any(
+      (item) =>
+          item['type'] == 'function_call' ||
+          (item['type'] == 'message' && item['phase'] == 'final_answer'),
+    );
     final parts = <Part>[];
-    for (final raw in items) {
-      final item = raw as Map<String, dynamic>;
+    for (final item in items) {
       switch (item['type']) {
         case 'reasoning':
           if (item['encrypted_content'] is! String ||
@@ -788,6 +922,9 @@ class LiveModelRegistration {
                       item['status'] == 'incomplete'))) {
             throw const AgentFailure('provider_status');
           }
+          // Keep preambles in the provider continuation, outside the
+          // structured answer or tool request that consumers parse.
+          if (hasAnswer && item['phase'] == 'commentary') continue;
           for (final c in item['content'] as List) {
             if (c['type'] != 'output_text') {
               throw const AgentFailure('provider_unsupported_part');

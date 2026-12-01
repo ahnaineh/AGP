@@ -62,7 +62,12 @@ void main() {
       );
 
   setUp(() async {
-    root = await Directory.systemTemp.createTemp('agp-e5-test-');
+    // Resolve so Windows 8.3 short names (RUNNER~1) match reported paths.
+    root = Directory(
+      (await Directory.systemTemp.createTemp(
+        'agp-e5-test-',
+      )).resolveSymbolicLinksSync(),
+    );
     pins = {};
     for (final role in E5ArtifactRole.values) {
       // These are inert synthetic bytes, not model weights or native libraries.

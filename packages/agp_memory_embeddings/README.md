@@ -1,26 +1,22 @@
-# AGP E5 memory bridge
+# agp_memory_embeddings
 
-After an explicit `LinuxX64E5Bundle.install(appModelDirectory)` from
-`agp_local_embeddings`, open `OnnxE5EmbeddingEncoder.open(appModelDirectory)`
-with the same app-owned directory. Pass the encoder to `buildEmbeddingBatch`
-and use `encodeQuery` for semantic retrieval under its v2 profile. Create and
-activate a generation for this profile. Call `dispose` when the host releases
-the encoder.
+Connects the local E5 runtime to the memory index. `OnnxE5EmbeddingEncoder` implements `ChunkEmbeddingEncoder` from `agp_memory` and supplies a versioned profile, prepared document inputs, and query vectors.
 
-Preparation binds the complete prefixed document and actual token count to the
-memory store's format and tokenizer identities. Inference retokenizes and checks
-the count before acknowledging the prepared hash. The existing planner owns
-document chunk boundaries. Queries use the E5 query prefix and fail explicitly
-above model capacity. Bundle availability and runtime failures propagate to the
-host.
+```dart
+import 'dart:io';
 
-The integration test requires an already provisioned model directory. It uses
-system SQLite like the desktop app.
+import 'package:agp_memory_embeddings/agp_memory_embeddings.dart';
 
-```sh
-dart pub get --offline --enforce-lockfile
-AGP_E5_TEST_INSTALL=<app-model-dir> dart test
+Future<void> main(List<String> args) async {
+  final encoder = await OnnxE5EmbeddingEncoder.open(Directory(args.single));
+  try {
+    final input = await encoder.prepareDocument('The review moved to Friday.');
+    final result = await encoder.encodePreparedDocument(input);
+    print(result.vector.values.length);
+  } finally {
+    await encoder.dispose();
+  }
+}
 ```
 
-See the [offline verification](../agp_local_embeddings/verification.md)
-for the tested bundle, parity results, and dependency snapshot.
+Pass the app model directory containing the verified Linux x64 bundle. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. See the [E5 runtime guide](../agp_local_embeddings/README.md) for the native probe.

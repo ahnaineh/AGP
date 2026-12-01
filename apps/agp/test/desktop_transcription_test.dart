@@ -28,7 +28,11 @@ void main() {
   late File weights;
 
   setUp(() async {
-    root = await Directory.systemTemp.createTemp('agp-transcription-test-');
+    // Resolve so Windows 8.3 short names (RUNNER~1) match resolved paths.
+    root = Directory(
+      (await Directory.systemTemp.createTemp('agp-transcription-test-'))
+          .resolveSymbolicLinksSync(),
+    );
     media = Directory('${root.path}/media');
     workspace = Directory('${root.path}/workspace');
     exe = await File('${root.path}/cli').writeAsString('fixture cli');
@@ -42,6 +46,57 @@ void main() {
   });
 
   tearDown(() => root.delete(recursive: true));
+
+  test(
+    'saved captures accept decimal timestamps and lowercase hex suffixes',
+    () async {
+      final library = await MediaLibrary.open(libraryRoot: media);
+      addTearDown(library.close);
+      const valid = 'capture-00042-0af';
+      for (final (index, session) in [
+        valid,
+        'capture-0x42-0af',
+        'capture--0af',
+        'capture-42-',
+        'capture-42-0Af',
+        'capture-42-0af-extra',
+        'Capture-42-0af',
+        'capture-99999999999999999999-0af',
+      ].indexed) {
+        final writer = await library.begin(
+          SegmentSpec(
+            sessionId: session,
+            trackId: 'microphone',
+            epochId: 'initial',
+            segmentId: 'first',
+            relativePath: 'segment-$index.wav',
+            format: PcmFormat(sampleRate: _rate, channels: 1),
+            startFrame: 0,
+            maxFrames: 1,
+          ),
+        );
+        await writer.write(Uint8List(2));
+        await writer.finalize();
+      }
+      final memory = MemoryStore.open(
+        File('${root.path}/capture-parsing.sqlite'),
+      );
+      addTearDown(memory.close);
+      final controller = DesktopTranscriptionController(
+        memory: memory,
+        mediaRoot: media,
+        inspectMedia: library.reconcileCatalog,
+        engines: DesktopTranscriptionRegistry([]),
+      );
+      addTearDown(controller.dispose);
+      final saved = (await controller.recordings()).single;
+      expect(saved.id, valid);
+      expect(
+        saved.startedAt,
+        DateTime.fromMicrosecondsSinceEpoch(42, isUtc: true),
+      );
+    },
+  );
 
   test('resumes finalized windows with the legacy checkpoint and independent epoch times', () async {
     const samples = [(1000, -500), (200, 800), (800, 1000), (-500, -500)];

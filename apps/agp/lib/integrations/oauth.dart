@@ -215,7 +215,7 @@ class ProviderSession {
       _refresh = value;
     }
     if (result['scope'] case final String scopes) {
-      _scopes = scopes.split(RegExp(r'[, ]+')).toSet();
+      _scopes = _splitScopes(scopes);
     }
     _expiry = switch (result['expires_in']) {
       final int seconds when seconds >= 0 => DateTime.now().add(
@@ -313,3 +313,24 @@ class ProviderSession {
     return accepted;
   }
 }
+
+Set<String> _splitScopes(String scopes) {
+  final result = <String>{};
+  var start = 0;
+  var i = 0;
+  while (i < scopes.length) {
+    if (!_isScopeSeparator(scopes.codeUnitAt(i))) {
+      i++;
+      continue;
+    }
+    result.add(scopes.substring(start, i));
+    do {
+      i++;
+    } while (i < scopes.length && _isScopeSeparator(scopes.codeUnitAt(i)));
+    start = i;
+  }
+  result.add(scopes.substring(start));
+  return result;
+}
+
+bool _isScopeSeparator(int code) => code == 0x2c || code == 0x20;

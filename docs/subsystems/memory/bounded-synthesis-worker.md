@@ -4,7 +4,7 @@ Status: **implemented execution checkpoint; semantic quality ungraded**. The bro
 
 ## Implemented contract
 
-`runOne()` claims at most one `synthesize_source` job. The store filters supported kinds before claiming; indexing and repair jobs keep their attempts and status. Each attempt starts a fresh lease-bound `MemoryRun`. Claim, renewal, retry delay, coverage receipts and job completion do not advance the semantic sequence. Source ingestion/correction, deletion/exclusion, processing policy changes and foreground notebook commits retain the existing global semantic fence.
+`runOne()` claims at most one source synthesis or meeting-account repair job. The store filters supported kinds before claiming. Each attempt starts a fresh lease-bound `MemoryRun`. Claim, renewal, retry delay, coverage receipts and job completion do not advance the semantic sequence. Source ingestion/correction, deletion/exclusion, processing policy changes and foreground notebook commits retain the existing global semantic fence.
 
 The host follows the trigger source to a meeting and enumerates **all eligible current source heads** in recorded-time/ID order. The immutable manifest records meeting ID, snapshot sequence, policy version and every source ID/revision/generation. It is not a ranked retrieval result. Corrected revisions replace earlier heads in coverage; a later source remains a separate event. Historical originals remain addressable under the existing retention rules. This is evidence enumeration, not proof of comprehension, agreement or meeting finality.
 
@@ -18,16 +18,14 @@ The worker renews its lease and checks the run immediately before dispatch and p
 
 Publication uses the existing `MemoryRun.commit` and `MemoryStore.commit` validator. It revalidates the exact current manifest and source reads, the global snapshot/policy, page versions, citations and lease. Notebook revisions, inherited dependencies, reindex jobs, operation receipt, coverage metadata and job completion commit together. An expiration or cancellation during publication rolls back the transaction.
 
-An accessible stale account can be regenerated from current originals through the ordinary validator. A purged/unavailable account is blocked; the worker never uses `rebuildUnavailable` or an alternate writer. Repair jobs remain unsupported.
+A meeting account can be repaired using current eligible originals. If its manifest has no remaining eligible sources, the worker can retire the account locally.
 
 If the proposed supported account is identical apart from its change reason, the worker records a guarded no-change receipt and coverage, completes the job and creates no page revision, reindex job or semantic sequence change. It still checks the full source manifest, lease, policy and observed account. Manual jobs can finish without notebook churn. The desktop background mode selects the newest meeting trigger, durably records short-pass admission for the exact evidence, and retires redundant jobs in the same transaction as publication.
 
 After publication, final result release still checks the new semantic snapshot. If finalization fails, `recover(jobId)` returns the durable committed receipt, never a new publication. A recovered receipt describes a historical committed effect; it does not assert that its page remains current. Real process exits before and after commit are covered by reopen tests.
 
-Schema version 4 adds only `synthesis_state` execution metadata, with upgrade paths from versions 1, 2 and 3. Existing authoritative source/page/receipt data and chunk-index tables remain intact. `inspectSynthesis(jobId)` distinguishes deferred, blocked and completed work and exposes the successful manifest and receipt.
+`inspectSynthesis(jobId)` reports execution state and committed coverage. Synthesis metadata lives in the memory schema, version 1.
 
 ## Proposed boundaries still open
 
-The original worker demo uses a scripted executor. The desktop adapter adds a model integration and explicit actions for a short pass or one step of a windowed pass. Offline checks cover protocol, revision handling, interrupted window execution and persistence. Model entailment, temporal interpretation, semantic equivalence, prompt-injection resistance and quality improvement remain ungraded. Cross-meeting reconciliation and repair remain proposed.
-
-See the [demo and verification evidence](../../demos/bounded-synthesis.md).
+The worker accepts a scripted executor in tests. The desktop offers a configured model and explicit actions for a short pass or one step of a windowed pass. Offline checks cover protocol, revision handling, interrupted window execution and persistence. Model entailment, temporal interpretation, semantic equivalence, prompt-injection resistance and quality improvement remain ungraded. Cross-meeting reconciliation and repair remain proposed.

@@ -1,5 +1,3 @@
-# Moved: Chat context and compaction — design draft
+# Moved: Chat context and compaction
 
-This document is now maintained at [Chat context and compaction — design draft](subsystems/chat/context-and-compaction.md). The application documentation starts at the [documentation index](README.md).
-
-This forwarding page preserves previously shared links; it is not a separate specification.
+See [Chat context and compaction](subsystems/chat/context-and-compaction.md) and the [documentation index](README.md).
