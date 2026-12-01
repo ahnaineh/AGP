@@ -328,7 +328,7 @@ class DesktopIntegrations extends ChangeNotifier {
     required IntegrationAction action,
     String? extensionId,
   }) {
-    if (!RegExp(r'^[A-Za-z0-9._:/-]{1,256}$').hasMatch(operationId)) {
+    if (!_isOperationId(operationId)) {
       throw const IntegrationFailure(
         'This action needs a stable operation ID.',
       );
@@ -497,4 +497,20 @@ class DesktopIntegrations extends ChangeNotifier {
     _journal.close();
     super.dispose();
   }
+}
+
+bool _isAsciiAlphanumeric(int code) =>
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a);
+
+bool _isOperationId(String value) {
+  if (value.isEmpty || value.length > 256) return false;
+  for (var i = 0; i < value.length; i++) {
+    if (!_isAsciiAlphanumeric(value.codeUnitAt(i)) &&
+        !'._:/-'.contains(value[i])) {
+      return false;
+    }
+  }
+  return true;
 }

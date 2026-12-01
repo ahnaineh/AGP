@@ -214,10 +214,17 @@ class ProviderProfiles {
   ProviderProfiles(Directory workspace, this._keyring)
     : _file = File(p.join(workspace.path, 'provider-profiles-v1.json'));
 
-  static final _speechSlot = RegExp(r'^transcription-[0-9a-f]{32}$');
+  static bool _isSpeechSlot(String slot) {
+    const prefix = 'transcription-';
+    return slot.startsWith(prefix) &&
+        _isProfileId(slot.substring(prefix.length));
+  }
+
   static bool _validSlot(String slot) =>
-      _idPattern.hasMatch(slot) || _speechSlot.hasMatch(slot);
-  static final _idPattern = RegExp(r'^[0-9a-f]{32}$');
+      _isProfileId(slot) || _isSpeechSlot(slot);
+
+  static bool _isProfileId(String id) =>
+      id.length == 32 && id.codeUnits.every(_isLowerHexDigit);
   final File _file;
   final ProviderKeyring _keyring;
   List<ProviderProfile> _profiles = const [];
@@ -253,7 +260,7 @@ class ProviderProfiles {
                 'model': String model,
                 'keyringId': String? slot,
               }
-              when _idPattern.hasMatch(id) &&
+              when _isProfileId(id) &&
                   ids.add(id) &&
                   _validName(name) &&
                   (version == 2 && model.isEmpty ||
@@ -364,7 +371,7 @@ class ProviderProfiles {
   static bool _validName(String name) =>
       name.isNotEmpty &&
       name.length <= 80 &&
-      !name.contains(RegExp(r'[\x00-\x1f\x7f]'));
+      !name.codeUnits.any((code) => code <= 0x1f || code == 0x7f);
 
   ProviderProfile find(String id) =>
       _profiles.where((profile) => profile.id == id).firstOrNull ??
@@ -510,7 +517,7 @@ class ProviderProfiles {
     final profiles = [..._profiles];
     final routes = {..._routes};
     for (final entry in legacy) {
-      if (entry.keyringId case final slot? when !_speechSlot.hasMatch(slot)) {
+      if (entry.keyringId case final slot? when !_isSpeechSlot(slot)) {
         throw const FormatException();
       }
       final existing = profiles
@@ -700,3 +707,6 @@ class ProviderProfiles {
     if (firstFailure != null) throw firstFailure;
   }
 }
+
+bool _isLowerHexDigit(int code) =>
+    (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66);

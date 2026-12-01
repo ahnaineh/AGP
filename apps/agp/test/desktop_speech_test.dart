@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,6 +14,14 @@ import 'support/desktop_speech_fixture.dart';
 
 const id = 'capture-1795000000000000-a1';
 const rate = 48000;
+
+class _ValidationCloud extends SpeechCloud {
+  final seen = <String>[];
+
+  @override
+  Future<void> validate(SpeechProfile profile, String key) async =>
+      seen.add(key);
+}
 
 class _Keyring implements ProviderKeyring {
   final data = <String, String>{};
@@ -168,6 +177,115 @@ void main() {
       await reopened.close();
     }
   }
+
+  test(
+    'speech key and saved slot parsing enforce their ASCII bounds',
+    () async {
+      final p = profile(SpeechProvider.speechmatics);
+      final cloud = _ValidationCloud();
+      final slot = 'transcription-${'b9' * 16}';
+      final file = File('${root.path}/transcription-profiles-v1.json');
+      for (final (stored, valid) in [
+        (slot, true),
+        (slot.toUpperCase(), false),
+        ('${slot}0', false),
+        ('$slot\n', false),
+      ]) {
+        await file.writeAsString(
+          jsonEncode({
+            'version': 1,
+            'profiles': [
+              {
+                'provider': p.provider.name,
+                'model': p.model,
+                'language': p.language.name,
+                'python': p.python,
+                'whisper': p.whisper,
+                'diarizer': p.diarizer,
+                'slot': stored,
+              },
+            ],
+          }),
+        );
+        final saved = DesktopSpeechProfiles(
+          root,
+          cloud: cloud,
+          keyring: keyring,
+        );
+        addTearDown(saved.dispose);
+        await saved.load();
+        expect(saved.loadError, valid ? isNull : isNotNull, reason: stored);
+        if (valid) {
+          final key = '!${'a' * 1022}~';
+          await saved.validateAndSave(p, ' $key ', remember: false);
+          expect(cloud.seen, [key]);
+          for (final invalid in ['a' * 1025, 'a b', 'a\tb', 'aéb', 'a\x7f']) {
+            await expectLater(
+              saved.validateAndSave(p, invalid, remember: false),
+              throwsA(
+                isA<SpeechFailure>().having(
+                  (failure) => failure.message,
+                  'message',
+                  'Enter a valid API key without spaces.',
+                ),
+              ),
+              reason: invalid,
+            );
+          }
+          expect(cloud.seen, [key]);
+        }
+      }
+    },
+  );
+
+  test('Speechmatics polls jobs only for valid returned IDs', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final cloud = SpeechCloud(
+      speechmaticsBatch: Uri.http('127.0.0.1:${server.port}', '/jobs'),
+    );
+    final wav = await File('${root.path}/fixture.wav').writeAsBytes([0]);
+    var jobId = '';
+    final polls = <String>[];
+    server.listen((request) async {
+      await request.drain<void>();
+      final path = request.uri.path;
+      final Object reply;
+      if (request.method == 'POST') {
+        reply = {'id': jobId};
+      } else if (path.endsWith('/transcript')) {
+        reply = {'results': <Object?>[]};
+      } else {
+        polls.add(path);
+        reply = {
+          'job': {'status': 'done'},
+        };
+      }
+      request.response.write(jsonEncode(reply));
+      await request.response.close();
+    });
+
+    final p = profile(SpeechProvider.speechmatics);
+    final accepted = 'A-_${'0' * 97}';
+    jobId = accepted;
+    await cloud.batch(p, 'fixture', wav);
+    expect(polls, ['/jobs/$accepted']);
+    for (final invalid in ['', '${accepted}0', 'a/b', 'a.b', 'é', 'a\n']) {
+      jobId = invalid;
+      await expectLater(
+        cloud.batch(p, 'fixture', wav),
+        throwsA(
+          isA<SpeechFailure>().having(
+            (failure) => failure.message,
+            'message',
+            'Speechmatics did not return a valid job ID.',
+          ),
+        ),
+        reason: invalid,
+      );
+    }
+    expect(polls, ['/jobs/$accepted']);
+  });
 
   test('local batch forwards packed gaps and archives capture-clock bounds', () async {
     // This executable stands in for Python/model inference. It checks the

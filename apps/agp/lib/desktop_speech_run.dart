@@ -742,9 +742,7 @@ class _LiveTrack {
 }
 
 DateTime _recordedAt(String id) {
-  final micros = int.tryParse(
-    RegExp(r'^capture-(\d+)-[a-f0-9]+$').firstMatch(id)?[1] ?? '',
-  );
+  final micros = _captureMicros(id);
   if (micros == null) {
     throw const SpeechFailure('This recording has an invalid capture ID.');
   }
@@ -998,4 +996,22 @@ Uint8List _header(int rate, int frames) {
   bytes.setAll(36, 'data'.codeUnits);
   header.setUint32(40, frames * 2, Endian.little);
   return bytes;
+}
+
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isLowerHexDigit(int code) =>
+    (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66);
+
+int? _captureMicros(String id) {
+  const prefix = 'capture-';
+  if (!id.startsWith(prefix)) return null;
+  final separator = id.indexOf('-', prefix.length);
+  if (separator <= prefix.length || separator == id.length - 1) return null;
+  final micros = id.substring(prefix.length, separator);
+  if (!micros.codeUnits.every(_isAsciiDigit) ||
+      !id.codeUnits.skip(separator + 1).every(_isLowerHexDigit)) {
+    return null;
+  }
+  return int.tryParse(micros);
 }

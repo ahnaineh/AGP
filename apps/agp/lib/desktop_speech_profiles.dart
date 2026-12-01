@@ -252,7 +252,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         if (profiles.containsKey(provider)) throw const FormatException();
         profiles[provider] = profile;
         if (raw['slot'] case final String slot) {
-          if (!RegExp(r'^transcription-[0-9a-f]{32}$').hasMatch(slot) ||
+          if (!_isSpeechSlot(slot) ||
               !provider.cloud ||
               slots.containsValue(slot)) {
             throw const FormatException();
@@ -297,7 +297,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
                 ? throw SpeechFailure('Enter a ${provider.label} API key.')
                 : await _keyring.read(slot));
       }
-      if (!RegExp(r'^[\x21-\x7e]{1,1024}$').hasMatch(key)) {
+      if (!_isSpeechKey(key)) {
         throw const SpeechFailure('Enter a valid API key without spaces.');
       }
       await cloud.validate(profile, key);
@@ -538,3 +538,18 @@ Future<void> stopLocalSpeechProcess(Process process) async {
   }
   await process.exitCode;
 }
+
+bool _isLowerHexDigit(int code) =>
+    (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66);
+
+bool _isSpeechSlot(String slot) {
+  const prefix = 'transcription-';
+  return slot.length == prefix.length + 32 &&
+      slot.startsWith(prefix) &&
+      slot.codeUnits.skip(prefix.length).every(_isLowerHexDigit);
+}
+
+bool _isSpeechKey(String key) =>
+    key.isNotEmpty &&
+    key.length <= 1024 &&
+    key.codeUnits.every((code) => code >= 0x21 && code <= 0x7e);
