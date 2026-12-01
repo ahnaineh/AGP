@@ -296,6 +296,59 @@ void main() {
     expect(outcome.answer!.sources, hasLength(1));
   });
 
+  test(
+    'deleting a source trimmed out of a search result is harmless',
+    () async {
+      for (final id in ['big', 'small']) {
+        await store.ingest(
+          SourceInput(
+            eventId: id,
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: id == 'big'
+                ? 'Courier rota courier rota. ${'Courier rota notes. ' * 70}'
+                : 'Courier rota mentioned once.',
+            recordedAt: DateTime.utc(2026, 11, 20),
+            ingestedAt: DateTime.utc(2026, 11, 20),
+            finalized: true,
+          ),
+        );
+      }
+      var deleted = false;
+      List<String>? shown;
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (r) {
+            final outputs = toolOutputs(r);
+            if (outputs.isEmpty) {
+              return toolCall('agp_search', {'query': 'courier rota'});
+            }
+            if (!deleted) {
+              deleted = true;
+              shown = [
+                for (final p in (outputs.last! as Map)['passages'] as List)
+                  p['source_id'] as String,
+              ];
+              final dropped = {'big', 'small'}.difference(shown!.toSet());
+              for (final id in dropped) {
+                store.deleteSource(id, operationId: 'drop-$id');
+              }
+              return toolCall('agp_list_meetings', {});
+            }
+            return answer('A courier rota exists.');
+          },
+          name: 'trim${n++}',
+          clock: () => DateTime.utc(2026, 11, 30, 9),
+          maxToolResultCharacters: 1500,
+        ),
+      );
+      expect(shown, hasLength(1));
+      expect(outcome.failure, isNull);
+    },
+  );
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(

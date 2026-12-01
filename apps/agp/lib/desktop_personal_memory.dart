@@ -258,22 +258,35 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   @override
   final bool canSave;
   final String? sourceRunId;
-  final _delivered = <int, (String, String?)>{};
+  final _delivered = <int, (String, String?, bool)>{};
   final _forgottenHere = <int>{};
 
   PersonalMemoryItem _deliver(PersonalMemoryEntry e) {
-    _delivered[e.id] = (e.statement, e.topic);
+    _delivered[e.id] = (e.statement, e.topic, e.current);
     return e.toItem();
   }
 
-  /// False when an entry shown to the model was edited or removed by anyone
-  /// other than this Send. Replacements this Send made are expected.
+  /// After this Send changes the store itself, its own effects (a replaced
+  /// entry no longer current) become the expected state.
+  void _refreshDelivered() {
+    for (final id in _delivered.keys.toList()) {
+      final now = store.entry(id);
+      if (now != null) _delivered[id] = (now.statement, now.topic, now.current);
+    }
+  }
+
+  /// False when an entry shown to the model was edited, removed, or made
+  /// current or replaced (for example "Make current again" in Settings) by
+  /// anyone other than this Send.
   bool get deliveredUnchanged {
-    for (final MapEntry(key: id, value: (statement, topic))
+    for (final MapEntry(key: id, value: (statement, topic, current))
         in _delivered.entries) {
       if (_forgottenHere.contains(id)) continue;
       final now = store.entry(id);
-      if (now == null || now.statement != statement || now.topic != topic) {
+      if (now == null ||
+          now.statement != statement ||
+          now.topic != topic ||
+          now.current != current) {
         return false;
       }
     }
@@ -291,20 +304,21 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     int? replaces,
   }) async {
     if (!canSave) throw StateError('Saving personal memory is off');
-    return _deliver(
-      store.save(
-        statement: statement,
-        topic: topic,
-        replaces: replaces,
-        sourceRunId: sourceRunId,
-      ),
+    final saved = store.save(
+      statement: statement,
+      topic: topic,
+      replaces: replaces,
+      sourceRunId: sourceRunId,
     );
+    _refreshDelivered();
+    return _deliver(saved);
   }
 
   @override
   Future<bool> forget(int id) async {
     final removed = store.forget(id);
     if (removed) _forgottenHere.add(id);
+    _refreshDelivered();
     return removed;
   }
 }

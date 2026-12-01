@@ -254,6 +254,7 @@ class _Tools {
       }
     }
     final result = await run.search(
+      recordDelivered: false,
       ChunkSearchRequest(
         query: query,
         exact: exact,
@@ -305,6 +306,8 @@ class _Tools {
       out['truncated'] =
           'Lower-ranked passages omitted; narrow the search to see more.';
     }
+    // Only passages kept in the response reached the model.
+    run.recordShown(result.passages.take(passages.length).map((p) => p.ref));
     return out;
   }
 

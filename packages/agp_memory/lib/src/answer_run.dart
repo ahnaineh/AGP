@@ -81,14 +81,24 @@ class AnswerRun {
     }
   }
 
-  Future<ChunkSearchResult> search(ChunkSearchRequest request) =>
-      _call('search', () async {
-        final result = await store.searchChunks(request);
-        for (final p in result.passages) {
-          _delivered.add((p.ref.sourceId, p.ref.revision));
-        }
-        return result;
-      });
+  /// With [recordDelivered] false the caller records, via [recordShown],
+  /// only the passages it actually passes on (for example after trimming
+  /// a response to fit a budget).
+  Future<ChunkSearchResult> search(
+    ChunkSearchRequest request, {
+    bool recordDelivered = true,
+  }) => _call('search', () async {
+    final result = await store.searchChunks(request);
+    if (recordDelivered) recordShown(result.passages.map((p) => p.ref));
+    return result;
+  });
+
+  /// Records source revisions whose text reached the model.
+  void recordShown(Iterable<SourceRef> refs) {
+    for (final ref in refs) {
+      _delivered.add((ref.sourceId, ref.revision));
+    }
+  }
 
   Future<List<MeetingSummary>> meetings({
     DateTime? startedFrom,

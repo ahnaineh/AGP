@@ -50,4 +50,21 @@ void main() {
     expect(store.entry(b.id)!.replacedBy, c.id);
     expect(store.entry(a.id)!.replacedBy, b.id);
   });
+
+  test(
+    'a restore in Settings while answering is caught, own saves are not',
+    () async {
+      final a = store.save(statement: 'I prefer tea.');
+      final b = store.save(statement: 'I prefer coffee.', replaces: a.id);
+      final tools = PersonalMemoryTools(store, canSave: true);
+      await tools.search('prefer');
+      expect(tools.deliveredUnchanged, isTrue);
+      // This Send replaces coffee with water: expected.
+      await tools.save(statement: 'I prefer water.', replaces: b.id);
+      expect(tools.deliveredUnchanged, isTrue);
+      // The user makes tea current again in Settings: not expected.
+      store.restore(a.id);
+      expect(tools.deliveredUnchanged, isFalse);
+    },
+  );
 }
