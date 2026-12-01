@@ -153,6 +153,7 @@ class AssistantAgent<C> {
     this.semanticScores,
     this.semanticLocality = ModelLocality.sameMachine,
     this.userNotes,
+    this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
     DateTime Function()? clock,
@@ -165,6 +166,7 @@ class AssistantAgent<C> {
   final SemanticScores? semanticScores;
   final ModelLocality semanticLocality;
   final UserNotesReader? userNotes;
+  final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
   final DateTime Function() _clock;

@@ -1060,6 +1060,48 @@ void main() {
     },
   );
 
+  test('editing a note on an unread page does not abort the answer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final meeting = c.meetings.single.id;
+    c.notes.addUser(meeting, 'note-1', 'First page note ${'a' * 6000}');
+    c.notes.addUser(meeting, 'note-2', 'Second page note ${'b' * 6000}');
+    final ordered = c.notes.list(meeting);
+    expect(ordered, hasLength(2));
+    final unread = ordered.last;
+    var requests = 0;
+    Map<String, dynamic>? page;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+          );
+        default:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          page = jsonDecode(output['output'] as String) as Map<String, dynamic>;
+          // Edit the note on page 2, which was not returned to the model.
+          c.notes.edit(meeting, unread.id, 'Edited unread note.');
+          return openAiResponse(
+            message('{"answer":"Read the first note.","citations":["N1"]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('What is my latest note?', client: client);
+    expect(page!['notes'], hasLength(1));
+    expect(page!['next_offset'], 1);
+    expect(
+      c.turns.last.status,
+      RunStatus.succeeded,
+      reason: c.turns.last.reason,
+    );
+    expect(c.turns.last.answer!['text'], 'Read the first note.');
+  });
+
   test('a revise never overwrites a note the user edited meanwhile', () async {
     await c.seedSynthetic();
     c.configure(offlineProvider());

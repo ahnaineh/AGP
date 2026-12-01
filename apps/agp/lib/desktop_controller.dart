@@ -1761,19 +1761,22 @@ class DesktopController extends ChangeNotifier {
             userNotes: (meetingId) async => [
               for (final note in notes.list(meetingId))
                 if (note.author == 'user')
-                  () {
-                    deliveredNotes[note.link] = note.revision;
-                    return UserNote(
-                      meetingId: note.meetingId,
-                      noteId: note.id,
-                      revision: note.revision,
-                      text: note.text,
-                      offsetMs: note.anchorUnavailable
-                          ? null
-                          : note.milliseconds,
-                    );
-                  }(),
+                  UserNote(
+                    meetingId: note.meetingId,
+                    noteId: note.id,
+                    revision: note.revision,
+                    text: note.text,
+                    offsetMs: note.anchorUnavailable ? null : note.milliseconds,
+                  ),
             ],
+            onUserNotesShown: (shown) {
+              for (final note in shown) {
+                deliveredNotes.putIfAbsent((
+                  meetingId: note.meetingId,
+                  noteId: note.noteId,
+                ), () => note.revision);
+              }
+            },
             notesWriter: _NotesWriter(
               notes,
               meetings,
