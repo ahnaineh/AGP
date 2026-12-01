@@ -62,6 +62,7 @@ AssistantAgent<dynamic> scriptedAgent(
   DateTime Function()? clock,
   PersonalMemoryStore? personalMemory,
   UserNotesReader? userNotes,
+  MeetingNotesWriter? notesWriter,
   SemanticScores? semanticScores,
 }) {
   final model = ai.defineModel(
@@ -74,6 +75,7 @@ AssistantAgent<dynamic> scriptedAgent(
     clock: clock,
     personalMemory: personalMemory,
     userNotes: userNotes,
+    notesWriter: notesWriter,
     semanticScores: semanticScores,
     semanticLocality: ModelLocality.synthetic,
     capabilities: ModelCapabilities(

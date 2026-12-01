@@ -16,6 +16,7 @@ export 'src/assistant.dart'
         PersonalMemoryStore,
         SemanticScores,
         UserNotesReader;
+
 export 'src/core.dart';
 export 'src/presentation.dart';
 export 'src/live_provider.dart';

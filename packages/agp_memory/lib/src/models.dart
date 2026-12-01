@@ -17,10 +17,21 @@ enum LinkKind {
   qualifies,
 }
 
-String _wire(Enum value) => value.name.replaceAllMapped(
-  RegExp(r'[A-Z]'),
-  (m) => '_${m[0]!.toLowerCase()}',
-);
+/// camelCase enum name to snake_case wire name.
+String _wire(Enum value) {
+  final out = StringBuffer();
+  for (final c in value.name.codeUnits) {
+    if (c >= 0x41 && c <= 0x5A) {
+      out
+        ..write('_')
+        ..writeCharCode(c + 0x20);
+    } else {
+      out.writeCharCode(c);
+    }
+  }
+  return out.toString();
+}
+
 T _enum<T extends Enum>(List<T> values, Object? value) => values.firstWhere(
   (v) => _wire(v) == value,
   orElse: () => throw FormatException('Unknown enum value: $value'),

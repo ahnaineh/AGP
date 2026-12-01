@@ -11,23 +11,6 @@ const _completeChunkManifest = '''
      AND missing.source_id=m.source_id AND missing.vector IS NULL)
 ''';
 
-// GROUP BY prevents SQLite from flattening this relation into the chunk join.
-// The generation predicate bounds the single completeness pass to this index.
-const _completeChunkVectors = """
-SELECT c.* FROM (
-  SELECT m.generation_id,m.source_id
-  FROM embedding_manifests m
-  JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision
-  JOIN embedding_chunks all_chunks ON all_chunks.generation_id=m.generation_id
-    AND all_chunks.source_id=m.source_id
-  WHERE m.generation_id=? AND s.state='active'
-  GROUP BY m.generation_id,m.source_id
-  HAVING count(*)=m.chunk_count AND count(all_chunks.vector)=m.chunk_count
-) complete
-JOIN embedding_chunks c ON c.generation_id=complete.generation_id
-  AND c.source_id=complete.source_id
-""";
-
 /// Versioned deterministic, non-overlapping scalar packing. Token counts cover
 /// the host's entire prepared document, including instructions/special tokens.
 class ChunkingProfile {
@@ -223,7 +206,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
           chunk.end - chunk.start > config.maxUtf16Units ||
           chunk.tokenCount < 1 ||
           chunk.tokenCount > config.maxTokens ||
-          !RegExp(r'^[a-f0-9]{64}$').hasMatch(chunk.preparedHash) ||
+          !_isSha256Hex(chunk.preparedHash) ||
           chunk.textHash !=
               EmbeddingIndexStore.inputHash(
                 text.substring(chunk.start, chunk.end),
@@ -378,3 +361,9 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     );
   }
 }
+
+bool _isSha256Hex(String value) =>
+    value.length == 64 &&
+    value.codeUnits.every(
+      (c) => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66),
+    );

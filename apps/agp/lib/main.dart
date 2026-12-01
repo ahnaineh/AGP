@@ -2338,7 +2338,11 @@ class _ImportDialogState extends State<_ImportDialog> {
                     final timestamp = value(
                       'Started at (ISO 8601, with Z or offset)',
                     );
-                    if (!RegExp(r'(Z|[+-]\d\d:\d\d)$').hasMatch(timestamp)) {
+                    if (!timestamp.endsWith('Z') &&
+                        (timestamp.length < 6 ||
+                            !isUtcOffset(
+                              timestamp.substring(timestamp.length - 6),
+                            ))) {
                       throw ArgumentError('Include Z or a UTC offset.');
                     }
                     await controller.importTranscript(

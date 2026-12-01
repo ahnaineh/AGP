@@ -104,6 +104,27 @@ class UserNote {
   final int? offsetMs;
 }
 
+/// Host-owned writer for the user's meeting notes. The assistant uses it
+/// when the user corrects a meeting record or asks to note something.
+abstract interface class MeetingNotesWriter {
+  /// Adds a note on [meetingId], optionally anchored to an exact span.
+  Future<UserNote> add({
+    required String meetingId,
+    required String text,
+    SourceAnchor? anchor,
+  });
+
+  /// Replaces the text of an existing user note.
+  Future<UserNote> revise({
+    required String meetingId,
+    required String noteId,
+    required String text,
+  });
+}
+
+/// An exact span of a source revision (UTF-16 offsets).
+typedef SourceAnchor = ({String sourceId, int revision, int start, int end});
+
 /// Persistent identity of a cited user-authored note revision.
 final class NoteCitation {
   NoteCitation({

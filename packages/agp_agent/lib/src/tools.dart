@@ -23,6 +23,11 @@ const _descriptions = {
   'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
   'agp_user_notes':
       'Read the notes the user wrote on a meeting (meeting_id). Each note has a citation handle (N…).',
+  'agp_note_add':
+      'Record a note or correction on a meeting (meeting_id, text). Pass cite with the S… handle of the '
+      'passage it is about, when there is one.',
+  'agp_note_revise':
+      'Change the text of one of the user\'s notes (meeting_id, note_id, text).',
   'agp_personal_search':
       'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
   'agp_personal_save':
@@ -71,6 +76,12 @@ Map<String, Object?> _schema(String name) => {
     'agp_find_summaries' => {'query': _string},
     'agp_read_summary' => {'page_id': _string},
     'agp_user_notes' => {'meeting_id': _string},
+    'agp_note_add' => {'meeting_id': _string, 'text': _string, 'cite': _string},
+    'agp_note_revise' => {
+      'meeting_id': _string,
+      'note_id': _string,
+      'text': _string,
+    },
     'agp_personal_search' => {'query': _string},
     'agp_personal_save' => {
       'statement': _string,
@@ -85,6 +96,8 @@ Map<String, Object?> _schema(String name) => {
     'agp_find_summaries' => ['query'],
     'agp_read_summary' => ['page_id'],
     'agp_user_notes' => ['meeting_id'],
+    'agp_note_add' => ['meeting_id', 'text'],
+    'agp_note_revise' => ['meeting_id', 'note_id', 'text'],
     'agp_personal_search' => ['query'],
     'agp_personal_save' => ['statement'],
     'agp_personal_forget' => ['id'],
@@ -142,6 +155,7 @@ class _Tools {
   final personal = <String, PersonalMemoryItem>{};
   final saved = <PersonalMemoryItem>[];
   final forgotten = <int>[];
+  final notesWritten = <UserNote>[];
   final _handleOf = <String, String>{};
 
   String _sourceHandle(SourceRef ref, String text, String? meetingId) {
@@ -162,6 +176,7 @@ class _Tools {
     'agp_find_summaries',
     'agp_read_summary',
     if (agent.userNotes != null) 'agp_user_notes',
+    if (agent.notesWriter != null) ...['agp_note_add', 'agp_note_revise'],
     if (agent.personalMemory != null) ...[
       'agp_personal_search',
       if (agent.personalMemory!.canSave) 'agp_personal_save',
@@ -180,6 +195,8 @@ class _Tools {
       'agp_find_summaries' => _findSummaries(a),
       'agp_read_summary' => _readSummary(a),
       'agp_user_notes' => _userNotes(a),
+      'agp_note_add' => _noteAdd(a),
+      'agp_note_revise' => _noteRevise(a),
       'agp_personal_search' => _personalSearch(a),
       'agp_personal_save' => _personalSave(a),
       'agp_personal_forget' => _personalForget(a),
@@ -396,6 +413,47 @@ class _Tools {
           },
       ],
       if (found.isEmpty) 'note': 'The user has no notes on this meeting.',
+    };
+  }
+
+  Future<Object?> _noteAdd(Map<String, dynamic> a) async {
+    final handle = a['cite'];
+    SourceAnchor? anchor;
+    if (handle is String && handle.trim().isNotEmpty) {
+      final ref = sources[handle.trim()];
+      if (ref == null || ref.startUtf16 == null || ref.endUtf16 == null) {
+        throw _ToolError(
+          'invalid_arguments',
+          'cite must be an S… handle you were shown.',
+        );
+      }
+      anchor = (
+        sourceId: ref.sourceId,
+        revision: ref.revision,
+        start: ref.startUtf16!,
+        end: ref.endUtf16!,
+      );
+    }
+    final note = await agent.notesWriter!.add(
+      meetingId: _required(a, 'meeting_id'),
+      text: _required(a, 'text'),
+      anchor: anchor,
+    );
+    notesWritten.add(note);
+    return {
+      'saved': {'note_id': note.noteId, 'meeting_id': note.meetingId},
+    };
+  }
+
+  Future<Object?> _noteRevise(Map<String, dynamic> a) async {
+    final note = await agent.notesWriter!.revise(
+      meetingId: _required(a, 'meeting_id'),
+      noteId: _required(a, 'note_id'),
+      text: _required(a, 'text'),
+    );
+    notesWritten.add(note);
+    return {
+      'revised': {'note_id': note.noteId, 'meeting_id': note.meetingId},
     };
   }
 

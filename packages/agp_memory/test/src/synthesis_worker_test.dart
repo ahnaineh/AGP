@@ -474,26 +474,12 @@ void main() {
       await store.ingest(input('a', revision: 2, text: 'Proposal: Monday'));
       final rebuilt = await worker.runOne(meetingId: 'm');
       expect(rebuilt.status, 'committed', reason: rebuilt.reason);
-      final run = await MemoryRun.start(
-        store,
-        runId: 'discover',
-        readOnly: true,
-      );
-      final startup = await run.notebookStartup(
-        'Proposal Monday',
-        openingQuery: 'Proposal Monday',
-      );
+      final found = await store.searchNotebook('Proposal Monday');
       expect(
-        startup.pages.single.snapshot.revision,
+        found.hits.single.revision,
         rebuilt.receipt!.changedRevisions[account],
       );
-      expect(startup.opening!.ref.revision, 2);
-      expect(
-        (await run.openCitedPassage(startup.opening!.ref))!.text,
-        'Proposal: Monday',
-      );
-      expect((await run.notebookStartup('Friday')).pages, isEmpty);
-      await run.finish();
+      expect((await store.searchNotebook('Friday')).hits, isEmpty);
       expect((await worker.runOne(meetingId: 'm')).status, 'idle');
     },
   );

@@ -1,9 +1,8 @@
 import 'memory_store.dart';
 import 'models.dart';
 
-/// Host-owned context ledger. A run is deliberately conservative: any semantic
-/// store mutation invalidates its snapshot, including unrelated new evidence.
-/// Call [finish] immediately before releasing a result outside the host.
+/// Writer ledger for background notes synthesis: reads are fenced so a
+/// commit can prove what it was based on. Answers use [AnswerRun] instead.
 class MemoryRun {
   MemoryRun._(
     this._store,
@@ -33,7 +32,6 @@ class MemoryRun {
   final _prosePages = <String>{};
   final _pinned = <String, Set<int>>{};
   final _seenOriginals = <(String, int)>{};
-  final _seenPassages = <(String, int), Set<(int, int)>>{};
   final _trace = <Map<String, Object?>>[];
 
   /// Metadata only; no content, query text, or exception messages are retained.
@@ -42,9 +40,6 @@ class MemoryRun {
   );
   bool hasReadSource(SourceRef ref) =>
       _seenOriginals.contains((ref.sourceId, ref.revision));
-
-  bool hasPassageEvidence(SourceRef ref) =>
-      _seenPassages.containsKey((ref.sourceId, ref.revision));
 
   int get callsUsed => _calls;
   bool get isCancelled => _cancelled;
@@ -161,259 +156,19 @@ class MemoryRun {
     }),
   );
 
-  /// With [outsideMeeting], sample distinct other eligible meetings that
-  /// name the query's complete subject phrase or an explicit
-  /// [outsideMeetingAliases] phrase, newest recordings first.
-  Future<PassageSearchResult> searchPassages(
-    String query, {
-    int limit = 3,
-    String? meetingId,
-    bool includeNotebook = true,
-    String? decisionTopic,
-    String? rankingIntent,
-    SourcePassage? outside,
-    SourcePassage? after,
-    SourcePassage? outsideMeeting,
-    List<String> outsideMeetingAliases = const [],
-  }) =>
-      _call('search_passages', () {
-        if (!readOnly) _fail('policy_denied');
-        if (outside != null) _requireObservedPassage(outside);
-        if (after != null) _requireObservedPassage(after);
-        if (outsideMeeting != null) {
-          _requireObservedPassage(outsideMeeting);
-          if (outsideMeeting.meetingId == null) _fail('invalid_request');
-        }
-        return _observe(
-          () => _store.searchPassages(
-            query,
-            limit: limit,
-            meetingId: meetingId,
-            includeNotebook: outsideMeeting == null && includeNotebook,
-            outsideMeetingId: outsideMeeting?.meetingId,
-            outsideMeetingAliases: outsideMeetingAliases,
-            decisionTopic: decisionTopic,
-            rankingIntent: rankingIntent,
-            outside: outside,
-            after: after,
-          ),
-        );
-      }).then((result) {
-        for (final hit in result.hits) {
-          _observePassage(hit);
-        }
-        return result;
-      });
-
-  Future<SourcePassage?> openRankedPassage(
-    String id,
-    int offset, {
-    int? chunkEnd,
-    String? query,
-    String? literal,
-  }) => _call('open_ranked_passage', () async {
-    if (!readOnly) _fail('policy_denied');
-    final lead = _sources[id];
-    if (lead == null) _fail('unobserved_passage');
-    final passage = await _observe(
-      () => _store.openRankedPassage(
-        lead,
-        offset,
-        chunkEnd: chunkEnd,
-        query: query,
-        literal: literal,
-      ),
-    );
-    if (passage != null) _observePassage(passage);
-    return passage;
-  });
-
-  /// Open a stored citation selected by the host from delivered notebook
-  /// context. This is the first point at which it can become evidence.
-  Future<SourcePassage?> openCitedPassage(
-    SourceRef ref, {
-    bool withContext = false,
-  }) => _call('open_cited_passage', () async {
-    if (!readOnly) _fail('policy_denied');
-    final passage = await _observe(
-      () => _store.readCitedPassage(ref, withContext: withContext),
-    );
-    if (passage != null) _observePassage(passage);
-    return passage;
-  });
-
-  /// Reopen a bounded checkpoint outcome in one fenced operation, recording
-  /// evidence only after all source generations have been verified.
-  Future<List<SourcePassage>?> reopenInvestigationPassages(
-    List<({SourceRef ref, int generation})> checked,
-  ) => _call('reopen_investigation_passages', () async {
-    if (!readOnly || checked.length > 20) _fail('invalid_request');
-    final passages = await _observe(() async {
-      final found = <SourcePassage>[];
-      for (final entry in checked) {
-        final passage = await _store.readCitedPassage(entry.ref);
-        if (passage == null || passage.generation != entry.generation) {
-          return null;
-        }
-        found.add(passage);
-      }
-      return found;
-    });
-    if (passages != null) {
-      for (final passage in passages) {
-        _observePassage(passage);
-      }
-    }
-    return passages;
-  });
-
-  Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
-    String query, {
-    int limit = 5,
-  }) => _call('search_notebook', () {
-    if (!readOnly) _fail('policy_denied');
-    return _observe(() => _store.searchNotebook(query, limit: limit));
-  });
-
-  Future<NotebookStartup> notebookStartup(
-    String query, {
-    String? openingQuery,
-  }) => _call('notebook_startup', () {
-    if (!readOnly) _fail('policy_denied');
-    return _observe(
-      () => _store.notebookStartup(
-        query,
-        orientation: false,
-        openingQuery: openingQuery,
-      ),
-    );
-  });
-
-  Future<PageSnapshot?> readNotebookPage(String id, {int? revision}) =>
-      _call('read_notebook_page', () {
-        if (!readOnly) _fail('policy_denied');
-        return _observe(() => _store.readNotebookPage(id, revision: revision));
-      });
-
-  Future<SourcePassage?> expandPassage(
-    SourcePassage anchor, {
-    PassageDirection direction = PassageDirection.around,
-  }) =>
-      _call('expand_passage', () {
-        if (!readOnly) _fail('policy_denied');
-        _requireObservedPassage(anchor);
-        return _observe(
-          () => _store.expandPassage(anchor, direction: direction),
-        );
-      }).then((passage) {
-        if (passage != null) _observePassage(passage);
-        return passage;
-      });
-
-  void _requireObservedPassage(SourcePassage anchor) {
-    final key = (anchor.source.sourceId, anchor.source.revision);
-    if (!(_seenPassages[key]?.contains((anchor.start, anchor.end)) ?? false)) {
-      _fail('unobserved_passage');
-    }
-  }
-
-  void _observePassage(SourcePassage passage) {
-    final key = (passage.source.sourceId, passage.source.revision);
-    (_seenPassages[key] ??= {}).add((passage.start, passage.end));
-  }
-
-  /// Fenced serving identity for explicit host query encoding. No inference.
-  Future<IndexCoverage?> activeEmbeddingCoverage() => _call(
-    'embedding_coverage',
-    () => _observe(_store.activeEmbeddingCoverage),
-  );
-
-  Future<List<SourceSnapshot>> findSources(String text, {int limit = 20}) =>
-      _call(
-        'find_sources',
-        () => _observe(() async {
-          final results = await _store.findSources(text, limit: limit);
-          for (final source in results) {
-            _sources[source.input.sourceId] = SourceRead(
-              sourceId: source.input.sourceId,
-              revision: source.input.revision,
-              generation: source.generation,
-            );
-            _seenOriginals.add((source.input.sourceId, source.input.revision));
-          }
-          return List<SourceSnapshot>.unmodifiable(results);
-        }),
-      );
-
-  /// Shares the source ledger, budget and release fences with literal lookup.
-  Future<RetrievalResult> retrieve(
-    String query, {
-    RetrievalMode mode = RetrievalMode.hybrid,
-    ProfileVector? queryVector,
-    Set<String>? meetingIds,
-    DateTime? recordedFrom,
-    DateTime? recordedBefore,
-    int limit = 20,
-    bool boundedPassages = false,
-  }) => _call(
-    'retrieve',
-    () => _observe(() async {
-      final result = await _store.retrieve(
-        query,
-        mode: mode,
-        queryVector: queryVector,
-        meetingIds: meetingIds,
-        recordedFrom: recordedFrom,
-        recordedBefore: recordedBefore,
-        limit: limit,
-        boundedPassages: boundedPassages,
-      );
-      for (final hit in result.hits) {
-        final source = hit.source;
-        _sources[source.input.sourceId] = SourceRead(
-          sourceId: source.input.sourceId,
-          revision: source.input.revision,
-          generation: source.generation,
-        );
-        _seenOriginals.add((source.input.sourceId, source.input.revision));
-      }
-      return result;
-    }),
-  );
-
-  Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) => _call(
-    'find_pages',
-    () => _observe(() async {
-      final pages = await _store.findPages(text, limit: limit);
-      for (final page in pages) {
-        _pages[page.pageId] = page.revision;
-        _prosePages.add(page.pageId);
-        for (final read in await _store.pageReadSet(
-          page.pageId,
-          revision: page.revision,
-        )) {
-          _sources[read.sourceId] = read;
-        }
-      }
-      return pages;
-    }),
-  );
-
+  /// Reads a page and records its revision as this writer's expected base.
   Future<PageSnapshot?> readPage(String id, {int? revision}) => _call(
     'read_page',
     () => _observe(() async {
       final current = await _store.readPage(id);
-      // Only a current read observes a write target. A pinned historical
-      // read cannot authorize overwriting a current page never supplied.
+      // Only a current read observes a write target.
       if (revision == null) _pages[id] = current?.revision ?? 0;
       final result = revision == null
           ? current
           : await _store.readPage(id, revision: revision);
       if (result?.page != null) {
         if (revision == null) _prosePages.add(id);
-        if (revision != null) {
-          (_pinned[id] ??= {}).add(result!.revision);
-        }
+        if (revision != null) (_pinned[id] ??= {}).add(result!.revision);
         for (final read in await _store.pageReadSet(
           id,
           revision: result!.revision,

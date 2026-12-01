@@ -100,7 +100,9 @@ class AssistantOutcome {
     required this.peakContextCharacters,
     List<PersonalMemoryItem> saved = const [],
     List<int> forgotten = const [],
-  }) : usage = List.unmodifiable(usage),
+    List<UserNote> notesWritten = const [],
+  }) : notesWritten = List.unmodifiable(notesWritten),
+       usage = List.unmodifiable(usage),
        saved = List.unmodifiable(saved),
        forgotten = List.unmodifiable(forgotten);
   final AssistantAnswer? answer;
@@ -112,6 +114,9 @@ class AssistantOutcome {
   /// Personal memory changes made during this answer (already applied).
   final List<PersonalMemoryItem> saved;
   final List<int> forgotten;
+
+  /// Notes the assistant added or revised during this answer.
+  final List<UserNote> notesWritten;
   bool get succeeded => failure == null;
 
   /// Metadata only: no question, answer or source text.
@@ -148,6 +153,7 @@ class AssistantAgent<C> {
     this.semanticScores,
     this.semanticLocality = ModelLocality.sameMachine,
     this.userNotes,
+    this.notesWriter,
     this.personalMemory,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
@@ -159,6 +165,7 @@ class AssistantAgent<C> {
   final SemanticScores? semanticScores;
   final ModelLocality semanticLocality;
   final UserNotesReader? userNotes;
+  final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
@@ -228,6 +235,7 @@ class AssistantAgent<C> {
           peakContextCharacters: peak,
           saved: toolbox.saved,
           forgotten: toolbox.forgotten,
+          notesWritten: toolbox.notesWritten,
         );
 
     try {
@@ -254,6 +262,7 @@ class AssistantAgent<C> {
                 personalMemory: personalMemory != null,
                 canSavePersonalMemory: personalMemory?.canSave ?? false,
                 userNotes: userNotes != null,
+                writeNotes: notesWriter != null,
               ),
             ),
           ],

@@ -15,6 +15,36 @@ const _kickoff = '''
 [00:02:40] Karim: Yes.
 ''';
 
+class _Notes implements MeetingNotesWriter {
+  final added = <(String, String, SourceAnchor?)>[];
+  @override
+  Future<UserNote> add({
+    required String meetingId,
+    required String text,
+    SourceAnchor? anchor,
+  }) async {
+    added.add((meetingId, text, anchor));
+    return UserNote(
+      meetingId: meetingId,
+      noteId: 'n${added.length}',
+      revision: 'r1',
+      text: text,
+    );
+  }
+
+  @override
+  Future<UserNote> revise({
+    required String meetingId,
+    required String noteId,
+    required String text,
+  }) async => UserNote(
+    meetingId: meetingId,
+    noteId: noteId,
+    revision: 'r2',
+    text: text,
+  );
+}
+
 class _Personal implements PersonalMemoryStore {
   _Personal({this.canSave = true});
   @override
@@ -93,6 +123,7 @@ void main() {
     int context = 60000,
     PersonalMemoryStore? personal,
     UserNotesReader? notes,
+    MeetingNotesWriter? writer,
     SemanticScores? semantic,
   }) => scriptedAgent(
     ai,
@@ -102,6 +133,7 @@ void main() {
     clock: () => DateTime.utc(2026, 11, 30, 9),
     personalMemory: personal,
     userNotes: notes,
+    notesWriter: writer,
     semanticScores: semantic,
   );
 
@@ -412,6 +444,34 @@ void main() {
     expect(outcome.answer!.notes.single.noteId, 'note-1');
     expect(outcome.answer!.notes.single.toJson()['author'], 'user');
   });
+
+  test(
+    'a correction is recorded as a note anchored to the cited span',
+    () async {
+      final writer = _Notes();
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+          if (outputs.length == 1) {
+            return toolCall('agp_note_add', {
+              'meeting_id': 'm1',
+              'text': 'The fee was actually three dollars.',
+              'cite': firstCite(outputs.last),
+            });
+          }
+          return answer('Noted the correction.');
+        }, writer: writer),
+        question: 'Actually the fee was three dollars.',
+      );
+      expect(outcome.failure, isNull);
+      final (meeting, text, anchor) = writer.added.single;
+      expect(meeting, 'm1');
+      expect(text, contains('three dollars'));
+      expect(anchor!.sourceId, 'src-m1');
+      expect(outcome.notesWritten.single.noteId, 'n1');
+    },
+  );
 
   test('semantic scores are fused into search when allowed', () async {
     String? query;

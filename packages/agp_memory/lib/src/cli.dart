@@ -11,10 +11,10 @@ const _usage = '''agp_memory <command> --database PATH [options]
   source --id ID [--revision N]  Read a source snapshot.
   page --id ID [--revision N]    Read a page snapshot.
   jobs                          Inspect durable jobs.
-  replay --fixture PATH --output PATH [--engine-revision SHA]
-                                Run isolated literal retrieval evaluation. No database argument.
+  eval-retrieval --benchmark DIR [--split test|dev|all] [--k N] [--output PATH]
+                                Score retrieval on a plain-text benchmark. No database argument.
   --help                        Show this help as JSON.
-Import replays array order and does not execute gold steps or benchmarks.''';
+Import replays array order.''';
 
 /// Executes without owning the caller's output streams or terminating the VM.
 Future<int> runCli(
@@ -45,12 +45,13 @@ Future<int> runCli(
     parser.addCommand(command, child);
   }
   parser.addCommand(
-    'replay',
+    'eval-retrieval',
     ArgParser()
       ..addFlag('help', abbr: 'h', negatable: false)
-      ..addOption('fixture', mandatory: true)
-      ..addOption('output', mandatory: true)
-      ..addOption('engine-revision', defaultsTo: 'unknown'),
+      ..addOption('benchmark', mandatory: true)
+      ..addOption('split', allowed: ['test', 'dev', 'all'], defaultsTo: 'test')
+      ..addOption('k', defaultsTo: '10')
+      ..addOption('output'),
   );
   late ArgResults options;
   int? revision;
@@ -65,7 +66,7 @@ Future<int> runCli(
     }
     options = parsed.command!;
     if (options.rest.isNotEmpty) throw FormatException('Unexpected arguments.');
-    if (options.name != 'replay' &&
+    if (options.name != 'eval-retrieval' &&
         options.option('database')!.trim().isEmpty) {
       throw FormatException('Database path must not be empty.');
     }
@@ -86,8 +87,8 @@ Future<int> runCli(
     return 64;
   }
 
-  if (options.name == 'replay') {
-    return _replay(options, output, error);
+  if (options.name == 'eval-retrieval') {
+    return _evalRetrieval(options, output, error);
   }
 
   // Materialize and validate the complete request before a database is opened.
@@ -184,62 +185,52 @@ Map<String, dynamic> _object(Object? value) {
 Future<Map<String, dynamic>> _readObject(String path) async =>
     _object(jsonDecode(await File(path).readAsString()));
 
-Future<int> _replay(ArgResults options, IOSink output, IOSink error) async {
-  late ReplayFixture fixture;
-  final outputPath = options.option('output')!;
-  if (outputPath.trim().isEmpty) {
-    error.writeln('Output path must not be empty.');
+Future<int> _evalRetrieval(
+  ArgResults options,
+  IOSink output,
+  IOSink error,
+) async {
+  final Benchmark benchmark;
+  try {
+    benchmark = await Benchmark.load(Directory(options.option('benchmark')!));
+  } on FormatException catch (e) {
+    error.writeln('Invalid benchmark: ${e.message}');
+    return 65;
+  } on FileSystemException catch (e) {
+    error.writeln('Unable to read benchmark: ${e.message}');
+    return 70;
+  }
+  final k = int.tryParse(options.option('k')!);
+  if (k == null || k < 1 || k > 50) {
+    error.writeln('--k must be 1..50');
     return 64;
   }
+  final split = options.option('split')!;
+  final store = await benchmark.materialize();
   try {
-    fixture = ReplayFixture.parse(
-      await File(options.option('fixture')!).readAsString(),
+    final report = await evaluateRetrieval(
+      benchmark,
+      store,
+      adapter: lexicalAdapter,
+      adapterId: 'bm25-chunks',
+      splits: split == 'all' ? {'dev', 'test'} : {split},
+      k: k,
     );
-  } on FileSystemException {
-    error.writeln('Unable to read replay fixture.');
-    return 70;
-  } catch (_) {
-    error.writeln('Malformed replay fixture.');
-    return 65;
-  }
-  try {
-    // Never overwrite the input fixture or a previous run artifact.
-    final destination = File(outputPath);
-    await destination.parent.create(recursive: true);
-    await destination.create(exclusive: true);
-    final result =
-        await ReplayRunner(
-          adapter: lexicalReplayAdapter,
-          adapterId: 'literal-token-v1',
-        ).run(
-          fixture,
-          config: {'max_calls': 100},
-          engineRevision: options.option('engine-revision')!,
-        );
-    await result.export(destination);
-    final report = result.toJson();
-    final questions = report['questions'] as List;
-    final steps = report['steps'] as List;
-    final failures = report['failures'] as List;
+    if (options.option('output') case final path?) {
+      final file = File(path);
+      await file.parent.create(recursive: true);
+      await file.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(report),
+      );
+    }
     output.writeln(
-      jsonEncode({
-        'status': failures.isEmpty ? 'completed_with_limitations' : 'failed',
-        'questions_completed': questions
-            .where((q) => (q as Map)['status'] == 'completed')
-            .length,
-        'questions_failed': questions
-            .where((q) => (q as Map)['status'] == 'failed')
-            .length,
-        'unsupported_steps': steps
-            .where((s) => (s as Map)['status'] == 'unsupported')
-            .length,
-        'semantic_status': 'ungraded',
-        'report': destination.path,
+      const JsonEncoder.withIndent('  ').convert({
+        'summary': report['summary'],
+        'by_category': report['by_category'],
       }),
     );
-    return failures.isEmpty ? 0 : 1;
-  } catch (_) {
-    error.writeln('Replay failed or output path already exists.');
-    return 70;
+    return 0;
+  } finally {
+    await store.close();
   }
 }

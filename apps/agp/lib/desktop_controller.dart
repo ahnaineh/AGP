@@ -14,7 +14,6 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
-import 'desktop_note_corrections.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_timeline.dart';
@@ -448,7 +447,7 @@ class DesktopController extends ChangeNotifier {
           : null;
       for (final capture in notes.captures) {
         if ((newCaptures == null || newCaptures.contains(capture.id)) &&
-            RegExp(r'^capture-\d+-[a-f0-9]+$').hasMatch(capture.id)) {
+            _isCaptureId(capture.id)) {
           await memory.putMeetingIfAbsent(
             recordingMeeting(capture.id, capture.startedAt),
           );
@@ -1516,119 +1515,11 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  NoteChatRequest? _noteRequest(String question) =>
-      NoteChatRequest.parse(question);
-
   bool canSend(String question) =>
       !_closing &&
       !providerBusy &&
       question.trim().isNotEmpty &&
-      (configuration != null || _noteRequest(question) != null);
-
-  Future<void> _sendNoteAction(
-    String question,
-    NoteChatRequest request, {
-    String? activeRecordingId,
-  }) async {
-    if (_closing || providerBusy) {
-      throw StateError('Wait for the current turn to finish.');
-    }
-    final router = DesktopNoteCorrections(notes, memory, meetings);
-    final recent = turns.lastOrNull;
-    final previousNote = recent?.noteLinks.singleOrNull;
-    final evidence = recent?.answer?['evidence'] as List<dynamic>? ?? const [];
-    final previousCitation = previousNote == null
-        ? null
-        : notes.readNote(previousNote)?.citation;
-    final previousEvidence = [
-      for (final value in evidence)
-        SourceRef.fromJson(value as Map<String, dynamic>),
-      if (evidence.isEmpty) ?previousCitation,
-    ];
-    final selected = selectedMeeting?.id;
-    final retryNote = request.kind == NoteChatKind.reviseNote
-        ? turns.reversed
-              .where((turn) => turn.question == question)
-              .map((turn) => notes.correctionFromTurn(turn.runId))
-              .whereType<NoteLink>()
-              .firstOrNull
-        : null;
-    final runId = newId();
-    final cancellation = _cancellation = CancellationController();
-    bool isCancelled() => _closing || cancellation.token.isCancelled;
-    var started = false;
-    busy = true;
-    error = null;
-    _active = Completer<void>();
-    notifyListeners();
-    try {
-      await _recordingTimelineWrite;
-      await chat.submit(
-        _writer,
-        branchId: branch,
-        expectedVersion: (await chat.branchHead(branch)).version,
-        submissionId: 'submission-$runId',
-        runId: runId,
-        text: question,
-        withholdFromContext: true,
-      );
-      await chat.startRun(_writer, runId);
-      started = true;
-      final response = await router.respond(
-        request,
-        runId: runId,
-        selectedMeetingId: selected,
-        activeRecordingId: activeRecordingId,
-        previousNote: previousNote,
-        retryNote: retryNote,
-        previousEvidence: previousEvidence,
-        isCancelled: isCancelled,
-      );
-      // After the note transaction commits, publish the receipt even when
-      // the app was asked to quit. A replay can recover it from the note store.
-      final encoded = jsonEncode({
-        'version': 2,
-        'text': response.text,
-        'evidence': const <Object>[],
-        'provider': 'local',
-        'model': 'note action',
-        'modelCalls': 0,
-        'toolCalls': 0,
-        'sourceSequence': 0,
-        'localNoteAction': true,
-        'showNoteText': request.kind == NoteChatKind.showCorrections,
-        'noteLinks': response.links.map(encodeNoteLink).toList(),
-      });
-      await chat.completeText(
-        _writer,
-        runId,
-        _answerChunks(encoded),
-        isCancelled: () => false,
-      );
-    } catch (_) {
-      if (started && !(await chat.run(runId)).status.isTerminal) {
-        await chat.finish(
-          _writer,
-          runId,
-          isCancelled() ? RunStatus.cancelled : RunStatus.failed,
-          reason: 'note_action_failed',
-        );
-      }
-      if (!isCancelled()) error = 'Could not complete the note action. Check your note and try again.';
-    } finally {
-      _cancellation = null;
-      try {
-        await refresh(notify: false);
-      } finally {
-        busy = false;
-        _active?.complete();
-        _active = null;
-        if (_recordingTimelinePending) captureTimelineChanged();
-        _scheduleBackgroundSynthesis();
-        if (!_closing) notifyListeners();
-      }
-    }
-  }
+      configuration != null;
 
   static List<String> _answerChunks(String encoded) {
     final scalars = encoded.runes.toList();
@@ -1652,13 +1543,6 @@ class DesktopController extends ChangeNotifier {
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
-    }
-    if (_noteRequest(question) case final request?) {
-      return _sendNoteAction(
-        question,
-        request,
-        activeRecordingId: activeRecordingId,
-      );
     }
     final config = configuration;
     if (_closing || providerBusy || config == null) {
@@ -1845,6 +1729,7 @@ class DesktopController extends ChangeNotifier {
                     offsetMs: note.milliseconds,
                   ),
             ],
+            notesWriter: _NotesWriter(notes, meetings, id),
             personalMemory: personal,
           ).answer(
             run: await AnswerRun.start(memory, runId: id),
@@ -1884,6 +1769,14 @@ class DesktopController extends ChangeNotifier {
               for (final item in answer.personal) {'entry': item.id},
             ],
           if (answer.limitations.isNotEmpty) 'limitations': answer.limitations,
+          if (outcome.notesWritten.isNotEmpty)
+            'noteLinks': [
+              for (final note in outcome.notesWritten)
+                encodeNoteLink((
+                  meetingId: note.meetingId,
+                  noteId: note.noteId,
+                )),
+            ],
           'presentation': ?answer.presentation?.toJson(),
           'automaticContext': answer.sources.isEmpty,
           'provider': config.provider.name,
@@ -2040,3 +1933,100 @@ Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
   startedAt: startedAt.toUtc(),
   timezone: 'UTC',
 );
+
+/// Lets the assistant record corrections and notes on meetings.
+final class _NotesWriter implements MeetingNotesWriter {
+  _NotesWriter(this.notes, this.meetings, this.runId);
+  final DesktopNotes notes;
+  final List<Meeting> meetings;
+  final String runId;
+  var _count = 0;
+
+  UserNote _read(NoteLink link) {
+    final note = notes.readNote(link)!;
+    return UserNote(
+      meetingId: note.meetingId,
+      noteId: note.id,
+      revision: note.revision,
+      text: note.text,
+      offsetMs: note.milliseconds,
+    );
+  }
+
+  void _requireMeeting(String id) {
+    if (!meetings.any((m) => m.id == id)) {
+      throw FormatException('No meeting $id. Use an id from the meeting list.');
+    }
+  }
+
+  @override
+  Future<UserNote> add({
+    required String meetingId,
+    required String text,
+    SourceAnchor? anchor,
+  }) async {
+    _requireMeeting(meetingId);
+    try {
+      return _read(
+        notes.applyCorrection(
+          runId: '$runId#${_count++}',
+          meetingId: meetingId,
+          text: text,
+          passage: anchor == null
+              ? null
+              : SourceRef(
+                  sourceId: anchor.sourceId,
+                  revision: anchor.revision,
+                  startUtf16: anchor.start,
+                  endUtf16: anchor.end,
+                ),
+        ),
+      );
+    } on StateError catch (e) {
+      throw FormatException(e.message);
+    } on ArgumentError catch (e) {
+      throw FormatException('${e.message}');
+    }
+  }
+
+  @override
+  Future<UserNote> revise({
+    required String meetingId,
+    required String noteId,
+    required String text,
+  }) async {
+    _requireMeeting(meetingId);
+    if (notes.readNote((meetingId: meetingId, noteId: noteId))?.author !=
+        'user') {
+      throw FormatException('No user note $noteId on meeting $meetingId.');
+    }
+    try {
+      return _read(
+        notes.applyCorrection(
+          runId: '$runId#${_count++}',
+          meetingId: meetingId,
+          text: text,
+          noteId: noteId,
+        ),
+      );
+    } on StateError catch (e) {
+      throw FormatException(e.message);
+    } on ArgumentError catch (e) {
+      throw FormatException('${e.message}');
+    }
+  }
+}
+
+/// `capture-<digits>-<lowercase hex>`.
+bool _isCaptureId(String id) {
+  if (!id.startsWith('capture-')) return false;
+  final parts = id.substring(8).split('-');
+  bool all(String s, bool Function(int) ok) =>
+      s.isNotEmpty && s.codeUnits.every(ok);
+  return parts.length == 2 &&
+      all(parts[0], (c) => c >= 0x30 && c <= 0x39) &&
+      all(
+        parts[1],
+        (c) => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66),
+      );
+}

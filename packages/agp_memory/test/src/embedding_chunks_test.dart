@@ -128,65 +128,6 @@ void main() {
     },
   );
 
-  test(
-    'max chunk cosine aggregates before candidate limiting and preserves full-source provenance',
-    () async {
-      final encoder = SyntheticChunkEncoder();
-      await store.ingest(
-        source('a', content: '!!!!!!!!!!!!!!!!!!!!'),
-      ); // 5 matching chunks
-      await store.ingest(source('b', content: 'abcd!'));
-      await buildEmbeddingBatch(store, 'g', encoder);
-      await store.activateEmbeddingGeneration('g');
-      final run = await MemoryRun.start(store, runId: 'chunks');
-      final result = await run.retrieve(
-        'unused',
-        mode: RetrievalMode.vector,
-        queryVector: await encoder.encodeQuery('unused'),
-        limit: 2,
-      );
-      expect(result.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-      expect(result.hits.first.source.input.content, '!!!!!!!!!!!!!!!!!!!!');
-      expect(result.hits.first.matchingChunks.length, 3);
-      expect(result.hits.first.score, 1);
-      expect(result.hits.last.matchingChunks.first.start, 4);
-      expect(run.hasReadSource(SourceRef(sourceId: 'b', revision: 1)), isTrue);
-      await run.finish();
-      final fused = await store.retrieve(
-        'unused',
-        queryVector: await encoder.encodeQuery('unused'),
-        limit: 2,
-        candidateLimit: 2,
-      );
-      expect(fused.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-      expect(fused.hits.first.score, closeTo(1 / 61, 1e-12));
-      expect(fused.hits.last.score, closeTo(1 / 62, 1e-12));
-      // Newly corrected source remains lexical while partly rebuilt.
-      await store.ingest(source('b', revision: 2, content: 'fresh abcdefgh!'));
-      await buildEmbeddingBatch(store, 'g', encoder, chunkLimit: 1);
-      final semantic = await store.retrieve(
-        'fresh',
-        mode: RetrievalMode.vector,
-        queryVector: await encoder.encodeQuery('fresh'),
-      );
-      expect(semantic.hits.map((h) => h.source.input.sourceId), ['a']);
-      expect(
-        (await store.retrieve(
-          'fresh',
-          mode: RetrievalMode.lexical,
-        )).hits.single.source.input.sourceId,
-        'b',
-      );
-      final hybrid = await store.retrieve(
-        'fresh',
-        queryVector: await encoder.encodeQuery('fresh'),
-        limit: 2,
-        candidateLimit: 2,
-      );
-      expect(hybrid.hits.map((h) => h.source.input.sourceId), ['a', 'b']);
-    },
-  );
-
   test('truncation is rejected in preparation and after inference', () async {
     final encoder = SyntheticChunkEncoder()..truncatePreparation = true;
     await store.ingest(source('s'));
