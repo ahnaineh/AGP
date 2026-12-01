@@ -119,9 +119,9 @@ extension NotebookSearch on MemoryStore {
     );
   }
 
-  Future<String> investigationArchiveId() async =>
-      (await _rows('SELECT identity FROM archive_identity WHERE id=1')).single
-          .read<String>('identity');
+  Future<String> investigationArchiveId() async => (await _rows(
+    'SELECT identity FROM archive_identity WHERE id=1',
+  )).single.read<String>('identity');
 
   /// Monotonic across corrections and removals. New sources and notebook
   /// pages start at generation/revision one, so additions leave this unchanged.

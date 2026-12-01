@@ -7064,6 +7064,965 @@ class ArchiveIdentityCompanion extends UpdateCompanion<ArchiveIdentityData> {
   }
 }
 
+class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  SourceChunks(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _chunkIndexMeta = const VerificationMeta(
+    'chunkIndex',
+  );
+  late final GeneratedColumn<int> chunkIndex = GeneratedColumn<int>(
+    'chunk_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (chunk_index >= 0)',
+  );
+  static const VerificationMeta _startCharMeta = const VerificationMeta(
+    'startChar',
+  );
+  late final GeneratedColumn<int> startChar = GeneratedColumn<int>(
+    'start_char',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _endCharMeta = const VerificationMeta(
+    'endChar',
+  );
+  late final GeneratedColumn<int> endChar = GeneratedColumn<int>(
+    'end_char',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _offsetStartMsMeta = const VerificationMeta(
+    'offsetStartMs',
+  );
+  late final GeneratedColumn<int> offsetStartMs = GeneratedColumn<int>(
+    'offset_start_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _offsetEndMsMeta = const VerificationMeta(
+    'offsetEndMs',
+  );
+  late final GeneratedColumn<int> offsetEndMs = GeneratedColumn<int>(
+    'offset_end_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _speakersMeta = const VerificationMeta(
+    'speakers',
+  );
+  late final GeneratedColumn<String> speakers = GeneratedColumn<String>(
+    'speakers',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    sourceId,
+    revision,
+    chunkIndex,
+    startChar,
+    endChar,
+    offsetStartMs,
+    offsetEndMs,
+    speakers,
+    body,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'source_chunks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SourceChunkRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('chunk_index')) {
+      context.handle(
+        _chunkIndexMeta,
+        chunkIndex.isAcceptableOrUnknown(data['chunk_index']!, _chunkIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chunkIndexMeta);
+    }
+    if (data.containsKey('start_char')) {
+      context.handle(
+        _startCharMeta,
+        startChar.isAcceptableOrUnknown(data['start_char']!, _startCharMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startCharMeta);
+    }
+    if (data.containsKey('end_char')) {
+      context.handle(
+        _endCharMeta,
+        endChar.isAcceptableOrUnknown(data['end_char']!, _endCharMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endCharMeta);
+    }
+    if (data.containsKey('offset_start_ms')) {
+      context.handle(
+        _offsetStartMsMeta,
+        offsetStartMs.isAcceptableOrUnknown(
+          data['offset_start_ms']!,
+          _offsetStartMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('offset_end_ms')) {
+      context.handle(
+        _offsetEndMsMeta,
+        offsetEndMs.isAcceptableOrUnknown(
+          data['offset_end_ms']!,
+          _offsetEndMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('speakers')) {
+      context.handle(
+        _speakersMeta,
+        speakers.isAcceptableOrUnknown(data['speakers']!, _speakersMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_speakersMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sourceId, revision, chunkIndex};
+  @override
+  SourceChunkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SourceChunkRow(
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      chunkIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}chunk_index'],
+      )!,
+      startChar: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}start_char'],
+      )!,
+      endChar: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}end_char'],
+      )!,
+      offsetStartMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}offset_start_ms'],
+      ),
+      offsetEndMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}offset_end_ms'],
+      ),
+      speakers: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}speakers'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+    );
+  }
+
+  @override
+  SourceChunks createAlias(String alias) {
+    return SourceChunks(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(source_id, revision, chunk_index)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
+  final String sourceId;
+  final int revision;
+  final int chunkIndex;
+  final int startChar;
+  final int endChar;
+  final int? offsetStartMs;
+  final int? offsetEndMs;
+  final String speakers;
+  final String body;
+  const SourceChunkRow({
+    required this.sourceId,
+    required this.revision,
+    required this.chunkIndex,
+    required this.startChar,
+    required this.endChar,
+    this.offsetStartMs,
+    this.offsetEndMs,
+    required this.speakers,
+    required this.body,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source_id'] = Variable<String>(sourceId);
+    map['revision'] = Variable<int>(revision);
+    map['chunk_index'] = Variable<int>(chunkIndex);
+    map['start_char'] = Variable<int>(startChar);
+    map['end_char'] = Variable<int>(endChar);
+    if (!nullToAbsent || offsetStartMs != null) {
+      map['offset_start_ms'] = Variable<int>(offsetStartMs);
+    }
+    if (!nullToAbsent || offsetEndMs != null) {
+      map['offset_end_ms'] = Variable<int>(offsetEndMs);
+    }
+    map['speakers'] = Variable<String>(speakers);
+    map['body'] = Variable<String>(body);
+    return map;
+  }
+
+  SourceChunksCompanion toCompanion(bool nullToAbsent) {
+    return SourceChunksCompanion(
+      sourceId: Value(sourceId),
+      revision: Value(revision),
+      chunkIndex: Value(chunkIndex),
+      startChar: Value(startChar),
+      endChar: Value(endChar),
+      offsetStartMs: offsetStartMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(offsetStartMs),
+      offsetEndMs: offsetEndMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(offsetEndMs),
+      speakers: Value(speakers),
+      body: Value(body),
+    );
+  }
+
+  factory SourceChunkRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SourceChunkRow(
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      chunkIndex: serializer.fromJson<int>(json['chunk_index']),
+      startChar: serializer.fromJson<int>(json['start_char']),
+      endChar: serializer.fromJson<int>(json['end_char']),
+      offsetStartMs: serializer.fromJson<int?>(json['offset_start_ms']),
+      offsetEndMs: serializer.fromJson<int?>(json['offset_end_ms']),
+      speakers: serializer.fromJson<String>(json['speakers']),
+      body: serializer.fromJson<String>(json['body']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'source_id': serializer.toJson<String>(sourceId),
+      'revision': serializer.toJson<int>(revision),
+      'chunk_index': serializer.toJson<int>(chunkIndex),
+      'start_char': serializer.toJson<int>(startChar),
+      'end_char': serializer.toJson<int>(endChar),
+      'offset_start_ms': serializer.toJson<int?>(offsetStartMs),
+      'offset_end_ms': serializer.toJson<int?>(offsetEndMs),
+      'speakers': serializer.toJson<String>(speakers),
+      'body': serializer.toJson<String>(body),
+    };
+  }
+
+  SourceChunkRow copyWith({
+    String? sourceId,
+    int? revision,
+    int? chunkIndex,
+    int? startChar,
+    int? endChar,
+    Value<int?> offsetStartMs = const Value.absent(),
+    Value<int?> offsetEndMs = const Value.absent(),
+    String? speakers,
+    String? body,
+  }) => SourceChunkRow(
+    sourceId: sourceId ?? this.sourceId,
+    revision: revision ?? this.revision,
+    chunkIndex: chunkIndex ?? this.chunkIndex,
+    startChar: startChar ?? this.startChar,
+    endChar: endChar ?? this.endChar,
+    offsetStartMs: offsetStartMs.present
+        ? offsetStartMs.value
+        : this.offsetStartMs,
+    offsetEndMs: offsetEndMs.present ? offsetEndMs.value : this.offsetEndMs,
+    speakers: speakers ?? this.speakers,
+    body: body ?? this.body,
+  );
+  SourceChunkRow copyWithCompanion(SourceChunksCompanion data) {
+    return SourceChunkRow(
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      chunkIndex: data.chunkIndex.present
+          ? data.chunkIndex.value
+          : this.chunkIndex,
+      startChar: data.startChar.present ? data.startChar.value : this.startChar,
+      endChar: data.endChar.present ? data.endChar.value : this.endChar,
+      offsetStartMs: data.offsetStartMs.present
+          ? data.offsetStartMs.value
+          : this.offsetStartMs,
+      offsetEndMs: data.offsetEndMs.present
+          ? data.offsetEndMs.value
+          : this.offsetEndMs,
+      speakers: data.speakers.present ? data.speakers.value : this.speakers,
+      body: data.body.present ? data.body.value : this.body,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceChunkRow(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('chunkIndex: $chunkIndex, ')
+          ..write('startChar: $startChar, ')
+          ..write('endChar: $endChar, ')
+          ..write('offsetStartMs: $offsetStartMs, ')
+          ..write('offsetEndMs: $offsetEndMs, ')
+          ..write('speakers: $speakers, ')
+          ..write('body: $body')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    sourceId,
+    revision,
+    chunkIndex,
+    startChar,
+    endChar,
+    offsetStartMs,
+    offsetEndMs,
+    speakers,
+    body,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SourceChunkRow &&
+          other.sourceId == this.sourceId &&
+          other.revision == this.revision &&
+          other.chunkIndex == this.chunkIndex &&
+          other.startChar == this.startChar &&
+          other.endChar == this.endChar &&
+          other.offsetStartMs == this.offsetStartMs &&
+          other.offsetEndMs == this.offsetEndMs &&
+          other.speakers == this.speakers &&
+          other.body == this.body);
+}
+
+class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
+  final Value<String> sourceId;
+  final Value<int> revision;
+  final Value<int> chunkIndex;
+  final Value<int> startChar;
+  final Value<int> endChar;
+  final Value<int?> offsetStartMs;
+  final Value<int?> offsetEndMs;
+  final Value<String> speakers;
+  final Value<String> body;
+  final Value<int> rowid;
+  const SourceChunksCompanion({
+    this.sourceId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.chunkIndex = const Value.absent(),
+    this.startChar = const Value.absent(),
+    this.endChar = const Value.absent(),
+    this.offsetStartMs = const Value.absent(),
+    this.offsetEndMs = const Value.absent(),
+    this.speakers = const Value.absent(),
+    this.body = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SourceChunksCompanion.insert({
+    required String sourceId,
+    required int revision,
+    required int chunkIndex,
+    required int startChar,
+    required int endChar,
+    this.offsetStartMs = const Value.absent(),
+    this.offsetEndMs = const Value.absent(),
+    required String speakers,
+    required String body,
+    this.rowid = const Value.absent(),
+  }) : sourceId = Value(sourceId),
+       revision = Value(revision),
+       chunkIndex = Value(chunkIndex),
+       startChar = Value(startChar),
+       endChar = Value(endChar),
+       speakers = Value(speakers),
+       body = Value(body);
+  static Insertable<SourceChunkRow> custom({
+    Expression<String>? sourceId,
+    Expression<int>? revision,
+    Expression<int>? chunkIndex,
+    Expression<int>? startChar,
+    Expression<int>? endChar,
+    Expression<int>? offsetStartMs,
+    Expression<int>? offsetEndMs,
+    Expression<String>? speakers,
+    Expression<String>? body,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceId != null) 'source_id': sourceId,
+      if (revision != null) 'revision': revision,
+      if (chunkIndex != null) 'chunk_index': chunkIndex,
+      if (startChar != null) 'start_char': startChar,
+      if (endChar != null) 'end_char': endChar,
+      if (offsetStartMs != null) 'offset_start_ms': offsetStartMs,
+      if (offsetEndMs != null) 'offset_end_ms': offsetEndMs,
+      if (speakers != null) 'speakers': speakers,
+      if (body != null) 'body': body,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SourceChunksCompanion copyWith({
+    Value<String>? sourceId,
+    Value<int>? revision,
+    Value<int>? chunkIndex,
+    Value<int>? startChar,
+    Value<int>? endChar,
+    Value<int?>? offsetStartMs,
+    Value<int?>? offsetEndMs,
+    Value<String>? speakers,
+    Value<String>? body,
+    Value<int>? rowid,
+  }) {
+    return SourceChunksCompanion(
+      sourceId: sourceId ?? this.sourceId,
+      revision: revision ?? this.revision,
+      chunkIndex: chunkIndex ?? this.chunkIndex,
+      startChar: startChar ?? this.startChar,
+      endChar: endChar ?? this.endChar,
+      offsetStartMs: offsetStartMs ?? this.offsetStartMs,
+      offsetEndMs: offsetEndMs ?? this.offsetEndMs,
+      speakers: speakers ?? this.speakers,
+      body: body ?? this.body,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (chunkIndex.present) {
+      map['chunk_index'] = Variable<int>(chunkIndex.value);
+    }
+    if (startChar.present) {
+      map['start_char'] = Variable<int>(startChar.value);
+    }
+    if (endChar.present) {
+      map['end_char'] = Variable<int>(endChar.value);
+    }
+    if (offsetStartMs.present) {
+      map['offset_start_ms'] = Variable<int>(offsetStartMs.value);
+    }
+    if (offsetEndMs.present) {
+      map['offset_end_ms'] = Variable<int>(offsetEndMs.value);
+    }
+    if (speakers.present) {
+      map['speakers'] = Variable<String>(speakers.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SourceChunksCompanion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('chunkIndex: $chunkIndex, ')
+          ..write('startChar: $startChar, ')
+          ..write('endChar: $endChar, ')
+          ..write('offsetStartMs: $offsetStartMs, ')
+          ..write('offsetEndMs: $offsetEndMs, ')
+          ..write('speakers: $speakers, ')
+          ..write('body: $body, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class ChunkFts extends Table
+    with TableInfo<ChunkFts, ChunkFt>, VirtualTableInfo<ChunkFts, ChunkFt> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  ChunkFts(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _speakersMeta = const VerificationMeta(
+    'speakers',
+  );
+  late final GeneratedColumn<String> speakers = GeneratedColumn<String>(
+    'speakers',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<String> revision = GeneratedColumn<String>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _chunkIndexMeta = const VerificationMeta(
+    'chunkIndex',
+  );
+  late final GeneratedColumn<String> chunkIndex = GeneratedColumn<String>(
+    'chunk_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    body,
+    speakers,
+    sourceId,
+    revision,
+    chunkIndex,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chunk_fts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ChunkFt> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('speakers')) {
+      context.handle(
+        _speakersMeta,
+        speakers.isAcceptableOrUnknown(data['speakers']!, _speakersMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_speakersMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('chunk_index')) {
+      context.handle(
+        _chunkIndexMeta,
+        chunkIndex.isAcceptableOrUnknown(data['chunk_index']!, _chunkIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chunkIndexMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => const {};
+  @override
+  ChunkFt map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChunkFt(
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      speakers: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}speakers'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}revision'],
+      )!,
+      chunkIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chunk_index'],
+      )!,
+    );
+  }
+
+  @override
+  ChunkFts createAlias(String alias) {
+    return ChunkFts(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+  @override
+  String get moduleAndArgs =>
+      'fts5(body, speakers, source_id UNINDEXED, revision UNINDEXED, chunk_index UNINDEXED, tokenize = \'porter unicode61 remove_diacritics 2\')';
+}
+
+class ChunkFt extends DataClass implements Insertable<ChunkFt> {
+  final String body;
+  final String speakers;
+  final String sourceId;
+  final String revision;
+  final String chunkIndex;
+  const ChunkFt({
+    required this.body,
+    required this.speakers,
+    required this.sourceId,
+    required this.revision,
+    required this.chunkIndex,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['body'] = Variable<String>(body);
+    map['speakers'] = Variable<String>(speakers);
+    map['source_id'] = Variable<String>(sourceId);
+    map['revision'] = Variable<String>(revision);
+    map['chunk_index'] = Variable<String>(chunkIndex);
+    return map;
+  }
+
+  ChunkFtsCompanion toCompanion(bool nullToAbsent) {
+    return ChunkFtsCompanion(
+      body: Value(body),
+      speakers: Value(speakers),
+      sourceId: Value(sourceId),
+      revision: Value(revision),
+      chunkIndex: Value(chunkIndex),
+    );
+  }
+
+  factory ChunkFt.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChunkFt(
+      body: serializer.fromJson<String>(json['body']),
+      speakers: serializer.fromJson<String>(json['speakers']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      revision: serializer.fromJson<String>(json['revision']),
+      chunkIndex: serializer.fromJson<String>(json['chunk_index']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'body': serializer.toJson<String>(body),
+      'speakers': serializer.toJson<String>(speakers),
+      'source_id': serializer.toJson<String>(sourceId),
+      'revision': serializer.toJson<String>(revision),
+      'chunk_index': serializer.toJson<String>(chunkIndex),
+    };
+  }
+
+  ChunkFt copyWith({
+    String? body,
+    String? speakers,
+    String? sourceId,
+    String? revision,
+    String? chunkIndex,
+  }) => ChunkFt(
+    body: body ?? this.body,
+    speakers: speakers ?? this.speakers,
+    sourceId: sourceId ?? this.sourceId,
+    revision: revision ?? this.revision,
+    chunkIndex: chunkIndex ?? this.chunkIndex,
+  );
+  ChunkFt copyWithCompanion(ChunkFtsCompanion data) {
+    return ChunkFt(
+      body: data.body.present ? data.body.value : this.body,
+      speakers: data.speakers.present ? data.speakers.value : this.speakers,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      chunkIndex: data.chunkIndex.present
+          ? data.chunkIndex.value
+          : this.chunkIndex,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChunkFt(')
+          ..write('body: $body, ')
+          ..write('speakers: $speakers, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('chunkIndex: $chunkIndex')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(body, speakers, sourceId, revision, chunkIndex);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChunkFt &&
+          other.body == this.body &&
+          other.speakers == this.speakers &&
+          other.sourceId == this.sourceId &&
+          other.revision == this.revision &&
+          other.chunkIndex == this.chunkIndex);
+}
+
+class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
+  final Value<String> body;
+  final Value<String> speakers;
+  final Value<String> sourceId;
+  final Value<String> revision;
+  final Value<String> chunkIndex;
+  final Value<int> rowid;
+  const ChunkFtsCompanion({
+    this.body = const Value.absent(),
+    this.speakers = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.chunkIndex = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChunkFtsCompanion.insert({
+    required String body,
+    required String speakers,
+    required String sourceId,
+    required String revision,
+    required String chunkIndex,
+    this.rowid = const Value.absent(),
+  }) : body = Value(body),
+       speakers = Value(speakers),
+       sourceId = Value(sourceId),
+       revision = Value(revision),
+       chunkIndex = Value(chunkIndex);
+  static Insertable<ChunkFt> custom({
+    Expression<String>? body,
+    Expression<String>? speakers,
+    Expression<String>? sourceId,
+    Expression<String>? revision,
+    Expression<String>? chunkIndex,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (body != null) 'body': body,
+      if (speakers != null) 'speakers': speakers,
+      if (sourceId != null) 'source_id': sourceId,
+      if (revision != null) 'revision': revision,
+      if (chunkIndex != null) 'chunk_index': chunkIndex,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChunkFtsCompanion copyWith({
+    Value<String>? body,
+    Value<String>? speakers,
+    Value<String>? sourceId,
+    Value<String>? revision,
+    Value<String>? chunkIndex,
+    Value<int>? rowid,
+  }) {
+    return ChunkFtsCompanion(
+      body: body ?? this.body,
+      speakers: speakers ?? this.speakers,
+      sourceId: sourceId ?? this.sourceId,
+      revision: revision ?? this.revision,
+      chunkIndex: chunkIndex ?? this.chunkIndex,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (speakers.present) {
+      map['speakers'] = Variable<String>(speakers.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<String>(revision.value);
+    }
+    if (chunkIndex.present) {
+      map['chunk_index'] = Variable<String>(chunkIndex.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChunkFtsCompanion(')
+          ..write('body: $body, ')
+          ..write('speakers: $speakers, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('chunkIndex: $chunkIndex, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -7106,6 +8065,8 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final SynthesisStageAdmissions synthesisStageAdmissions =
       SynthesisStageAdmissions(this);
   late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
+  late final SourceChunks sourceChunks = SourceChunks(this);
+  late final ChunkFts chunkFts = ChunkFts(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7135,6 +8096,8 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     synthesisProgress,
     synthesisStageAdmissions,
     archiveIdentity,
+    sourceChunks,
+    chunkFts,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -13980,6 +14943,499 @@ typedef $ArchiveIdentityProcessedTableManager =
       ArchiveIdentityData,
       PrefetchHooks Function()
     >;
+typedef $SourceChunksCreateCompanionBuilder =
+    SourceChunksCompanion Function({
+      required String sourceId,
+      required int revision,
+      required int chunkIndex,
+      required int startChar,
+      required int endChar,
+      Value<int?> offsetStartMs,
+      Value<int?> offsetEndMs,
+      required String speakers,
+      required String body,
+      Value<int> rowid,
+    });
+typedef $SourceChunksUpdateCompanionBuilder =
+    SourceChunksCompanion Function({
+      Value<String> sourceId,
+      Value<int> revision,
+      Value<int> chunkIndex,
+      Value<int> startChar,
+      Value<int> endChar,
+      Value<int?> offsetStartMs,
+      Value<int?> offsetEndMs,
+      Value<String> speakers,
+      Value<String> body,
+      Value<int> rowid,
+    });
+
+class $SourceChunksFilterComposer
+    extends Composer<_$MemoryDatabase, SourceChunks> {
+  $SourceChunksFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startChar => $composableBuilder(
+    column: $table.startChar,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get endChar => $composableBuilder(
+    column: $table.endChar,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get offsetStartMs => $composableBuilder(
+    column: $table.offsetStartMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get offsetEndMs => $composableBuilder(
+    column: $table.offsetEndMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get speakers => $composableBuilder(
+    column: $table.speakers,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $SourceChunksOrderingComposer
+    extends Composer<_$MemoryDatabase, SourceChunks> {
+  $SourceChunksOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startChar => $composableBuilder(
+    column: $table.startChar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get endChar => $composableBuilder(
+    column: $table.endChar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get offsetStartMs => $composableBuilder(
+    column: $table.offsetStartMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get offsetEndMs => $composableBuilder(
+    column: $table.offsetEndMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get speakers => $composableBuilder(
+    column: $table.speakers,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $SourceChunksAnnotationComposer
+    extends Composer<_$MemoryDatabase, SourceChunks> {
+  $SourceChunksAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startChar =>
+      $composableBuilder(column: $table.startChar, builder: (column) => column);
+
+  GeneratedColumn<int> get endChar =>
+      $composableBuilder(column: $table.endChar, builder: (column) => column);
+
+  GeneratedColumn<int> get offsetStartMs => $composableBuilder(
+    column: $table.offsetStartMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get offsetEndMs => $composableBuilder(
+    column: $table.offsetEndMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get speakers =>
+      $composableBuilder(column: $table.speakers, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+}
+
+class $SourceChunksTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          SourceChunks,
+          SourceChunkRow,
+          $SourceChunksFilterComposer,
+          $SourceChunksOrderingComposer,
+          $SourceChunksAnnotationComposer,
+          $SourceChunksCreateCompanionBuilder,
+          $SourceChunksUpdateCompanionBuilder,
+          (
+            SourceChunkRow,
+            BaseReferences<_$MemoryDatabase, SourceChunks, SourceChunkRow>,
+          ),
+          SourceChunkRow,
+          PrefetchHooks Function()
+        > {
+  $SourceChunksTableManager(_$MemoryDatabase db, SourceChunks table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $SourceChunksFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $SourceChunksOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $SourceChunksAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sourceId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> chunkIndex = const Value.absent(),
+                Value<int> startChar = const Value.absent(),
+                Value<int> endChar = const Value.absent(),
+                Value<int?> offsetStartMs = const Value.absent(),
+                Value<int?> offsetEndMs = const Value.absent(),
+                Value<String> speakers = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SourceChunksCompanion(
+                sourceId: sourceId,
+                revision: revision,
+                chunkIndex: chunkIndex,
+                startChar: startChar,
+                endChar: endChar,
+                offsetStartMs: offsetStartMs,
+                offsetEndMs: offsetEndMs,
+                speakers: speakers,
+                body: body,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sourceId,
+                required int revision,
+                required int chunkIndex,
+                required int startChar,
+                required int endChar,
+                Value<int?> offsetStartMs = const Value.absent(),
+                Value<int?> offsetEndMs = const Value.absent(),
+                required String speakers,
+                required String body,
+                Value<int> rowid = const Value.absent(),
+              }) => SourceChunksCompanion.insert(
+                sourceId: sourceId,
+                revision: revision,
+                chunkIndex: chunkIndex,
+                startChar: startChar,
+                endChar: endChar,
+                offsetStartMs: offsetStartMs,
+                offsetEndMs: offsetEndMs,
+                speakers: speakers,
+                body: body,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<SourceChunks, SourceChunkRow>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    SourceChunks,
+                    SourceChunkRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $SourceChunksProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      SourceChunks,
+      SourceChunkRow,
+      $SourceChunksFilterComposer,
+      $SourceChunksOrderingComposer,
+      $SourceChunksAnnotationComposer,
+      $SourceChunksCreateCompanionBuilder,
+      $SourceChunksUpdateCompanionBuilder,
+      (
+        SourceChunkRow,
+        BaseReferences<_$MemoryDatabase, SourceChunks, SourceChunkRow>,
+      ),
+      SourceChunkRow,
+      PrefetchHooks Function()
+    >;
+typedef $ChunkFtsCreateCompanionBuilder =
+    ChunkFtsCompanion Function({
+      required String body,
+      required String speakers,
+      required String sourceId,
+      required String revision,
+      required String chunkIndex,
+      Value<int> rowid,
+    });
+typedef $ChunkFtsUpdateCompanionBuilder =
+    ChunkFtsCompanion Function({
+      Value<String> body,
+      Value<String> speakers,
+      Value<String> sourceId,
+      Value<String> revision,
+      Value<String> chunkIndex,
+      Value<int> rowid,
+    });
+
+class $ChunkFtsFilterComposer extends Composer<_$MemoryDatabase, ChunkFts> {
+  $ChunkFtsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get speakers => $composableBuilder(
+    column: $table.speakers,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $ChunkFtsOrderingComposer extends Composer<_$MemoryDatabase, ChunkFts> {
+  $ChunkFtsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get speakers => $composableBuilder(
+    column: $table.speakers,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $ChunkFtsAnnotationComposer extends Composer<_$MemoryDatabase, ChunkFts> {
+  $ChunkFtsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get speakers =>
+      $composableBuilder(column: $table.speakers, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<String> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<String> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => column,
+  );
+}
+
+class $ChunkFtsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          ChunkFts,
+          ChunkFt,
+          $ChunkFtsFilterComposer,
+          $ChunkFtsOrderingComposer,
+          $ChunkFtsAnnotationComposer,
+          $ChunkFtsCreateCompanionBuilder,
+          $ChunkFtsUpdateCompanionBuilder,
+          (ChunkFt, BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>),
+          ChunkFt,
+          PrefetchHooks Function()
+        > {
+  $ChunkFtsTableManager(_$MemoryDatabase db, ChunkFts table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $ChunkFtsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $ChunkFtsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $ChunkFtsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> body = const Value.absent(),
+                Value<String> speakers = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<String> revision = const Value.absent(),
+                Value<String> chunkIndex = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChunkFtsCompanion(
+                body: body,
+                speakers: speakers,
+                sourceId: sourceId,
+                revision: revision,
+                chunkIndex: chunkIndex,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String body,
+                required String speakers,
+                required String sourceId,
+                required String revision,
+                required String chunkIndex,
+                Value<int> rowid = const Value.absent(),
+              }) => ChunkFtsCompanion.insert(
+                body: body,
+                speakers: speakers,
+                sourceId: sourceId,
+                revision: revision,
+                chunkIndex: chunkIndex,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<ChunkFts, ChunkFt>(table),
+                  BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $ChunkFtsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      ChunkFts,
+      ChunkFt,
+      $ChunkFtsFilterComposer,
+      $ChunkFtsOrderingComposer,
+      $ChunkFtsAnnotationComposer,
+      $ChunkFtsCreateCompanionBuilder,
+      $ChunkFtsUpdateCompanionBuilder,
+      (ChunkFt, BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>),
+      ChunkFt,
+      PrefetchHooks Function()
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -14024,4 +15480,8 @@ class $MemoryDatabaseManager {
       $SynthesisStageAdmissionsTableManager(_db, _db.synthesisStageAdmissions);
   $ArchiveIdentityTableManager get archiveIdentity =>
       $ArchiveIdentityTableManager(_db, _db.archiveIdentity);
+  $SourceChunksTableManager get sourceChunks =>
+      $SourceChunksTableManager(_db, _db.sourceChunks);
+  $ChunkFtsTableManager get chunkFts =>
+      $ChunkFtsTableManager(_db, _db.chunkFts);
 }

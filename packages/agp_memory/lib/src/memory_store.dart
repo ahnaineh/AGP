@@ -7,6 +7,8 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 
 import 'database.dart';
+import 'chunk_search_models.dart';
+import 'chunking.dart';
 import 'models.dart';
 import 'synthesis_windows.dart';
 
@@ -17,6 +19,7 @@ part 'passage_search.dart';
 part 'meeting_overview.dart';
 part 'related_proposals.dart';
 part 'notebook_search.dart';
+part 'chunk_search.dart';
 part 'synthesis_storage.dart';
 
 /// Transactional application service shared by desktop hosts and replay tools.
@@ -375,6 +378,14 @@ class MemoryStore {
       _clock().toUtc().microsecondsSinceEpoch,
       seq,
     ]);
+    // Only the current revision is searchable; older chunks stay citable.
+    await _sql('DELETE FROM chunk_fts WHERE source_id=?', [input.sourceId]);
+    await _db.writeChunks(
+      input.sourceId,
+      input.revision,
+      ChunkSearch.chunksFor(input),
+      indexed: true,
+    );
     final jobs = <String>[];
     if (previous > 0) {
       jobs.addAll(await _invalidate(input.sourceId, seq, purge: false));
@@ -1005,10 +1016,12 @@ ORDER BY v.page_id LIMIT ?
     ]);
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [id]);
     await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [id]);
+    await _sql('DELETE FROM chunk_fts WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
     await _clearSynthesisProgress(head.readNullable<String>('meeting_id'));
     await _cancelJobs(id, ['synthesize_source']);
     if (purge) {
+      await _sql('DELETE FROM source_chunks WHERE source_id=?', [id]);
       await _sql('DELETE FROM source_versions WHERE source_id=?', [id]);
     }
     await _sql('INSERT INTO lifecycle_events VALUES (?,?,?,?,?)', [

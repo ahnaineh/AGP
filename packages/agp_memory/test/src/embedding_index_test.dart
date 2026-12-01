@@ -488,6 +488,11 @@ void main() {
           'persisted before migration',
         );
         expect(await disk.sequence, 7);
+        // The upgrade backfills chunks, so pre-existing sources are searchable.
+        final found = await disk.searchChunks(
+          ChunkSearchRequest(order: SearchOrder.newest, limit: 50),
+        );
+        expect(found.passages, isNotEmpty);
         await disk.ingest(source('s'));
         await disk.createEmbeddingGeneration('g', profile());
         expect((await disk.readSource('s'))!.input.revision, 1);
@@ -501,7 +506,7 @@ void main() {
                 .length,
             1,
           );
-          expect(check.select('PRAGMA user_version').single.values.single, 7);
+          expect(check.select('PRAGMA user_version').single.values.single, 8);
         } finally {
           check.close();
         }

@@ -220,8 +220,9 @@ class SynthesisWindowPlan {
 }
 
 List<Map<String, Object>> spanSourceMetadata(Iterable<SynthesisSpan> spans) => [
-  ...{for (final span in spans) span.sourceNumber: span.sourceMetadata()}
-      .values,
+  ...{
+    for (final span in spans) span.sourceNumber: span.sourceMetadata(),
+  }.values,
 ];
 
 class SynthesisTimelineNote {
@@ -252,14 +253,14 @@ class SynthesisCheckpoint {
   final PageDraft? proposal;
 }
 
-typedef SynthesisWindowExecutor = Future<List<SynthesisTimelineNote>> Function(
-  SynthesisWindow window,
-);
+typedef SynthesisWindowExecutor =
+    Future<List<SynthesisTimelineNote>> Function(SynthesisWindow window);
 
-typedef SynthesisReconciler = Future<PageDraft> Function(
-  String meetingId,
-  List<SynthesisWindowEvidence> evidence,
-);
+typedef SynthesisReconciler =
+    Future<PageDraft> Function(
+      String meetingId,
+      List<SynthesisWindowEvidence> evidence,
+    );
 
 /// Reopened evidence for one validated timeline note.
 class SynthesisWindowEvidence {

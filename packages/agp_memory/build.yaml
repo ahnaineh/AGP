@@ -5,3 +5,8 @@ targets:
         options:
           databases:
             memory: lib/src/database.dart
+          sql:
+            dialect: sqlite
+            options:
+              modules:
+                - fts5

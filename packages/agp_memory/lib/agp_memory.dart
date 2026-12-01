@@ -1,6 +1,9 @@
 /// Durable source, notebook and transactional write services for AGP.
 library;
 
+export 'src/chunk_search_models.dart';
+export 'src/chunking.dart'
+    show SourceChunk, chunkSource, chunkingVersion, words;
 export 'src/memory_store.dart';
 export 'src/models.dart';
 
