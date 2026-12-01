@@ -153,6 +153,20 @@ class DesktopPersonalMemory {
     int? replaces,
     String? sourceRunId,
     DateTime? recordedAt,
+  }) => _save(
+    statement: statement,
+    topic: topic,
+    replaces: replaces,
+    sourceRunId: sourceRunId,
+    recordedAt: recordedAt,
+  ).saved;
+
+  ({PersonalMemoryEntry saved, int? replaced}) _save({
+    required String statement,
+    String? topic,
+    int? replaces,
+    String? sourceRunId,
+    DateTime? recordedAt,
   }) => _transaction(() {
     final text = statement.trim();
     if (text.isEmpty || text.length > 500) {
@@ -185,7 +199,7 @@ class DesktopPersonalMemory {
       );
     }
     _bump();
-    return entry(id)!;
+    return (saved: entry(id)!, replaced: target);
   });
 
   void edit(int id, {required String statement, String? topic}) => _transaction(
@@ -262,17 +276,14 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   final _forgottenHere = <int>{};
 
   PersonalMemoryItem _deliver(PersonalMemoryEntry e) {
-    _delivered[e.id] = (e.statement, e.topic, e.current);
+    _delivered.putIfAbsent(e.id, () => (e.statement, e.topic, e.current));
     return e.toItem();
   }
 
-  /// After this Send changes the store itself, its own effects (a replaced
-  /// entry no longer current) become the expected state.
-  void _refreshDelivered() {
-    for (final id in _delivered.keys.toList()) {
-      final now = store.entry(id);
-      if (now != null) _delivered[id] = (now.statement, now.topic, now.current);
-    }
+  /// Updates the expected snapshot for one entry changed by this Send itself.
+  void _refreshEntry(int id) {
+    final now = store.entry(id);
+    if (now != null) _delivered[id] = (now.statement, now.topic, now.current);
   }
 
   /// False when an entry shown to the model was edited, removed, or made
@@ -304,21 +315,28 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     int? replaces,
   }) async {
     if (!canSave) throw StateError('Saving personal memory is off');
-    final saved = store.save(
+    if (!deliveredUnchanged) {
+      throw const AgentFailure('personal_memory_changed');
+    }
+    final (:saved, :replaced) = store._save(
       statement: statement,
       topic: topic,
       replaces: replaces,
       sourceRunId: sourceRunId,
     );
-    _refreshDelivered();
+    if (replaced != null && _delivered.containsKey(replaced)) {
+      _refreshEntry(replaced);
+    }
     return _deliver(saved);
   }
 
   @override
   Future<bool> forget(int id) async {
+    if (!deliveredUnchanged) {
+      throw const AgentFailure('personal_memory_changed');
+    }
     final removed = store.forget(id);
     if (removed) _forgottenHere.add(id);
-    _refreshDelivered();
     return removed;
   }
 }

@@ -1,0 +1,34 @@
+id: l18
+title: Retail Allocation Standup with NordHuset
+started_at: 2025-11-25T10:30:00Z
+timezone: Europe/Lisbon
+---
+[00:00:05] Rui: Morning, Lukas! Well, almost lunchtime over in Stockholm—thanks for jumping on with short notice. Helena's here with me on the Lisbon side.
+[00:00:14] Lukas: Good morning, Rui, good morning, Helena. First of all, huge congratulations on yesterday's pre-order launch—our category analysts were watching your site counter tick up all afternoon!
+[00:00:26] Helena: Thank you, Lukas! Beatriz barely slept last night refreshing the Stripe dashboard—honestly, none of us expected the waitlist to convert that fast on day one.
+[00:00:36] Rui: Yeah, we're pretty stoked. How's Stockholm treating you? Getting dark at three in the afternoon already?
+[00:00:43] Lukas: Two-thirty if it's overcast—and my sister up in Umeå sent photos of proper snow piling up in northern Sweden this morning, so winter is officially here. Good weather for staying indoors and listening to music, which actually brings me straight to why I asked for ten minutes today.
+[00:01:01] Rui: Always love when a buyer calls the day after a strong launch. What's on your mind?
+[00:01:07] Lukas: Two things, really—volume and store rollout. Between those glowing EuroSound Expo reviews last month and seeing how fast your direct pre-orders moved yesterday, our merchandising director pulled me aside at nine this morning and said fifteen hundred units across our Nordic and German flagships is going to sell out in ten days flat.
+[00:01:29] Helena: Good problem to have—how much higher is your director thinking?
+[00:01:34] Lukas: We want to increase NordHuset's opening purchase order by seven hundred units, taking our launch order from fifteen hundred up to two thousand two hundred units total. Same agreed wholesale rate of one thirty-eight per unit, same Net forty-five terms.
+[00:01:52] Rui: Two thousand two hundred units—that's a forty-six percent bump before we even hit December. Helena, can our five-thousand-unit Wave One production run absorb an extra seven hundred for NordHuset without starving CasaSom, LumenMart, and direct?
+[00:02:09] Helena: Let me check my allocation sheet live—yes, we can absorb two thousand two hundred for NordHuset inside the five-thousand-unit first build, especially since KlangWelt is deferred to Q1. The only tight spot is timing: how much of that two thousand two hundred can ride the ocean container versus needing earlier delivery?
+[00:02:31] Lukas: Let's check the calendar together. We're still locked on Monday, January twelfth as the retail shelf launch date across our stores, right?
+[00:02:41] Rui: Monday, January twelfth, rock solid—aligned with CasaSom and LumenMart too.
+[00:02:47] Lukas: Perfect. To guarantee every store gets stock onto the shop floor for Monday the twelfth, NordHuset needs pallets checked in at our Stockholm and Hamburg distribution centers no later than Wednesday, January seventh. Not Thursday—Wednesday the seventh is our hard receiving cutoff.
+[00:03:07] Helena: Wednesday, January seventh into Stockholm and Hamburg. Okay—our MarAzul sea container is scheduled to dock in Rotterdam right around the first Sunday of January, which makes trucking to Hamburg and Stockholm by Wednesday the seventh super tight if there's even a twenty-four-hour port delay.
+[00:03:27] Lukas: Exactly what I was worried about. Is there any chance you can pull four hundred early units for us out of your Lisbon air-freight batch or buffer in December—so we can pre-stage our biggest flagship stores early—and send the remaining eighteen hundred units from the sea container?
+[00:03:46] Helena: Let me be honest with you, Lukas—our direct pre-orders are moving faster than we modeled, so I can't promise the full four hundred by air until I see where direct settles next week, because we also have to hold our Lisbon warranty swap buffer. What I can promise is we'll expand our December air-freight manifest as far as Sofia lets me so we get you as many early flagship units as possible—definitely at least a couple hundred plus your store demos—and we'll prioritize customs clearance in Rotterdam for the rest.
+[00:04:19] Lukas: Fair enough, Helena—I appreciate straight logistics talk instead of rosy guesses. Give me an exact air-versus-sea split by the second week of December once your direct wave stabilizes, and I'll have our amended PO for two thousand two hundred units over to Sofia this afternoon.
+[00:04:38] Rui: Awesome. You mentioned store demos—let's nail that second item right now so we don't hold up Kestrel's pack-out.
+[00:04:46] Lukas: Right. For our forty flagship stores across Sweden, Norway, Denmark, and Germany, we want live listening pedestals on the endcaps—customers need to hear the bass and feel the fabric grille, not just look at a cardboard box. So I'm requesting forty tethered, non-sellable store-demo units—one per flagship store—invoiced at half wholesale, which is sixty-nine euros per unit.
+[00:05:13] Rui: Forty tethered demo speakers at sixty-nine euros each—half of one thirty-eight. Are those running our standard retail demo firmware loop or just paired to a store tablet?
+[00:05:25] Lukas: Paired to our in-store listening tablets via Bluetooth with a security tether pad glued to the base—nothing custom in firmware needed. And alongside those forty display units, our marketing team wants to run prominent January endcap signage and newsletter placements for the January twelfth launch. We're asking for a fifty-fifty co-marketing split, capped at twelve thousand euros from Larkspur's side.
+[00:05:51] Rui: Let's see—forty display units at sixty-nine euros basically covers our near-variable cost on non-sellable demos, and twelve thousand euros matched fifty-fifty gets Wren front-of-store endcap real estate across forty Nordic and German flagships all through January. Done—I approve both right now: forty tethered demo units at €69 per unit, and a fifty-fifty January co-marketing budget capped at €12,000 from Larkspur.
+[00:06:21] Lukas: Fantastic—that's why I love working with a nimble team instead of waiting six weeks for a corporate committee. Helena, just make sure those forty demo units fly in with your December air batch so our store visual-merchandising teams can wire up the endcaps the first week of January.
+[00:06:40] Helena: Already circling those forty demo units in red on the air-freight manifest, Lukas—they will definitely fly in December, ahead of the sea container.
+[00:06:50] Rui: Great. Send the amended PO for two thousand two hundred units plus the one-page co-marketing addendum to Sofia and me today, and we'll countersign before five o'clock Lisbon time.
+[00:07:03] Lukas: Sending it right after lunch here. Keep riding that pre-order wave, guys—and enjoy the Lisbon sunshine while I go dig out my winter boots.
+[00:07:13] Helena: Will do—thanks, Lukas!
+[00:07:16] Rui: Talk soon, Lukas, thanks!

@@ -211,7 +211,7 @@ final class ChatContext {
     required this._evidenceVersion,
     required this._assembler,
     Set<ContextSourceRef> checkedReferences = const {},
-  }) : _checkedReferences = Set.unmodifiable(checkedReferences),
+  }) : checkedReferences = Set.unmodifiable(checkedReferences),
        history = List.unmodifiable(history),
        freshEvidence = List.unmodifiable(freshEvidence),
        meetingActivity = List.unmodifiable(meetingActivity);
@@ -231,8 +231,8 @@ final class ChatContext {
   final int? _evidenceVersion;
   final ChatContextAssembler _assembler;
 
-  /// Sources behind the earlier answers this context carries.
-  final Set<ContextSourceRef> _checkedReferences;
+  /// Sources behind the earlier answers and summary this context carries.
+  final Set<ContextSourceRef> checkedReferences;
   String get branchId => _stamp.branchId;
 
   /// Stable across writer takeover, scoped to this journal and branch.
@@ -249,7 +249,7 @@ final class ChatContext {
   /// call while holding an archive lock.
   Future<void> ensureReferencesEligible({bool Function()? isCancelled}) async {
     final reader = _assembler.evidenceReader;
-    for (final ref in _checkedReferences) {
+    for (final ref in checkedReferences) {
       _checkContextCancellation(isCancelled);
       if (reader == null || !await reader.isEligible(ref)) {
         throw const ChatContextException(ContextFailure.staleEvidence);
