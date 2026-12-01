@@ -1178,6 +1178,61 @@ void main() {
     },
   );
 
+  test('active recording identity is given to the assistant and accepted by the note writer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final startedAt = DateTime.utc(2032, 6, 21, 14, 40);
+    final captureId = 'capture-${startedAt.microsecondsSinceEpoch}-bb';
+    c.notes.startCapture(captureId, startedAt);
+    var requests = 0;
+    String? systemText;
+    Map<String, dynamic>? toolResult;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final input = body['input'] as List;
+      if (requests++ == 0) {
+        systemText =
+            (input.firstWhere((item) => item['role'] == 'system')
+                    as Map)['content']
+                as String?;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': captureId,
+            'text': 'Check the mic level.',
+          }, 'add-recording-note'),
+        );
+      }
+      final output = input.lastWhere(
+        (item) => item['type'] == 'function_call_output',
+      );
+      toolResult =
+          jsonDecode(output['output'] as String) as Map<String, dynamic>;
+      return openAiResponse(
+        message(
+          '{"answer":"Added your note to this recording.","citations":[]}',
+        ),
+      );
+    });
+    addTearDown(client.close);
+    await c.ask(
+      'Add a note to this recording: check the mic level.',
+      activeRecordingId: captureId,
+      client: client,
+    );
+    expect(
+      systemText,
+      contains('Active recording right now ("this recording"): $captureId'),
+    );
+    expect(
+      systemText,
+      contains('Currently open meeting ("this meeting"): synthetic-planning'),
+    );
+    expect(toolResult, contains('saved'));
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.notes.list(captureId).single.text, 'Check the mic level.');
+    expect(c.turns.last.noteLinks.single.meetingId, captureId);
+  });
+
   test('personal memory edited while answering withholds the answer', () async {
     c.configure(offlineProvider());
     c.setPersonalMemoryEnabled(true);

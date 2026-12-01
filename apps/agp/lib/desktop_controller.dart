@@ -1755,6 +1755,26 @@ class DesktopController extends ChangeNotifier {
               sourceRunId: id,
             )
           : null;
+      final activeRecording =
+          activeRecordingId == null ||
+              _deletedMeetings.contains(activeRecordingId)
+          ? null
+          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
+                notes.captures
+                    .where((c) => c.id == activeRecordingId && c.open)
+                    .map((c) => recordingMeeting(c.id, c.startedAt))
+                    .firstOrNull;
+      final openMeeting =
+          selectedMeeting == null ||
+              _deletedMeetings.contains(selectedMeeting!.id)
+          ? null
+          : selectedMeeting;
+      final writableMeetings = [
+        ...meetings,
+        if (activeRecording != null &&
+            !meetings.any((m) => m.id == activeRecording.id))
+          activeRecording,
+      ];
       final outcome =
           await AssistantAgent(
             ai: ai,
@@ -1782,7 +1802,7 @@ class DesktopController extends ChangeNotifier {
             },
             notesWriter: _NotesWriter(
               notes,
-              meetings,
+              writableMeetings,
               id,
               onWritten: (note) =>
                   deliveredNotes[(
@@ -1796,6 +1816,8 @@ class DesktopController extends ChangeNotifier {
             run: await AnswerRun.start(memory, runId: id),
             question: context.current.text,
             history: history,
+            activeRecording: activeRecording,
+            selectedMeeting: openMeeting,
             budget: RequestBudget(),
             allowedLocalities: {
               ModelLocality.remote,

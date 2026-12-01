@@ -20,8 +20,22 @@ String assistantInstructions({
   required bool canSavePersonalMemory,
   required bool userNotes,
   bool writeNotes = false,
+  Meeting? activeRecording,
+  Meeting? selectedMeeting,
 }) {
   final index = StringBuffer();
+  if (activeRecording != null) {
+    index.writeln(
+      'Active recording right now ("this recording"): '
+      '${activeRecording.id} | ${_date(activeRecording.startedAt)} | ${activeRecording.title}',
+    );
+  }
+  if (selectedMeeting != null && selectedMeeting.id != activeRecording?.id) {
+    index.writeln(
+      'Currently open meeting ("this meeting"): '
+      '${selectedMeeting.id} | ${_date(selectedMeeting.startedAt)} | ${selectedMeeting.title}',
+    );
+  }
   if (meetings.isEmpty) {
     index.writeln('No meetings are stored yet.');
   } else {
