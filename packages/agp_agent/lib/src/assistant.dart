@@ -84,6 +84,31 @@ class AssistantAnswer {
   /// Host-observed caveats: cut-off investigations, corrected sources.
   final List<String> limitations;
 
+  /// Apply the classification from the latest archive fence.
+  AssistantAnswer withCheckedSources(ReleaseReport report) => AssistantAnswer(
+    text,
+    status: status,
+    sources: [
+      ...report.current,
+      for (final r in report.superseded)
+        SourceRef(
+          sourceId: r.sourceId,
+          revision: r.revision,
+          historical: true,
+          startUtf16: r.startUtf16,
+          endUtf16: r.endUtf16,
+        ),
+    ],
+    notes: notes,
+    personal: personal,
+    limitations: [
+      ...limitations,
+      if (report.superseded.isNotEmpty)
+        '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
+    ],
+    presentation: report.superseded.isEmpty ? presentation : null,
+  );
+
   /// Optional table, timeline or chart of cited evidence.
   final AnswerPresentation? presentation;
 }
@@ -98,6 +123,7 @@ class AssistantOutcome {
     required this.encodingCalls,
     required this.recoveredErrors,
     required this.peakContextCharacters,
+    this.usedPrivateEvidence = false,
     List<PersonalMemoryItem> saved = const [],
     List<int> forgotten = const [],
     List<UserNote> notesWritten = const [],
@@ -106,6 +132,7 @@ class AssistantOutcome {
        saved = List.unmodifiable(saved),
        forgotten = List.unmodifiable(forgotten);
   final AssistantAnswer? answer;
+  final bool usedPrivateEvidence;
   final String? failure;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
@@ -232,6 +259,7 @@ class AssistantAgent<C> {
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
           answer: answer,
+          usedPrivateEvidence: toolbox.usedPrivateEvidence,
           failure: failure,
           usage: usage,
           modelCalls: models,
@@ -299,7 +327,8 @@ class AssistantAgent<C> {
           ),
         );
 
-      Message? pendingToolMessage;
+      final initialLength = messages.length;
+      Message? pendingBatch;
       var forced = false, wantFinal = false;
       while (true) {
         check();
@@ -323,7 +352,13 @@ class AssistantAgent<C> {
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
-        await run.checkpoint();
+        if (pendingBatch != null) {
+          toolbox.finishBatch(
+            shown: messages.any((m) => identical(m, pendingBatch)),
+          );
+          pendingBatch = null;
+        }
+        await run.checkpoint(requireCurrent: true);
         check();
         budget.reserveModel();
         models++;
@@ -339,7 +374,6 @@ class AssistantAgent<C> {
           controller.token,
         );
         usage.add(TurnUsage(models, response.usage));
-        check();
         // Genkit reports a failed model call on the response, not by throwing.
         switch (response.cause) {
           case final AgentFailure failure:
@@ -347,20 +381,13 @@ class AssistantAgent<C> {
           case final Object _:
             throw const AgentFailure('provider_failed');
         }
+        check();
         final message = response.message;
         if (message == null ||
             message.role != Role.model ||
             message.content.isEmpty) {
           throw const AgentFailure('model_protocol');
         }
-        // Compaction may have elided the latest result before this model call.
-        // Authorize writes only to targets in results the model actually saw.
-        if (pendingToolMessage != null &&
-            messages.contains(pendingToolMessage)) {
-          toolbox.delivered.addAll(toolbox.batchTargets);
-        }
-        toolbox.batchTargets = _WriteTargets();
-        pendingToolMessage = null;
         messages.add(message);
         final requests = message.toolRequests;
         if (requests.isEmpty || forced) {
@@ -399,12 +426,7 @@ class AssistantAgent<C> {
             );
           }
           final unknown = parsed.citations
-              .where(
-                (h) =>
-                    !toolbox.sources.containsKey(h) &&
-                    !toolbox.notes.containsKey(h) &&
-                    !toolbox.personal.containsKey(h),
-              )
+              .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
           if (unknown.isNotEmpty && !forced && errors < maxRecoverableErrors) {
             errors++;
@@ -447,6 +469,7 @@ class AssistantAgent<C> {
           1500,
           maxToolResultCharacters,
         );
+        final forgottenBefore = toolbox.forgotten.length;
         final results = <Part>[];
         for (final request in requests) {
           check();
@@ -510,8 +533,26 @@ class AssistantAgent<C> {
             ),
           );
         }
-        pendingToolMessage = Message(role: Role.tool, content: results);
-        messages.add(pendingToolMessage);
+        if (toolbox.forgotten.length != forgottenBefore) {
+          // Tool arguments, model text and opaque provider continuations may
+          // echo a forgotten statement. Start the next call from the question.
+          messages.removeRange(initialLength, messages.length);
+          toolbox.finishBatch(shown: false);
+          messages.add(
+            Message(
+              role: Role.user,
+              content: [
+                TextPart(
+                  text:
+                      'Personal memory entries ${toolbox.forgotten.skip(forgottenBefore).join(', ')} were forgotten. Continue without them.',
+                ),
+              ],
+            ),
+          );
+        } else {
+          pendingBatch = Message(role: Role.tool, content: results);
+          messages.add(pendingBatch);
+        }
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
     } catch (error) {
@@ -555,28 +596,11 @@ class AssistantAgent<C> {
     return AssistantAnswer(
       text,
       status: status,
-      sources: [
-        ...report.current,
-        for (final r in report.superseded)
-          SourceRef(
-            sourceId: r.sourceId,
-            revision: r.revision,
-            historical: true,
-            startUtf16: r.startUtf16,
-            endUtf16: r.endUtf16,
-          ),
-      ],
       notes: [for (final h in handles) ?tools.notes[h]],
       personal: [for (final h in handles) ?tools.personal[h]],
-      limitations: [
-        ...limitations,
-        if (report.superseded.isNotEmpty)
-          '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
-      ],
-      presentation: report.superseded.isEmpty
-          ? _presentation(presentation, tools, handles.toSet())
-          : null,
-    );
+      limitations: limitations,
+      presentation: _presentation(presentation, tools, handles.toSet()),
+    ).withCheckedSources(report);
   }
 
   /// Builds the optional presentation only when every row cites a handle the

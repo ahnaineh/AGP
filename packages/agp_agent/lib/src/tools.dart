@@ -133,18 +133,6 @@ String _offset(int ms) {
   return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
 }
 
-class _WriteTargets {
-  final notes = <String, NoteCitation>{};
-  final sources = <String>{};
-  final personalIds = <int>{};
-
-  void addAll(_WriteTargets batch) {
-    notes.addAll(batch.notes);
-    sources.addAll(batch.sources);
-    personalIds.addAll(batch.personalIds);
-  }
-}
-
 /// Everything one answer's tools need, plus the citation handle registry.
 class _Tools {
   _Tools({
@@ -171,9 +159,26 @@ class _Tools {
   final notesWritten = <UserNote>[];
   final _handleOf = <String, String>{};
 
-  // Only promote a batch after its tool response has reached the model.
-  final delivered = _WriteTargets();
-  var batchTargets = _WriteTargets();
+  final pendingRefs = <SourceRef>[];
+  final pendingHandles = <String>{};
+  final shownHandles = <String>{};
+  final pendingNotes = <UserNote>[];
+  int _personalCount = 0;
+  bool usedPrivateEvidence = false;
+
+  void finishBatch({required bool shown}) {
+    if (shown) {
+      run.recordShown(pendingRefs);
+      shownHandles.addAll(pendingHandles);
+      if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
+      usedPrivateEvidence |= pendingHandles.any(
+        (h) => h.startsWith('P') || h.startsWith('N'),
+      );
+    }
+    pendingRefs.clear();
+    pendingHandles.clear();
+    pendingNotes.clear();
+  }
 
   String _sourceHandle(SourceRef ref, String text, String? meetingId) {
     final key = jsonEncode(ref.toJson());
@@ -184,7 +189,8 @@ class _Tools {
       sourceMeetings[h] = meetingId;
       return h;
     }();
-    batchTargets.sources.add(handle);
+    pendingRefs.add(ref);
+    pendingHandles.add(handle);
     return handle;
   }
 
@@ -341,12 +347,11 @@ class _Tools {
       out['truncated'] =
           'Lower-ranked passages omitted; narrow the search to see more.';
     }
-    // Only passages kept in the response reached the model.
+    // Queue the retained passages for the next dispatch.
     final kept = result.passages.take(passages.length).toList();
     for (final p in kept) {
       _sourceHandle(p.ref, p.text, p.meetingId);
     }
-    run.recordShown(kept.map((p) => p.ref));
     return out;
   }
 
@@ -380,6 +385,7 @@ class _Tools {
       offsetFromMs: _offsetArg(a['at_from'], 'at_from'),
       offsetToMs: _offsetArg(a['at_to'], 'at_to'),
       maxChars: maxResultCharacters - 600,
+      recordDelivered: false,
     );
     if (window == null) {
       throw _ToolError(
@@ -405,7 +411,10 @@ class _Tools {
   }
 
   Future<Object?> _findSummaries(Map<String, dynamic> a) async {
-    final hits = await run.findNotes(_required(a, 'query'));
+    final hits = await run.findNotes(
+      _required(a, 'query'),
+      collect: pendingRefs.addAll,
+    );
     return {
       'summaries': [
         for (final h in hits) {'page_id': h.pageId, 'title': h.title},
@@ -416,7 +425,10 @@ class _Tools {
 
   Future<Object?> _readSummary(Map<String, dynamic> a) async {
     final id = _required(a, 'page_id');
-    final page = (await run.readNotesPage(id))?.page;
+    final page = (await run.readNotesPage(
+      id,
+      collect: pendingRefs.addAll,
+    ))?.page;
     if (page == null) {
       throw _ToolError('not_found', 'No readable summary $id.');
     }
@@ -446,7 +458,6 @@ class _Tools {
     // shortened rather than dropped.
     final perNote = (maxResultCharacters - 400).clamp(400, 1 << 20);
     final page = <Map<String, Object?>>[];
-    final shown = <UserNote>[];
     var used = 200, next = offset;
     while (next < found.length) {
       final n = found[next];
@@ -461,11 +472,10 @@ class _Tools {
         'text': text,
         if (text.length != n.text.length) 'shortened': true,
       });
-      shown.add(n);
+      pendingNotes.add(n);
       used += cost;
       next++;
     }
-    if (shown.isNotEmpty) agent.onUserNotesShown?.call(shown);
     return {
       'notes': page,
       if (next < found.length) 'next_offset': next,
@@ -478,10 +488,9 @@ class _Tools {
     SourceAnchor? anchor;
     if (handle is String && handle.trim().isNotEmpty) {
       final ref = sources[handle.trim()];
-      if (!delivered.sources.contains(handle.trim()) ||
+      if (!shownHandles.contains(handle.trim()) ||
           ref == null ||
-          ref.startUtf16 == null ||
-          ref.endUtf16 == null) {
+          !run.showedPassage(ref)) {
         throw _ToolError(
           'invalid_arguments',
           'cite must be an S… handle you were shown.',
@@ -494,6 +503,7 @@ class _Tools {
         end: ref.endUtf16!,
       );
     }
+    await run.checkpoint(requireCurrent: true);
     final note = await agent.notesWriter!.add(
       meetingId: _required(a, 'meeting_id'),
       text: _required(a, 'text'),
@@ -514,23 +524,27 @@ class _Tools {
     );
     for (final e in notes.entries) {
       if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {
-        batchTargets.notes[e.key] = notes[e.key] = citation;
+        notes[e.key] = citation;
+        pendingHandles.add(e.key);
         return e.key;
       }
     }
     final h = 'N${notes.length + 1}';
-    batchTargets.notes[h] = notes[h] = citation;
+    notes[h] = citation;
+    pendingHandles.add(h);
     return h;
   }
 
   Future<Object?> _noteRevise(Map<String, dynamic> a) async {
-    final target = delivered.notes[_required(a, 'note')];
+    final handle = _required(a, 'note');
+    final target = shownHandles.contains(handle) ? notes[handle] : null;
     if (target == null) {
       throw _ToolError(
         'invalid_arguments',
         'note must be an N… handle from agp_user_notes or agp_note_add.',
       );
     }
+    await run.checkpoint(requireCurrent: true);
     final note = await agent.notesWriter!.revise(
       meetingId: target.meetingId,
       noteId: target.noteId,
@@ -544,11 +558,14 @@ class _Tools {
   }
 
   String _personalHandle(PersonalMemoryItem item) {
-    batchTargets.personalIds.add(item.id);
     for (final e in personal.entries) {
-      if (e.value.id == item.id) return e.key;
+      if (e.value.id == item.id) {
+        pendingHandles.add(e.key);
+        return e.key;
+      }
     }
-    final h = 'P${personal.length + 1}';
+    final h = 'P${++_personalCount}';
+    pendingHandles.add(h);
     personal[h] = item;
     return h;
   }
@@ -577,7 +594,7 @@ class _Tools {
     }
     final topic = (a['topic'] as String?)?.trim();
     final replaces = a['replaces'] as int?;
-    if (replaces != null) _requireDeliveredPersonalId(replaces);
+    if (replaces != null) _requireShownPersonalId(replaces);
     final PersonalMemoryItem item;
     try {
       item = await memory.save(
@@ -593,8 +610,10 @@ class _Tools {
     return {'saved': _personalJson(item)};
   }
 
-  void _requireDeliveredPersonalId(int id) {
-    if (!delivered.personalIds.contains(id)) {
+  void _requireShownPersonalId(int id) {
+    if (!personal.entries.any(
+      (e) => e.value.id == id && shownHandles.contains(e.key),
+    )) {
       throw _ToolError(
         'invalid_arguments',
         'Use an entry id you were shown by a previous tool call.',
@@ -605,10 +624,16 @@ class _Tools {
   Future<Object?> _personalForget(Map<String, dynamic> a) async {
     final id = a['id'];
     if (id is! int) throw _ToolError('invalid_arguments', 'id is required.');
-    _requireDeliveredPersonalId(id);
+    _requireShownPersonalId(id);
     if (!await agent.personalMemory!.forget(id)) {
       throw _ToolError('not_found', 'No personal memory entry $id.');
     }
+    personal.removeWhere((h, item) {
+      if (item.id != id) return false;
+      shownHandles.remove(h);
+      pendingHandles.remove(h);
+      return true;
+    });
     forgotten.add(id);
     return {'forgotten': id};
   }

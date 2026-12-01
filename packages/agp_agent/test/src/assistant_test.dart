@@ -287,7 +287,6 @@ void main() {
               finalized: true,
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),
@@ -392,6 +391,51 @@ void main() {
     );
   });
 
+  test('compaction before first dispatch cannot authorize a passage', () async {
+    await store.ingest(
+      SourceInput(
+        eventId: 'long',
+        sourceId: 'long',
+        revision: 1,
+        kind: SourceKind.userMessage,
+        content: 'Shuttle schedule. ' * 140,
+        recordedAt: DateTime.utc(2031),
+        ingestedAt: DateTime.utc(2031),
+        finalized: true,
+      ),
+    );
+    var calls = 0;
+    List<Object?> outputs = [];
+    final model = agent((r) {
+      if (++calls == 1) {
+        return ModelResponse(
+          finishReason: FinishReason.stop,
+          message: Message(
+            role: Role.model,
+            content: [
+              for (var i = 0; i < 6; i++)
+                ToolRequestPart(
+                  toolRequest: ToolRequest(
+                    name: 'agp_search',
+                    ref: 'search$i',
+                    input: {'query': 'shuttle'},
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+      outputs = toolOutputs(r);
+      return answer('Result.', citations: ['S1']);
+    }, context: 13500);
+    final outcome = await ask(model, maxModelCalls: 2);
+    expect(calls, 2);
+    expect(outputs, hasLength(6));
+    expect(outputs, everyElement(contains('elided')));
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.sources, isEmpty);
+  });
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(
@@ -435,7 +479,6 @@ void main() {
               replaces: [SourceRef(sourceId: 'src-m1', revision: 1)],
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),

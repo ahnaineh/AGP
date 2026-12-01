@@ -16,9 +16,13 @@ Future<void> showPersonalMemorySettings(
 Future<void> showPersonalReplyEvidence(
   BuildContext context,
   DesktopPersonalMemory memory,
-  List<int> entryIds,
+  List<PersonalEvidence> evidence,
 ) {
-  final entries = [for (final id in entryIds) ?memory.entry(id)];
+  final entries = [
+    for (final ref in evidence)
+      if (memory.entry(ref.id) case final entry?)
+        if (personalFingerprint(entry.toItem()) == ref.fingerprint) entry,
+  ];
   final dates = MaterialLocalizations.of(context);
   return openSettingsDetail<void>(
     context: context,
@@ -32,8 +36,10 @@ Future<void> showPersonalReplyEvidence(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (entries.isEmpty)
-              const Text('These entries were forgotten or are unavailable.'),
+            if (entries.length < evidence.length)
+              const Text(
+                'Some cited entries were edited, forgotten, or are unavailable.',
+              ),
             for (final entry in entries)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),

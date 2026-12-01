@@ -29,4 +29,46 @@ void main() {
       await expectLater(run.checkpoint(), f.error('evidence_withdrawn'));
     },
   );
+
+  test('unread and out-of-bounds spans cannot be released', () async {
+    await store.ingest(f.source());
+    final ref = SourceRef(
+      sourceId: 'source',
+      revision: 1,
+      startUtf16: 0,
+      endUtf16: 999,
+    );
+    final fresh = await AnswerRun.start(store, runId: 'unread');
+    await expectLater(fresh.release([ref]), f.error('unshown_citation'));
+    final forged = await AnswerRun.start(store, runId: 'bad-bounds');
+    forged.recordShown([ref]);
+    await expectLater(forged.release([ref]), f.error('invalid_request'));
+    final partial = await AnswerRun.start(store, runId: 'partial');
+    await partial.readSource('source', maxChars: 6);
+    await expectLater(
+      partial.release([
+        SourceRef(sourceId: 'source', revision: 1, startUtf16: 0, endUtf16: 9),
+      ]),
+      f.error('unshown_citation'),
+    );
+  });
+
+  test(
+    'current summary reads withhold corrections and preserve original provenance',
+    () async {
+      await store.ingest(f.source());
+      await store.commit(f.change('write', [f.page('launch')]));
+      await store.ingest(
+        f.source(event: 'monday', revision: 2, content: 'Launch on Monday'),
+      );
+      final run = await AnswerRun.start(store, runId: 'correction');
+      expect((await store.pageReadSet('launch')).single.revision, 1);
+      expect(await run.readNotesPage('launch'), isNull);
+      expect(await run.findNotes('Launch'), isEmpty);
+      expect(
+        run.delivered(SourceRef(sourceId: 'source', revision: 2)),
+        isFalse,
+      );
+    },
+  );
 }

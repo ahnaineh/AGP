@@ -529,7 +529,7 @@ ORDER BY v.page_id LIMIT ?
       _fail('source_unavailable', 'Page content is unavailable');
     }
     final rows = await _rows(
-      'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
+      'SELECT DISTINCT s.id,d.source_revision AS revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
       [id, snapshot.revision],
     );
     return rows
