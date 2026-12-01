@@ -57,7 +57,7 @@ jobs:
         run: |
           $env:AGP_E5_TEST_INSTALLATION = (Resolve-Path 'build/windows/x64/runner/Release/data/embedding-models').Path
           flutter test --concurrency 1 test/desktop_embeddings_test.dart --reporter expanded
-      - name: Open the packaged Meetings library
+      - name: Launch the packaged app and verify its E5 runtime
         run: ./tool/smoke_windows_release.ps1
       - uses: actions/upload-artifact@v4
         with:
