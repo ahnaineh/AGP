@@ -518,6 +518,43 @@ void main() {
     );
   });
 
+  test('a tool batch larger than the budget still ends in an answer', () async {
+    var finalTools = -1;
+    final outcome =
+        await agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (var i = 0; i < 4; i++)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: 'agp_search',
+                        ref: 'c$i',
+                        input: {'query': 'fee $i'},
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          finalTools = r.tools?.length ?? 0;
+          return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+        }).answer(
+          run: await AnswerRun.start(store, runId: 'batch'),
+          question: 'What is the delivery fee?',
+          budget: RequestBudget(maxModelCalls: 5, maxToolCalls: 4),
+          allowedLocalities: {ModelLocality.synthetic},
+        );
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.text, 'Two dollars.');
+    expect(outcome.toolCalls, 4);
+    expect(finalTools, 0); // the next turn was forced to answer
+  });
+
   test('semantic scores are fused into search when allowed', () async {
     String? query;
     final outcome = await ask(
@@ -656,6 +693,43 @@ void main() {
       citeAll: false,
     );
     expect(uncited.answer!.presentation, isNull);
+  });
+
+  test('a chart needs plain numbers it can draw', () async {
+    Future<AnswerPresentation?> chart(String a, String b) async {
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_search', {'query': 'dollars', 'limit': 5});
+          }
+          final cite = firstCite(outputs.last);
+          return text(
+            jsonEncode({
+              'answer': 'Two dollars, from lira.',
+              'citations': [cite],
+              'presentation': {
+                'kind': 'chart',
+                'metric': 'dollars',
+                'rows': [
+                  {'cite': cite, 'quote': 'Two dollars flat', 'value': a},
+                  {'cite': cite, 'quote': 'lira per delivery', 'value': b},
+                ],
+              },
+            }),
+          );
+        }),
+      );
+      return outcome.answer!.presentation;
+    }
+
+    final kept = await chart('2', '3.5');
+    expect(kept!.kind, AnswerPresentationKind.chart);
+    expect(await chart('1,200', '3'), isNull);
+    expect(await chart('twelve', '3'), isNull);
+    final stored = kept.toJson();
+    ((stored['rows'] as List).first as Map)['value'] = 'NaN';
+    expect(AnswerPresentation.restore(stored), isNull);
   });
 
   test('parseFinalAnswer tolerates prose, aliases and object citations', () {

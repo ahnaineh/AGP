@@ -18,11 +18,16 @@ class SourceChunk {
     required this.speakers,
     this.offsetStartMs,
     this.offsetEndMs,
+    this.openEnd = false,
   });
   final int index, startChar, endChar;
   final String text;
   final List<String> speakers;
   final int? offsetStartMs, offsetEndMs;
+
+  /// The source's last timed chunk when the source's end is unknown:
+  /// [offsetEndMs] is the last utterance's start, and the utterance runs on.
+  final bool openEnd;
 }
 
 /// Identity of the chunking algorithm; part of any index built on chunks.
@@ -314,17 +319,20 @@ List<SourceChunk> chunkSource(
     final timed = parts.where((t) => t.offsetMs != null).toList();
     int? startMs = timed.isEmpty ? baseOffsetMs : base + timed.first.offsetMs!;
     int? endMs = baseEndMs;
+    var openEnd = false;
     if (timed.isNotEmpty) {
       final next = nextIndex < turns.length ? turns[nextIndex].offsetMs : null;
       // The next turn's start ends this chunk. The last chunk ends at the
-      // source's known end, else at its last utterance's start; time filters
-      // treat a source's last chunk as open-ended either way.
+      // source's known end, else at its last utterance's start (open-ended).
       final lastStart = base + timed.last.offsetMs!;
-      endMs = next != null
-          ? base + next
-          : (baseEndMs != null && baseEndMs > lastStart
-                ? baseEndMs
-                : lastStart);
+      if (next != null) {
+        endMs = base + next;
+      } else if (baseEndMs != null && baseEndMs > lastStart) {
+        endMs = baseEndMs;
+      } else {
+        endMs = lastStart;
+        openEnd = true;
+      }
     }
     chunks.add(
       SourceChunk(
@@ -335,6 +343,7 @@ List<SourceChunk> chunkSource(
         speakers: speakers,
         offsetStartMs: startMs,
         offsetEndMs: endMs,
+        openEnd: openEnd,
       ),
     );
   }

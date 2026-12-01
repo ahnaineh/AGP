@@ -229,17 +229,39 @@ class DesktopPersonalMemory {
   void close() => _db.close();
 }
 
-/// Exposes the store to the assistant for one Send.
+/// Exposes the store to the assistant for one Send, and remembers what it
+/// showed the model so a Settings edit or forget during the Send is caught.
 class PersonalMemoryTools implements PersonalMemoryStore {
   PersonalMemoryTools(this.store, {required this.canSave, this.sourceRunId});
   final DesktopPersonalMemory store;
   @override
   final bool canSave;
   final String? sourceRunId;
+  final _delivered = <int, (String, String?)>{};
+  final _forgottenHere = <int>{};
+
+  PersonalMemoryItem _deliver(PersonalMemoryEntry e) {
+    _delivered[e.id] = (e.statement, e.topic);
+    return e.toItem();
+  }
+
+  /// False when an entry shown to the model was edited or removed by anyone
+  /// other than this Send. Replacements this Send made are expected.
+  bool get deliveredUnchanged {
+    for (final MapEntry(key: id, value: (statement, topic))
+        in _delivered.entries) {
+      if (_forgottenHere.contains(id)) continue;
+      final now = store.entry(id);
+      if (now == null || now.statement != statement || now.topic != topic) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
   Future<List<PersonalMemoryItem>> search(String query) async =>
-      store.search(query).map((e) => e.toItem()).toList();
+      store.search(query).map(_deliver).toList();
 
   @override
   Future<PersonalMemoryItem> save({
@@ -248,16 +270,20 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     int? replaces,
   }) async {
     if (!canSave) throw StateError('Saving personal memory is off');
-    return store
-        .save(
-          statement: statement,
-          topic: topic,
-          replaces: replaces,
-          sourceRunId: sourceRunId,
-        )
-        .toItem();
+    return _deliver(
+      store.save(
+        statement: statement,
+        topic: topic,
+        replaces: replaces,
+        sourceRunId: sourceRunId,
+      ),
+    );
   }
 
   @override
-  Future<bool> forget(int id) async => store.forget(id);
+  Future<bool> forget(int id) async {
+    final removed = store.forget(id);
+    if (removed) _forgottenHere.add(id);
+    return removed;
+  }
 }

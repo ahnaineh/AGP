@@ -55,7 +55,9 @@ void main() {
       );
       expect(chunks.single.speakers, ['Rania', 'Karim']);
       expect(chunks.single.offsetStartMs, 4000);
+      // The last utterance's duration is unknown: open-ended.
       expect(chunks.single.offsetEndMs, 3723000);
+      expect(chunks.single.openEnd, isTrue);
       // A known end of the source is kept for the last chunk.
       expect(
         chunkSource(
@@ -303,6 +305,26 @@ void main() {
       // The last utterance stays reachable from its own timestamp.
       final last = await store.readSourceWindow('src-m4', offsetFromMs: 117000);
       expect(last!.text, contains('two dollars fifty flat'));
+      // A segment with a known end before the range is not returned.
+      await store.ingest(
+        SourceInput(
+          eventId: 'seg-1',
+          sourceId: 'seg-1',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'Early remark about the delivery fee.',
+          recordedAt: DateTime.utc(2026, 11, 1),
+          ingestedAt: DateTime.utc(2026, 11, 1),
+          finalized: true,
+          meetingId: 'm4',
+          startMs: 0,
+          endMs: 5000,
+        ),
+      );
+      final ranged = await search(
+        ChunkSearchRequest(query: 'delivery fee', offsetFromMs: 117000),
+      );
+      expect(ranged.map((p) => p.ref.sourceId), isNot(contains('seg-1')));
       expect(
         await search(
           ChunkSearchRequest(query: 'delivery fee', offsetFromMs: 117000),

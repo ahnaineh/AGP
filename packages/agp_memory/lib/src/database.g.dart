@@ -7146,6 +7146,18 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
     requiredDuringInsert: false,
     $customConstraints: '',
   );
+  static const VerificationMeta _openEndMeta = const VerificationMeta(
+    'openEnd',
+  );
+  late final GeneratedColumn<int> openEnd = GeneratedColumn<int>(
+    'open_end',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0 CHECK (open_end IN (0, 1))',
+    defaultValue: const CustomExpression('0'),
+  );
   static const VerificationMeta _speakersMeta = const VerificationMeta(
     'speakers',
   );
@@ -7175,6 +7187,7 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
     endChar,
     offsetStartMs,
     offsetEndMs,
+    openEnd,
     speakers,
     body,
   ];
@@ -7248,6 +7261,12 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
         ),
       );
     }
+    if (data.containsKey('open_end')) {
+      context.handle(
+        _openEndMeta,
+        openEnd.isAcceptableOrUnknown(data['open_end']!, _openEndMeta),
+      );
+    }
     if (data.containsKey('speakers')) {
       context.handle(
         _speakersMeta,
@@ -7301,6 +7320,10 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
         DriftSqlType.int,
         data['${effectivePrefix}offset_end_ms'],
       ),
+      openEnd: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}open_end'],
+      )!,
       speakers: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}speakers'],
@@ -7333,6 +7356,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
   final int endChar;
   final int? offsetStartMs;
   final int? offsetEndMs;
+  final int openEnd;
   final String speakers;
   final String body;
   const SourceChunkRow({
@@ -7343,6 +7367,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     required this.endChar,
     this.offsetStartMs,
     this.offsetEndMs,
+    required this.openEnd,
     required this.speakers,
     required this.body,
   });
@@ -7360,6 +7385,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     if (!nullToAbsent || offsetEndMs != null) {
       map['offset_end_ms'] = Variable<int>(offsetEndMs);
     }
+    map['open_end'] = Variable<int>(openEnd);
     map['speakers'] = Variable<String>(speakers);
     map['body'] = Variable<String>(body);
     return map;
@@ -7378,6 +7404,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       offsetEndMs: offsetEndMs == null && nullToAbsent
           ? const Value.absent()
           : Value(offsetEndMs),
+      openEnd: Value(openEnd),
       speakers: Value(speakers),
       body: Value(body),
     );
@@ -7396,6 +7423,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       endChar: serializer.fromJson<int>(json['end_char']),
       offsetStartMs: serializer.fromJson<int?>(json['offset_start_ms']),
       offsetEndMs: serializer.fromJson<int?>(json['offset_end_ms']),
+      openEnd: serializer.fromJson<int>(json['open_end']),
       speakers: serializer.fromJson<String>(json['speakers']),
       body: serializer.fromJson<String>(json['body']),
     );
@@ -7411,6 +7439,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       'end_char': serializer.toJson<int>(endChar),
       'offset_start_ms': serializer.toJson<int?>(offsetStartMs),
       'offset_end_ms': serializer.toJson<int?>(offsetEndMs),
+      'open_end': serializer.toJson<int>(openEnd),
       'speakers': serializer.toJson<String>(speakers),
       'body': serializer.toJson<String>(body),
     };
@@ -7424,6 +7453,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     int? endChar,
     Value<int?> offsetStartMs = const Value.absent(),
     Value<int?> offsetEndMs = const Value.absent(),
+    int? openEnd,
     String? speakers,
     String? body,
   }) => SourceChunkRow(
@@ -7436,6 +7466,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
         ? offsetStartMs.value
         : this.offsetStartMs,
     offsetEndMs: offsetEndMs.present ? offsetEndMs.value : this.offsetEndMs,
+    openEnd: openEnd ?? this.openEnd,
     speakers: speakers ?? this.speakers,
     body: body ?? this.body,
   );
@@ -7454,6 +7485,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       offsetEndMs: data.offsetEndMs.present
           ? data.offsetEndMs.value
           : this.offsetEndMs,
+      openEnd: data.openEnd.present ? data.openEnd.value : this.openEnd,
       speakers: data.speakers.present ? data.speakers.value : this.speakers,
       body: data.body.present ? data.body.value : this.body,
     );
@@ -7469,6 +7501,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           ..write('endChar: $endChar, ')
           ..write('offsetStartMs: $offsetStartMs, ')
           ..write('offsetEndMs: $offsetEndMs, ')
+          ..write('openEnd: $openEnd, ')
           ..write('speakers: $speakers, ')
           ..write('body: $body')
           ..write(')'))
@@ -7484,6 +7517,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     endChar,
     offsetStartMs,
     offsetEndMs,
+    openEnd,
     speakers,
     body,
   );
@@ -7498,6 +7532,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           other.endChar == this.endChar &&
           other.offsetStartMs == this.offsetStartMs &&
           other.offsetEndMs == this.offsetEndMs &&
+          other.openEnd == this.openEnd &&
           other.speakers == this.speakers &&
           other.body == this.body);
 }
@@ -7510,6 +7545,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   final Value<int> endChar;
   final Value<int?> offsetStartMs;
   final Value<int?> offsetEndMs;
+  final Value<int> openEnd;
   final Value<String> speakers;
   final Value<String> body;
   final Value<int> rowid;
@@ -7521,6 +7557,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     this.endChar = const Value.absent(),
     this.offsetStartMs = const Value.absent(),
     this.offsetEndMs = const Value.absent(),
+    this.openEnd = const Value.absent(),
     this.speakers = const Value.absent(),
     this.body = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -7533,6 +7570,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     required int endChar,
     this.offsetStartMs = const Value.absent(),
     this.offsetEndMs = const Value.absent(),
+    this.openEnd = const Value.absent(),
     required String speakers,
     required String body,
     this.rowid = const Value.absent(),
@@ -7551,6 +7589,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Expression<int>? endChar,
     Expression<int>? offsetStartMs,
     Expression<int>? offsetEndMs,
+    Expression<int>? openEnd,
     Expression<String>? speakers,
     Expression<String>? body,
     Expression<int>? rowid,
@@ -7563,6 +7602,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       if (endChar != null) 'end_char': endChar,
       if (offsetStartMs != null) 'offset_start_ms': offsetStartMs,
       if (offsetEndMs != null) 'offset_end_ms': offsetEndMs,
+      if (openEnd != null) 'open_end': openEnd,
       if (speakers != null) 'speakers': speakers,
       if (body != null) 'body': body,
       if (rowid != null) 'rowid': rowid,
@@ -7577,6 +7617,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Value<int>? endChar,
     Value<int?>? offsetStartMs,
     Value<int?>? offsetEndMs,
+    Value<int>? openEnd,
     Value<String>? speakers,
     Value<String>? body,
     Value<int>? rowid,
@@ -7589,6 +7630,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       endChar: endChar ?? this.endChar,
       offsetStartMs: offsetStartMs ?? this.offsetStartMs,
       offsetEndMs: offsetEndMs ?? this.offsetEndMs,
+      openEnd: openEnd ?? this.openEnd,
       speakers: speakers ?? this.speakers,
       body: body ?? this.body,
       rowid: rowid ?? this.rowid,
@@ -7619,6 +7661,9 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     if (offsetEndMs.present) {
       map['offset_end_ms'] = Variable<int>(offsetEndMs.value);
     }
+    if (openEnd.present) {
+      map['open_end'] = Variable<int>(openEnd.value);
+    }
     if (speakers.present) {
       map['speakers'] = Variable<String>(speakers.value);
     }
@@ -7641,6 +7686,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
           ..write('endChar: $endChar, ')
           ..write('offsetStartMs: $offsetStartMs, ')
           ..write('offsetEndMs: $offsetEndMs, ')
+          ..write('openEnd: $openEnd, ')
           ..write('speakers: $speakers, ')
           ..write('body: $body, ')
           ..write('rowid: $rowid')
@@ -14952,6 +14998,7 @@ typedef $SourceChunksCreateCompanionBuilder =
       required int endChar,
       Value<int?> offsetStartMs,
       Value<int?> offsetEndMs,
+      Value<int> openEnd,
       required String speakers,
       required String body,
       Value<int> rowid,
@@ -14965,6 +15012,7 @@ typedef $SourceChunksUpdateCompanionBuilder =
       Value<int> endChar,
       Value<int?> offsetStartMs,
       Value<int?> offsetEndMs,
+      Value<int> openEnd,
       Value<String> speakers,
       Value<String> body,
       Value<int> rowid,
@@ -15011,6 +15059,11 @@ class $SourceChunksFilterComposer
 
   ColumnFilters<int> get offsetEndMs => $composableBuilder(
     column: $table.offsetEndMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get openEnd => $composableBuilder(
+    column: $table.openEnd,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -15069,6 +15122,11 @@ class $SourceChunksOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get openEnd => $composableBuilder(
+    column: $table.openEnd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get speakers => $composableBuilder(
     column: $table.speakers,
     builder: (column) => ColumnOrderings(column),
@@ -15116,6 +15174,9 @@ class $SourceChunksAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get openEnd =>
+      $composableBuilder(column: $table.openEnd, builder: (column) => column);
+
   GeneratedColumn<String> get speakers =>
       $composableBuilder(column: $table.speakers, builder: (column) => column);
 
@@ -15161,6 +15222,7 @@ class $SourceChunksTableManager
                 Value<int> endChar = const Value.absent(),
                 Value<int?> offsetStartMs = const Value.absent(),
                 Value<int?> offsetEndMs = const Value.absent(),
+                Value<int> openEnd = const Value.absent(),
                 Value<String> speakers = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -15172,6 +15234,7 @@ class $SourceChunksTableManager
                 endChar: endChar,
                 offsetStartMs: offsetStartMs,
                 offsetEndMs: offsetEndMs,
+                openEnd: openEnd,
                 speakers: speakers,
                 body: body,
                 rowid: rowid,
@@ -15185,6 +15248,7 @@ class $SourceChunksTableManager
                 required int endChar,
                 Value<int?> offsetStartMs = const Value.absent(),
                 Value<int?> offsetEndMs = const Value.absent(),
+                Value<int> openEnd = const Value.absent(),
                 required String speakers,
                 required String body,
                 Value<int> rowid = const Value.absent(),
@@ -15196,6 +15260,7 @@ class $SourceChunksTableManager
                 endChar: endChar,
                 offsetStartMs: offsetStartMs,
                 offsetEndMs: offsetEndMs,
+                openEnd: openEnd,
                 speakers: speakers,
                 body: body,
                 rowid: rowid,

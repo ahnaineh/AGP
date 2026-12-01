@@ -432,9 +432,27 @@ class AssistantAgent<C> {
         final results = <Part>[];
         for (final request in requests) {
           check();
+          Object? output;
+          if (budget.remainingToolCalls <= 0) {
+            // A batch larger than the remaining allowance: answer the excess
+            // with an error and force the final turn instead of failing.
+            wantFinal = true;
+            results.add(
+              ToolResponsePart(
+                toolResponse: ToolResponse(
+                  name: request.name,
+                  ref: request.ref,
+                  output: const {
+                    'error': 'budget_exhausted',
+                    'message': 'No tool calls remain for this request.',
+                  },
+                ),
+              ),
+            );
+            continue;
+          }
           budget.reserveTool();
           tools++;
-          Object? output;
           try {
             if (!names.contains(request.name)) {
               throw _ToolError(
@@ -574,7 +592,9 @@ class AssistantAgent<C> {
           quote.trim().length < 3 ||
           !shown.contains(quote.trim()) ||
           (kind != AnswerPresentationKind.table &&
-              (value is! String || value.trim().isEmpty))) {
+              (value is! String || value.trim().isEmpty)) ||
+          (kind == AnswerPresentationKind.chart &&
+              !isChartNumber(value as String))) {
         return null;
       }
       built.add(

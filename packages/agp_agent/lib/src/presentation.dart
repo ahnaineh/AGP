@@ -64,7 +64,9 @@ final class AnswerPresentation {
       }
     }
     if (kind != AnswerPresentationKind.table &&
-        rows.any((r) => r.value == null || r.value!.trim().isEmpty)) {
+            rows.any((r) => r.value == null || r.value!.trim().isEmpty) ||
+        (kind == AnswerPresentationKind.chart &&
+            rows.any((r) => !isChartNumber(r.value!)))) {
       return null;
     }
     return AnswerPresentation(kind, metric as String?, rows);
@@ -92,4 +94,11 @@ final class AnswerPresentationRow {
     'meeting': ?meetingId,
     'value': ?value,
   };
+}
+
+/// A chart value the UI can draw: a plain finite, non-negative number
+/// such as "12" or "3.5" (no separators, units or words).
+bool isChartNumber(String value) {
+  final n = double.tryParse(value.trim());
+  return n != null && n.isFinite && n >= 0;
 }

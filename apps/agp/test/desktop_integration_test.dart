@@ -810,7 +810,11 @@ void main() {
         openAiResponse(message('{"answer":"I am well.","citations":[]}')),
       );
       await pending;
-      expect(c.turns.single.status, RunStatus.succeeded);
+      expect(
+        c.turns.single.status,
+        RunStatus.succeeded,
+        reason: c.turns.single.reason,
+      );
       expect(c.turns.single.answer!['text'], 'I am well.');
     },
   );
@@ -907,6 +911,77 @@ void main() {
     expect(c.turns.single.status, RunStatus.succeeded);
     await c.ask('Is that still the case?', client: client);
     expect(followUp, contains(('assistant', 'Jon books the room.')));
+  });
+
+  test(
+    'a follow-up is withheld when its earlier evidence is deleted meanwhile',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      var requests = 0;
+      final client = MockClient((request) async {
+        final input = (jsonDecode(request.body) as Map)['input'] as List;
+        switch (requests++) {
+          case 0:
+            return openAiResponse(
+              call('agp_search', {'query': 'telescope room'}, 'search'),
+            );
+          case 1:
+            final output = input.lastWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            final cite =
+                ((jsonDecode(output['output'] as String) as Map)['passages']
+                        as List)
+                    .first['cite'];
+            return openAiResponse(
+              message(
+                jsonEncode({
+                  'answer': 'Jon books the room.',
+                  'citations': [cite],
+                }),
+              ),
+            );
+          default:
+            // The source behind the earlier answer disappears while the
+            // follow-up is being generated; the follow-up cites nothing new.
+            await c.memory.deleteSource(planningSource, operationId: 'gone');
+            return openAiResponse(
+              message('{"answer":"Yes, still Jon.","citations":[]}'),
+            );
+        }
+      });
+      addTearDown(client.close);
+      await c.ask('Who books the telescope room?', client: client);
+      await c.ask('Is that still the case?', client: client);
+      expect(c.turns.last.status, RunStatus.failed);
+      expect(c.turns.last.encodedAnswer, isEmpty);
+    },
+  );
+
+  test('personal memory edited while answering withholds the answer', () async {
+    c.configure(offlineProvider());
+    c.setPersonalMemoryEnabled(true);
+    final entry = c.personalMemory.save(statement: 'I prefer short answers.');
+    var requests = 0;
+    final client = MockClient((request) async {
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_personal_search', {'query': 'answers'}, 'p'),
+          );
+        default:
+          c.personalMemory.edit(entry.id, statement: 'I prefer long answers.');
+          return openAiResponse(
+            message('{"answer":"You like short answers.","citations":["P1"]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('How do I like my answers?', client: client);
+    expect(c.turns.last.status, RunStatus.failed);
+    expect(c.turns.last.reason, 'personal_memory_changed');
+    expect(c.turns.last.encodedAnswer, isEmpty);
   });
 
   test('exit cancels in-flight generation before releasing stores', () async {

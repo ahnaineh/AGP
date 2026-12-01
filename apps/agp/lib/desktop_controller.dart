@@ -106,6 +106,7 @@ class SavedTurn {
       'The provider rate limit was reached. Wait before sending again.',
     'stale_context_retry' =>
       'The conversation changed while answering. Send the question again.',
+    'personal_memory_changed' => 'Something you told me about yourself was edited or forgotten while answering. Send the question again.',
     'evidence_withdrawn' => 'A meeting the answer relied on was deleted or excluded while answering, so the answer was withheld.',
     'deadline' || 'provider_timeout' =>
       'The request timed out. Provider charges may still apply.',
@@ -1594,9 +1595,13 @@ class DesktopController extends ChangeNotifier {
       final timeout = investigationTimeout;
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
       ChatContext? answerContext;
+      PersonalMemoryTools? personalTools;
       Future<void> Function()? checkCompactionDispatch;
       Future<void> checkDispatch() async {
         await beforeProviderDispatch?.call();
+        if (personalTools?.deliveredUnchanged == false) {
+          throw const AgentFailure('personal_memory_changed');
+        }
         try {
           if (answerContext case final context?) {
             await context.ensureCurrent(isCancelled: isCancelled);
@@ -1705,7 +1710,7 @@ class DesktopController extends ChangeNotifier {
         ],
       ];
       final semanticScores = await embeddings.semanticScores();
-      final personal = personalMemoryEnabled
+      final personal = personalTools = personalMemoryEnabled
           ? PersonalMemoryTools(
               personalMemory,
               canSave: retryRunId == null,
@@ -1790,9 +1795,11 @@ class DesktopController extends ChangeNotifier {
           'recoveredErrors': outcome.recoveredErrors,
           'sourceSequence': await memory.sequence,
         });
-        await memory.publishWithCitations(
-          answer.sources,
-          () => chat.completeText(
+        await memory.publishWithCitations(answer.sources, () async {
+          // Under the archive write lock: the earlier answers this one builds
+          // on must still be backed by their sources.
+          await context.ensureReferencesEligible(isCancelled: isCancelled);
+          return chat.completeText(
             _writer,
             id,
             _answerChunks(encoded),
@@ -1800,6 +1807,9 @@ class DesktopController extends ChangeNotifier {
             basedOn: context,
             beforeCommit: () async {
               await beforeAnswerCommit?.call();
+              if (personal?.deliveredUnchanged == false) {
+                throw const AgentFailure('personal_memory_changed');
+              }
               for (final note in answer.notes) {
                 final current = notes.readNote((
                   meetingId: note.meetingId,
@@ -1812,8 +1822,8 @@ class DesktopController extends ChangeNotifier {
                 }
               }
             },
-          ),
-        );
+          );
+        });
         published = true;
         _activeRunId = null;
       } else {

@@ -38,7 +38,7 @@ class MemoryDatabase extends _$MemoryDatabase {
   }) async {
     for (final c in chunks) {
       await customStatement(
-        'INSERT OR REPLACE INTO source_chunks VALUES (?,?,?,?,?,?,?,?,?)',
+        'INSERT OR REPLACE INTO source_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -47,6 +47,7 @@ class MemoryDatabase extends _$MemoryDatabase {
           c.endChar,
           c.offsetStartMs,
           c.offsetEndMs,
+          c.openEnd ? 1 : 0,
           encodeSpeakers(c.speakers),
           c.text,
         ],
