@@ -597,6 +597,48 @@ void main() {
     expect(calls, 1);
   });
 
+  test('many long notes come back in bounded pages', () async {
+    final pages = <Map<String, Object?>>[];
+    final outcome = await ask(
+      agent(
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isNotEmpty) {
+            pages.add(Map<String, Object?>.from(outputs.last! as Map));
+          }
+          final next = outputs.isEmpty ? 0 : pages.last['next_offset'];
+          if (next is int) {
+            return toolCall('agp_user_notes', {
+              'meeting_id': 'm1',
+              'offset': next,
+            }, 'p$next');
+          }
+          return answer('Read them all.');
+        },
+        notes: (meeting) async => [
+          for (var i = 0; i < 10; i++)
+            UserNote(
+              meetingId: meeting,
+              noteId: 'note-$i',
+              revision: 'r1',
+              text: '$i ${'y' * 7990}',
+            ),
+        ],
+      ),
+      question: 'What are all my notes?',
+      maxModelCalls: 20,
+    );
+    expect(outcome.failure, isNull);
+    final seen = [
+      for (final page in pages)
+        for (final note in page['notes'] as List) note['cite'],
+    ];
+    expect(seen.toSet(), hasLength(10));
+    for (final page in pages) {
+      expect(jsonEncode(page).length, lessThan(9000));
+    }
+  });
+
   test('semantic scores are fused into search when allowed', () async {
     String? query;
     final outcome = await ask(

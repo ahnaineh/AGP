@@ -225,12 +225,20 @@ extension ChunkSearch on MemoryStore {
 
     final lexical = <_ChunkKey, double>{};
     final match = ftsQuery(r.query, exact: r.exact);
+    // For newest/oldest, keep the newest/oldest matches rather than the most
+    // relevant ones, so a later decision ranked low by BM25 is not dropped.
+    final chronological = r.order != SearchOrder.relevance;
+    final direction = r.order == SearchOrder.oldest ? 'ASC' : 'DESC';
+    final lexicalOrder = chronological
+        ? 'v.recorded_at $direction, COALESCE(c.offset_start_ms, 0) $direction, '
+              'c.chunk_index $direction'
+        : 's';
     if (match != null) {
       final rows = await _rows(
         'SELECT c.source_id, c.revision, c.chunk_index, bm25(chunk_fts, 1.0, 0.5) AS s '
         'FROM chunk_fts f JOIN source_chunks c ON c.source_id = f.source_id '
         'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
-        'WHERE chunk_fts MATCH ? AND $filter ORDER BY s LIMIT ?',
+        'WHERE chunk_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
         [match, ...args, r.candidateLimit],
       );
       for (final row in rows) {
@@ -263,12 +271,22 @@ extension ChunkSearch on MemoryStore {
     }
 
     fuse(lexical, 'lexical');
-    fuse(semantic, 'semantic');
+    // Semantic scores exist for every chunk; in time order only the closest
+    // ones count as matches.
+    fuse(
+      chronological
+          ? Map.fromEntries(
+              (semantic.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value)))
+                  .take(math.max(r.limit * 3, 15)),
+            )
+          : semantic,
+      'semantic',
+    );
     final ranked = fused.keys.toList()
       ..sort((a, b) => fused[b]!.compareTo(fused[a]!));
-    final pool = ranked.take(
-      r.order == SearchOrder.relevance ? r.limit : math.max(r.limit * 3, 15),
-    );
+    // Time order sorts every match before truncating.
+    final pool = chronological ? ranked : ranked.take(r.limit);
     final passages = [
       for (final key in pool)
         await _chunkPassage(key, fused[key]!, matchedBy[key]!),

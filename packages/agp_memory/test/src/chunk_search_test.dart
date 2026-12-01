@@ -364,6 +364,33 @@ void main() {
     });
 
     test(
+      'newest order keeps a late weak match ahead of many strong ones',
+      () async {
+        for (var i = 0; i < 30; i++) {
+          await store.ingest(
+            _source(
+              'old-$i',
+              'Delivery fee. The delivery fee. Fee fee fee.',
+              day: 1,
+            ),
+          );
+        }
+        await store.ingest(
+          _source(
+            'latest',
+            'After a long discussion about riders, schedules, pharmacies, '
+                'banners and the budget, we settled the delivery fee at three.',
+            day: 90,
+          ),
+        );
+        final newest = await store.searchChunks(
+          ChunkSearchRequest(query: 'delivery fee', order: SearchOrder.newest),
+        );
+        expect(newest.passages.first.ref.sourceId, 'latest');
+      },
+    );
+
+    test(
       'semantic scores reach a filtered meeting past 100 better matches',
       () async {
         final crowd = _meeting('crowd', 50, 'Crowd');

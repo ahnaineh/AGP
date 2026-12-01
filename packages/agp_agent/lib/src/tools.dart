@@ -22,7 +22,8 @@ const _descriptions = {
       'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
   'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
   'agp_user_notes':
-      'Read the notes the user wrote on a meeting (meeting_id). Each note has a citation handle (N…).',
+      'Read the notes the user wrote on a meeting (meeting_id). Each note has a citation handle (N…). '
+      'Long lists come in pages: pass next_offset as offset to read more.',
   'agp_note_add':
       'Record a note or correction on a meeting (meeting_id, text). Pass cite with the S… handle of the '
       'passage it is about, when there is one.',
@@ -76,7 +77,10 @@ Map<String, Object?> _schema(String name) => {
     },
     'agp_find_summaries' => {'query': _string},
     'agp_read_summary' => {'page_id': _string},
-    'agp_user_notes' => {'meeting_id': _string},
+    'agp_user_notes' => {
+      'meeting_id': _string,
+      'offset': {'type': 'integer', 'minimum': 0},
+    },
     'agp_note_add' => {'meeting_id': _string, 'text': _string, 'cite': _string},
     'agp_note_revise' => {'note': _string, 'text': _string},
     'agp_personal_search' => {'query': _string},
@@ -391,16 +395,35 @@ class _Tools {
 
   Future<Object?> _userNotes(Map<String, dynamic> a) async {
     final meetingId = _required(a, 'meeting_id');
+    final offset = (a['offset'] as int?) ?? 0;
+    if (offset < 0) {
+      throw _ToolError('invalid_arguments', 'offset must be 0 or more.');
+    }
     final found = await agent.userNotes!(meetingId);
+    // Fit the page into the tool result budget; one oversized note is
+    // shortened rather than dropped.
+    final perNote = (maxResultCharacters - 400).clamp(400, 1 << 20);
+    final page = <Map<String, Object?>>[];
+    var used = 200, next = offset;
+    while (next < found.length) {
+      final n = found[next];
+      final text = n.text.length > perNote
+          ? '${n.text.substring(0, perNote)}…'
+          : n.text;
+      final cost = text.length + 80;
+      if (page.isNotEmpty && used + cost > maxResultCharacters) break;
+      page.add({
+        'cite': _noteHandle(n),
+        if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
+        'text': text,
+        if (text.length != n.text.length) 'shortened': true,
+      });
+      used += cost;
+      next++;
+    }
     return {
-      'notes': [
-        for (final n in found)
-          {
-            'cite': _noteHandle(n),
-            if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
-            'text': n.text,
-          },
-      ],
+      'notes': page,
+      if (next < found.length) 'next_offset': next,
       if (found.isEmpty) 'note': 'The user has no notes on this meeting.',
     };
   }
