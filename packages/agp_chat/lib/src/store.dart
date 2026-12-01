@@ -431,7 +431,8 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
       });
 
   /// Starts a fresh, explicitly requested attempt on a read-only turn.
-  /// The expected attempt number makes duplicate requests harmless.
+  /// Use zero for a submission cancelled before its first attempt. The
+  /// expected attempt number makes duplicate requests harmless.
   Future<bool> resumeReadOnlyRun(
     WriterToken writer,
     String runId, {
@@ -440,7 +441,8 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
     final current = await run(runId);
     final previous = (await attempts(runId)).lastOrNull;
     if (current.isDeleted ||
-        previous?.number != expectedAttempt ||
+        (previous?.number ?? 0) != expectedAttempt ||
+        (previous == null && current.status != RunStatus.cancelled) ||
         !{
           RunStatus.failed,
           RunStatus.cancelled,

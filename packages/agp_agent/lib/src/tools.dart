@@ -133,6 +133,18 @@ String _offset(int ms) {
   return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
 }
 
+class _WriteTargets {
+  final notes = <String, NoteCitation>{};
+  final sources = <String>{};
+  final personalIds = <int>{};
+
+  void addAll(_WriteTargets batch) {
+    notes.addAll(batch.notes);
+    sources.addAll(batch.sources);
+    personalIds.addAll(batch.personalIds);
+  }
+}
+
 /// Everything one answer's tools need, plus the citation handle registry.
 class _Tools {
   _Tools({
@@ -159,15 +171,21 @@ class _Tools {
   final notesWritten = <UserNote>[];
   final _handleOf = <String, String>{};
 
+  // Only promote a batch after its tool response has reached the model.
+  final delivered = _WriteTargets();
+  var batchTargets = _WriteTargets();
+
   String _sourceHandle(SourceRef ref, String text, String? meetingId) {
     final key = jsonEncode(ref.toJson());
-    return _handleOf[key] ??= () {
+    final handle = _handleOf[key] ??= () {
       final h = 'S${sources.length + 1}';
       sources[h] = ref;
       sourceTexts[h] = text;
       sourceMeetings[h] = meetingId;
       return h;
     }();
+    batchTargets.sources.add(handle);
+    return handle;
   }
 
   List<String> get names => [
@@ -177,11 +195,16 @@ class _Tools {
     'agp_find_summaries',
     'agp_read_summary',
     if (agent.userNotes != null) 'agp_user_notes',
-    if (agent.notesWriter != null) ...['agp_note_add', 'agp_note_revise'],
+    if (!agent.readOnly && agent.notesWriter != null) ...[
+      'agp_note_add',
+      'agp_note_revise',
+    ],
     if (agent.personalMemory != null) ...[
       'agp_personal_search',
-      if (agent.personalMemory!.canSave) 'agp_personal_save',
-      'agp_personal_forget',
+      if (!agent.readOnly) ...[
+        if (agent.personalMemory!.canSave) 'agp_personal_save',
+        'agp_personal_forget',
+      ],
     ],
   ];
 
@@ -455,7 +478,10 @@ class _Tools {
     SourceAnchor? anchor;
     if (handle is String && handle.trim().isNotEmpty) {
       final ref = sources[handle.trim()];
-      if (ref == null || ref.startUtf16 == null || ref.endUtf16 == null) {
+      if (!delivered.sources.contains(handle.trim()) ||
+          ref == null ||
+          ref.startUtf16 == null ||
+          ref.endUtf16 == null) {
         throw _ToolError(
           'invalid_arguments',
           'cite must be an S… handle you were shown.',
@@ -488,17 +514,17 @@ class _Tools {
     );
     for (final e in notes.entries) {
       if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {
-        notes[e.key] = citation;
+        batchTargets.notes[e.key] = notes[e.key] = citation;
         return e.key;
       }
     }
     final h = 'N${notes.length + 1}';
-    notes[h] = citation;
+    batchTargets.notes[h] = notes[h] = citation;
     return h;
   }
 
   Future<Object?> _noteRevise(Map<String, dynamic> a) async {
-    final target = notes[_required(a, 'note')];
+    final target = delivered.notes[_required(a, 'note')];
     if (target == null) {
       throw _ToolError(
         'invalid_arguments',
@@ -518,6 +544,7 @@ class _Tools {
   }
 
   String _personalHandle(PersonalMemoryItem item) {
+    batchTargets.personalIds.add(item.id);
     for (final e in personal.entries) {
       if (e.value.id == item.id) return e.key;
     }
@@ -549,12 +576,14 @@ class _Tools {
       throw _ToolError('not_allowed', 'Saving personal memory is turned off.');
     }
     final topic = (a['topic'] as String?)?.trim();
+    final replaces = a['replaces'] as int?;
+    if (replaces != null) _requireDeliveredPersonalId(replaces);
     final PersonalMemoryItem item;
     try {
       item = await memory.save(
         statement: _required(a, 'statement'),
         topic: topic == null || topic.isEmpty ? null : topic,
-        replaces: a['replaces'] as int?,
+        replaces: replaces,
       );
     } on ArgumentError catch (e) {
       // The store's validation (length, unknown replaces id) is correctable.
@@ -564,9 +593,19 @@ class _Tools {
     return {'saved': _personalJson(item)};
   }
 
+  void _requireDeliveredPersonalId(int id) {
+    if (!delivered.personalIds.contains(id)) {
+      throw _ToolError(
+        'invalid_arguments',
+        'Use an entry id you were shown by a previous tool call.',
+      );
+    }
+  }
+
   Future<Object?> _personalForget(Map<String, dynamic> a) async {
     final id = a['id'];
     if (id is! int) throw _ToolError('invalid_arguments', 'id is required.');
+    _requireDeliveredPersonalId(id);
     if (!await agent.personalMemory!.forget(id)) {
       throw _ToolError('not_found', 'No personal memory entry $id.');
     }

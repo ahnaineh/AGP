@@ -2164,9 +2164,10 @@ class _DesktopShellState extends State<DesktopShell>
                             _markAnswerNow(capture, turn, meetingText),
                       ],
                     ] else ...[
-                      if (c.notes.correctionFromTurn(turn.runId)
-                          case final recovered?)
-                        _correctionLinks([recovered], showText: false),
+                      _correctionLinks(
+                        c.notes.correctionsFromTurn(turn.runId),
+                        showText: false,
+                      ),
                       if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {

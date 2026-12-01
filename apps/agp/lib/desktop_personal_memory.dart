@@ -66,6 +66,15 @@ class DesktopPersonalMemory {
       final empty = _db.select('SELECT name FROM sqlite_schema').isEmpty;
       if (empty && id == 0 && version == 0) {
         _transaction(_create);
+      } else if (id == _applicationId && version == 1) {
+        _transaction(() {
+          _createMutationReceipts();
+          _db.execute(
+            'INSERT INTO mutation_runs SELECT DISTINCT source_run FROM memories '
+            'WHERE source_run IS NOT NULL',
+          );
+          _db.execute('PRAGMA user_version = $_version');
+        });
       } else if (id != _applicationId || version != _version) {
         throw StateError('Unrecognized personal memory database.');
       }
@@ -75,7 +84,7 @@ class DesktopPersonalMemory {
     }
   }
 
-  static const _applicationId = 0x41475050, _version = 1;
+  static const _applicationId = 0x41475050, _version = 2;
   final Database _db;
 
   void _create() {
@@ -95,6 +104,22 @@ class DesktopPersonalMemory {
         edited INTEGER NOT NULL DEFAULT 0
       );
     ''');
+    _createMutationReceipts();
+  }
+
+  void _createMutationReceipts() => _db.execute(
+    'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
+  );
+
+  bool hasWritesFromTurn(String runId) => _db.select(
+    'SELECT 1 FROM mutation_runs WHERE run_id=?',
+    [runId],
+  ).isNotEmpty;
+
+  void _recordWrite(String? runId) {
+    if (runId != null) {
+      _db.execute('INSERT OR IGNORE INTO mutation_runs VALUES (?)', [runId]);
+    }
   }
 
   T _transaction<T>(T Function() body) {
@@ -198,6 +223,7 @@ class DesktopPersonalMemory {
         [id, target],
       );
     }
+    _recordWrite(sourceRunId);
     _bump();
     return (saved: entry(id)!, replaced: target);
   });
@@ -250,15 +276,17 @@ class DesktopPersonalMemory {
   });
 
   /// Permanently deletes an entry. Returns false when it did not exist.
-  bool forget(int id) => _transaction(() {
-    final existed = entry(id) != null;
-    _db.execute(
-      'UPDATE memories SET replaced_by = NULL WHERE replaced_by = ?',
-      [id],
-    );
+  bool forget(int id, {String? sourceRunId}) => _transaction(() {
+    final removed = entry(id);
+    if (removed == null) return false;
+    _db.execute('UPDATE memories SET replaced_by = ? WHERE replaced_by = ?', [
+      removed.replacedBy,
+      id,
+    ]);
     _db.execute('DELETE FROM memories WHERE id = ?', [id]);
-    if (existed) _bump();
-    return existed;
+    _recordWrite(sourceRunId);
+    _bump();
+    return true;
   });
 
   void close() => _db.close();
@@ -335,7 +363,7 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     if (!deliveredUnchanged) {
       throw const AgentFailure('personal_memory_changed');
     }
-    final removed = store.forget(id);
+    final removed = store.forget(id, sourceRunId: sourceRunId);
     if (removed) _forgottenHere.add(id);
     return removed;
   }

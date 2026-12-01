@@ -775,6 +775,17 @@ void main() {
       await c.close();
       c = await DesktopController.open(dir);
       expect(c.turns.last.status, RunStatus.cancelled);
+      expect(await c.chat.attempts('queued-run'), isEmpty);
+      c.configure(offlineProvider());
+      final client = MockClient(
+        (_) async =>
+            openAiResponse(message('{"answer":"Recovered.","citations":[]}')),
+      );
+      addTearDown(client.close);
+      await c.retry('queued-run', client: client);
+      expect((await c.chat.attempts('queued-run')).single.number, 1);
+      expect(c.turns.last.status, RunStatus.succeeded);
+      expect(c.turns.last.answer!['text'], 'Recovered.');
     },
   );
 
@@ -1177,6 +1188,152 @@ void main() {
       expect(c.canRetry(runId), isFalse);
     },
   );
+
+  for (final forget in [true, false]) {
+    test(
+      'a failed personal ${forget ? "forget" : "save"} cannot repeat after restart',
+      () async {
+        c.configure(offlineProvider());
+        c.setPersonalMemoryEnabled(true);
+        final first = c.personalMemory.save(statement: 'Travel by train.');
+        final last = c.personalMemory.save(statement: 'Travel by bus.');
+        var requests = 0;
+        final client = MockClient((_) async {
+          if (requests++ == 0) {
+            return openAiResponse(
+              call('agp_personal_search', {'query': 'travel'}, 'search'),
+            );
+          }
+          if (requests == 2) {
+            return openAiResponse(
+              forget
+                  ? call('agp_personal_forget', {'id': last.id}, 'forget')
+                  : call('agp_personal_save', {
+                      'statement': 'Travel by boat.',
+                    }, 'save'),
+            );
+          }
+          return http.Response('upstream unavailable', 503);
+        });
+        addTearDown(client.close);
+        await c.ask(
+          forget
+              ? 'Forget my latest travel preference.'
+              : 'Remember I travel by boat.',
+          client: client,
+        );
+        final run = c.turns.single;
+        expect(run.status, RunStatus.failed);
+        expect(c.personalMemory.entries(), hasLength(forget ? 1 : 3));
+        if (!forget) {
+          // Settings can remove the saved entry. The turn still wrote it.
+          c.forgetPersonalMemory(c.personalMemory.entries().first.id);
+        }
+        await c.close();
+        c = await DesktopController.open(dir);
+        c.configure(offlineProvider());
+        c.setPersonalMemoryEnabled(true);
+        expect(c.canRetry(run.runId), isFalse);
+        await c.retry(run.runId, client: client);
+        expect(requests, 3);
+        expect(await c.chat.attempts(run.runId), hasLength(1));
+        expect(c.personalMemory.entry(first.id), isNotNull);
+      },
+    );
+  }
+
+  test(
+    'existing personal memory writes still block retry after migration',
+    () async {
+      c.configure(offlineProvider());
+      final client = MockClient((_) async => http.Response('unavailable', 503));
+      addTearDown(client.close);
+      await c.ask('Remember my travel preference.', client: client);
+      final id = c.turns.single.runId;
+      final entry = c.personalMemory.save(
+        statement: 'Travel by train.',
+        sourceRunId: id,
+      );
+      await c.close();
+      // Recreate the previous schema, where only saved entries held a run ID.
+      final legacy = sqlite3.open('${dir.path}/personal-memory.sqlite');
+      legacy.execute('DROP TABLE IF EXISTS mutation_runs');
+      legacy.execute('PRAGMA user_version = 1');
+      legacy.close();
+      c = await DesktopController.open(dir);
+      expect(c.personalMemory.entry(entry.id)!.statement, 'Travel by train.');
+      c.forgetPersonalMemory(entry.id);
+      expect(c.canRetry(id), isFalse);
+    },
+  );
+
+  test('a read-only retry offers search and no mutation tools', () async {
+    c.configure(offlineProvider());
+    c.setPersonalMemoryEnabled(true);
+    final fail = MockClient((_) async => http.Response('unavailable', 503));
+    addTearDown(fail.close);
+    await c.ask('Read my notes and travel preferences.', client: fail);
+    final runId = c.turns.single.runId;
+    final offered = <String>{};
+    final retry = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      for (final tool in body['tools'] as List) {
+        offered.add(tool['name'] as String);
+      }
+      return openAiResponse(message('{"answer":"Read only.","citations":[]}'));
+    });
+    addTearDown(retry.close);
+    await c.retry(runId, client: retry);
+    expect(c.turns.single.status, RunStatus.succeeded);
+    expect(offered, containsAll(['agp_personal_search', 'agp_user_notes']));
+    expect(
+      offered.intersection({
+        'agp_personal_save',
+        'agp_personal_forget',
+        'agp_note_add',
+        'agp_note_revise',
+      }),
+      isEmpty,
+    );
+  });
+
+  testWidgets('a failed turn links every saved correction note', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.runAsync(() async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      final texts = [
+        'Book the room on Thursday.',
+        'Ask Jon to send invitations.',
+      ];
+      var requests = 0;
+      final client = MockClient((_) async {
+        if (requests == texts.length) return http.Response('unavailable', 503);
+        final index = requests++;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': meeting,
+            'text': texts[index],
+          }, 'add-$index'),
+        );
+      });
+      addTearDown(client.close);
+      await c.ask(
+        'Note that we need to book the room on Thursday and ask Jon to send invitations.',
+        client: client,
+      );
+      expect(c.turns.single.status, RunStatus.failed);
+      expect(c.notes.list(meeting), hasLength(2));
+    });
+    await tester.pumpWidget(AgpApp(controller: c));
+    await tester.pumpAndSettle();
+    expect(find.text('Open correction note'), findsNWidgets(2));
+    expect(find.text('Try again'), findsNothing);
+  });
 
   test('active recording identity is given to the assistant and accepted by the note writer', () async {
     await c.seedSynthetic();

@@ -156,6 +156,7 @@ class AssistantAgent<C> {
     this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
+    this.readOnly = false,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
@@ -169,6 +170,7 @@ class AssistantAgent<C> {
   final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
+  final bool readOnly;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
 
@@ -264,9 +266,10 @@ class AssistantAgent<C> {
                 now: _clock(),
                 meetings: meetings,
                 personalMemory: personalMemory != null,
-                canSavePersonalMemory: personalMemory?.canSave ?? false,
+                canSavePersonalMemory: names.contains('agp_personal_save'),
+                canForgetPersonalMemory: names.contains('agp_personal_forget'),
                 userNotes: userNotes != null,
-                writeNotes: notesWriter != null,
+                writeNotes: names.contains('agp_note_add'),
                 activeRecording: activeRecording,
                 selectedMeeting: selectedMeeting,
               ),
@@ -296,6 +299,7 @@ class AssistantAgent<C> {
           ),
         );
 
+      Message? pendingToolMessage;
       var forced = false, wantFinal = false;
       while (true) {
         check();
@@ -349,6 +353,14 @@ class AssistantAgent<C> {
             message.content.isEmpty) {
           throw const AgentFailure('model_protocol');
         }
+        // Compaction may have elided the latest result before this model call.
+        // Authorize writes only to targets in results the model actually saw.
+        if (pendingToolMessage != null &&
+            messages.contains(pendingToolMessage)) {
+          toolbox.delivered.addAll(toolbox.batchTargets);
+        }
+        toolbox.batchTargets = _WriteTargets();
+        pendingToolMessage = null;
         messages.add(message);
         final requests = message.toolRequests;
         if (requests.isEmpty || forced) {
@@ -498,7 +510,8 @@ class AssistantAgent<C> {
             ),
           );
         }
-        messages.add(Message(role: Role.tool, content: results));
+        pendingToolMessage = Message(role: Role.tool, content: results);
+        messages.add(pendingToolMessage);
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
     } catch (error) {
@@ -604,8 +617,11 @@ class AssistantAgent<C> {
           (kind != AnswerPresentationKind.table &&
               (value is! String || value.trim().isEmpty)) ||
           (kind == AnswerPresentationKind.chart &&
-              (!isChartNumber(value as String) ||
-                  !_quoteHasNumber(quote, value) ||
+              (!chartQuoteHasNumber(
+                    quote.trim(),
+                    value as String,
+                    passage: shown,
+                  ) ||
                   !_quoteHasWords(quote, metric as String))) ||
           (kind == AnswerPresentationKind.timeline &&
               !_quoteHasWords(quote, value as String))) {
@@ -736,36 +752,4 @@ bool _quoteHasWords(String quote, String phrase) {
   final have = words(quote).toSet();
   final need = words(phrase);
   return need.isNotEmpty && need.every(have.contains);
-}
-
-/// [value] appears in [quote] as a number; digit separators are ignored, so
-/// "1200" matches "1,200".
-bool _quoteHasNumber(String quote, String value) {
-  final target = double.tryParse(value.trim());
-  if (target == null) return false;
-  var i = 0;
-  while (i < quote.length) {
-    final c = quote.codeUnitAt(i);
-    if (c < 0x30 || c > 0x39) {
-      i++;
-      continue;
-    }
-    final digits = StringBuffer();
-    while (i < quote.length) {
-      final d = quote.codeUnitAt(i);
-      if (d >= 0x30 && d <= 0x39) {
-        digits.writeCharCode(d);
-      } else if ((d == 0x2C || d == 0x2E) &&
-          i + 1 < quote.length &&
-          quote.codeUnitAt(i + 1) >= 0x30 &&
-          quote.codeUnitAt(i + 1) <= 0x39) {
-        if (d == 0x2E) digits.write('.');
-      } else {
-        break;
-      }
-      i++;
-    }
-    if (double.tryParse(digits.toString()) == target) return true;
-  }
-  return false;
 }

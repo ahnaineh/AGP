@@ -31,6 +31,17 @@ void main() {
     expect(store.search('prefer').where((e) => e.current), hasLength(1));
   });
 
+  test('forgetting a middle entry preserves the chain for restore', () {
+    final tue = store.save(statement: 'Meet on Tuesday.');
+    final wed = store.save(statement: 'Meet on Wednesday.', replaces: tue.id);
+    final thu = store.save(statement: 'Meet on Thursday.', replaces: wed.id);
+    expect(store.forget(wed.id), isTrue);
+    expect(store.entry(wed.id), isNull);
+    store.restore(tue.id);
+    expect(store.entries().where((e) => e.current).map((e) => e.id), [tue.id]);
+    expect(store.entry(thu.id)!.replacedBy, tue.id);
+  });
+
   test('restoring the immediate predecessor still works', () {
     final a = store.save(statement: 'Meetings in the morning.');
     final b = store.save(statement: 'Meetings after lunch.', replaces: a.id);
