@@ -598,7 +598,12 @@ class AssistantAgent<C> {
           (kind != AnswerPresentationKind.table &&
               (value is! String || value.trim().isEmpty)) ||
           (kind == AnswerPresentationKind.chart &&
-              !isChartNumber(value as String))) {
+              (!isChartNumber(value as String) ||
+                  !_quoteHasNumber(quote, value) ||
+                  !_quoteHasWords(quote, metric as String))) ||
+          (kind == AnswerPresentationKind.timeline &&
+              !_quoteHasWords(quote, value as String))) {
+        // The visual value must come from its quoted evidence.
         return null;
       }
       built.add(
@@ -717,4 +722,44 @@ Future<T> _withCancellation<T>(
     timer?.cancel();
     dispose();
   }
+}
+
+/// Every word of [phrase] occurs in [quote] (case-insensitive), e.g. the
+/// timeline date "14 May 2031" in "on May 14, 2031".
+bool _quoteHasWords(String quote, String phrase) {
+  final have = words(quote).toSet();
+  final need = words(phrase);
+  return need.isNotEmpty && need.every(have.contains);
+}
+
+/// [value] appears in [quote] as a number; digit separators are ignored, so
+/// "1200" matches "1,200".
+bool _quoteHasNumber(String quote, String value) {
+  final target = double.tryParse(value.trim());
+  if (target == null) return false;
+  var i = 0;
+  while (i < quote.length) {
+    final c = quote.codeUnitAt(i);
+    if (c < 0x30 || c > 0x39) {
+      i++;
+      continue;
+    }
+    final digits = StringBuffer();
+    while (i < quote.length) {
+      final d = quote.codeUnitAt(i);
+      if (d >= 0x30 && d <= 0x39) {
+        digits.writeCharCode(d);
+      } else if ((d == 0x2C || d == 0x2E) &&
+          i + 1 < quote.length &&
+          quote.codeUnitAt(i + 1) >= 0x30 &&
+          quote.codeUnitAt(i + 1) <= 0x39) {
+        if (d == 0x2E) digits.write('.');
+      } else {
+        break;
+      }
+      i++;
+    }
+    if (double.tryParse(digits.toString()) == target) return true;
+  }
+  return false;
 }

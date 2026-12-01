@@ -114,10 +114,13 @@ abstract interface class MeetingNotesWriter {
     SourceAnchor? anchor,
   });
 
-  /// Replaces the text of an existing user note.
+  /// Replaces the text of an existing user note. Implementations must refuse
+  /// (with a [FormatException]) when the note's current revision is not
+  /// [expectedRevision], so a concurrent user edit is never overwritten.
   Future<UserNote> revise({
     required String meetingId,
     required String noteId,
+    required String expectedRevision,
     required String text,
   });
 }

@@ -486,6 +486,7 @@ class _Tools {
     final note = await agent.notesWriter!.revise(
       meetingId: target.meetingId,
       noteId: target.noteId,
+      expectedRevision: target.revision,
       text: _required(a, 'text'),
     );
     notesWritten.add(note);

@@ -59,8 +59,8 @@ When you are done, reply with ONLY this JSON object:
 - citations: the handles (S…, N…, P…) shown next to the evidence you relied on. Use only handles you were given.
 - Optionally add "presentation" when a visual genuinely helps (2–6 rows, each from a different S… handle you cite):
   table: {"kind": "table", "rows": [{"cite": "S1", "quote": "exact words from that passage"}]}
-  timeline: {"kind": "timeline", "rows": [{"cite": "S1", "quote": "...", "value": "14 May 2031"}]} (full dates as written)
-  chart: {"kind": "chart", "metric": "open tickets", "rows": [{"cite": "S1", "quote": "...", "value": "12"}]} (comparable explicit counts only; value is a plain number like "12")
+  timeline: {"kind": "timeline", "rows": [{"cite": "S1", "quote": "...", "value": "14 May 2031"}]} (full dates as written in the quote)
+  chart: {"kind": "chart", "metric": "open tickets", "rows": [{"cite": "S1", "quote": "...", "value": "12"}]} (comparable explicit counts only; value is a plain number like "12" that appears in the quote, and the metric's words appear in each quote)
   Each quote must be copied exactly from the cited passage. Omit presentation otherwise.''';
 }
 

@@ -2032,12 +2032,18 @@ final class _NotesWriter implements MeetingNotesWriter {
   Future<UserNote> revise({
     required String meetingId,
     required String noteId,
+    required String expectedRevision,
     required String text,
   }) async {
     _requireMeeting(meetingId);
-    if (notes.readNote((meetingId: meetingId, noteId: noteId))?.author !=
-        'user') {
+    final current = notes.readNote((meetingId: meetingId, noteId: noteId));
+    if (current?.author != 'user') {
       throw FormatException('No user note $noteId on meeting $meetingId.');
+    }
+    if (current!.revision != expectedRevision) {
+      throw const FormatException(
+        'The note changed since you read it. Read it again before revising.',
+      );
     }
     try {
       return _read(

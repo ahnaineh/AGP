@@ -358,11 +358,11 @@ extension ChunkSearch on MemoryStore {
       text: chunk.read<String>('body'),
       speakers: decodeSpeakers(chunk.read<String>('speakers')),
       kind: input.kind,
+      // recordedAt is when the recording started; chunk offsets (which
+      // already include the source's own startMs) count from there.
       spokenAt: start == null
           ? input.recordedAt
-          : input.recordedAt.add(
-              Duration(milliseconds: start - (input.startMs ?? 0)),
-            ),
+          : input.recordedAt.add(Duration(milliseconds: start)),
       score: score,
       matchedBy: by,
       meetingId: input.meetingId,

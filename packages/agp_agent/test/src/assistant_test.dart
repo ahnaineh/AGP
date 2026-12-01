@@ -36,6 +36,7 @@ class _Notes implements MeetingNotesWriter {
   Future<UserNote> revise({
     required String meetingId,
     required String noteId,
+    required String expectedRevision,
     required String text,
   }) async => UserNote(
     meetingId: meetingId,
@@ -779,25 +780,51 @@ void main() {
     expect(uncited.answer!.presentation, isNull);
   });
 
-  test('a chart needs plain numbers it can draw', () async {
-    Future<AnswerPresentation?> chart(String a, String b) async {
+  test('a chart needs plain numbers taken from its quotes', () async {
+    await store.ingest(
+      SourceInput(
+        eventId: 'tickets',
+        sourceId: 'tickets',
+        revision: 1,
+        kind: SourceKind.userMessage,
+        content: 'Open tickets on Monday: 12. Open tickets on Friday: 1,200.',
+        recordedAt: DateTime.utc(2026, 11, 20),
+        ingestedAt: DateTime.utc(2026, 11, 20),
+        finalized: true,
+      ),
+    );
+    Future<AnswerPresentation?> chart(
+      String a,
+      String b, {
+      String metric = 'open tickets',
+    }) async {
       final outcome = await ask(
         agent((r) {
           final outputs = toolOutputs(r);
           if (outputs.isEmpty) {
-            return toolCall('agp_search', {'query': 'dollars', 'limit': 5});
+            return toolCall('agp_search', {'query': 'open tickets'});
           }
-          final cite = firstCite(outputs.last);
+          final cite = ((outputs.last! as Map)['passages'] as List).firstWhere(
+            (p) => (p['text'] as String).contains('tickets'),
+          )['cite'];
           return text(
             jsonEncode({
-              'answer': 'Two dollars, from lira.',
+              'answer': 'Tickets went up.',
               'citations': [cite],
               'presentation': {
                 'kind': 'chart',
-                'metric': 'dollars',
+                'metric': metric,
                 'rows': [
-                  {'cite': cite, 'quote': 'Two dollars flat', 'value': a},
-                  {'cite': cite, 'quote': 'lira per delivery', 'value': b},
+                  {
+                    'cite': cite,
+                    'quote': 'Open tickets on Monday: 12',
+                    'value': a,
+                  },
+                  {
+                    'cite': cite,
+                    'quote': 'Open tickets on Friday: 1,200',
+                    'value': b,
+                  },
                 ],
               },
             }),
@@ -807,10 +834,13 @@ void main() {
       return outcome.answer!.presentation;
     }
 
-    final kept = await chart('2', '3.5');
+    final kept = await chart('12', '1200');
     expect(kept!.kind, AnswerPresentationKind.chart);
-    expect(await chart('1,200', '3'), isNull);
-    expect(await chart('twelve', '3'), isNull);
+    // Not drawable, or not what the quote says.
+    expect(await chart('12', '1,200'), isNull);
+    expect(await chart('twelve', '1200'), isNull);
+    expect(await chart('1200', '1200'), isNull);
+    expect(await chart('12', '1200', metric: 'closed bugs'), isNull);
     final stored = kept.toJson();
     ((stored['rows'] as List).first as Map)['value'] = 'NaN';
     expect(AnswerPresentation.restore(stored), isNull);

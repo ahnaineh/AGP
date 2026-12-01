@@ -1004,6 +1004,40 @@ void main() {
     },
   );
 
+  test('a revise never overwrites a note the user edited meanwhile', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final meeting = c.meetings.single.id;
+    final link = c.notes.applyCorrection(
+      runId: 'manual-note-2',
+      meetingId: meeting,
+      text: 'Ask Jon about the projector.',
+    );
+    var requests = 0;
+    final client = MockClient((request) async {
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+          );
+        case 1:
+          // The user edits the note while the model proposes a revision.
+          c.notes.edit(meeting, link.noteId, 'Ask Mia about the projector.');
+          return openAiResponse(
+            call('agp_note_revise', {
+              'note': 'N1',
+              'text': 'Ask Sam about the projector.',
+            }, 'r'),
+          );
+        default:
+          return openAiResponse(message('{"answer":"Done.","citations":[]}'));
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Change my note to Sam.', client: client);
+    expect(c.notes.readNote(link)!.text, 'Ask Mia about the projector.');
+  });
+
   test('personal memory edited while answering withholds the answer', () async {
     c.configure(offlineProvider());
     c.setPersonalMemoryEnabled(true);

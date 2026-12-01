@@ -363,6 +363,40 @@ void main() {
       );
     });
 
+    test('segments of one recording get distinct spoken times', () async {
+      SourceInput segment(String id, int startMs, String text) => SourceInput(
+        eventId: id,
+        sourceId: id,
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: text,
+        recordedAt: _t0,
+        ingestedAt: _t0,
+        finalized: true,
+        meetingId: 'm1',
+        startMs: startMs,
+        endMs: startMs + 4000,
+      );
+      await store.ingest(segment('seg-a', 60000, 'Fee decision: two dollars.'));
+      await store.ingest(
+        segment('seg-b', 600000, 'Fee decision changed: three dollars.'),
+      );
+      final newest = await store.searchChunks(
+        ChunkSearchRequest(
+          query: 'fee decision',
+          order: SearchOrder.newest,
+          meetingIds: {'m1'},
+          kinds: {SourceKind.transcript},
+        ),
+      );
+      final times = {
+        for (final p in newest.passages) p.ref.sourceId: p.spokenAt,
+      };
+      expect(times['seg-a'], _t0.add(const Duration(minutes: 1)));
+      expect(times['seg-b'], _t0.add(const Duration(minutes: 10)));
+      expect(newest.passages.first.ref.sourceId, 'seg-b');
+    });
+
     test(
       'newest order keeps a late weak match ahead of many strong ones',
       () async {
