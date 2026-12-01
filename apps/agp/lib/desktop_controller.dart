@@ -512,10 +512,12 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   Duration? investigationTimeout;
 
-  /// Failed, cancelled and interrupted answers can be sent again in place.
+  /// Failed, cancelled and interrupted read-only answers can be sent again
+  /// in place. Turns that already persisted note writes are excluded.
   bool canRetry(String runId) {
     final turn = turns.where((t) => t.runId == runId).firstOrNull;
     return turn != null &&
+        !notes.hasCorrectionsFromTurn(runId) &&
         const {
           RunStatus.failed,
           RunStatus.cancelled,
@@ -1603,6 +1605,7 @@ class DesktopController extends ChangeNotifier {
         );
         await chat.startRun(_writer, id);
       } else {
+        if (notes.hasCorrectionsFromTurn(id)) return;
         final attempt = (await chat.attempts(id)).lastOrNull;
         if (attempt == null ||
             !await chat.resumeReadOnlyRun(

@@ -1136,6 +1136,48 @@ void main() {
     expect(c.notes.readNote(link)!.text, 'Ask Mia about the projector.');
   });
 
+  test(
+    'a failed turn that persisted a note write cannot be retried in place',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      var requests = 0;
+      final client = MockClient((request) async {
+        if (requests++ == 0) {
+          return openAiResponse(
+            call('agp_note_add', {
+              'meeting_id': meeting,
+              'text': 'The open evening is Saturday.',
+            }, 'add'),
+          );
+        }
+        return http.Response('upstream error', 500);
+      });
+      addTearDown(client.close);
+      await c.ask('Note that the open evening is Saturday.', client: client);
+      final runId = c.turns.single.runId;
+      expect(c.turns.single.status, RunStatus.failed);
+      expect(
+        c.notes.list(meeting).single.text,
+        'The open evening is Saturday.',
+      );
+      expect(c.canRetry(runId), isFalse);
+      var retryRequests = 0;
+      final retryClient = MockClient((_) async {
+        retryRequests++;
+        return openAiResponse(message('{"answer":"Done.","citations":[]}'));
+      });
+      addTearDown(retryClient.close);
+      await c.retry(runId, client: retryClient);
+      expect(retryRequests, 0);
+      expect(await c.chat.attempts(runId), hasLength(1));
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.canRetry(runId), isFalse);
+    },
+  );
+
   test('personal memory edited while answering withholds the answer', () async {
     c.configure(offlineProvider());
     c.setPersonalMemoryEnabled(true);
