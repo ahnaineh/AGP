@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agp/desktop_personal_memory.dart';
+import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -67,4 +68,50 @@ void main() {
       expect(tools.deliveredUnchanged, isFalse);
     },
   );
+
+  test('a Settings edit to another delivered entry is not masked by save or forget', () async {
+    final tea = store.save(statement: 'I prefer tea.');
+    final coffee = store.save(statement: 'I prefer coffee.', replaces: tea.id);
+    final brief = store.save(statement: 'I prefer brief answers.');
+    final tools = PersonalMemoryTools(store, canSave: true);
+    await tools.search('prefer');
+    expect(tools.deliveredUnchanged, isTrue);
+
+    // Replacing an older link refreshes the chain head (coffee) without error.
+    final water = await tools.save(
+      statement: 'I prefer water.',
+      replaces: tea.id,
+    );
+    expect(tools.deliveredUnchanged, isTrue);
+    expect(store.entry(coffee.id)!.current, isFalse);
+
+    // Settings edits a different delivered entry while the request is in flight.
+    store.edit(brief.id, statement: 'I prefer detailed answers.');
+
+    await expectLater(
+      tools.save(statement: 'I prefer juice.', replaces: water.id),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'personal_memory_changed',
+        ),
+      ),
+    );
+    expect(tools.deliveredUnchanged, isFalse);
+    expect(store.entry(water.id)!.current, isTrue);
+
+    await expectLater(
+      tools.forget(water.id),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'personal_memory_changed',
+        ),
+      ),
+    );
+    expect(tools.deliveredUnchanged, isFalse);
+    expect(store.entry(water.id), isNotNull);
+  });
 }

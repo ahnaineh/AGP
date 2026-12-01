@@ -343,6 +343,14 @@ final class DesktopNotes {
           );
   }
 
+  /// Whether [runId] persisted any meeting note write (either directly or
+  /// under an indexed `$runId#N` receipt).
+  bool hasCorrectionsFromTurn(String runId) => _db.select(
+    'SELECT 1 FROM note_corrections '
+    "WHERE run_id=? OR substr(run_id, 1, length(?) + 1)=? || '#' LIMIT 1",
+    [runId, runId, runId],
+  ).isNotEmpty;
+
   /// The correction and its originating turn receipt share one transaction.
   /// The stable fact note ID also deduplicates an explicit repeat in a new turn.
   NoteLink applyCorrection({

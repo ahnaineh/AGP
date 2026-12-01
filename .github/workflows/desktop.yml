@@ -15,8 +15,6 @@ concurrency:
 jobs:
   verify-windows:
     name: Windows headless analysis and tests
-    # Windows minutes bill at 2x; run on main and on demand, not per PR push.
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
