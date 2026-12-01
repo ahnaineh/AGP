@@ -1,18 +1,25 @@
 name: Chat persistence
 on:
   push:
-    paths:
-      - 'packages/agp_chat/**'
-      - '.github/workflows/chat.yml'
+    branches: [main]
+    paths: ['packages/agp_chat/**', '.github/workflows/chat.yml']
   pull_request:
-    paths:
-      - 'packages/agp_chat/**'
-      - '.github/workflows/chat.yml'
+    paths: ['packages/agp_chat/**', '.github/workflows/chat.yml']
+  workflow_dispatch:
 permissions:
   contents: read
+# One run per PR or branch; a new push cancels the superseded PR run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/agp_chat
@@ -21,6 +28,11 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.13.5'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: pub-${{ runner.os }}-${{ hashFiles('packages/agp_chat/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
       - run: dart pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
