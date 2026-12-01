@@ -937,6 +937,14 @@ class _DesktopShellState extends State<DesktopShell>
             ],
           ),
         ),
+        if (widget.capture == null &&
+            Theme.of(context).platform == TargetPlatform.windows)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
+            child: Text(
+              'Recording is not available on Windows yet. Use Import text to add a transcript.',
+            ),
+          ),
         const Divider(height: 1),
         Expanded(
           child: LayoutBuilder(

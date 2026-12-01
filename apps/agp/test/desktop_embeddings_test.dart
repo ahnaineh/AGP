@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_embeddings.dart';
@@ -36,7 +36,7 @@ void main() {
     final finishDisposal = Completer<void>();
     var delayDisposal = false;
     final bundle = Directory(p.join(directory.path, 'embedding-models'));
-    final modelId = LinuxX64E5Bundle.manifest.id;
+    final modelId = DesktopX64E5Bundle.manifest.id;
     await Directory(p.join(bundle.path, modelId)).create(recursive: true);
     final settings = File(p.join(workspace.path, 'embeddings.json'));
 
@@ -109,7 +109,7 @@ void main() {
     expect(fixture.opens, 2);
     expect(embeddings.installedPath, p.join(moved.path, modelId));
     expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
-  }, skip: Abi.current() != Abi.linuxX64);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   testWidgets(
     'Settings retries a failed local index without an archive change',
@@ -152,7 +152,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
 
   testWidgets('automatic indexing has no manual settings', (tester) async {
@@ -256,7 +256,7 @@ void main() {
         1,
       );
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
 
   test('Ask uses stale active coverage, updates catch up, and exclusions are fenced', () async {
@@ -329,7 +329,7 @@ void main() {
     c.removeListener(onCoverage);
     expect(await c.embeddings.semanticScores(), isNull);
     expect(c.embeddings.active?.complete, isTrue);
-  }, skip: Abi.current() != Abi.linuxX64);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   test(
     'index error preserves coverage, and advanced controls pause and retry',
@@ -365,8 +365,33 @@ void main() {
       expect(c.embeddings.message, isNull);
       expect(c.embeddings.active?.complete, isTrue);
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
+
+  test('packaged E5 query matches the Linux x64 reference', () async {
+    final reference = jsonDecode(
+      await File('test/fixtures/e5_query_linux_x64.json').readAsString(),
+    ) as Map<String, dynamic>;
+    final expected = (reference['vector'] as List).cast<double>();
+    final queue = await openNativeE5(Directory(installed!));
+    addTearDown(queue.dispose);
+    final actual = await queue.encode(
+      reference['query'] as String,
+      E5Mode.query,
+    );
+    expect(actual, hasLength(384));
+    expect(actual.length, expected.length);
+    var dot = 0.0, norm = 0.0, largestError = 0.0;
+    for (var i = 0; i < actual.length; i++) {
+      dot += actual[i] * expected[i];
+      norm += actual[i] * actual[i];
+      largestError = math.max(largestError, (actual[i] - expected[i]).abs());
+    }
+    expect(norm, closeTo(1, 1e-10));
+    // Quantized CPU kernels can round differently across x64 processors.
+    expect(dot, greaterThanOrEqualTo(0.995));
+    expect(largestError, lessThanOrEqualTo(0.025));
+  }, skip: installed == null ? 'Set AGP_E5_TEST_INSTALLATION' : false);
 
   test(
     'installed native E5 indexes automatically across import and restart',

@@ -19,4 +19,4 @@ Future<void> main(List<String> args) async {
 }
 ```
 
-Pass the app model directory containing the verified Linux x64 bundle. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. See the [E5 runtime guide](../agp_local_embeddings/README.md) for the native probe.
+Pass the app model directory containing the verified bundle for your platform. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. See the [E5 runtime guide](../agp_local_embeddings/README.md) for the native probe.

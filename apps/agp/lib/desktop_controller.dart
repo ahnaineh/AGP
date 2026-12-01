@@ -538,7 +538,7 @@ class DesktopController extends ChangeNotifier {
   static Future<DesktopController> open(
     Directory directory, {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
-    ProviderKeyring providerKeyring = const LinuxProviderKeyring(),
+    ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
   }) async {
     await directory.create(recursive: true);

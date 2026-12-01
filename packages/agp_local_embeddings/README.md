@@ -1,6 +1,6 @@
 # agp_local_embeddings
 
-Verifies and opens the pinned multilingual E5 small model for local CPU inference on Linux x64. `LinuxX64E5Bundle` describes and provisions the artifacts. `openNativeE5` opens an installed bundle in an `E5EncodingQueue`. `E5Mode` selects the query or passage input format.
+Verifies and opens the pinned multilingual E5 small model for local CPU inference on Linux and Windows x64. `DesktopX64E5Bundle` describes and provisions the artifacts. `openNativeE5` opens an installed bundle in an `E5EncodingQueue`. `E5Mode` selects the query or passage input format.
 
 ```dart
 import 'dart:io';

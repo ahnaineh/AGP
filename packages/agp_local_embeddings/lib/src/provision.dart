@@ -11,35 +11,50 @@ import 'artifacts.dart';
 const _revision = '614241f622f53c4eeff9890bdc4f31cfecc418b3';
 const _modelBase =
     'https://huggingface.co/intfloat/multilingual-e5-small/resolve/$_revision';
-const _runtimeBytes = 22159232;
-const _wheelEntry = 'onnxruntime/capi/libonnxruntime.so.1.24.4';
 
 typedef _Download = (String url, E5ArtifactPin pin);
 
-/// Explicit provisioning for the pinned Linux x64 CPU bundle. Installation
+/// Explicit provisioning for the pinned desktop x64 CPU bundle. Installation
 /// downloads public artifacts only. Opening an installation is local-only.
-abstract final class LinuxX64E5Bundle {
+abstract final class DesktopX64E5Bundle {
   static const modelArtifact =
       'intfloat/multilingual-e5-small/onnx/model_qint8_avx512_vnni.onnx';
 
-  static final _runtime = E5ArtifactPin(
-    path: 'libonnxruntime.so.1.24.4',
-    sha256Hex:
-        '2d518e11c7767f9fdc4413bdbeb45acf30db504ff76a82fc19d9238a3f9f6c24',
-    bytes: _runtimeBytes,
-  );
+  static final _runtime = Platform.isWindows
+      ? E5ArtifactPin(
+          path: 'onnxruntime.dll',
+          sha256Hex:
+              'ef720fc44a4ea48626bfe1ebd29642de20222d7f104a509ea305d9f3cb3b7850',
+          bytes: 16119840,
+        )
+      : E5ArtifactPin(
+          path: 'libonnxruntime.so.1.24.4',
+          sha256Hex:
+              '2d518e11c7767f9fdc4413bdbeb45acf30db504ff76a82fc19d9238a3f9f6c24',
+          bytes: 22159232,
+        );
 
-  // PyPI publishes a digest for the wheel. Its RECORD pins the extracted .so.
+  // PyPI publishes a digest for the wheel. Its RECORD pins the extracted library.
   // The Python ABI in the wheel filename concerns its Python extension only.
-  static final _wheel = (
-    'https://files.pythonhosted.org/packages/d5/b6/7a4df417cdd01e8f067a509e123ac8b31af450a719fa7ed81787dd6057ec/onnxruntime-1.24.4-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl',
-    E5ArtifactPin(
-      path: 'onnxruntime.whl',
-      sha256Hex:
-          'e54ad52e61d2d4618dcff8fa1480ac66b24ee2eab73331322db1049f11ccf330',
-      bytes: 17222993,
-    ),
-  );
+  static final _wheel = Platform.isWindows
+      ? (
+          'https://files.pythonhosted.org/packages/dd/59/8febe015f391aa1757fa5ba82c759ea4b6c14ef970132efb5e316665ba61/onnxruntime-1.24.4-cp311-cp311-win_amd64.whl',
+          E5ArtifactPin(
+            path: 'onnxruntime.whl',
+            sha256Hex:
+                'b43b63eb24a2bc8fc77a09be67587a570967a412cccb837b6245ccb546691153',
+            bytes: 12594863,
+          ),
+        )
+      : (
+          'https://files.pythonhosted.org/packages/d5/b6/7a4df417cdd01e8f067a509e123ac8b31af450a719fa7ed81787dd6057ec/onnxruntime-1.24.4-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl',
+          E5ArtifactPin(
+            path: 'onnxruntime.whl',
+            sha256Hex:
+                'e54ad52e61d2d4618dcff8fa1480ac66b24ee2eab73331322db1049f11ccf330',
+            bytes: 17222993,
+          ),
+        );
 
   static final _downloads = <E5ArtifactRole, _Download>{
     E5ArtifactRole.model: (
@@ -78,21 +93,31 @@ abstract final class LinuxX64E5Bundle {
         bytes: 443,
       ),
     ),
-    E5ArtifactRole.tokenizerLibrary: (
-      'https://github.com/Yusufihsangorgel/tokenizers/releases/download/v0.5.0/libtokenizers_ffi-linux-x64.so',
-      E5ArtifactPin(
-        path: 'libtokenizers_ffi.so',
-        sha256Hex:
-            'f5704a92ea236eb14ddc37d5c9dbbf2caac1cf9eba074ea7b28e9a1afd49a1f8',
-        bytes: 4457048,
-      ),
-    ),
+    E5ArtifactRole.tokenizerLibrary: Platform.isWindows
+        ? (
+            'https://github.com/Yusufihsangorgel/tokenizers/releases/download/v0.5.0/tokenizers_ffi-windows-x64.dll',
+            E5ArtifactPin(
+              path: 'tokenizers_ffi.dll',
+              sha256Hex:
+                  'bb3c5d7d5ab2e72f366759fabd4062f49b088b43ad7b35228ba38bd4b9355432',
+              bytes: 3736576,
+            ),
+          )
+        : (
+            'https://github.com/Yusufihsangorgel/tokenizers/releases/download/v0.5.0/libtokenizers_ffi-linux-x64.so',
+            E5ArtifactPin(
+              path: 'libtokenizers_ffi.so',
+              sha256Hex:
+                  'f5704a92ea236eb14ddc37d5c9dbbf2caac1cf9eba074ea7b28e9a1afd49a1f8',
+              bytes: 4457048,
+            ),
+          ),
   };
 
   static final manifest = E5BundleManifest(
     modelRevision: _revision,
     runtimeIdentity:
-        'onnxruntime-1.24.4-api24-linux-x64-cpu-sequential-intra1-extended',
+        'onnxruntime-1.24.4-api24-${Platform.operatingSystem}-x64-cpu-sequential-intra1-extended',
     tokenizerIdentity: 'hf-tokenizers-ffi-0.5.0-rust-0.20.4-$_revision',
     quantization: 'qint8-avx512-vnni-export',
     artifacts: {
@@ -105,9 +130,14 @@ abstract final class LinuxX64E5Bundle {
       _wheel.$2.bytes +
       _downloads.values.fold(0, (sum, file) => sum + file.$2.bytes);
 
+  static bool get supported =>
+      Abi.current() == Abi.linuxX64 || Abi.current() == Abi.windowsX64;
+
   static void requireSupportedPlatform() {
-    if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
-      throw UnsupportedError('Native E5 is provisioned for Linux x64 only');
+    if (!supported) {
+      throw UnsupportedError(
+        'Native E5 is provisioned for Linux and Windows x64',
+      );
     }
   }
 
@@ -210,7 +240,7 @@ abstract final class LinuxX64E5Bundle {
       final wheelPath = wheel.path;
       final runtimePath = runtime.path;
       await Isolate.run(
-        () => _extractRuntime(wheelPath, runtimePath, _runtimeBytes),
+        () => _extractRuntime(wheelPath, runtimePath, _runtime.bytes),
       );
       await wheel.delete();
       await _verify(stage);
@@ -257,7 +287,7 @@ void _extractRuntime(String wheelPath, String target, int expectedBytes) {
   final source = InputFileStream(wheelPath);
   try {
     final zip = ZipDecoder().decodeStream(source);
-    final entry = zip.findFile(_wheelEntry);
+    final entry = zip.findFile('onnxruntime/capi/${p.basename(target)}');
     if (entry == null || !entry.isFile || entry.size != expectedBytes) {
       throw const FormatException(
         'Pinned runtime wheel has an invalid library entry',

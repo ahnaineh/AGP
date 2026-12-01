@@ -64,7 +64,7 @@ Future<void> main(List<String> args) async {
   rss['peak_through_reopen'] = ProcessInfo.maxRss;
 
   // Load a separate tokenizer only after measuring the production worker.
-  final bundle = await LinuxX64E5Bundle.verifyInstalled(root);
+  final bundle = await DesktopX64E5Bundle.verifyInstalled(root);
   final tokenizer = NativeE5Tokenizer(
     bundle.paths[E5ArtifactRole.tokenizerLibrary]!,
     bundle.paths[E5ArtifactRole.tokenizer]!,

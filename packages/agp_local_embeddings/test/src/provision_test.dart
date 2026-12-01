@@ -1,4 +1,3 @@
-import 'dart:ffi';
 import 'dart:io';
 
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
@@ -6,8 +5,8 @@ import 'package:test/test.dart';
 
 void main() {
   test('pinned provisioning stays within the download budget', () {
-    expect(LinuxX64E5Bundle.downloadBytes, lessThanOrEqualTo(800000000));
-    expect(LinuxX64E5Bundle.manifest.artifacts.keys.toSet(), {
+    expect(DesktopX64E5Bundle.downloadBytes, lessThanOrEqualTo(800000000));
+    expect(DesktopX64E5Bundle.manifest.artifacts.keys.toSet(), {
       ...E5ArtifactRole.values,
     });
   });
@@ -21,15 +20,15 @@ void main() {
       final install = Directory('${root.path}/models');
       await File('${cache.path}/model.onnx').writeAsString('corrupt');
       await expectLater(
-        LinuxX64E5Bundle.installFromDirectory(install, cache),
+        DesktopX64E5Bundle.installFromDirectory(install, cache),
         throwsFormatException,
       );
       expect(await install.list().toList(), isEmpty);
       await expectLater(
-        LinuxX64E5Bundle.verifyInstalled(install),
+        DesktopX64E5Bundle.verifyInstalled(install),
         throwsA(isA<FileSystemException>()),
       );
     },
-    skip: !Platform.isLinux || Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
 }

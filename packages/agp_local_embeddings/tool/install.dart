@@ -12,7 +12,10 @@ Future<void> main(List<String> args) async {
   }
   final root = Directory(args.first);
   final installed = args.length == 1
-      ? await LinuxX64E5Bundle.install(root)
-      : await LinuxX64E5Bundle.installFromDirectory(root, Directory(args.last));
+      ? await DesktopX64E5Bundle.install(root)
+      : await DesktopX64E5Bundle.installFromDirectory(
+          root,
+          Directory(args.last),
+        );
   stdout.writeln(installed.path);
 }
