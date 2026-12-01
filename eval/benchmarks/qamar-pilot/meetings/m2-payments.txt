@@ -1,6 +1,6 @@
 id: m2
 title: Vendors, payments and legal follow-up
-started_at: 2026-10-19T07:00:00Z
+started_at: 2025-10-19T07:00:00Z
 timezone: Asia/Beirut
 ---
 [00:00:03] Rania: Morning. Let's start with updates. Tarek, pharmacies.

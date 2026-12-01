@@ -44,7 +44,7 @@
      "required_propositions": ["Cross-district deliveries cost more than the $2 fee, so each such order lost money."]},
     {"id": "t03", "split": "test", "category": "cross_meeting", "query": "How many times did Tarek bring up the fee before it was changed?",
      "evidence": [["Third time I raise it"]],
-     "required_propositions": ["He raised it at the kickoff, in the October 19 meeting, and in the QA meeting (third time), and it changed at the go/no-go."]},
+     "required_propositions": ["Before the go/no-go meeting Tarek raised the fee in three meetings: the kickoff, the October 19 meeting, and the QA meeting (where he called it the third time).", "The fee was changed at the go/no-go meeting, where he brought it up again; a count of three (before that meeting) or four (including it) is fine if this is clear."]},
     {"id": "t04", "split": "test", "category": "decision_latest", "query": "Which pharmacies and areas are we launching with?",
      "evidence": [["We launch in both Hamra and Achrafieh on November seventeenth, with Mazen and Al Amal"]],
      "required_propositions": ["Both Hamra and Achrafieh, with Pharmacie Mazen and Saidaliyat Al Amal."],

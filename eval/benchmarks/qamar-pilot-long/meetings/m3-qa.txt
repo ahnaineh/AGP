@@ -1,6 +1,6 @@
 id: m3
 title: QA and launch readiness
-started_at: 2026-11-02T07:00:00Z
+started_at: 2025-11-02T07:00:00Z
 timezone: Asia/Beirut
 ---
 [00:00:05] Rania: Okay, QA week. Karim, where are we?

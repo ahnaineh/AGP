@@ -4,8 +4,10 @@
 //     --benchmark ../../eval/benchmarks/qamar-pilot --split all \
 //     --model anthropic/claude-haiku-5.5 --spend-cap 1 --output out.json
 //
-// The agent gets the same budget the app uses (RequestBudget defaults) and
-// lexical search only (no E5 scores here). An LLM judge grades each answer
+// The agent gets the same budget the app uses (RequestBudget defaults).
+// With --e5 DIR (the installed embedding-models directory) the benchmark is
+// indexed with the native E5 model and search fuses its scores, as the app
+// does; without it search is BM25 only. An LLM judge grades each answer
 // against the question's required propositions, forbidden claims and
 // abstention; it sees only the question, the labels and the answer. Failed
 // runs count as incorrect. Grounding checks that the cited spans themselves
@@ -15,6 +17,7 @@ import 'dart:io';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:agp_memory_embeddings/agp_memory_embeddings.dart';
 import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
 
@@ -28,7 +31,8 @@ Future<void> main(List<String> args) async {
     ..addOption('model', defaultsTo: 'anthropic/claude-haiku-5.5')
     ..addOption('judge-model', defaultsTo: 'anthropic/claude-sonnet-5.5')
     ..addOption('spend-cap', defaultsTo: '1')
-    ..addOption('only');
+    ..addOption('only')
+    ..addOption('e5');
   final o = parser.parse(args);
   final key = Platform.environment['OPENROUTER_API_KEY'];
   if (key == null || key.trim().isEmpty) {
@@ -51,6 +55,21 @@ Future<void> main(List<String> args) async {
   final splits = split == 'all' ? {'dev', 'test'} : {split};
   final only = o.option('only')?.split(',').map((s) => s.trim()).toSet();
   final store = await benchmark.materialize();
+  SemanticScores? semantic;
+  OnnxE5EmbeddingEncoder? encoder;
+  if (o.option('e5') case final dir?) {
+    final e5 = encoder = await OnnxE5EmbeddingEncoder.open(Directory(dir));
+    for (;;) {
+      final coverage = await buildEmbeddingBatch(store, 'e5', e5);
+      if (coverage.complete) break;
+    }
+    await store.activateEmbeddingGeneration('e5');
+    semantic = (query) async => store.semanticChunkScores(
+      await e5.encodeQuery(
+        query.length > 240 ? query.substring(0, 240) : query,
+      ),
+    );
+  }
   final rows = <Map<String, Object?>>[];
   try {
     for (final q in benchmark.questions) {
@@ -77,6 +96,7 @@ Future<void> main(List<String> args) async {
                 toolCalling: true,
                 maxContextCharacters: 120000,
               ),
+              semanticScores: semantic,
             ).answer(
               run: await AnswerRun.start(store, runId: 'eval-${q.id}'),
               question: q.query,
@@ -89,6 +109,11 @@ Future<void> main(List<String> args) async {
         await ai.shutdown();
       }
       final answer = outcome?.answer;
+      final cited = <String>[];
+      for (final ref in answer?.sources ?? const <SourceRef>[]) {
+        final passage = await store.readCitedPassage(ref);
+        if (passage != null) cited.add(passage.text);
+      }
       Map<String, Object?>? judgement;
       String? judgeError;
       if (answer != null) {
@@ -104,6 +129,7 @@ Future<void> main(List<String> args) async {
             ),
             q,
             answer.text,
+            cited,
           );
         } catch (e) {
           judgeError = '$e';
@@ -111,15 +137,9 @@ Future<void> main(List<String> args) async {
           await judge.shutdown();
         }
       }
-      bool? grounded;
-      if (answer != null && q.evidence.isNotEmpty) {
-        final texts = <String>[];
-        for (final ref in answer.sources) {
-          final passage = await store.readCitedPassage(ref);
-          if (passage != null) texts.add(passage.text);
-        }
-        grounded = firstSatisfiedRank(texts, q.evidence) != null;
-      }
+      final grounded = answer != null && q.evidence.isNotEmpty
+          ? firstSatisfiedRank(cited, q.evidence) != null
+          : null;
       final verdict = judgement?['verdict'] as String?;
       final row = <String, Object?>{
         'id': q.id,
@@ -154,6 +174,7 @@ Future<void> main(List<String> args) async {
       );
     }
   } finally {
+    await encoder?.dispose();
     await store.close();
   }
   Map<String, Object?> summary(List<Map<String, Object?>> rs) {
@@ -180,7 +201,8 @@ Future<void> main(List<String> args) async {
   final report = {
     'benchmark': benchmark.id,
     'benchmark_hash': benchmark.hash,
-    'system': 'assistant-agent/openrouter/$modelId',
+    'system':
+        'assistant-agent/openrouter/$modelId${semantic == null ? '' : '+e5'}',
     'judge_model': judgeId,
     'splits': splits.toList(),
     'summary': summary(rows),
@@ -205,6 +227,7 @@ Future<Map<String, Object?>> _judge(
   ModelRef<dynamic> model,
   BenchmarkQuestion q,
   String answer,
+  List<String> cited,
 ) async {
   String numbered(List<String> items) => items.isEmpty
       ? '(none)'
@@ -224,6 +247,9 @@ Answer to grade:
 """
 $answer
 """
+
+Transcript passages the answer cited (a fact stated here is supported, not invented; use them only to check for invention, never to fill in a missing proposition):
+${cited.isEmpty ? '(none)' : [for (final c in cited) '"""\n$c\n"""'].join('\n')}
 
 Reply with ONLY this JSON object:
 {"propositions": [true|false per required proposition], "forbidden_violated": [true|false per forbidden claim], "abstained": true|false, "verdict": "correct"|"partial"|"incorrect", "notes": "one sentence"}

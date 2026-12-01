@@ -16,10 +16,24 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  agp_local_embeddings:
+    dependency: transitive
+    description:
+      path: "../agp_local_embeddings"
+      relative: true
+    source: path
+    version: "0.1.0"
   agp_memory:
     dependency: "direct main"
     description:
       path: "../agp_memory"
+      relative: true
+    source: path
+    version: "0.1.0"
+  agp_memory_embeddings:
+    dependency: "direct dev"
+    description:
+      path: "../agp_memory_embeddings"
       relative: true
     source: path
     version: "0.1.0"
@@ -31,6 +45,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  archive:
+    dependency: transitive
+    description:
+      name: archive
+      sha256: "6c5bcd986e06b94e3c40244af471750840a3d2341d1f9763a1100a14add517b4"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.3.0"
   args:
     dependency: "direct dev"
     description:
@@ -351,6 +373,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.3"
+  posix:
+    dependency: transitive
+    description:
+      name: posix
+      sha256: "613646d076944f3acc125830af935b48d4b8a57a388691547bbfd25b434f4d63"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.5.4"
   process:
     dependency: transitive
     description:

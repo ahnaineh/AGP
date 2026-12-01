@@ -1,6 +1,6 @@
 id: m1
 title: Kickoff - pharmacy delivery pilot
-started_at: 2026-10-05T07:00:00Z
+started_at: 2025-10-05T07:00:00Z
 timezone: Asia/Beirut
 ---
 [00:00:04] Rania: Okay, I think everyone's here. Lina, can you hear us? Your audio was cutting out.
