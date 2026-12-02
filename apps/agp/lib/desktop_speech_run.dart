@@ -749,23 +749,73 @@ DateTime _recordedAt(String id) {
   return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
 }
 
-int _turnAfter(List<SpeechWord> words, int first, {double? nextBreak}) {
+/// Hard limits on one transcript passage.
+const _maxTurnWords = 64;
+const _maxTurnSeconds = 24.0;
+
+/// A passage longer than this ends at the next sentence end or pause.
+const _softTurnSeconds = 12.0;
+
+/// A pause this long ends a passage after a sentence end.
+const _turnPause = 1.2;
+
+/// A pause this long ends a passage anywhere.
+const _longTurnPause = 3.0;
+
+const _sentenceEnds = {'.', '?', '!', '\u061F', '\u2026', '\u3002'};
+const _closers = {'"', "'", ')', ']', '}', '\u201D', '\u2019', '\u00BB'};
+
+bool _endsSentence(String text) {
+  var end = text.length;
+  while (end > 0 && _closers.contains(text[end - 1])) {
+    end--;
+  }
+  return end > 0 && _sentenceEnds.contains(text[end - 1]);
+}
+
+/// Returns the index after the last word of the passage that starts at
+/// [first].
+///
+/// A passage never spans a capture break, a change of speaker or overlap, or
+/// out-of-order words. Otherwise it prefers to end at a sentence end, so a
+/// number or a negation is not split from the rest of its sentence. Past
+/// [_softTurnSeconds] it ends at the next sentence end or pause. At the hard
+/// limits it ends after its last sentence end, or where the limit falls when
+/// there is none.
+@visibleForTesting
+int speechTurnEnd(List<SpeechWord> words, int first, {double? nextBreak}) {
   final word = words[first];
+  int? sentence = _endsSentence(word.text) ? first + 1 : null;
   var after = first + 1;
-  while (after < words.length && after - first < 64) {
+  while (after < words.length) {
     final next = words[after];
+    final previous = words[after - 1];
     if ((nextBreak != null && next.start >= nextBreak) ||
         next.speaker != word.speaker ||
         next.overlap != word.overlap ||
-        next.end - word.start > 12 ||
-        next.start - words[after - 1].end > 1.2 ||
-        next.start < words[after - 1].start) {
+        next.start < previous.start) {
       break;
     }
+    final pause = next.start - previous.end;
+    final ended = _endsSentence(previous.text);
+    final long = next.end - word.start > _softTurnSeconds;
+    if (pause > _longTurnPause ||
+        (pause > _turnPause && (ended || long)) ||
+        (ended && long)) {
+      break;
+    }
+    if (after - first >= _maxTurnWords ||
+        next.end - word.start > _maxTurnSeconds) {
+      return sentence ?? after;
+    }
     after++;
+    if (_endsSentence(next.text)) sentence = after;
   }
   return after;
 }
+
+int _turnAfter(List<SpeechWord> words, int first, {double? nextBreak}) =>
+    speechTurnEnd(words, first, nextBreak: nextBreak);
 
 List<SourceInput> _sourceRows(
   String id,
