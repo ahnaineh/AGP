@@ -22,6 +22,7 @@ http.Response replyToHeadsUp(
   void Function(Map<String, dynamic>)? seen,
   List<({String text, int speaker})> script = headsUpScript,
   Map<int, String> titles = const {},
+  Map<int, String> quotes = const {},
 }) {
   final wire = jsonDecode(request.body) as Map;
   final input = jsonDecode(
@@ -40,7 +41,7 @@ http.Response replyToHeadsUp(
   Map<String, Object?> source(int index) {
     final text = script[index].text;
     final turn = turns.singleWhere((row) => row['text'] == text);
-    return {'turn': turn['id'], 'quote': text};
+    return {'turn': turn['id'], 'quote': quotes[index] ?? text};
   }
 
   final updates = <Object>[];

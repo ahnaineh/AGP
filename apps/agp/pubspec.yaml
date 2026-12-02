@@ -17,10 +17,10 @@ dependencies:
     path: ../../packages/agp_local_embeddings
   agp_memory_embeddings:
     path: ../../packages/agp_memory_embeddings
+  agp_capture:
+    path: ../../packages/agp_capture
   agp_capture_linux:
     path: ../../packages/agp_capture_linux
-  agp_transcription:
-    path: ../../packages/agp_transcription
   agp_meeting_records:
     path: ../../packages/agp_meeting_records
   agp_media:

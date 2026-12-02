@@ -16,11 +16,11 @@ The original report and private conversation exports are deliberately not commit
 
 ## Technology sources
 
-See the [technology memo](technology.md) for linked official documentation covering the Dart framework comparison, Drift/SQLite, Flutter file locations, vector-search candidates and provider boundaries. Dart/Flutter, Drift and Genkit core are selected; exact implementation versions and model IDs remain open. No benchmark claims or relative performance rankings are asserted.
+See the [technology memo](technology.md) for linked official documentation covering the Dart framework comparison, Drift/SQLite, Flutter file locations, vector-search candidates and provider boundaries. Dart/Flutter, Drift, and Genkit core are the selected stack.
 
 ## Subsequent provider and embedding findings
 
-The [model platform](platform/models-and-providers.md) records the inspected Genkit Responses trackers and OpenAI reasoning/tool constraints, including the choice to retain Genkit. The [embedding lifecycle](platform/embedding-index.md) records the single-local-default decision and migration guidance. These complement the initial framework review; all upstream issue states are dated observations, not delivery promises.
+The [model platform](platform/models-and-providers.md) describes the decision to retain Genkit and use a Responses adapter. The [embedding lifecycle](platform/embedding-index.md) describes the current E5 implementation.
 
 ## Evidence labels used in this project
 
@@ -30,4 +30,4 @@ The [model platform](platform/models-and-providers.md) records the inspected Gen
 - **Observed:** backed by an actual project run/artifact, with configuration and limitations.
 - **Unknown:** not established; do not fill it in with plausible architecture.
 
-There are currently no observed memory-engine performance results. Documentation/fixture validation and selected dependency tests from the framework review are completed evidence; neither establishes AGP runtime correctness.
+Use the [evaluation guide](evaluation.md) to distinguish dependency checks, retrieval results, and complete answer quality.

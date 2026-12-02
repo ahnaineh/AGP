@@ -8,8 +8,8 @@ import 'package:path/path.dart' as p;
 
 const captureSession = 'capture-1795080000000000-abc123';
 const captureId = 'capture/$captureSession';
-const legacySession = 'capture-1795070000000000-def456';
-const legacyId = '$legacySession/microphone/initial/audio';
+const singleFileSession = 'capture-1795070000000000-def456';
+const singleFileId = '$singleFileSession/microphone/initial/audio';
 const oldChunkId = '$captureSession/microphone/initial/part-2';
 const chunkFrames = 48000 * 30;
 
@@ -24,7 +24,7 @@ Future<void> seedOrganizerWorkspace(Directory workspace) async {
     libraryRoot: Directory(p.join(workspace.path, 'media')),
   );
   try {
-    await _save(library, _legacySpec(), 48000);
+    await _save(library, _singleFileSpec(), 48000);
 
     final mic = _part('microphone', 1, 1);
     await library.beginTrack(mic);
@@ -49,7 +49,7 @@ Future<void> seedOrganizerWorkspace(Directory workspace) async {
   );
   try {
     store.createMeeting('Archive review');
-    for (final (id, duration) in [(legacyId, 1000), (oldChunkId, 30000)]) {
+    for (final (id, duration) in [(singleFileId, 1000), (oldChunkId, 30000)]) {
       store.createRecording(id, durationMs: duration);
       store.replaceMemberships([
         RecordingMembership(
@@ -104,12 +104,12 @@ SegmentSpec _part(String track, int number, int channels) => SegmentSpec(
   maxFrames: chunkFrames,
 );
 
-SegmentSpec _legacySpec() => SegmentSpec(
-  sessionId: legacySession,
+SegmentSpec _singleFileSpec() => SegmentSpec(
+  sessionId: singleFileSession,
   trackId: 'microphone',
   epochId: 'initial',
   segmentId: 'audio',
-  relativePath: '$legacySession/microphone.wav',
+  relativePath: '$singleFileSession/microphone.wav',
   format: PcmFormat(sampleRate: 48000, channels: 1),
   startFrame: 0,
   maxFrames: 16000000,

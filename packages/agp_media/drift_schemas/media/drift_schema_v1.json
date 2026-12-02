@@ -84,6 +84,87 @@
         "without_rowid": false,
         "constraints": []
       }
+    },
+    {
+      "id": 1,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "track_runs",
+        "was_declared_in_moor": true,
+        "columns": [
+          {
+            "name": "session_id",
+            "getter_name": "sessionId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "track_id",
+            "getter_name": "trackId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "epoch_id",
+            "getter_name": "epochId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "start_frame",
+            "getter_name": "startFrame",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": "NOT NULL",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "state",
+            "getter_name": "state",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL CHECK (state IN ('recording', 'stopped', 'interrupted'))",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "reason",
+            "getter_name": "reason",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": "",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": false,
+        "constraints": [
+          "PRIMARY KEY(session_id, track_id, epoch_id)"
+        ],
+        "explicit_pk": [
+          "session_id",
+          "track_id",
+          "epoch_id"
+        ]
+      }
     }
   ],
   "fixed_sql": [
@@ -93,6 +174,15 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE TABLE IF NOT EXISTS \"assets\" (\"identity\" TEXT NOT NULL PRIMARY KEY, \"relative_path\" TEXT NOT NULL UNIQUE, \"metadata\" TEXT NOT NULL, \"state\" TEXT NOT NULL CHECK (state IN ('pending', 'sealed', 'ready')), \"frames\" INTEGER, \"digest\" TEXT);"
+        }
+      ]
+    },
+    {
+      "name": "track_runs",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"track_runs\" (\"session_id\" TEXT NOT NULL, \"track_id\" TEXT NOT NULL, \"epoch_id\" TEXT NOT NULL, \"start_frame\" INTEGER NOT NULL, \"state\" TEXT NOT NULL CHECK (state IN ('recording', 'stopped', 'interrupted')), \"reason\" TEXT, PRIMARY KEY(session_id, track_id, epoch_id));"
         }
       ]
     }

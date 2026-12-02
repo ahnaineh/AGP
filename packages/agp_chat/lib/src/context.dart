@@ -210,7 +210,9 @@ final class ChatContext {
     required this._stamp,
     required this._evidenceVersion,
     required this._assembler,
-  }) : history = List.unmodifiable(history),
+    Set<ContextSourceRef> checkedReferences = const {},
+  }) : checkedReferences = Set.unmodifiable(checkedReferences),
+       history = List.unmodifiable(history),
        freshEvidence = List.unmodifiable(freshEvidence),
        meetingActivity = List.unmodifiable(meetingActivity);
 
@@ -228,6 +230,9 @@ final class ChatContext {
   final _ChatStamp _stamp;
   final int? _evidenceVersion;
   final ChatContextAssembler _assembler;
+
+  /// Sources behind the earlier answers and summary this context carries.
+  final Set<ContextSourceRef> checkedReferences;
   String get branchId => _stamp.branchId;
 
   /// Stable across writer takeover, scoped to this journal and branch.
@@ -237,6 +242,28 @@ final class ChatContext {
   /// Revalidate the journal and archive before using this working context.
   Future<void> ensureCurrent({bool Function()? isCancelled}) =>
       _assembler.ensureCurrent(this, isCancelled: isCancelled);
+
+  /// Desktop sends dialogue and continuation text from this context. Recheck
+  /// their dependencies and the journal owner at transport admission.
+  Future<void> ensureDialogueCurrent({bool Function()? isCancelled}) async {
+    await ensureReferencesEligible(isCancelled: isCancelled);
+    await _assembler._ensureChatCurrent(this, isCancelled);
+  }
+
+  /// Re-check that every source behind the earlier answers in this context
+  /// is still eligible. Unlike [ensureCurrent], unrelated archive changes do
+  /// not fail it, and it does not touch the chat journal, so it is safe to
+  /// call while holding an archive lock.
+  Future<void> ensureReferencesEligible({bool Function()? isCancelled}) async {
+    final reader = _assembler.evidenceReader;
+    for (final ref in checkedReferences) {
+      _checkContextCancellation(isCancelled);
+      if (reader == null || !await reader.isEligible(ref)) {
+        throw const ChatContextException(ContextFailure.staleEvidence);
+      }
+    }
+    _checkContextCancellation(isCancelled);
+  }
 
   Map<String, Object?> toJson() => _contextJson(
     current,
@@ -296,6 +323,10 @@ final class ChatContextAssembler {
     required String runId,
     ContextLimits? limits,
     ChatCompaction? compaction,
+    // Loading a valid prefix does not authorize a new summarizer dispatch.
+    bool loadContinuation = false,
+    // The desktop consumes only dialogue, including its continuation.
+    bool dialogueOnly = false,
     Iterable<ContextSourceRef> freshEvidenceRefs = const [],
     bool Function()? isCancelled,
   }) async {
@@ -307,7 +338,7 @@ final class ChatContextAssembler {
       branchId: checkedId(branchId),
       runId: checkedId(runId),
       limits: bounds,
-      includeContinuation: compaction != null,
+      includeContinuation: loadContinuation || compaction != null,
       checkCancellation: checkCancellation,
     );
     checkCancellation();
@@ -318,6 +349,8 @@ final class ChatContextAssembler {
     final reader = evidenceReader;
     int? evidenceVersion;
     final eligibility = <ContextSourceRef, bool>{};
+    // Sources behind the answers and summary this context actually carries.
+    final carried = <ContextSourceRef>{};
     Future<bool> eligible(ContextSourceRef ref) async {
       checkCancellation();
       if (reader == null ||
@@ -355,10 +388,12 @@ final class ChatContextAssembler {
       used += bytes;
     }
 
-    Future<void> checkEvidence() async {
+    Future<void> checkEvidence(List<ContextSourceRef> batchRefs) async {
       checkCancellation();
       if (evidenceVersion case final version?) {
-        if (await reader!.version() != version) {
+        if (await reader!.version() != version &&
+            (!dialogueOnly ||
+                !await _allEligible(batchRefs, reader.isEligible))) {
           throw const ChatContextException(ContextFailure.staleEvidence);
         }
       }
@@ -422,7 +457,8 @@ final class ChatContextAssembler {
       if (!await _allEligible(continuation._references, eligible)) {
         continuation = null;
       } else if (_continuationBytes(continuation) > bounds.maxBytes - used ||
-          _jsonBytes(continuation.text) > compaction!.maxSummaryBytes) {
+          _jsonBytes(continuation.text) >
+              (compaction?.maxSummaryBytes ?? 4096)) {
         preserveSaved = true;
         continuation = null;
       }
@@ -477,9 +513,12 @@ final class ChatContextAssembler {
             tailLimit) {
           turn = turn._withAnswer(null, AnswerOmission.budget);
         } else {
-          turn = await _allEligible(answer.references, eligible)
-              ? withAnswer
-              : turn._withAnswer(null, AnswerOmission.unverifiedEvidence);
+          if (await _allEligible(answer.references, eligible)) {
+            turn = withAnswer;
+            carried.addAll(answer.references);
+          } else {
+            turn = turn._withAnswer(null, AnswerOmission.unverifiedEvidence);
+          }
         }
         bytes = _jsonBytes(turn.toJson()) + separator;
         if (used + bytes + usedCheckpointBytes > tailLimit) break;
@@ -543,7 +582,7 @@ final class ChatContextAssembler {
           if (batch == null) break;
 
           Future<void> checkSnapshot() async {
-            await checkEvidence();
+            await checkEvidence(batch.refs);
             if (await store._contextHead(writer, branchId, runId) !=
                 snapshot.stamp.head) {
               throw const ChatContextException(ContextFailure.staleChat);
@@ -598,6 +637,7 @@ final class ChatContextAssembler {
     final history = newestFirst.reversed.toList();
     final activity = meetings.reversed.toList();
     final context = ChatContext._(
+      checkedReferences: {...carried, ...?continuation?._references},
       current: snapshot.current,
       history: history,
       freshEvidence: fresh,
@@ -619,7 +659,11 @@ final class ChatContextAssembler {
       evidenceVersion: evidenceVersion,
       assembler: this,
     );
-    await ensureCurrent(context, isCancelled: isCancelled);
+    if (dialogueOnly) {
+      await context.ensureDialogueCurrent(isCancelled: isCancelled);
+    } else {
+      await ensureCurrent(context, isCancelled: isCancelled);
+    }
     return context;
   }
 
@@ -662,7 +706,7 @@ final class ChatContextAssembler {
           turns.removeLast();
           break;
         }
-        // A legacy oversized turn must not block every subsequent batch.
+        // One oversized turn must not block every subsequent batch.
         // Retain its canonical identities and mark the excerpt explicitly.
         final runes = row.request.text.runes.toList();
         var retained = min(1200, runes.length);
@@ -725,6 +769,13 @@ final class ChatContextAssembler {
     bool Function()? isCancelled,
   }) async {
     await ensureEvidenceCurrent(context, isCancelled: isCancelled);
+    await _ensureChatCurrent(context, isCancelled);
+  }
+
+  Future<void> _ensureChatCurrent(
+    ChatContext context,
+    bool Function()? isCancelled,
+  ) async {
     final current = await store._contextHead(
       context._stamp.writer,
       context.branchId,
@@ -954,7 +1005,7 @@ ORDER BY e.sequence DESC LIMIT ?
     String runId,
     int maxBytes,
   ) async {
-    // Bound input even if a legacy writer streamed an arbitrarily long answer.
+    // Bound input even if a writer streamed an arbitrarily long answer.
     const maxChunks = 128;
     final chunks = await _rows(
       '''
@@ -969,11 +1020,13 @@ ORDER BY sequence LIMIT ?
     final buffer = StringBuffer();
     var bytes = 0;
     for (final chunk in chunks) {
-      final data = ChatEventData.decode(
-        'textAppended',
-        chunk.read<String>('payload'),
-        chunk.read<int>('payload_version'),
-      ) as TextAppended;
+      final data =
+          ChatEventData.decode(
+                'textAppended',
+                chunk.read<String>('payload'),
+                chunk.read<int>('payload_version'),
+              )
+              as TextAppended;
       bytes += utf8.encode(data.text).length;
       if (bytes > maxBytes) return (null, true);
       buffer.write(data.text);

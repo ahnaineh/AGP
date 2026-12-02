@@ -44,7 +44,7 @@ class IntegrationExtension {
           }
           when root is Map<String, Object?> &&
               root.length == 4 &&
-              RegExp(r'^[a-z][a-z0-9-]{2,63}$').hasMatch(id) &&
+              _isExtensionId(id) &&
               validText(name, 80) &&
               permissions.isNotEmpty &&
               permissions.length <= 12) {
@@ -148,11 +148,11 @@ class ExtensionImporter {
         pin.hasFragment ||
         parts.length != 4 ||
         parts[2] != 'tree' ||
-        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9-]{0,38}$').hasMatch(parts[0]) ||
-        !RegExp(r'^[A-Za-z0-9_.-]{1,100}$').hasMatch(parts[1]) ||
+        !_isGitHubOwner(parts[0]) ||
+        !_isGitHubRepository(parts[1]) ||
         parts[1] == '.' ||
         parts[1] == '..' ||
-        !RegExp(r'^[a-f0-9]{40}$').hasMatch(parts[3])) {
+        !_isCommitSha(parts[3])) {
       throw const IntegrationFailure(
         'Use a public GitHub repository URL ending in /tree/ and a full commit SHA.',
       );
@@ -173,3 +173,48 @@ class ExtensionImporter {
     return IntegrationExtension.parse(response.body, pin.toString());
   }
 }
+
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isAsciiLowercase(int code) => code >= 0x61 && code <= 0x7a;
+
+bool _isAsciiAlphanumeric(int code) =>
+    _isAsciiDigit(code) ||
+    _isAsciiLowercase(code) ||
+    (code >= 0x41 && code <= 0x5a);
+
+bool _isExtensionId(String value) =>
+    value.length >= 3 &&
+    value.length <= 64 &&
+    _isAsciiLowercase(value.codeUnitAt(0)) &&
+    value.codeUnits
+        .skip(1)
+        .every(
+          (code) =>
+              _isAsciiLowercase(code) || _isAsciiDigit(code) || code == 0x2d,
+        );
+
+bool _isGitHubOwner(String value) =>
+    value.isNotEmpty &&
+    value.length <= 39 &&
+    _isAsciiAlphanumeric(value.codeUnitAt(0)) &&
+    value.codeUnits
+        .skip(1)
+        .every((code) => _isAsciiAlphanumeric(code) || code == 0x2d);
+
+bool _isGitHubRepository(String value) =>
+    value.isNotEmpty &&
+    value.length <= 100 &&
+    value.codeUnits.every(
+      (code) =>
+          _isAsciiAlphanumeric(code) ||
+          code == 0x5f ||
+          code == 0x2e ||
+          code == 0x2d,
+    );
+
+bool _isCommitSha(String value) =>
+    value.length == 40 &&
+    value.codeUnits.every(
+      (code) => _isAsciiDigit(code) || (code >= 0x61 && code <= 0x66),
+    );

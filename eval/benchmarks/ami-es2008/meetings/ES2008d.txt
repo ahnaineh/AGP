@@ -1,0 +1,762 @@
+id: ES2008d
+title: AMI ES2008d - remote control design meeting 4 of 4
+started_at: 2005-02-04T15:37:00Z
+timezone: Europe/London
+---
+[00:00:36] Project Manager: Okay um,
+[00:00:38] Project Manager: welcome to our detailed design meeting. I'm pretty excited.
+[00:00:43] Project Manager: Let's start it's approximately fifteen forty or something like that.
+[00:00:52] Project Manager: Okay um the agenda we're gonna do an opening and then um I'll talk about the minutes from the last meeting, what we d discussed um, then we'll have the prototype presentation and a look at the evaluation criteria. We'll look at the finances and finally a do a production evaluation and close.
+[00:01:13] Project Manager: So, starting off with the um last the last one, oh I don't have it here um, but we talked about energy, we're gonna use a kinetic battery um, we want to use a simple chip, because we're not gonna need a a shuffle um, we're gonna need a scroll um, we're choosing a latex case w in fruity colours that's curved and um we're using push buttons uh with a supplement of an on-screen menu.
+[00:01:40] Project Manager: And it sounded like we had set um like eight or nine buttons, including five pre-set channels.
+[00:01:47] Project Manager: Okay? Let's do the look and feel design presentation first.
+[00:01:52] Interface Designer: Right, do you wanna start?
+[00:01:54] Industrial Designer: Right, well we made three different prototypes and I guess we'll start with with this one.
+[00:01:58] Industrial Designer: Um we have our colours not are not fixed, but this is the general shape. Um it's you hold it sort of either like like this in your left hand or you switch it over and uh it's easily adaptable to either hand. You can push the buttons with your thumb like a mobile phone, or you can push them with your
+[00:02:17] Industrial Designer: index finger of your other hand, or even I mean there's a whole variety, you can hold it like this and press it with your same index finger.
+[00:02:24] Industrial Designer: Uh we have the on off button at the tip, very visible, very big.
+[00:02:29] Industrial Designer: We have our up and down buttons, which are also gonna be our channel selectors, and we have our little menu button here. If you push if you're just pushing these normally, they're the menu buttons, if uh the volume buttons rather. If you press select once, they become channel changing buttons. If we press select three times, the menu with the other features and pro possibly also with your T_V_ channel choices shows up, and you have your five presets down here.
+[00:02:58] Industrial Designer: Um if people wanna grab hold of that, see how it feels in your hand.
+[00:03:02] Industrial Designer: That's our number one prototype. Um do you wanna present the potato, or shall I present the Martian?
+[00:03:07] Project Manager: like a little lightning in it.
+[00:03:08] Interface Designer: Okay, um
+[00:03:09] Project Manager: The little lightning bolt in it, very cute.
+[00:03:11] Interface Designer: What
+[00:03:12] Interface Designer: We call that one the rhombus, uh the rhombus. Um this one is known as the potato, uh it's
+[00:03:12] Marketing Expert: I could
+[00:03:14] Project Manager: The v the rhombus rhombus?
+[00:03:15] Industrial Designer: That's the rhombus, yep.
+[00:03:21] Interface Designer: it's a how can I present it? It's an ergonomic shape, so it it fits in your hand nicely. Um
+[00:03:29] Interface Designer: it's designed to be used either in your left hand or or in your right hand.
+[00:03:33] Interface Designer: Um I've gone here just for just for four buttons on this one. Um
+[00:03:38] Interface Designer: the two blue buttons here are for adjusting the volume. So you've got volume up and volume down on the other side here.
+[00:03:45] Interface Designer: Um the red ones are for uh changing channels, channel up and channel down and that's um moves between your favourite channels that you've selected.
+[00:03:57] Interface Designer: Uh this middle button here brings up the on-screen menu and when you're working in the on-screen menu you use the other four buttons to navigate around the menu system and the middle button uh to select
+[00:04:09] Interface Designer: and that's basically it, that's the potato.
+[00:04:15] Project Manager: Um on, off?
+[00:04:16] Interface Designer: Uh that would be one of your channels, basically, so like channel zero would be t to switch switch the machine off, yeah.
+[00:04:20] Project Manager: Okay.
+[00:04:22] Project Manager: Yeah we turn it off.
+[00:04:24] Marketing Expert: Could the middle button of the on-screen menu function as a power button?
+[00:04:28] Interface Designer: Um not really, it would make it hard to turn the machine off, to turn your T_V_ off.
+[00:04:32] Project Manager: Mm-hmm.
+[00:04:35] Industrial Designer: If you pressed and held it maybe.
+[00:04:37] Interface Designer: Yeah yeah, that that'd be one way of doing it, yeah. That'd work, yeah.
+[00:04:38] Marketing Expert: If you like held it down, that would be on off.
+[00:04:39] Industrial Designer: Yeah.
+[00:04:40] Industrial Designer: On off, that's a possibility, yeah.
+[00:04:42] Project Manager: Okay.
+[00:04:43] Industrial Designer: And then finally we have um the Martian or the pear, either way. Um it's a bit different, just a little bit more of a creative feel. Uh you have the on off toggle stem on the top. We have the five preset seeds.
+[00:05:04] Industrial Designer: And then you have on the sides to make it a little bit more three-dimensional, you have your channel changing, volume changing buttons and your menu button right here in the middle.
+[00:05:13] Industrial Designer: So, that's for your consideration as well, plus it's an interesting talking point to have standing up. We figured it could stand up like this on your table, if you wanted it to, if I made the bot the bottom flat.
+[00:05:15] Interface Designer: Let's pass.
+[00:05:21] Project Manager: Uh-huh.
+[00:05:25] Marketing Expert: Sorry, what's the yellow one in the middle, I forgot.
+[00:05:26] Industrial Designer: Uh the menu select button.
+[00:05:32] Project Manager: Very interesting. I think that one's my favourite.
+[00:05:33] Interface Designer: So that's
+[00:05:36] Interface Designer: So that's our three prototypes. Um basically, in terms of making decisions, what we'd need to do is first of all decide on a form uh which of the three different shapes we want, then decide what kind of button layout we want, how many buttons,
+[00:05:50] Interface Designer: and then to choose what colours we want to make the buttons and if we wanna put any text on the device, like label on the buttons or put a brand name or or a logo on it or whatever.
+[00:06:00] Project Manager: Mm-hmm.
+[00:06:02] Industrial Designer: We were we were thinking that
+[00:06:05] Industrial Designer: normally we'd go for fruity colours, but maybe we're also thinking that your sort of middle aged man, for an example customer, might not want a fruity coloured remote, so m maybe we'd have one version that's a bit toned down, maybe with with less contrasts on it. Yeah, something still a little bright to make it hard to lose, but
+[00:06:21] Project Manager: Mm 'kay.
+[00:06:24] Interface Designer: Would
+[00:06:26] Interface Designer: Yeah,
+[00:06:28] Interface Designer: but we don't want it to look like a kids' toy.
+[00:06:30] Industrial Designer: yeah.
+[00:06:31] Project Manager: Now that was one thing that we brought up over email. I don't know if you picked up your email, but um the f the um feature that we considered for it not getting lost.
+[00:06:35] Interface Designer: Yeah.
+[00:06:40] Industrial Designer: Right. Well we were we were talking about that a little bit when we got that email and we think that each of these are so distinctive, that it it's not just like another piece of technology around your house. It's gonna be somewhere that it can be seen. So we're we're not thinking that it's gonna be as critical to have the loss
+[00:06:53] Project Manager: Mm-hmm.
+[00:06:57] Marketing Expert: But if it's like under covers or like in a couch you still can't see it.
+[00:06:59] Project Manager: It's really
+[00:07:01] Project Manager: Would it be very difficult to um just have an external device that like I dunno, you tape to your to your T_V_ um that when you press it you ha a little light beep goes off?
+[00:07:12] Project Manager: Do you think that would be conceptually possible?
+[00:07:15] Interface Designer: I think it would be difficult technologically, because if your if your remote's lost it's probably under the settee and in that case you can't you can't send an infrared sing signal to it to find it, s so it's
+[00:07:15] Industrial Designer: I think
+[00:07:18] Project Manager: Mm-hmm.
+[00:07:28] Project Manager: Mm.
+[00:07:29] Interface Designer: I'm not quite sure how it would work and then I wonder if it's if it's more just a gimmick then anything else. Uh I mean ho how many times do you really, seriously lose your remote control and would would a device like that actually help you to find it?
+[00:07:30] Project Manager: That's true, mm 'kay.
+[00:07:31] Industrial Designer: Yeah.
+[00:07:45] Industrial Designer: There might be something that you can do in the circuit board and the chip
+[00:07:49] Industrial Designer: to make it make a noise or something, but it would take a lot more development than we have this afternoon.
+[00:07:52] Project Manager: Mm-hmm.
+[00:07:54] Project Manager: Okay, that's a fair evaluation. Getting lost. Um we so we do we've decided not to worry about that for now.
+[00:08:03] Project Manager: Okay 'cause well, the designs are very bright, so you're right, they're gonna stick out, but um
+[00:08:08] Industrial Designer: So d do people have a preference as far as feel and functionality? Um.
+[00:08:12] Marketing Expert: I feel like this is simil or it's sort of what already exists so if we're trying to think of something sort of like new and fun, even though this is like what you're init I'm initially drawn to, just 'cause it's like comfortable and like not different. I sort of like this one, like I I don't know why, it just it's like small but still sort of like cute looking, I dunno. But I also like the b the side buttons on that one, like I think that's kind of neat.
+[00:08:38] Project Manager: Mm-hmm.
+[00:08:41] Marketing Expert: But I dunno how much any of this has to do with the fashionable, sort of cool looking thing that we also need to focus on.
+[00:08:50] Project Manager: Could we maybe have like an extra button on the top for on off? So then w we wouldn't have to have like a dual function?
+[00:08:53] Industrial Designer: Mm yeah, that's good, that's good.
+[00:08:54] Interface Designer: Yeah, it's possible, yeah, yeah.
+[00:08:54] Marketing Expert: Ah, there we go.
+[00:08:57] Industrial Designer: Here, stick it on.
+[00:08:58] Interface Designer: Put an extra the button on.
+[00:09:00] Project Manager: Sure.
+[00:09:02] Project Manager: Um uh why don't we do a product evaluation using your criteria, if you've developed some?
+[00:09:06] Marketing Expert: Well do we w like I think we're supposed to have one that we do it for.
+[00:09:10] Project Manager: Oh okay. Okay.
+[00:09:12] Marketing Expert: That was I was a little vague on what exactly I'm supposed to do, but let me I have to like write something on the whiteboard, so.
+[00:09:12] Industrial Designer: So where
+[00:09:17] Project Manager: Okay.
+[00:09:19] Project Manager: Do you need this or just write on the white board?
+[00:09:21] Marketing Expert: No, I actually don't have like a PowerPointy thing, 'cause I think it would be redundant.
+[00:09:23] Project Manager: Okay.
+[00:09:24] Industrial Designer: Right.
+[00:09:27] Industrial Designer: Okay.
+[00:09:27] Marketing Expert: I dunno.
+[00:09:29] Project Manager: It's kind of like uh like a joystick kind of thing, you know, kinda push it.
+[00:09:30] Industrial Designer: Ooh.
+[00:09:32] Interface Designer: Cool.
+[00:09:34] Industrial Designer: Hey.
+[00:09:37] Project Manager: 'Kay.
+[00:09:39] Project Manager: Maybe a little smaller than that.
+[00:09:41] Industrial Designer: No, I kinda like it. That's hard to miss.
+[00:09:43] Interface Designer: It makes look more fruity as well.
+[00:09:44] Project Manager: Oh it does, it's kind of like
+[00:09:46] Interface Designer: It's like a deformed foot, I dunno.
+[00:09:55] Project Manager: There it could have a stem like that, 'cause I do l kind of like the stem.
+[00:09:57] Industrial Designer: Like
+[00:09:58] Interface Designer: Yeah.
+[00:10:02] Project Manager: Yeah.
+[00:10:04] Project Manager: It almost helps you ge keep a grip too, 'cause it goes in between fingers.
+[00:10:06] Interface Designer: Yeah.
+[00:10:06] Industrial Designer: Yeah. Interesting.
+[00:10:08] Project Manager: I like this one.
+[00:10:09] Industrial Designer: Okay, is that where people are leaning then, the potato? I like the idea of the I mean that's really gotten the simplicity of the buttons down, that one.
+[00:10:10] Project Manager: Variety of colours are nice.
+[00:10:13] Project Manager: I think I'm leaning towards the potato.
+[00:10:17] Project Manager: Mm-hmm. I am worried about like um using a menu.
+[00:10:22] Project Manager: Um in that like i withing menus there are submenus, and so how do you get back to the main menu?
+[00:10:28] Industrial Designer: Hmm.
+[00:10:28] Interface Designer: Yeah.
+[00:10:31] Industrial Designer: Well that on the iPod, for example, you just every time you wanna go back you hit the menu button again and it brings you back one level.
+[00:10:36] Project Manager: But that has a menu button separate from a select button, whereas if this one's both the menu and the select button?
+[00:10:40] Interface Designer: Yeah.
+[00:10:41] Industrial Designer: Good point.
+[00:10:42] Interface Designer: This is, it's the up and down buttons are used for scrolling up and down for a list of choices. You find the choice that you want and you press uh you press the right button uh.
+[00:10:48] Project Manager: Okay.
+[00:10:56] Project Manager: Could these be used for going to submenus or
+[00:10:57] Interface Designer: Yeah.
+[00:10:58] Interface Designer: Yeah, so they're used for going into and out of your submenus, yeah.
+[00:10:59] Industrial Designer: Maybe yeah, maybe it can be one of those, if you press down and hold
+[00:11:02] Project Manager: Okay.
+[00:11:05] Industrial Designer: for two seconds, then it brings you back one level or something.
+[00:11:08] Project Manager: Mm-hmm.
+[00:11:10] Project Manager: Okay. Well, as long as we have that in mind as we're designing it still, mm 'kay.
+[00:11:14] Marketing Expert: Okay, so which one are we sort of roughly looking at to address whether or not it meets our s um necessities, the yellowy one is that
+[00:11:24] Industrial Designer: The potato? Are we leaning towards the potato?
+[00:11:25] Interface Designer: Potato.
+[00:11:26] Project Manager: I think so.
+[00:11:27] Marketing Expert: Okay, well we can obviously change it after we go through each different one. So basically what we need to do is some of the things that we've talked about before we need to make sure that that remote actually does conform to the things that we said it was going to. So what we sort of wanna do is that we each need to separately
+[00:11:30] Industrial Designer: Okay.
+[00:11:38] Industrial Designer: Okay.
+[00:11:44] Marketing Expert: rank each of the following things and then I'll tabulate an average just to make sure that it does meet that. So we'll just go through them one at a time and we'll just go around and each of you can tell me on a scale of one to seven with one being really extremely true
+[00:11:49] Industrial Designer: Okay.
+[00:11:59] Marketing Expert: and seven being not true at all, or false, if the remote that we've created conforms to the following criteria. So we can do this one first. First we wanna know if it meets the fancy look and feel um objective.
+[00:12:17] Marketing Expert: So like in my opinion the for now at least, the yellow one is probably somewhere in the middle so I'm gonna say it's like a three. That's just my opinion.
+[00:12:26] Industrial Designer: Yeah.
+[00:12:27] Marketing Expert: What does each of you
+[00:12:30] Project Manager: I I kind of think it's it's unique enough that I'd give it a one or a two.
+[00:12:33] Marketing Expert: Okay, well give it a number, sorry.
+[00:12:35] Project Manager: Okay.
+[00:12:37] Project Manager: I will give it a one.
+[00:12:41] Industrial Designer: Um I dunno if it's it's creative. I dunno if fancy is the word I would use.
+[00:12:47] Industrial Designer: I dunno if any of them are fancy in I'd say two, because c unique.
+[00:12:52] Marketing Expert: Okay.
+[00:12:54] Marketing Expert: And two, awesome. Alright, and same sort of scale for functionality, is it functional? I think it's extremely functional, I'm gonna give it a one.
+[00:12:54] Interface Designer: I'll go for two.
+[00:13:05] Industrial Designer: Yeah, one.
+[00:13:06] Marketing Expert: One?
+[00:13:08] Interface Designer: I think it's it's functional, it's also pretty basic, so I'll give it a two.
+[00:13:12] Marketing Expert: Okay.
+[00:13:14] Project Manager: Um functional.
+[00:13:17] Project Manager: I think it'll get everything done, I think it might be a little confusing at first, um, I don't know if that's gonna be a later one. Okay, then I'm gonna give it a two.
+[00:13:21] Marketing Expert: Okay. Well there's some other ones, I will address that, yeah.
+[00:13:26] Marketing Expert: Awesome, okay. Um we wanna know next if it's technologically innovative.
+[00:13:31] Project Manager: Did you give a functional? Okay.
+[00:13:32] Marketing Expert: Yeah, she said it was one. Um is it technologically innovative?
+[00:13:38] Marketing Expert: Mm.
+[00:13:40] Marketing Expert: Not really, I mean not so much, 'cause we we don't have the L_C_D_ screen, we don't have fancy chip. Other than what it looks like, I dunno if it's really
+[00:13:49] Project Manager: Well, the kinetic battery.
+[00:13:50] Industrial Designer: In the battery, that's it.
+[00:13:51] Marketing Expert: I kinetic battery is a big one, so.
+[00:13:54] Industrial Designer: How many people would notice that, though?
+[00:13:54] Marketing Expert: Mm.
+[00:13:56] Marketing Expert: But it but we know it's there.
+[00:13:57] Project Manager: But they'll notice it after like a year, they'll be like hey, I have never changed the battery.
+[00:14:00] Marketing Expert: And if it's made of like latex, that whole idea, that's pretty cool. I'll give it a three.
+[00:14:02] Project Manager: Mm.
+[00:14:03] Project Manager: Just the material.
+[00:14:05] Marketing Expert: 'Cause it we could've picked a lot of features that would've made it really
+[00:14:08] Industrial Designer: Yeah. I I would say that it's
+[00:14:14] Industrial Designer: Yeah, like fancy versus creative it's it's
+[00:14:18] Industrial Designer: different. But does that equal innovative? I dunno. I'll give it a three.
+[00:14:23] Marketing Expert: Alright.
+[00:14:25] Marketing Expert: Everyone else?
+[00:14:26] Interface Designer: I'd say it's technologically it's not it's not unique, I mean it's it's just it is just pushbuttons um, so I I'd give it a four.
+[00:14:37] Project Manager: Think I'm gonna go with the four as well.
+[00:14:39] Marketing Expert: Mm 'kay.
+[00:14:40] Project Manager: I really like that kinetic battery though.
+[00:14:41] Marketing Expert: Next, is it easy to use? Just so you know, easy to learn will be separate, so don't overlap them. I think it's really easy to use. I'll give it a two.
+[00:14:46] Project Manager: Mm 'kay.
+[00:14:47] Industrial Designer: Okay.
+[00:14:54] Industrial Designer: Um I'll give it a one. Pretty hard to mess up.
+[00:14:58] Interface Designer: I'll say one.
+[00:14:59] Project Manager: Uh let's say two.
+[00:15:01] Marketing Expert: Alright. Um we next wanna see if it has a spongy quality and if indeed it's made of latex or rubber I it's spongy all the way.
+[00:15:13] Project Manager: Give it a one.
+[00:15:14] Marketing Expert: Yeah.
+[00:15:14] Industrial Designer: Yeah.
+[00:15:15] Interface Designer: I wonder if it bounces when you drop it.
+[00:15:17] Industrial Designer: Ooh, that you couldn't it'd be harder to break, harder to lose.
+[00:15:17] Marketing Expert: Mm-hmm.
+[00:15:20] Project Manager: Mm. 'Cause there would be less impact maybe,.
+[00:15:21] Interface Designer: Yeah.
+[00:15:23] Marketing Expert: Iain, what do you give it?
+[00:15:23] Industrial Designer: Mm.
+[00:15:23] Interface Designer: Yeah I'd I'd give it a one.
+[00:15:26] Marketing Expert: Alright and the next is, does it integrate some notion of fruits and vegetables? Well, is it gonna be yellow?
+[00:15:32] Interface Designer: Uh um.
+[00:15:37] Industrial Designer: It it might be, 'cause that's our corporate colour, isn't it?
+[00:15:40] Project Manager: That's right, yeah, corporate colour, we didn't keep that in um well if we I know it would make it a little less c a little more confusing, but if we had all the buttons in black, and a design in and the outside in yellow, that'd be our corporate one and we could also have alternative colours, one a more conservative one, one that's more fruity.
+[00:15:41] Interface Designer: Yeah.
+[00:15:43] Industrial Designer: We might wanna keep it yellow.
+[00:15:57] Marketing Expert: Yeah, but if you had like a silvery kind of white or something.
+[00:16:00] Industrial Designer: Yeah.
+[00:16:01] Interface Designer: Yeah,
+[00:16:02] Project Manager: Um and can we have like an R_R_ inscribed on the bottom or something? Okay.
+[00:16:02] Industrial Designer: If we had a yellow
+[00:16:05] Industrial Designer: Sure.
+[00:16:05] Marketing Expert: Oh, yeah.
+[00:16:06] Interface Designer: Yeah.
+[00:16:08] Marketing Expert: Alright, so I think it it's
+[00:16:08] Project Manager: Fruity, so fruity.
+[00:16:08] Industrial Designer: So it was inspired by the potato, so I think it's pretty fruity.
+[00:16:11] Marketing Expert: Yeah.
+[00:16:12] Project Manager: I think i it's kind of mangoey too.
+[00:16:14] Marketing Expert: Yeah. I okay, I'm giving it a one the mango put me over.
+[00:16:14] Industrial Designer: Oh, mango that that
+[00:16:14] Interface Designer: Mangoey is better, yeah. I like mangoes.
+[00:16:15] Project Manager: Yes.
+[00:16:17] Project Manager: Mm.
+[00:16:18] Industrial Designer: That's a much more trendy than a potato one.
+[00:16:19] Marketing Expert: What are what's everyone's numbers?
+[00:16:24] Interface Designer: Uh two.
+[00:16:25] Project Manager: One.
+[00:16:26] Marketing Expert: Alright um, and does the design match the appropriate behaviour? Remember earlier we discussed that people don't use a lot of buttons, that they use the channel flipping and the volume the most.
+[00:16:39] Marketing Expert: I think we really took that into account a lot, so I'm gonna give it a one.
+[00:16:42] Industrial Designer: Yeah, me too.
+[00:16:42] Project Manager: Mm-hmm.
+[00:16:45] Interface Designer: Uh one.
+[00:16:46] Marketing Expert: Did you say one, Rose?
+[00:16:47] Project Manager: Yes.
+[00:16:49] Marketing Expert: Okay um, also we talked earlier about R_S_I_ and wanting to prevent um any sort of like Carpal Tunnely kind of thing. Do we think that the latex sort of grip appropriately takes that into account?
+[00:17:04] Marketing Expert: I think I'll give it a two, 'cause I almost feel like no matter what you do, something is gonna happen.
+[00:17:08] Project Manager: It's gonna be hard.
+[00:17:08] Industrial Designer: Yeah.
+[00:17:09] Interface Designer: Yeah, yeah.
+[00:17:11] Project Manager: And if it's repetitive movement it is gonna be only four buttons that you're constantly pushing, but um
+[00:17:16] Marketing Expert: Um um worth the risk, I think.
+[00:17:17] Project Manager: I like how it fits in the hand though so I I'd go with a two.
+[00:17:20] Industrial Designer: Yeah.
+[00:17:22] Industrial Designer: I'll I'll say two as well. Because older people that aren't used to like texting with the thumb might find it a bit at first, but
+[00:17:28] Project Manager: Mm.
+[00:17:29] Marketing Expert: 'Kay.
+[00:17:31] Interface Designer: Yeah I'll I'll say two.
+[00:17:33] Marketing Expert: Alright, awesome. And the ease of learning it. I know you were saying that you're a little bit nervous about that, I dunno. It sort of reminds me of the iPod. I just got mine, I still haven't read the instruction book and I'm doing okay, so and I'm not good at learning technology. So I'll give it a two.
+[00:17:45] Project Manager: Mm.
+[00:17:51] Industrial Designer: The menu system and the the fact that multiple buttons are used for different things might be a bit confusing, but I think if it's one it's one of those things that it might take you five minutes to figure out, but you'll have it afterwards. So I'd I think I'd give it a two I guess.
+[00:18:02] Project Manager: Mm-hmm.
+[00:18:07] Interface Designer: I think it it's probably a little harder then most remotes to learn, because you have to you have to use the menu system and you have to tell it what your favourite channels are and that could take a bit of learning at first, but
+[00:18:17] Industrial Designer: Oh, good point.
+[00:18:19] Marketing Expert: Mm-hmm.
+[00:18:21] Interface Designer: once you've, yeah once you'd learned how to use it, I think it is a lot easier. So I'd I'd give it a four.
+[00:18:26] Marketing Expert: Okay.
+[00:18:27] Project Manager: I think I'd give it a four too. It's a pretty high learning curve, it'll be easy once you've done it, but
+[00:18:32] Marketing Expert: Mm-hmm.
+[00:18:32] Interface Designer: Yeah.
+[00:18:33] Marketing Expert: Alright, um also earlier we had something about losing it and so now we're not addressing that at all, so
+[00:18:41] Project Manager: We we I think we can kind of say we addressed it with colour, but
+[00:18:44] Marketing Expert: Okay, so in terms of not losing it, do you think that on a scale of one to seven, how easy or hard is it to lose? I'm gonna I'm gonna give it a four, 'cause I think that you can still if it's in between somewhere where you can't see it, you're kind of not gonna find it, but anywhere else it's gonna stand out.
+[00:19:00] Project Manager: Mm-hmm.
+[00:19:01] Interface Designer: Yeah.
+[00:19:04] Industrial Designer: Um I'd say I'd give it uh a three, I guess it depends on how tidy you are normally.
+[00:19:09] Project Manager: Mm I'd give it a four.
+[00:19:11] Interface Designer: Um I'll give it a five 'cause i it would be easy to lose something like that, yeah.
+[00:19:15] Project Manager: Small too.
+[00:19:17] Marketing Expert: Alright, we also said simplicity, how w how well does it address just being simple?
+[00:19:23] Industrial Designer: Simple to use or simple in design? Do you know?
+[00:19:27] Marketing Expert: I think overall, 'cause we had said before our two main things were simplicity and fashion, so those are the next two things we're gonna look at. Separate from fancy, like that sort of thing.
+[00:19:35] Industrial Designer: Right.
+[00:19:37] Marketing Expert: Um it like wants to be simple but it's not like totally totally simple, so I'm gonna give it a two.
+[00:19:44] Industrial Designer: I'm give it a three I guess.
+[00:19:47] Interface Designer: I'll give it a two.
+[00:19:49] Project Manager: Three.
+[00:19:51] Marketing Expert: Alright, and fashionable?
+[00:19:53] Project Manager: It's totally fashionable. I'd give it a one.
+[00:19:54] Marketing Expert: It's hot, I mean it's a mango, come on.
+[00:19:56] Project Manager: Mango.
+[00:19:58] Marketing Expert: I mean how fashionable can you make a remote? I think it's bringing technology and fashion together real really well.
+[00:20:02] Industrial Designer: I dunno. I don't think it's quite as fashionable as my robot remote
+[00:20:06] Project Manager: I do like uh the little Martian one.
+[00:20:08] Industrial Designer: or alien or whatever he was.
+[00:20:09] Marketing Expert: Yeah, the toggle on off switch, it's really appealing.
+[00:20:15] Marketing Expert: Number.
+[00:20:15] Industrial Designer: Um two.
+[00:20:19] Interface Designer: Three.
+[00:20:21] Project Manager: One.
+[00:20:22] Marketing Expert: And does it meet our like demographic need sort of for international appeal,
+[00:20:30] Marketing Expert: that whole thing?
+[00:20:33] Marketing Expert: Just that it would se serve our audience.
+[00:20:36] Marketing Expert: I don't see why not.
+[00:20:37] Project Manager: Mm-hmm. I think as long if we offer in a in at least three different colour arrangements.
+[00:20:43] Project Manager: Um yeah, that's good.
+[00:20:44] Industrial Designer: Yeah.
+[00:20:44] Marketing Expert: Mm-hmm.
+[00:20:47] Project Manager: So I'll give it a a two.
+[00:20:49] Industrial Designer: Yeah, I'll say two.
+[00:20:51] Marketing Expert: Alright, did anyone have any other features that they think were important that we didn't talk about?
+[00:20:56] Project Manager: Well um we didn't we didn't address the fact that it does need to b have a corporate logo, so let's let's make sure we keep that in mind that we ha that one of our colours concepts is corporate and has an R_R_ on it. All of them should have R_R_, yeah.
+[00:21:04] Industrial Designer: Shall we uh
+[00:21:06] Industrial Designer: Well I think all of them should have an R_R_.
+[00:21:10] Marketing Expert: And so we're gonna do that, so it will address it, fine.
+[00:21:11] Project Manager: Mm-hmm. Mm 'kay.
+[00:21:16] Marketing Expert: Okay.
+[00:21:18] Marketing Expert: That's me.
+[00:21:18] Project Manager: Lovely.
+[00:21:20] Project Manager: Okay, now we're gonna look at finances. Um I have an Excel sheet that we're actually gonna calculate the cost um,
+[00:21:29] Project Manager: so let me exit out of this first.
+[00:21:35] Project Manager: Okay um
+[00:21:37] Industrial Designer: Oh my.
+[00:21:37] Marketing Expert: Whoa.
+[00:21:38] Project Manager: I know.
+[00:21:40] Project Manager: Let me one more space. Gonna zoom in real quick.
+[00:21:50] Project Manager: Okay. Hand dynamo.
+[00:21:54] Project Manager: We're using kinetic battery, right?
+[00:21:54] Industrial Designer: Uh we're n using kinetic, yeah.
+[00:21:56] Project Manager: Um and we're having one per
+[00:22:00] Industrial Designer: Yeah.
+[00:22:00] Project Manager: One, okay. Um electronics.
+[00:22:03] Industrial Designer: Single. Simple, simple rather.
+[00:22:04] Project Manager: Simple.
+[00:22:04] Marketing Expert: Simple.
+[00:22:06] Project Manager: Mm 'kay.
+[00:22:08] Project Manager: Um the case.
+[00:22:08] Industrial Designer: Uh uh uh double-curved.
+[00:22:10] Interface Designer: Guess it's double-curved. It is pretty curvy.
+[00:22:13] Marketing Expert: Yeah.
+[00:22:13] Project Manager: It's very curvy, so okay.
+[00:22:15] Industrial Designer: Yeah I never did get a picture of those so I don't really know.
+[00:22:19] Industrial Designer: Our case material supplements oops, we just skipped by them. No, we we the plastic is the plastic for the inside is assumed. The supplement is
+[00:22:22] Marketing Expert: Well don't we need plastic, and
+[00:22:28] Marketing Expert: Provided, okay.
+[00:22:30] Project Manager: The wood?
+[00:22:31] Industrial Designer: Oh, I guess it was rubber rather than latex.
+[00:22:31] Project Manager: I mean the rubber.
+[00:22:32] Marketing Expert: It was rubber and special colour, right?
+[00:22:34] Industrial Designer: Yeah.
+[00:22:35] Project Manager: Mm-hmm, okay.
+[00:22:35] Marketing Expert: Do we have more than one special colour?
+[00:22:39] Industrial Designer: Uh well
+[00:22:39] Project Manager: Yeah, we're using we're gonna need at least two special colours.
+[00:22:41] Interface Designer: Special colours, isn't it?
+[00:22:44] Project Manager: Um.
+[00:22:44] Industrial Designer: I don't know what the se the basic colour is though.
+[00:22:45] Marketing Expert: Per
+[00:22:46] Project Manager: I dunno where it yeah.
+[00:22:47] Marketing Expert: Well, but we know that we're having at least three colours, so
+[00:22:49] Project Manager: So let's y say three.
+[00:22:50] Industrial Designer: Well, are we talking about on each colour combination or are we, you know, we'll like we'll have yellow and black. Is that two special colours?
+[00:22:59] Project Manager: Yeah, I dunno. That I thi I thought that would be under yours.
+[00:23:00] Industrial Designer: Or or is white and black, then two more or
+[00:23:08] Industrial Designer: Uh.
+[00:23:10] Industrial Designer: I guess it's three, three three.
+[00:23:11] Project Manager: We'll just say three.
+[00:23:13] Project Manager: Mm-hmm. Maybe the R_R_ will be in colour as well, so yeah. Interface, we're doing push buttons. And how many buttons do we have?
+[00:23:13] Marketing Expert: Right.
+[00:23:14] Industrial Designer: Alright.
+[00:23:19] Industrial Designer: Yeah.
+[00:23:20] Marketing Expert: We have six.
+[00:23:21] Interface Designer: We've got five. Oh six.
+[00:23:23] Industrial Designer: Six, with the power.
+[00:23:23] Project Manager: Six.
+[00:23:23] Marketing Expert: Oh no, five.
+[00:23:26] Industrial Designer: Yeah.
+[00:23:26] Project Manager: Anything else?
+[00:23:28] Industrial Designer: No. Oh, we'll do we wa
+[00:23:31] Industrial Designer: Are the buttons in special colour, special f
+[00:23:34] Industrial Designer: I didn't get information on
+[00:23:35] Marketing Expert: Oh wait.
+[00:23:35] Project Manager: Oh, buttons oh, so um. So the case material will just have one colour, right, but then the buttons will be in special colours?
+[00:23:41] Industrial Designer: Well, does it but if we're making multiple varieties of this is where I'm getting confused.
+[00:23:41] Marketing Expert: Yeah.
+[00:23:46] Project Manager: We're saying per unit.
+[00:23:47] Industrial Designer: per unit, okay, okay.
+[00:23:48] Marketing Expert: Yeah, per unit.
+[00:23:49] Project Manager: Okay, so each unit will only have one colour on their but the case is
+[00:23:51] Industrial Designer: Alright, and each button s
+[00:23:55] Project Manager: could have up to thr I mean the buttons could ea could be up to three colours, 'cause that how it's designed there. So
+[00:23:58] Marketing Expert: Yeah.
+[00:23:59] Interface Designer: Yeah.
+[00:24:00] Industrial Designer: Yeah, okay.
+[00:24:00] Marketing Expert: I like it like that.
+[00:24:03] Project Manager: Special form? They're all kind of just push button, right?
+[00:24:06] Industrial Designer: No, I think they're fine. Material, we want them rubber as well probably, yeah.
+[00:24:06] Interface Designer: Yeah.
+[00:24:08] Project Manager: Special material?
+[00:24:11] Project Manager: Uh. Oh do I have to do it per button, do I?
+[00:24:15] Industrial Designer: No, I don't think so.
+[00:24:18] Industrial Designer: I think they're if they're all gonna be rubber then it that's what it matters.
+[00:24:19] Project Manager: Okay.
+[00:24:23] Marketing Expert: Yeah, 'cause it wouldn't make sense otherwise, 'cause for the whole mat case material it's only one. It's I mean it's two to make it rubber. Oh wait, so maybe.
+[00:24:24] Industrial Designer: Yeah.
+[00:24:24] Project Manager: Yeah.
+[00:24:27] Project Manager: Mm-hmm.
+[00:24:27] Industrial Designer: Yeah.
+[00:24:29] Industrial Designer: Okay.
+[00:24:31] Project Manager: Thirteen point seven.
+[00:24:33] Industrial Designer: Oh oh.
+[00:24:35] Project Manager: Yeah, what can we reduce?
+[00:24:36] Industrial Designer: Okay, let's have our buttons all be one colour.
+[00:24:40] Marketing Expert: Mm, I kind of like the buttons.
+[00:24:41] Project Manager: Let's see what that would do. It's only gonna bring us down to thirteen point three anyway.
+[00:24:45] Industrial Designer: Alright.
+[00:24:46] Project Manager: Okay um, are we sure this is double-curved? Maybe it's single-curved, we have no idea.
+[00:24:47] Industrial Designer: Uh.
+[00:24:50] Industrial Designer: We have no idea.
+[00:24:54] Industrial Designer: I dunno, I didn't get any pictures.
+[00:24:57] Industrial Designer: It's single curved. Why not?
+[00:24:58] Marketing Expert: It's single curved.
+[00:25:04] Project Manager: Well it's not the yeah. Okay, it's the kinetic battery that's kind of expensive, but we have a simple chip, single curve,
+[00:25:12] Project Manager: case material is rubber and it's a special colour, but that's important. Six buttons we have to have six buttons.
+[00:25:15] Industrial Designer: Yeah.
+[00:25:18] Industrial Designer: That is important. How did it get more expensive, what did you just change? It was it was thirteen and now it's fifteen.
+[00:25:22] Project Manager: What?
+[00:25:26] Project Manager: No, okay, maybe not. I don't know what just happened. Now it's twelve.
+[00:25:30] Marketing Expert: We
+[00:25:30] Interface Designer: What was our target price again?
+[00:25:32] Industrial Designer: Twelve point five. Hey hey.
+[00:25:32] Project Manager: Twelve point five.
+[00:25:33] Interface Designer: Twelve point five. So we're just just about there.
+[00:25:35] Project Manager: So we're okay, I think.
+[00:25:36] Industrial Designer: We're all set then.
+[00:25:37] Project Manager: Yeah.
+[00:25:40] Industrial Designer: Ish.
+[00:25:42] Project Manager: Okay, we're all set. Um save. I saved that to our um our big shared folder, so you know. Um okay, back to agenda.
+[00:25:42] Industrial Designer: Alright.
+[00:25:58] Project Manager: Um are the are the costs under twelve fifty Euro? Yes. Let's move on to the project evaluation.
+[00:26:01] Industrial Designer: Yes.
+[00:26:02] Interface Designer: Yeah.
+[00:26:02] Marketing Expert: Yeah, they are.
+[00:26:06] Project Manager: Project process.
+[00:26:08] Project Manager: Satisfaction with for example the room for creativity, leadership, teamwork, the means, any new ideas found. So I guess what we're gonna talk about here is just evaluating how we created this project, the information we got on the news, how we used it, if we were able to um, you know, use our creativity with the information, um how how well I guess I led it, um the how well we worked together as a team, um the digital pens, the whiteboard.
+[00:26:39] Industrial Designer: Well.
+[00:26:40] Project Manager: Okay.
+[00:26:42] Industrial Designer: I felt very creative. I enjoyed making the prototypes.
+[00:26:49] Interface Designer: I think we've been successful in that we've achieved almost all of the design goals that we've set and we've come up with a finished project and we just about got cost.
+[00:26:56] Industrial Designer: Yeah.
+[00:27:03] Industrial Designer: I think we could've done even better with a little bit more information, like what's a single-curved case, how many colours, what do colours count
+[00:27:06] Project Manager: Mm-hmm.
+[00:27:10] Project Manager: Mm-hmm.
+[00:27:11] Industrial Designer: things, but given given what we had I think that we did we did really well.
+[00:27:16] Industrial Designer: Um I think we worked together pretty well.
+[00:27:19] Interface Designer: Yeah.
+[00:27:20] Marketing Expert: Yeah, I mean if I'd had more market research on the fruits and vegetables, maybe we could've taken that into account.
+[00:27:23] Industrial Designer: Yeah. But the fruits and vegetables, they really my creativity, so.
+[00:27:24] Project Manager: Mm-hmm.
+[00:27:29] Marketing Expert: I know, I really did, the the whole mango idea was great. No, I mean
+[00:27:31] Industrial Designer: Do you think we could
+[00:27:35] Marketing Expert: I thought the pen was a little distracting for me personally, like its heaviness, and like just being so conscious of like turning the pages, I dunno. That was a bit of a distraction. That was the last one, like I chose not to do a PowerPoint 'cause I didn't think it made sense to, so I liked that I had the option to do that and just to take my own notes and that whole sort of thing.
+[00:27:46] Industrial Designer: Yeah.
+[00:27:54] Project Manager: Mm-hmm.
+[00:28:01] Interface Designer: Yeah.
+[00:28:01] Project Manager: I think we all made um very significant contributions, I don't think anybody dominated it, which I thought was really good, like each of us was able to um like each of you had your information and I uh I tried to facilitate it without like taking over, um
+[00:28:15] Industrial Designer: Yeah.
+[00:28:17] Project Manager: I like our little finished products.
+[00:28:19] Industrial Designer: Can we market this as the mango remote? Should we have that somewhere on the packaging?
+[00:28:19] Marketing Expert: They're funny.
+[00:28:20] Project Manager: Really cute.
+[00:28:21] Marketing Expert: I kind of want one.
+[00:28:31] Industrial Designer: I have a little R_R_.
+[00:28:31] Marketing Expert: I'm trying to think of a good pun that I could add there.
+[00:28:34] Project Manager: I know, let's think of it like a little jingle.
+[00:28:37] Project Manager: Um.
+[00:28:38] Marketing Expert: I like the R_R_, that's gonna be etched in.
+[00:28:40] Industrial Designer: Yes. Hopefully not with just my fingernail at some point but um it's quite a useful little gadget.
+[00:28:48] Industrial Designer: All thanks to Iain for the design of that one.
+[00:28:53] Project Manager: Okay um new ideas found?
+[00:28:53] Industrial Designer: Mm. What did we find for new ideas? People should really base their remotes on fruits and vegetables.
+[00:28:59] Project Manager: Definitely. Or or at least be c p creative enough to think of toggle switches mm
+[00:29:00] Interface Designer: Yeah.
+[00:29:05] Industrial Designer: I I am really into the idea of kinetic batteries now after reading about them. That was
+[00:29:06] Project Manager: etcetera.
+[00:29:09] Project Manager: Oh, I'm so excited.
+[00:29:12] Marketing Expert: Yeah, I didn't even know they existed.
+[00:29:14] Industrial Designer: I I knew you can get watches that had them, like really quite expensive watches that just never need a battery, 'cause you're always moving your wrist.
+[00:29:21] Project Manager: Mm-hmm.
+[00:29:23] Industrial Designer: But in other things, I think it'd be really good.
+[00:29:27] Project Manager: I thi yeah, that's awesome.
+[00:29:30] Project Manager: Um okay, closing.
+[00:29:33] Project Manager: Are the costs within the budget? Is the project evaluated? Now there's the final questionnaire and meeting summary. Um so, this is the great product kids, I think we've created something really interesting and that we have a market for it, um especially if we can produce it at twelve point three which we hope um
+[00:29:36] Industrial Designer: Yes.
+[00:29:47] Industrial Designer: Yeah.
+[00:29:53] Project Manager: yeah. Make sure in your questionnaire to put down criticisms of
+[00:29:58] Project Manager: both the process and the um the final results and. I do like the Martian remote. If we could choose more than one, that would be my second choice.
+[00:30:04] Marketing Expert: Yeah, Real Reaction.
+[00:30:09] Marketing Expert: Oh, that would definitely be my second choice.
+[00:30:10] Interface Designer: Mm.
+[00:30:11] Project Manager: Although the tog toggle
+[00:30:13] Project Manager: I'm afraid I would
+[00:30:14] Interface Designer: That's cool. Let's all let's all go for the yellow
+[00:30:14] Marketing Expert: I would break it. I would break it.
+[00:30:15] Project Manager: It's cool. I think I would break it.
+[00:30:16] Industrial Designer: It started because I wanted to have it as st as a stem and then alright, so
+[00:30:18] Interface Designer: Break the stem off.
+[00:30:23] Marketing Expert: Oh that's funny.
+[00:30:26] Industrial Designer: Is it started as a pear, but then it started looking more and more like a Martian when I put the
+[00:30:31] Marketing Expert: Kind of looks like a penguin, like with no eye.
+[00:30:31] Project Manager: Oh yeah, it's kind of a penguin.
+[00:30:32] Industrial Designer: Take me to your leader.
+[00:30:37] Marketing Expert: I like that it stands up.
+[00:30:39] Project Manager: Mm-mm.
+[00:30:41] Industrial Designer: Wow, maybe I should market it to some remote control company now.
+[00:30:46] Industrial Designer: So are are poor little thing.
+[00:30:48] Interface Designer: That was bound to happen
+[00:30:49] Marketing Expert: Oh, sad.
+[00:30:57] Project Manager: Mm 'kay, congratulations.
+[00:31:01] Project Manager: Um.
+[00:31:03] Project Manager: Anything else to say?
+[00:31:07] Marketing Expert: Nothing will come up until after our meeting's supposed to be over, its all timed.
+[00:31:09] Project Manager: Alright.
+[00:31:11] Industrial Designer: Oh.
+[00:31:11] Project Manager: Um anybody have I got more master classes, anybody else wanna like take a master's class?
+[00:31:12] Marketing Expert: Oh.
+[00:31:15] Industrial Designer: It's really funny that you got spam in your work emails.
+[00:31:20] Project Manager: Yeah, but check it out. So like there are all these like links, they don't go anywhere.
+[00:31:25] Project Manager: But all that you need to keep in mind your knowledge management. Um just wanna make sure you do.
+[00:31:31] Marketing Expert: No the first one that you sent like I didn't realise that it was a joke and I was like why did she send this to us? It's very it's very work relevant, 'cause people send spam a lot.
+[00:31:35] Project Manager: Oh
+[00:31:39] Project Manager: It is.
+[00:31:41] Project Manager: Yes definitely I'm very sad that I didn't get any links to the corporate website.
+[00:31:46] Industrial Designer: Let's see, what did I get through the corporate website? It's just inspiration about circuit boards.
+[00:31:46] Marketing Expert: Oh here you can you can view.
+[00:31:49] Marketing Expert: You can just see what's up.
+[00:31:52] Project Manager: Wow.
+[00:31:53] Marketing Expert: Yeah it's it's really deep. Hold on.
+[00:31:57] Marketing Expert: Takes a little while to get excited to load. That the Excel thing is pretty cool. Here, like, basically it's like inspiration, basically I'm gonna give you two sentences on fashion and
+[00:32:02] Project Manager: Yes. I love Excel, it's one of my favourite programs.
+[00:32:02] Industrial Designer: Yeah, that is pretty neat.
+[00:32:10] Marketing Expert: that kind of thing, see. You didn't miss out that much.
+[00:32:12] Project Manager: I see, mm.
+[00:32:13] Industrial Designer: Yeah, my inspiration from from last time is the in interior of a remote control being taken apart bit by bit, talking about circuit boards. I learned a lot actually. I could probably take apart a remote control now if I really needed to.
+[00:32:15] Project Manager: Spongy.
+[00:32:22] Interface Designer: Mm.
+[00:32:22] Marketing Expert: Oh wow.
+[00:32:26] Marketing Expert: This one was cooler. I got a whole table and everything.
+[00:32:29] Industrial Designer: Now I have all about circuits and chips and transponders and I wrote it all down, because I thought it would be relevant, like all the different parts of the inside of a remote control, but then they're like, you don't actually need this you just need to talk about the case.
+[00:32:43] Marketing Expert: That's like mine it was like, would you prefer an L_C_D_ screen or a multifunction remote control? And then it didn't have like any kind of table, like awesome, I'm glad they asked that question and didn't report the result.
+[00:32:53] Industrial Designer: It's really interesting though.
+[00:32:54] Project Manager: I I thought it was a little tricky having to hand around this thing.
+[00:33:00] Industrial Designer: Yeah.
+[00:33:00] Marketing Expert: Yeah.
+[00:33:01] Interface Designer: Yeah.
+[00:33:01] Project Manager: We had a lot of the um otherwise the technology today was kinda cool.
+[00:33:03] Interface Designer: I think.
+[00:33:06] Industrial Designer: That was really neat how I got emails and
+[00:33:06] Interface Designer: Yeah.
+[00:33:07] Interface Designer: We didn't we didn't use the whiteboard that much.
+[00:33:08] Project Manager: Mm-hmm.
+[00:33:10] Industrial Designer: No.
+[00:33:10] Project Manager: No. Although I don't see how we could have very l at least for me I
+[00:33:16] Industrial Designer: I yeah. If I'd gotten pictures of the different parts of the case, the different looks of the case, I would have probably drawn them up, but
+[00:33:24] Project Manager: Mm.
+[00:33:25] Marketing Expert: 'Cause we weren't like voting on anything and I think usually, like whiteboards are good, you know like crossing out ideas, or like if we had had like a brainstorming period.
+[00:33:32] Industrial Designer: Yeah, we could've put our brainstorming stuff up there rather than just talking about it, but with only four people it doesn't really make sense. I think if you had a larger group
+[00:33:36] Project Manager: Mm-hmm.
+[00:33:36] Marketing Expert: But I thought we were good orally.
+[00:33:39] Marketing Expert: Get crazy.
+[00:33:40] Project Manager: And with and with the PowerPoint that we can all look at, like you can do all those things pretty much on PowerPoint as that's not as necessary to have.
+[00:33:42] Industrial Designer: Yeah.
+[00:33:45] Interface Designer: Yeah.
+[00:33:45] Marketing Expert: And these might've made us more willing to like take notes than to
+[00:33:50] Marketing Expert: like write up them here, 'cause we all needed them separately, kind of on the whiteboards in this room.
+[00:33:51] Project Manager: Mm.
+[00:33:54] Project Manager: Mm-hmm.
+[00:33:56] Industrial Designer: Because we're all gonna be working in different places. We if we were all gonna stay in here all the time, then having the notes up on the whiteboard would've been alright, but everyone needs their own, like specific notes, I guess.
+[00:33:59] Marketing Expert: Yeah.
+[00:34:02] Project Manager: Mm-hmm.
+[00:34:09] Project Manager: Now when you were um creating your um prototypes here, did you work together or did you like do separate projects?
+[00:34:15] Interface Designer: Uh we we worked together, um but we were making like we sort of made different shapes and then discussed how the how the buttons might work, um and how we could like improve on the on the design.
+[00:34:17] Industrial Designer: Yeah.
+[00:34:25] Project Manager: Mm-hmm.
+[00:34:25] Industrial Designer: Yeah.
+[00:34:31] Industrial Designer: So it was a bit of both really, we just kind of started out by each taking a colour of clay and
+[00:34:36] Industrial Designer: just fooling around with it and I came up with that rhombus shape and he came up with the sort of potatoey, mangoey shape, and then just went from there really.
+[00:34:39] Project Manager: Mm-hmm.
+[00:34:46] Project Manager: Cool.
+[00:34:47] Industrial Designer: It was fun.
+[00:34:54] Industrial Designer: So well done with the management, I felt well managed.
+[00:34:58] Project Manager: Oh thanks.
+[00:34:59] Interface Designer: I think we did well in first of all giving our meetings the time, and second we actually
+[00:35:00] Project Manager: It's kinda fun.
+[00:35:06] Interface Designer: we we did a good job of making firm decisions at the ends of the meetings.
+[00:35:09] Project Manager: Mm.
+[00:35:10] Marketing Expert: Sorry.
+[00:35:10] Interface Designer: And I
+[00:35:11] Industrial Designer: That happened to me all the time though.
+[00:35:14] Interface Designer: I know what happens sometimes is that you tend to sort of have meetings and then people sorta drift away without anything actually really being decided. But I think here we got we got clear and and decisive decisive points at the end of the meetings, so that we we knew where to go on from there.
+[00:35:21] Project Manager: Mm-hmm.
+[00:35:31] Industrial Designer: Yeah, I was quite worried at the end of the last meeting that we weren't getting we didn't really have enough information to make firm decisions, but we were able to do it regardless, so.
+[00:35:38] Project Manager: Mm-hmm.
+[00:35:43] Industrial Designer: I'm not usually a very decisive person, so it helped to have people say this needs to be done in five minutes.
+[00:35:47] Project Manager: This is what we'll do.
+[00:35:47] Interface Designer: Yeah.
+[00:35:52] Project Manager: I found that we did we could have used another five or ten minutes
+[00:35:56] Project Manager: sometimes in the meetings.
+[00:35:56] Interface Designer: Yeah, for some of the meetings, yeah.
+[00:35:57] Industrial Designer: Especially last time, yeah.
+[00:35:58] Project Manager: Mm-hmm. Yeah I think the last time we had a lot of information, but at the same time not quite enough, you know what I mean, like we we couldn't answer every single question.
+[00:36:02] Industrial Designer: Yeah,
+[00:36:05] Industrial Designer: Yeah.
+[00:36:06] Interface Designer: Yeah.
+[00:36:07] Industrial Designer: Yeah.
+[00:36:09] Industrial Designer: Right.
+[00:36:09] Project Manager: Um but
+[00:36:13] Industrial Designer: And I I felt the first two meetings, that I was coming in with no information, and not sort of
+[00:36:17] Project Manager: Mm.
+[00:36:19] Industrial Designer: made me really like, ooh I don't know, throwing together PowerPoint out of no no information and then last time it was like the opposite. I had so much information and so much to talk about.
+[00:36:29] Project Manager: It was interesting what came out like later, like as I was doing the when I was doing the breakdown on the agenda that they gave me um, that more points came out from your presentation even.
+[00:36:32] Industrial Designer: Yeah.
+[00:36:37] Industrial Designer: Mm.
+[00:36:40] Project Manager: Um.
+[00:36:45] Project Manager: I'm a little I am a little disappointed that we didn't do a um something for losing the remote, because that was kind of a big point.
+[00:36:51] Industrial Designer: Yeah.
+[00:36:52] Industrial Designer: that was something like in order to talk about that we would've had to have actual knowledge about circuit boards and things like
+[00:36:58] Project Manager: About yeah.
+[00:36:58] Marketing Expert: Well the problem was, even when we just were creating from the Excel file, there wasn't like a option to select to somehow have it included, so there was no we could be like yeah, it has it included. There was no way for us to have
+[00:36:59] Interface Designer: Yeah.
+[00:37:05] Project Manager: Mm-hmm.
+[00:37:06] Industrial Designer: Yeah.
+[00:37:08] Industrial Designer: I think we were
+[00:37:09] Project Manager: Mm-hmm.
+[00:37:12] Industrial Designer: Yeah.
+[00:37:12] Project Manager: Considered the re yeah.
+[00:37:12] Marketing Expert: written down that it was really there.
+[00:37:13] Industrial Designer: I think we were just getting overenthusiastic with the task. I think we really got into it, I mean I got into it as the day went on and I got really like, ooh I'm designing a remote control, I dunno if that's just me, but
+[00:37:16] Project Manager: Well it's interesting that they
+[00:37:24] Project Manager: Mm-hmm, yeah. It was interesting though that they put that fifty percent of people say they have frustration with losing their remote and yet they didn't provide us with information to um we weren't provided with information to discuss that.
+[00:37:33] Industrial Designer: Yeah.
+[00:37:34] Marketing Expert: Yeah.
+[00:37:39] Project Manager: I know that like people people have like things they can put on their keys that you press it and it'll beep, but I but I'm sure that would require some kind of technology that
+[00:37:44] Interface Designer: Yeah.
+[00:37:44] Industrial Designer: Yeah.
+[00:37:48] Project Manager: I just don't know what it is, but
+[00:37:49] Industrial Designer: I think there are some of those like infomercial remotes that have things
+[00:37:54] Industrial Designer: so you won't lose them.
+[00:37:55] Project Manager: Mm.
+[00:37:56] Industrial Designer: I dunno. I mean we were talking about it and like i in my household at least, there's only about two places that the remote is ever 'cause there's only one T_V_ and
+[00:38:03] Project Manager: Hmm.
+[00:38:06] Industrial Designer: there's only like three chairs.
+[00:38:06] Marketing Expert: That's like saying you're never gonna lose your keys, and I always do, anyway.
+[00:38:11] Marketing Expert: You'll lose 'em in your pocket, like you just will forget that or you like put it down somewhere that like made sense and then not remember, there's always ways to lose things.
+[00:38:12] Project Manager: Mm-hmm.
+[00:38:17] Project Manager: Mm.
+[00:38:19] Industrial Designer: Yeah.
+[00:38:20] Project Manager: It d yeah, it depends on how organised you are personally, but
+[00:38:23] Industrial Designer: Yeah, or like I guess what the setup of the house is too.
+[00:38:25] Project Manager: Mm-hmm.
+[00:38:27] Industrial Designer: But, I mean
+[00:38:29] Industrial Designer: I am notorious for losing my keys, I just I guess I've just never lost the remote. I put my keys in the refrigerator the other night and couldn't find them. 'Cause I was putting groceries away.
+[00:38:41] Marketing Expert: That's funny.
+[00:38:43] Project Manager: Oh.
+[00:38:46] Industrial Designer: You you're taking stuff from a bag and putting them in the refrigerator and then go back to my room.
+[00:38:52] Project Manager: Can't get in.
+[00:38:53] Industrial Designer: Can't get in, look all around the kitchen.
+[00:38:57] Industrial Designer: Definitely in the vegetable drawer.
+[00:38:59] Marketing Expert: That's funny.
+[00:39:00] Industrial Designer: So.
+[00:39:01] Marketing Expert: I always do that, leaving it in my coat, and then like using a different coat.
+[00:39:04] Industrial Designer: Mm.
+[00:39:05] Project Manager: Yep.
+[00:39:07] Industrial Designer: But I guess it's 'cause we don't carry remotes around that much.
+[00:39:10] Marketing Expert: Yeah.
+[00:39:14] Marketing Expert: Can't really take it into the other room.
+[00:39:16] Industrial Designer: Yeah.
+[00:39:20] Industrial Designer: Maybe with our little robot one we could've had him have a robot, alien, pear, whatever he is, have a little voice like, I am located
+[00:39:28] Industrial Designer: Oh a G_P_S_ system, internal G_P_S_.
+[00:39:34] Marketing Expert: Oh man.
+[00:39:37] Marketing Expert: Here you go.
+[00:39:38] Project Manager: We should make one that walks by itself.
+[00:39:39] Industrial Designer: Although if it's sitting still for too long.
+[00:39:42] Industrial Designer: Yes I
+[00:39:44] Marketing Expert: That really could get up and walk away.
+[00:39:46] Project Manager: Or or like some crazy like electro-magnet, that you push it and it'll go zoom to the T_V_ and stick there.
+[00:39:48] Industrial Designer: Or little
+[00:39:50] Industrial Designer: Or just just a wheel, you know.
+[00:39:55] Industrial Designer: Just if you like you'd have a remote for your remote, that'll.
+[00:40:00] Interface Designer: Yeah.
+[00:40:01] Project Manager: Well, but if you could attach them to the T_V_, then you can.
+[00:40:01] Industrial Designer: zoom
+[00:40:03] Industrial Designer: Yeah.
+[00:40:05] Industrial Designer: Hmm.
+[00:40:06] Industrial Designer: All kinds of possibilities.
+[00:40:06] Project Manager: Mm.
+[00:40:16] Project Manager: Okay.
+[00:40:19] Project Manager: Sorry, I'm just um trying to update my minutes. I decided to you know how I sent you the email saying that PowerPoint minutes will be complimentary, rather than like repeating them. Just gonna make I'm making full minutes, so that it'll include all of the agenda and all that. 'Cause that seems a little more useful.
+[00:40:27] Industrial Designer: Yeah.
+[00:40:31] Industrial Designer: Oh.
+[00:40:33] Industrial Designer: Wow.
+[00:40:36] Industrial Designer: 'Cause you've had like the most typing and organising to do.
+[00:40:41] Project Manager: But I didn't have like information to sloth through either, so
+[00:40:44] Industrial Designer: Yeah, I guess
+[00:40:47] Industrial Designer: How much of your PowerPoint was already done for you, every meeting.
+[00:40:50] Project Manager: Most of it, mm-hmm. I added slides, um I added a couple slides each time, but that was about it.
+[00:40:54] Industrial Designer: Oh.
+[00:40:56] Industrial Designer: Okay.
+[00:40:57] Industrial Designer: Yeah, I didn't even think about adding slides, 'cause I would just get slides with titles on them and fill them all in w didn't even think about adding more.
+[00:41:01] Project Manager: Mm.
+[00:41:05] Project Manager: Well, the thing was they would provide y an agenda with s like several points, but it wouldn't have a slide for each point. And that's the only way I remember that I need to go other that point. I know personally when I do PowerPoint, that's what I do and so I had it once, even if it was just like the title of it, like the three presentations, and I would do your three.
+[00:41:10] Industrial Designer: Ah yeah..
+[00:41:21] Industrial Designer: Right.
+[00:41:37] Marketing Expert: You have you have to have the slogan on it or can it just be like
+[00:41:41] Project Manager: The slogan on it? No no no.
+[00:41:42] Industrial Designer: No, no, definitely not.
+[00:41:43] Marketing Expert: Okay good.
+[00:41:45] Industrial Designer: We
+[00:41:45] Marketing Expert: 'Cause I was like, it could go around the outside.
+[00:41:47] Industrial Designer: No, I don't think we need to I think the R_ and R_, especially if the yellow and black one.
+[00:41:49] Project Manager: I think we just need the um the R_R_, yeah.
+[00:41:55] Marketing Expert: Is it yellow and blue?
+[00:41:57] Industrial Designer: Or yellow and blue. Lemme go to the web page.
+[00:41:59] Project Manager: Yeah, I was just kinda going by the web page, 'cause they didn't give me any clear, like yellow, grey, or.
+[00:42:04] Marketing Expert: Oh I guess it is black, grey. Grey is better than black, doesn't look so bumblebeeish.
+[00:42:12] Project Manager: I don't really like yellow in general.
+[00:42:14] Marketing Expert: Hey now I understand the random like newsclippings.
+[00:42:15] Project Manager: But it
+[00:42:18] Industrial Designer: Finish meeting now.
+[00:42:21] Project Manager: Wasn't it interesting that um I thought it was interesting that our market marketing um expert did not agree with the marketing um
+[00:42:29] Marketing Expert: Yes.
+[00:42:29] Project Manager: the marketing choices, you know, like that was a bit of a conflict.
+[00:42:32] Marketing Expert: I will I just feel like if you're really doing like a a really big market evaluation, you wouldn't just have like one set of source, it's kind of an they were so not backed up, it would just be a sentence like we did a survey, this is what people said.
+[00:42:48] Marketing Expert: S mm, I dunno.
+[00:42:48] Industrial Designer: Yeah.
+[00:42:50] Project Manager: People are stupid.
+[00:42:52] Industrial Designer: I guess it i it sort of a grey, isn't it? Yellow and grey, but then the slogan's in blue.
+[00:42:59] Marketing Expert: Well we got some grey and we got some blue buttons, we're good.
+[00:43:02] Industrial Designer: Yeah. Well we don't have the right colour clay anyway.
+[00:43:05] Project Manager: Maybe, like I don't know. That could always be.
+[00:43:10] Industrial Designer: Well we're not, sadly, going to actually be producing this, so.
+[00:43:14] Project Manager: Oh.
+[00:43:15] Marketing Expert: If they ever come out with potato
+[00:43:18] Industrial Designer: Potato mango shaped remotes.
+[00:43:21] Marketing Expert: I'm gonna have to
+[00:43:21] Project Manager: I'm claiming it intellectual property.
+[00:43:23] Marketing Expert: Yeah.
+[00:43:31] Industrial Designer: I can't believe a whole day is gone. I don't feel like it's been that long.
+[00:43:33] Marketing Expert: I know.
+[00:43:36] Industrial Designer: Get sucked in.
+[00:43:40] Industrial Designer: Mm I haven't gotten questionnaire eight yet.

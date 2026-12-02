@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'chunking.dart';
 import 'models.dart';
 import 'memory_store.dart';
 
@@ -142,12 +143,17 @@ class _PlanningBudget {
   }
 }
 
-/// Greedily extends by Unicode scalar while the *entire prepared input* fits.
-/// Stops at first overflow (does not assume tokenizer count monotonicity).
-/// Bounds span size separately to bound each preparation call's input size.
+/// Prepares embedding chunk plans directly from the unified retrieval [chunks]
+/// of [text], keeping exact chunk ids and UTF-16 offsets identical to BM25.
+/// Each chunk is prepared by [encoder] and checked against the profile's token
+/// limit without truncation. Chunking only estimates tokens, so a chunk the
+/// real tokenizer finds too long is planned as several sub-spans (split at
+/// whitespace, else at a Unicode scalar boundary, until each fits); search
+/// scores the chunk by its best sub-span.
 /// Admission/preparation/chunk bounds fail explicitly; no partial plan escapes.
 Future<List<EmbeddingChunk>> planEmbeddingChunks(
   String text,
+  List<SourceChunk> chunks,
   ChunkEmbeddingEncoder encoder, {
   Future<void> Function()? revalidate,
   int maxSourceBytes = 65536,
@@ -155,6 +161,7 @@ Future<List<EmbeddingChunk>> planEmbeddingChunks(
   int chunkLimit = 8192,
 }) => _planEmbeddingChunks(
   text,
+  chunks,
   encoder,
   revalidate: revalidate,
   maxSourceBytes: maxSourceBytes,
@@ -163,6 +170,7 @@ Future<List<EmbeddingChunk>> planEmbeddingChunks(
 
 Future<List<EmbeddingChunk>> _planEmbeddingChunks(
   String text,
+  List<SourceChunk> sourceChunks,
   ChunkEmbeddingEncoder encoder, {
   Future<void> Function()? revalidate,
   required int maxSourceBytes,
@@ -180,55 +188,92 @@ Future<List<EmbeddingChunk>> _planEmbeddingChunks(
   }
   final config = encoder.profile.chunking;
   if (config == null) throw ArgumentError('Chunk profile required');
-  final chunks = <EmbeddingChunk>[];
-  var start = 0;
-  do {
-    budget.chunk();
-    var end = start;
-    PreparedEmbeddingInput? accepted;
-    var acceptedEnd = start;
-    do {
-      if (end < text.length) {
-        final unit = text.codeUnitAt(end);
-        end +=
-            unit >= 0xd800 &&
-                unit <= 0xdbff &&
-                end + 1 < text.length &&
-                text.codeUnitAt(end + 1) >= 0xdc00 &&
-                text.codeUnitAt(end + 1) <= 0xdfff
-            ? 2
-            : 1;
-      }
-      if (end - start > config.maxUtf16Units) break;
-      budget.prepare();
-      await revalidate?.call();
-      final input = await encoder.prepareDocument(text.substring(start, end));
-      input.validate(config);
-      if (input.tokenCount > config.maxTokens) break;
-      accepted = input;
-      acceptedEnd = end;
-    } while (end < text.length);
-    if (accepted == null) {
+  if (sourceChunks.isEmpty) {
+    throw MemoryException(
+      code: 'invalid_chunk_plan',
+      message: 'Source has no retrieval chunks',
+    );
+  }
+  final planned = <EmbeddingChunk>[];
+  for (var i = 0; i < sourceChunks.length; i++) {
+    final chunk = sourceChunks[i];
+    if (chunk.index != i ||
+        chunk.startChar < 0 ||
+        chunk.endChar > text.length ||
+        chunk.endChar <= chunk.startChar ||
+        !isScalarBoundary(text, chunk.startChar) ||
+        !isScalarBoundary(text, chunk.endChar)) {
       throw MemoryException(
-        code: 'input_too_large',
-        message: 'One scalar plus document formatting exceeds token capacity',
+        code: 'invalid_chunk_plan',
+        message: 'Invalid retrieval chunk span or id',
       );
     }
-    chunks.add(
-      EmbeddingChunk(
-        ordinal: chunks.length,
-        start: start,
-        end: acceptedEnd,
-        textHash: EmbeddingIndexStore.inputHash(
-          text.substring(start, acceptedEnd),
+    var part = 0;
+    // Depth-first, left to right, so parts come out in text order.
+    final pending = <(int, int)>[(chunk.startChar, chunk.endChar)];
+    while (pending.isNotEmpty) {
+      final (start, end) = pending.removeLast();
+      budget.prepare();
+      await revalidate?.call();
+      final slice = text.substring(start, end);
+      final prepared = await encoder.prepareDocument(slice);
+      prepared.validate(config);
+      if (prepared.tokenCount > config.maxTokens) {
+        final halves = _splitSpan(text, start, end);
+        if (halves == null) {
+          throw MemoryException(
+            code: 'input_too_large',
+            message: 'A single character exceeds encoder token capacity',
+          );
+        }
+        pending
+          ..add(halves.$2)
+          ..add(halves.$1);
+        continue;
+      }
+      budget.chunk();
+      planned.add(
+        EmbeddingChunk(
+          ordinal: chunk.index,
+          part: part++,
+          start: start,
+          end: end,
+          textHash: EmbeddingIndexStore.inputHash(slice),
+          preparedHash: prepared.hash,
+          tokenCount: prepared.tokenCount,
         ),
-        preparedHash: accepted.hash,
-        tokenCount: accepted.tokenCount,
-      ),
-    );
-    start = acceptedEnd;
-  } while (start < text.length);
-  return List.unmodifiable(chunks);
+      );
+    }
+  }
+  return List.unmodifiable(planned);
+}
+
+/// Splits the trimmed span [start, end) of [text] into two non-empty trimmed
+/// halves at the whitespace nearest its middle, else at the middle scalar
+/// boundary. Null when the span is a single Unicode scalar.
+((int, int), (int, int))? _splitSpan(String text, int start, int end) {
+  bool space(int i) => isEmbeddingSplitSpace(text.codeUnitAt(i));
+  final middle = start + (end - start) ~/ 2;
+  // The span is trimmed, so whitespace strictly inside leaves text both sides.
+  for (var d = 0; d < end - start; d++) {
+    for (final i in [middle - d, middle + d]) {
+      if (i <= start || i >= end - 1 || !space(i)) continue;
+      var leftEnd = i, rightStart = i;
+      while (space(leftEnd - 1)) {
+        leftEnd--;
+      }
+      while (space(rightStart)) {
+        rightStart++;
+      }
+      return ((start, leftEnd), (rightStart, end));
+    }
+  }
+  var cut = middle;
+  if (!isScalarBoundary(text, cut)) cut++;
+  if (cut >= end) cut = start + 1;
+  if (!isScalarBoundary(text, cut)) cut++;
+  if (cut <= start || cut >= end) return null;
+  return ((start, cut), (cut, end));
 }
 
 Future<IndexCoverage> _buildChunkBatch(
@@ -251,61 +296,72 @@ Future<IndexCoverage> _buildChunkBatch(
     if (remainingChunks == 0 || remainingTokens == 0) {
       return store.embeddingCoverage(generationId);
     }
-    Future<void> validate() =>
-        store.validateEmbeddingSource(generationId, source, policy);
-    await validate();
-    // Reuse the atomic persisted plan after restart. Reprepare only dispatched
-    // chunks and verify their exact input identity before inference.
-    if (!await store.hasEmbeddingManifest(generationId, source)) {
-      final plan = await _planEmbeddingChunks(
-        source.input.content,
-        encoder,
-        revalidate: validate,
-        maxSourceBytes: maxSourceBytes,
-        budget: planningBudget,
-      );
-      await store.planEmbeddingSource(
-        generationId,
-        source,
-        plan,
-        expectedPolicy: policy,
-      );
-    }
-    for (final chunk in await store.pendingEmbeddingChunks(
-      generationId,
-      source.input.sourceId,
-      limit: remainingChunks,
-    )) {
-      if (remainingChunks == 0 || chunk.tokenCount > remainingTokens) {
-        return store.embeddingCoverage(generationId);
-      }
+    // A source that stops being eligible (corrected, excluded, unreadable)
+    // is left for the next batch to reconcile; it never blocks later ones.
+    try {
+      Future<void> validate() =>
+          store.validateEmbeddingSource(generationId, source, policy);
       await validate();
-      final prepared = await encoder.prepareDocument(
-        source.input.content.substring(chunk.start, chunk.end),
-      );
-      prepared.validate(encoder.profile.chunking!);
-      if (prepared.hash != chunk.preparedHash ||
-          prepared.tokenCount != chunk.tokenCount) {
-        throw MemoryException(
-          code: 'profile_mismatch',
-          message: 'Prepared input changed since planning',
+      // Reuse the atomic persisted plan after restart. Reprepare only dispatched
+      // chunks and verify their exact input identity before inference.
+      if (!await store.hasEmbeddingManifest(generationId, source)) {
+        final chunks = await store.sourceChunks(
+          source.input.sourceId,
+          revision: source.input.revision,
+        );
+        final plan = await _planEmbeddingChunks(
+          source.input.content,
+          chunks,
+          encoder,
+          revalidate: validate,
+          maxSourceBytes: maxSourceBytes,
+          budget: planningBudget,
+        );
+        await store.planEmbeddingSource(
+          generationId,
+          source,
+          plan,
+          expectedPolicy: policy,
         );
       }
-      // Preparation can yield; check again immediately before model dispatch.
-      await validate();
-      final result = await encoder.encodePreparedDocument(prepared);
-      await store.putEmbeddingChunk(
+      for (final chunk in await store.pendingEmbeddingChunks(
         generationId,
-        source,
-        chunk,
-        result.vector,
-        preparedHash: result.preparedHash,
-        tokenCount: result.tokenCount,
-        truncated: result.truncated,
-        expectedPolicy: policy,
-      );
-      remainingChunks--;
-      remainingTokens -= chunk.tokenCount;
+        source.input.sourceId,
+        limit: remainingChunks,
+      )) {
+        if (remainingChunks == 0 || chunk.tokenCount > remainingTokens) {
+          return await store.embeddingCoverage(generationId);
+        }
+        await validate();
+        final prepared = await encoder.prepareDocument(
+          source.input.content.substring(chunk.start, chunk.end),
+        );
+        prepared.validate(encoder.profile.chunking!);
+        if (prepared.hash != chunk.preparedHash ||
+            prepared.tokenCount != chunk.tokenCount) {
+          throw MemoryException(
+            code: 'profile_mismatch',
+            message: 'Prepared input changed since planning',
+          );
+        }
+        // Preparation can yield; check again immediately before model dispatch.
+        await validate();
+        final result = await encoder.encodePreparedDocument(prepared);
+        await store.putEmbeddingChunk(
+          generationId,
+          source,
+          chunk,
+          result.vector,
+          preparedHash: result.preparedHash,
+          tokenCount: result.tokenCount,
+          truncated: result.truncated,
+          expectedPolicy: policy,
+        );
+        remainingChunks--;
+        remainingTokens -= chunk.tokenCount;
+      }
+    } on MemoryException catch (error) {
+      if (error.code != 'source_unavailable') rethrow;
     }
   }
   return store.embeddingCoverage(generationId);

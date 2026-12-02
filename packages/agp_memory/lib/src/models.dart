@@ -17,10 +17,21 @@ enum LinkKind {
   qualifies,
 }
 
-String _wire(Enum value) => value.name.replaceAllMapped(
-  RegExp(r'[A-Z]'),
-  (m) => '_${m[0]!.toLowerCase()}',
-);
+/// camelCase enum name to snake_case wire name.
+String _wire(Enum value) {
+  final out = StringBuffer();
+  for (final c in value.name.codeUnits) {
+    if (c >= 0x41 && c <= 0x5A) {
+      out
+        ..write('_')
+        ..writeCharCode(c + 0x20);
+    } else {
+      out.writeCharCode(c);
+    }
+  }
+  return out.toString();
+}
+
 T _enum<T extends Enum>(List<T> values, Object? value) => values.firstWhere(
   (v) => _wire(v) == value,
   orElse: () => throw FormatException('Unknown enum value: $value'),
@@ -124,6 +135,14 @@ class SourceRead {
   }
 }
 
+/// A provider token's original UTF-16 span and capture-clock bounds.
+typedef TranscriptWordTiming = ({
+  int startChar,
+  int endChar,
+  int startMs,
+  int endMs,
+});
+
 class SourceInput {
   final String eventId;
   final String sourceId;
@@ -139,6 +158,7 @@ class SourceInput {
   final String attribution;
   final int? startMs;
   final int? endMs;
+  final List<TranscriptWordTiming> wordTimings;
   final String? reason;
   final List<SourceRef> replaces;
   SourceInput({
@@ -156,9 +176,11 @@ class SourceInput {
     this.attribution = 'unknown',
     this.startMs,
     this.endMs,
+    List<TranscriptWordTiming> wordTimings = const [],
     this.reason,
     List<SourceRef> replaces = const [],
-  }) : replaces = List.unmodifiable(replaces) {
+  }) : wordTimings = List.unmodifiable(wordTimings),
+       replaces = List.unmodifiable(replaces) {
     _id(eventId, 'eventId');
     _id(sourceId, 'sourceId');
     _positive(revision, 'revision');
@@ -187,6 +209,22 @@ class SourceInput {
     if (startMs != null && endMs != null && endMs! < startMs!) {
       throw ArgumentError('endMs precedes startMs');
     }
+    var previousEnd = 0;
+    var previousStartMs = startMs ?? 0;
+    for (final word in this.wordTimings) {
+      if (kind != SourceKind.transcript ||
+          endMs == null ||
+          word.startChar < previousEnd ||
+          word.endChar <= word.startChar ||
+          word.endChar > content.length ||
+          word.startMs < previousStartMs ||
+          word.endMs < word.startMs ||
+          word.endMs > endMs!) {
+        throw ArgumentError('Invalid transcript word timing');
+      }
+      previousEnd = word.endChar;
+      previousStartMs = word.startMs;
+    }
   }
   Map<String, dynamic> toJson() => {
     'contract_version': '0.1',
@@ -204,6 +242,11 @@ class SourceInput {
     'attribution': attribution,
     if (startMs != null) 'start_ms': startMs,
     if (endMs != null) 'end_ms': endMs,
+    if (wordTimings.isNotEmpty)
+      'word_timings': [
+        for (final word in wordTimings)
+          [word.startChar, word.endChar, word.startMs, word.endMs],
+      ],
     if (reason != null) 'reason': reason,
     'replaces': replaces.map((v) => v.toJson()).toList(),
   };
@@ -224,6 +267,7 @@ class SourceInput {
       'attribution',
       'start_ms',
       'end_ms',
+      'word_timings',
       'reason',
       'replaces',
     ];
@@ -248,6 +292,18 @@ class SourceInput {
       attribution: (json['attribution'] as String?) ?? 'unknown',
       startMs: json['start_ms'] as int?,
       endMs: json['end_ms'] as int?,
+      wordTimings: [
+        for (final word in json['word_timings'] as List? ?? const [])
+          switch (word) {
+            [final int start, final int end, final int from, final int to] => (
+              startChar: start,
+              endChar: end,
+              startMs: from,
+              endMs: to,
+            ),
+            _ => throw const FormatException('Invalid transcript word timing'),
+          },
+      ],
       reason: json['reason'] as String?,
       replaces: _list(json['replaces'], SourceRef.fromJson),
     );

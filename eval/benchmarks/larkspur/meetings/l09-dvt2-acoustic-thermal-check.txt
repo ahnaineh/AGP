@@ -1,0 +1,45 @@
+id: l09
+title: Hardware & Firmware Standup: DVT-2 Acoustic & Thermal Check
+started_at: 2025-10-10T09:00:00Z
+timezone: Europe/Lisbon
+---
+[00:00:05] Marta: Morning everyone. Quick one today since half of us are glued to the lab bench before Madrid. Diogo, did you actually sleep at the office or is that yesterday's shirt?
+[00:00:15] Diogo: Different shirt, identical dark gray, thank you very much. Although I swear I can smell warm solder paste all the way from the elevator now. My jacket smells like flux.
+[00:00:25] Bruno: That's just the perfume of Rev C coming alive. How did the EMC board rework look on the near-field probe?
+[00:00:33] Diogo: Much, much cleaner. We rolled three hardware fixes onto the Rev C board to kill that two-forty megahertz spike Dr. Nair caught in Dublin. First, I dropped a ferrite bead right onto the USB-C charging trace to choke off the buck-converter harmonic. Second, we wrapped copper shielding tape cleanly over the CS-410 RF module can. And third, I shortened the ground return path on the microphone flex cable so it stops acting like a little loop antenna.
+[00:01:05] Marta: Nice. And all three changes are already baked into the Gerber package for Kestrel?
+[00:01:11] Diogo: Yep, uploaded last night, Helena has the ECO number. Near-field sweep dropped way down, so I'm feeling way better heading back into CertiPulse's chamber.
+[00:01:21] Tiago: Good news on EMC, at least. What about the Boreal battery packs in the DVT-2 units—did the overnight runtime test finish?
+[00:01:30] Diogo: It finished, and it's not pretty. On the Boreal cells we only got eleven point two hours at room temperature at sixty percent volume, which is already short of our twelve-hour target. Worse, when we put a unit in the chilled chamber for cold testing, runtime fell all the way down to nine and a half hours.
+[00:01:52] Marta: Nine and a half hours in the cold? Ugh. NordHuset is selling these in Stockholm and Munich in winter, people are going to leave them near cold windows or on terraces.
+[00:02:04] Bruno: Let me check our power logs too, just to be sure firmware wasn't keeping the Wi-Fi radio awake during that sweep, though I doubt firmware explains a nearly two-hour drop in the cold chamber.
+[00:02:16] Diogo: No, I watched the cell voltage trace directly—the Boreal pack voltage just sags hard as soon as the temperature drops, so the low-battery cutoff trips way early.
+[00:02:27] Tiago: Great. On top of their draft safety paperwork, now their cold performance is weak too. Helena and I should pull our third-place battery samples back out of the cabinet just in case we need a backup plan.
+[00:02:41] Helena: Already on my list for Monday morning. Speaking of unpleasant lab surprises, I ran the retail packaging drop tests yesterday afternoon—the one-point-eight-millimeter molded-pulp tray cracked straight through the corner on the one-point-two-meter corner drop.
+[00:02:58] Marta: Cracked all the way through, or just creased?
+[00:03:02] Helena: Split right open on the corner seam. The speaker inside survived fine, no cosmetic scratches, but there is zero chance that box passes ISTA 2A or survives a courier van in December.
+[00:03:16] Tiago: I told the packaging rep in Porto that one point eight felt flimsy when we held the prototype. Can they press thicker pulp walls on the same base tooling, or do they need a new mold?
+[00:03:28] Helena: They said they can tweak the press cavity to go thicker, probably around two and a half millimeters, and rush us new samples inside two weeks. I'm waiting on their revised quote today.
+[00:03:40] Marta: Push them hard on timing, Helena, we cannot let cardboard hold up mass production. Okay, two more hardware items from my bench this morning. First, acoustics: when you push the DVT-2 units past eighty percent volume on a bass-heavy track, there's an audible cabinet buzz right at one hundred and forty-two hertz.
+[00:04:03] Bruno: One forty-two hertz? Is that the driver rattling or something loose inside the grille?
+[00:04:09] Marta: Neither—I taped down every cable and checked the screws twice. It's coming right out of the bass port cavity. Above eighty percent volume it just starts chuffing and buzzing at a hundred and forty-two hertz. We can live with it at low demo volume on a trade-show floor if we stay under seventy-five percent, but we absolutely cannot ship retail boxes with that buzz.
+[00:04:33] Bruno: Can we tame it with a quick DSP notch for Madrid while you diagnose the mechanical side?
+[00:04:39] Marta: Let's hold off hacking the Madrid demo firmware until we test it—Beatriz only needs clean mids and polite volume on the booth anyway, and I don't want to introduce an untested DSP build four days before EuroSound. Let's bring the bass-port problem to our acoustic finalist when she visits next month too, fresh ears won't hurt.
+[00:05:00] Helena: That's a great idea, actually—real problem for a working session. What was your second bench item, Marta?
+[00:05:07] Marta: Weight. I threw the reworked DVT-2 unit—with the Boreal pack and Diogo's shielding—onto the lab bench scale right before this call, and it jumped all the way to seven hundred and thirty-five grams.
+[00:05:22] Tiago: Seven thirty-five? Wait, wasn't DVT-1 supposed to be six eighty? Fifty-five grams is a lot of creep.
+[00:05:30] Marta: Tell me about it. Some of that is the Boreal pack being slightly denser and the copper tape, sure, plus the extra adhesive on the port seam, maybe, but seven hundred and thirty-five grams feels heavier than I expected in the hand. I'll tear one down after Madrid and weigh every sub-assembly individually so we know where the extra grams came from.
+[00:05:52] Diogo: My copper tape weighs like four grams, don't blame RF for fifty-five grams!
+[00:05:58] Marta: Ha, fair, I'm not blaming your tape. We'll check the individual parts once we survive next week. Speaking of next week—quick reminder for anyone packing gear for Madrid. Beatriz and Rui fly out next Wednesday morning for EuroSound, right? Wait, or Tuesday night?
+[00:06:16] Helena: Beatriz flies Wednesday morning early so she has time to set up before doors open, and I'm helping her pack the foam carry-on on Tuesday. Everybody remember to throw extra EU plug strips and USB-C power adapters into the crate—last time I went to IFEMA the booth power drop was a single lonely socket behind a curtain.
+[00:06:37] Bruno: I'll toss two spare sixty-watt GaN multi-port bricks and three long braided cables into her hard travel case on Monday. Do we need an extra travel router too? Convention center Wi-Fi is always a graveyard.
+[00:06:51] Marta: Yes, please! If Wren tries to pair over crowded convention Wi-Fi in front of journalists, I will cry. Pack our little travel router with the pre-configured SSID and tape the password underneath it so Beatriz doesn't have to text us in a panic.
+[00:07:07] Diogo: And remind her not to leave the travel router on channel six—literally every booth in Hall Four sits on channel six. Put it on five gigahertz or channel one.
+[00:07:17] Bruno: Good call, I'll pre-configure it Monday afternoon and test all six demo speakers against it before we hand the case over.
+[00:07:26] Tiago: Anything else from Kestrel before I jump on a call with MarAzul?
+[00:07:31] Helena: Just make sure we get Mei-Ling's confirmation on the Rev C Gerber upload by Monday morning Shenzhen time. I already sent her the checklist.
+[00:07:40] Tiago: Will do, I'll nudge her on WeChat before I log off tonight.
+[00:07:45] Marta: Awesome. Keep an eye on those Boreal cold-test logs, Diogo, and Helena let me know the second the packaging vendor replies on thicker walls. Thanks everyone—go get some coffee away from the solder fumes.
+[00:07:58] Diogo: Already halfway to the kitchen. See you in ten.
+[00:08:02] Bruno: Later folks.
+[00:08:05] Helena: Bye!

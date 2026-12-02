@@ -1,0 +1,463 @@
+id: m1
+title: Kickoff - pharmacy delivery pilot
+started_at: 2025-10-05T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:04] Rania: Okay, I think everyone's here. Lina, can you hear us? Your audio was cutting out.
+[00:00:09] Lina: Yes, yes, I'm here. The generator just kicked in so the internet dropped for a second.
+[00:00:14] Rania: Classic. Okay, yalla, let's start. So this is the kickoff for the pharmacy delivery pilot. The idea, just to restate it, is that people in Beirut can order non-prescription and prescription medication from a partner pharmacy and get it delivered within ninety minutes.
+[00:00:31] Karim: Ninety minutes is the promise to the customer, or the internal target?
+[00:00:34] Rania: Customer promise. Internally I'd like us to aim for sixty.
+[00:00:38] Tarek: Sixty is tight with traffic in Hamra in the afternoon, just saying. I'd rather we promise ninety and be happy when we hit sixty.
+[00:00:45] Rania: That's what I said, ninety is the promise. Okay. Scope. I'm proposing three pharmacies for the pilot, two in Achrafieh and one in Hamra.
+[00:00:55] Tarek: I'd flip that. Hamra has more students and more late-night demand. Two in Hamra, one in Achrafieh.
+[00:01:03] Maya: Do we have any data on that, or is it a feeling?
+[00:01:06] Tarek: It's a feeling backed by six years of doing deliveries in Hamra.
+[00:01:10] Rania: Fair. Let's not fight about it today. Tarek, you talk to the pharmacies you know and we go with whoever signs. Target is three pharmacies, mix of Hamra and Achrafieh, no fixed split.
+[00:01:22] Tarek: Works for me.
+[00:01:25] Rania: Launch timing. I wrote mid-November in the brief. Is that crazy?
+[00:01:30] Karim: It's aggressive but not crazy if we keep the scope small. No loyalty program, no in-app chat with the pharmacist, nothing fancy.
+[00:01:38] Maya: In-app chat would be really nice though, people always have questions about dosage.
+[00:01:43] Karim: Then they call the pharmacy. We show the phone number. Chat is a phase-two thing.
+[00:01:48] Rania: Agreed, chat is phase two. Let's write that down: no pharmacist chat in the pilot.
+[00:01:55] Rania: Now the delivery fee. This is the big one. Karim, you had a number.
+[00:02:00] Karim: Yeah, I proposed a hundred and fifty thousand lira per delivery, flat.
+[00:02:05] Lina: I really don't want to price in lira. The rate moves, we'd be updating the app every week. I'd say two dollars flat, and we accept lira at the daily rate if someone wants to pay in lira.
+[00:02:16] Karim: Two dollars is basically the same thing at today's rate, so I'm fine with that.
+[00:02:20] Tarek: Two dollars barely covers the rider's fuel if the order is across town, honestly.
+[00:02:25] Lina: For the pilot it's fine. We're not trying to make money in the pilot, we're trying to learn.
+[00:02:30] Rania: Okay so the decision: delivery fee is two dollars flat, priced in USD, customers can pay the lira equivalent at the daily rate. We revisit after the pilot. Everyone okay?
+[00:02:40] Karim: Yes.
+[00:02:41] Lina: Yes.
+[00:02:42] Tarek: Fine, khalas, but I'm going to bring the fuel thing back up.
+[00:02:46] Rania: Noted. Payments. How do people pay?
+[00:02:50] Karim: Two options on the table. Paylane, which is a card gateway, or cash on delivery. Cash on delivery is zero integration work.
+[00:02:58] Lina: Most of our target users will want cash anyway. But card is important for the diaspora use case, people abroad paying for their parents' medicine.
+[00:03:06] Maya: Oh, that's a really nice use case actually. Like my aunt in Montreal sends money for my grandmother's prescriptions every month.
+[00:03:12] Rania: Let's not decide payments today. Karim, get a quote from Paylane and let's look at it in two weeks.
+[00:03:18] Karim: Will do. I'll also look at CedarPay, the wallet, because a lot of people already have it.
+[00:03:23] Rania: Good. Prescriptions. Maya, you looked at the flow?
+[00:03:27] Maya: Yes. For prescription medication the customer takes a photo of the prescription and uploads it, the pharmacist approves it before the order is confirmed. The rider then collects the paper prescription at the door, because legally the pharmacy needs the original.
+[00:03:42] Karim: Wait, is that right? They need the original paper?
+[00:03:45] Maya: That's what Pharmacie Mazen told me when I visited. The order of pharmacists might have a different rule, I'm not sure.
+[00:03:51] Rania: Let's get that confirmed properly. I don't want us to build something that's illegal. Lina, can you ask the lawyer?
+[00:03:57] Lina: Yes, I'll email Me Haddad this week.
+[00:04:01] Tarek: Unrelated, but does anyone know if the office is closed on Friday? I heard there's a strike.
+[00:04:06] Rania: I don't think so, I'll check. Okay, riders.
+[00:04:10] Tarek: I can get four riders from RideFast to start. They're a courier company, they do restaurants mostly. They charge us per delivery, not per hour.
+[00:04:19] Karim: How much per delivery?
+[00:04:21] Tarek: One dollar seventy-five within a district, two fifty across districts.
+[00:04:26] Lina: So across districts we lose fifty cents on every order with a two dollar fee.
+[00:04:30] Tarek: That's what I've been saying.
+[00:04:32] Rania: Okay, okay. It's a pilot. We'll see the real numbers. Let's move on.
+[00:04:36] Maya: For design, I'll have the first mockups of the order flow ready by October twelfth. Arabic and English, right to left included.
+[00:04:43] Rania: Perfect. And Arabic first, not as an afterthought please. Half our users will use it in Arabic.
+[00:04:48] Maya: Of course. I'll do the Arabic layout first actually, then mirror it.
+[00:04:53] Karim: On the tech side, I want to use the existing ordering backend from the grocery project, it already handles riders and order states. I estimate four weeks of work to adapt it.
+[00:05:03] Rania: Four weeks from now is early November, that leaves us two weeks of testing before mid-November. Tight but okay.
+[00:05:10] Karim: If nothing goes wrong. Something always goes wrong.
+[00:05:13] Rania: Ha, true. Let's do action items. Maya, mockups by October twelfth. Tarek, sign pharmacies, target three. Karim, Paylane and CedarPay quotes in two weeks, and start adapting the backend. Lina, legal question on the paper prescriptions with Me Haddad.
+[00:05:30] Lina: And I'll draft a simple budget for the pilot. Let's say the pilot runs eight weeks.
+[00:05:35] Rania: Eight weeks, yes. Next meeting in two weeks, same time. Thanks everyone, yalla bye.
+[00:05:40] Maya: Bye!
+[00:05:41] Tarek: Yalla, bye.
+[00:06:01] Rania: Okay, khalas, that's settled. Let's move on. Next item is hiring the junior Flutter developer.
+[00:06:07] Karim: Finally. I've been reviewing pull requests at midnight like it's a hobby.
+[00:06:12] Rania: It's not a hobby, it's a cry for help. So, where are we? Maya, you have the spreadsheet.
+[00:06:18] Maya: Yes, give me a second, I'm sharing. Can everyone see it?
+[00:06:23] Lina: I see a blank grey screen.
+[00:06:26] Maya: Okay, wait, wrong window. Now?
+[00:06:29] Lina: Now yes. Small, but yes.
+[00:06:33] Maya: So we got thirty-one applications. I cut it down to eight for a phone screen, and Rania and I talked to five of them. Two are still interesting, Joe and Nadine.
+[00:06:44] Tarek: Joe who? Which Joe?
+[00:06:47] Maya: Joe Khoury. The one who worked at the agency in Jdeideh for two years.
+[00:06:52] Tarek: Ah, the one with the Flutter animation demo on his GitHub.
+[00:06:56] Maya: That's him. And Nadine Haddad is a fresh graduate from LAU, she did her final project in Flutter.
+[00:07:03] Karim: Haddad, any relation to...
+[00:07:05] Maya: No, Karim, stop. Not everyone named Haddad is related to everyone.
+[00:07:10] Karim: I was just asking, ya3ni, it's Lebanon.
+[00:07:14] Rania: Let's keep it to the point. What was your impression of each?
+[00:07:19] Maya: Joe is confident, fast, a bit salesy. He knows state management well and he has opinions, sometimes too many.
+[00:07:27] Karim: Opinions are fine if they're good opinions.
+[00:07:30] Maya: He told me BLoC is the only serious option and everything else is a toy.
+[00:07:35] Karim: Okay, that's a red flag. Or a green flag, I haven't decided.
+[00:07:40] Tarek: What do we use now?
+[00:07:42] Karim: Riverpod, mostly. You know that, Tarek, you complain about it every week.
+[00:07:47] Tarek: I complain because I don't understand it. That's different.
+[00:07:51] Maya: Nadine was quieter. Less experience, obviously, but she asked really good questions about how we test and how we do code review. She'd read our engineering blog post.
+[00:08:02] Rania: We have an engineering blog post?
+[00:08:05] Karim: One. From last year. I wrote it at three in the morning.
+[00:08:09] Rania: Well, it worked. Okay, so process. What's the interview loop? I don't want this to drag for six weeks.
+[00:08:16] Maya: My proposal is four steps. One, the phone screen, which is done for these two. Two, a take-home task, max three hours. Three, a live pairing session with Karim, ninety minutes. Four, a conversation with the whole team, thirty minutes, informal.
+[00:08:34] Karim: Ninety minutes pairing is long. Make it sixty.
+[00:08:38] Maya: With juniors people get nervous and the first twenty minutes are wasted. That's why I said ninety.
+[00:08:44] Karim: Fine, seventy-five.
+[00:08:46] Maya: We're negotiating minutes now?
+[00:08:49] Rania: Let's say seventy-five, and if it's going well we stop early and nobody suffers.
+[00:08:55] Lina: Can I add something? The take-home. Please make sure it isn't a free project for us. I've seen companies do that and it's gross.
+[00:09:03] Maya: No, no, it's a small standalone thing. A screen that lists items from a fake JSON, with search and a loading state.
+[00:09:11] Lina: Okay good. And please tell them it's three hours and mean it. If someone spends ten hours, we don't reward that.
+[00:09:19] Karim: Agreed. Actually, I'd even say we reward the opposite. If someone does it in three hours and has clear notes about what they'd do with more time, that's the signal.
+[00:09:29] Tarek: And what do I do in all this? I don't write Flutter.
+[00:09:33] Maya: You're in the last step. You're the "would I want to sit next to this person for eight hours" check.
+[00:09:39] Tarek: That's my specialty. I've never failed that test.
+[00:09:43] Rania: Tarek, you were annoyed by the last person who sat next to you for three days.
+[00:09:47] Tarek: That's because he ate tuna at his desk.
+[00:09:50] Lina: Wait, that's the guy from the design contract? I remember this.
+[00:09:54] Tarek: The smell lasted until the next week, Lina.
+[00:09:58] Rania: Okay. Let's move on, the tuna case is closed. Salary. Maya, what did you put in the sheet?
+[00:10:05] Maya: I put a band of seven hundred to nine hundred dollars a month, fresh dollars, net.
+[00:10:12] Karim: That's low. For someone with two years at an agency, Joe will not come for seven hundred. He'd say no immediately.
+[00:10:20] Rania: Joe's expectations were?
+[00:10:22] Maya: He said eleven hundred, but he said it like he was hoping I'd laugh and offer something else.
+[00:10:29] Tarek: That's a very Joe thing to do.
+[00:10:32] Rania: Okay. I can stretch the top of the band, but not to eleven hundred. Not for a junior.
+[00:10:39] Karim: What if the band is seven fifty to a thousand? Nadine starts near the bottom, Joe near the top.
+[00:10:46] Lina: And is it fully in dollars? Because in the past some places paid half in dollars and half in lira at the platform rate, and people got burned.
+[00:10:56] Rania: Fully in dollars. That's not up for discussion. Bank transfer, on time, every month.
+[00:11:03] Lina: Good. Just checking. I needed to hear it out loud.
+[00:11:07] Maya: So, seven fifty to a thousand. Do we agree?
+[00:11:11] Rania: I'd say seven fifty to nine fifty. And if we want to go over, we talk about it explicitly, not by accident.
+[00:11:19] Karim: Nine fifty, okay. But if Joe is as good as the demo suggests, I'll fight for a thousand.
+[00:11:26] Rania: And I'll listen. That's all I'm promising.
+[00:11:30] Tarek: What about health insurance? Is that part of the offer?
+[00:11:34] Rania: Yes, basic insurance from month one. That's already how we do it for everyone.
+[00:11:40] Maya: I'll make that explicit in the offer letter, because people always forget to ask.
+[00:11:46] Lina: Also, is it remote, hybrid, in the office? Joe lives in Dbayeh and Nadine said she's in Tripoli.
+[00:11:54] Maya: Tripoli, yes. Her family's there. She said she can come to Beirut two or three days a week, but not every day.
+[00:12:02] Karim: For a junior I really want them in the office at least three days. The first months are where you learn by looking over someone's shoulder.
+[00:12:11] Lina: I'm remote and I turned out fine.
+[00:12:14] Karim: Lina, you're not a junior. You were already terrifying when you joined.
+[00:12:19] Lina: Thank you? I think?
+[00:12:22] Rania: Three days in the office for the first three months, then we reassess. That's reasonable and we write it down.
+[00:12:30] Maya: And what about transport for Nadine? Tripoli to Beirut is a lot of fuel.
+[00:12:36] Tarek: Or a lot of service taxi. Plus the highway, plus the waiting at the Nahr el-Kalb bottleneck.
+[00:12:43] Rania: Let's not solve that today. If she's the one we choose, we discuss a small transport allowance. I'm noting it.
+[00:12:51] Maya: Okay, noted.
+[00:12:54] Karim: Can I ask something? What if we like both?
+[00:12:58] Rania: Then we have a good problem. Do we have room for two?
+[00:13:02] Karim: Honestly, I'd take two. But I don't think the money is there.
+[00:13:07] Rania: No. One hire now. If the other is good, we keep the door open and we tell them the truth.
+[00:13:14] Tarek: Telling the truth is dangerous. People want to hear "inshallah, soon."
+[00:13:19] Rania: Tarek, we're not doing "inshallah, soon" to candidates.
+[00:13:23] Tarek: Fine. I'll say "inshallah, maybe."
+[00:13:27] Maya: Please do not talk to the candidates before the team conversation.
+[00:13:32] Tarek: I'm a delight!
+[00:13:34] Lina: You're a delight with a tuna history.
+[00:13:38] Rania: Okay, schedule. Maya, when can you send the take-home?
+[00:13:43] Maya: Today, if Karim reviews the task description in the next hour.
+[00:13:48] Karim: Send it to me and I'll look at it after this meeting. I want to make sure the JSON doesn't have some weird trap in it.
+[00:13:56] Maya: There's no trap.
+[00:13:58] Karim: There's always a trap. I wrote half of the data.
+[00:14:03] Maya: Okay, okay. After the meeting. Then they get three days to return it.
+[00:14:09] Rania: Three days is generous. Is it three full days or by end of day on the third?
+[00:14:15] Maya: End of day on the third day. I'll write it clearly.
+[00:14:20] Lina: And who grades the take-home? Because if it's only Karim, we get Karim's taste.
+[00:14:26] Karim: My taste is excellent.
+[00:14:28] Lina: Your taste is a single-file widget with four hundred lines.
+[00:14:33] Karim: That was a prototype! That was one time!
+[00:14:37] Rania: Okay, okay. Lina and Karim grade it together, with a short rubric. Lina, can you write the rubric?
+[00:14:45] Lina: Sure. Readability, structure, handling of loading and error states, tests if any, and the notes they write. Five points each.
+[00:14:55] Maya: Perfect. And please add a line for "follows the instructions," because last time half the people ignored the README.
+[00:15:03] Lina: Done. I'll have it by tomorrow.
+[00:15:07] Rania: Good. Now the pairing session. Karim, what are you going to do in seventy-five minutes?
+[00:15:13] Karim: Give them a small existing screen with a bug, and a small feature to add. Not a puzzle, not algorithm stuff. I want to see how they think when they're stuck.
+[00:15:24] Tarek: And if they get stuck and panic?
+[00:15:27] Karim: Then I help them a little and see whether they recover. Panic is okay. Hiding is not okay.
+[00:15:34] Maya: I like that. Also, please don't do the thing where you stay silent and stare.
+[00:15:40] Karim: I don't stare.
+[00:15:42] Maya: You stare, Karim. It's like being observed by a very thoughtful owl.
+[00:15:47] Karim: Fine, I'll narrate more. "Interesting, I see, tayyeb." Better?
+[00:15:52] Lina: Slightly more sinister, honestly.
+[00:15:56] Rania: Okay, timeline. Take-home goes out today. Back in three days. Pairing session next week, team conversation the same day if possible. Decision by end of next week.
+[00:16:09] Maya: That's tight but doable. Joe said he has another offer pending, so speed matters.
+[00:16:16] Tarek: Is that real or is it a negotiation move?
+[00:16:20] Maya: Can't know. I'd treat it as real.
+[00:16:24] Rania: Agreed. We treat it as real and we don't panic about it.
+[00:16:29] Lina: One more thing, about the team conversation. Can I join by video? I'm not in Beirut next week.
+[00:16:36] Maya: Of course. We'll set up the laptop on the table. Please just don't be a face on a screen at the end of the table the whole time.
+[00:16:45] Lina: I'll ask a question first so I'm not a ghost.
+[00:16:49] Karim: Ask them what they do when production breaks at 2 a.m.
+[00:16:53] Lina: That's a horrible question for a junior.
+[00:16:56] Karim: It's an honest question!
+[00:16:59] Rania: Ask them what they do when they're stuck for more than an hour. That's better.
+[00:17:05] Lina: Yes. That's much better.
+[00:17:09] Maya: Let me recap. Salary band seven fifty to nine fifty, fully in dollars, with insurance. Three office days for the first three months. Take-home today, three days to return. Lina writes the rubric. Karim and Lina grade. Pairing, seventy-five minutes. Then the team conversation. Decision end of next week.
+[00:17:30] Rania: Perfect. Who owns what?
+[00:17:33] Maya: I send the take-home after Karim reviews it, and I schedule everything with the candidates. Karim reviews the task. Lina writes the rubric.
+[00:17:43] Rania: And I'll prepare the offer letter template so we're not writing it at the last minute.
+[00:17:49] Tarek: And I'll bring snacks to the team conversation.
+[00:17:52] Maya: No tuna.
+[00:17:54] Tarek: Ya Allah, one time!
+[00:17:57] Rania: Okay, that's hiring. Next, the office. Lina, you mentioned the generator earlier.
+[00:18:04] Lina: Yes, this is a recurring problem. The internet drops every time the power switches over, and it's worse in the afternoon.
+[00:18:12] Tarek: It's not only the afternoon. This morning we lost it at nine and again at ten.
+[00:18:18] Karim: Because the router isn't on a UPS, I assume.
+[00:18:22] Tarek: It's on a UPS. A tiny one that lasts maybe four minutes.
+[00:18:27] Karim: Four minutes isn't enough if the generator switch takes five.
+[00:18:32] Tarek: It takes what it takes. Abou Joseph, the generator guy, says the switch is automatic, but sometimes it needs somebody to go down and push a button.
+[00:18:42] Rania: Wait, someone has to physically push a button?
+[00:18:46] Tarek: Sometimes. That's why I'm suggesting we talk to him.
+[00:18:51] Lina: Honestly, the problem isn't only our office. The whole street's line goes down when the neighborhood generator kicks in.
+[00:18:59] Karim: So it's the ISP's equipment on the street, not ours.
+[00:19:03] Lina: Probably. Their cabinet is probably on a different power source.
+[00:19:09] Tarek: Or they have no backup at all. I've seen that in Gemmayzeh.
+[00:19:14] Rania: What are the options? Let's list them.
+[00:19:18] Karim: One, a bigger UPS for the router and the switch. Two, a second internet line from a different provider. Three, a 4G router as a backup. Four, all of the above and also therapy.
+[00:19:31] Lina: Five, Starlink.
+[00:19:34] Tarek: Starlink isn't officially available here. I know people who have it but I'm not going to build the office around it.
+[00:19:42] Rania: No, not Starlink. We're not going to depend on something gray.
+[00:19:47] Lina: Fair. I had to say it.
+[00:19:50] Karim: A 4G backup router is the cheapest and the fastest. A SIM with a big data plan, router in the corner, automatic failover if the main line drops.
+[00:20:00] Tarek: Does failover actually work automatically? Or do we have to unplug and replug?
+[00:20:06] Karim: Depends on the router. There are models with dual WAN, they switch by themselves in a few seconds.
+[00:20:13] Lina: I'd go for that. And I'd also get a UPS that holds at least thirty minutes for the router, so a short generator switch doesn't kill the video calls.
+[00:20:24] Rania: How much for both?
+[00:20:26] Karim: Roughly, the router is a hundred and fifty to two hundred dollars, the UPS maybe eighty. The SIM plan is monthly, I'd have to check.
+[00:20:36] Rania: Okay, that's small. Let's just do it. Karim, you pick the model.
+[00:20:41] Karim: I'll pick this week. I'll send you the link and you approve.
+[00:20:46] Rania: Fine. Tarek, can you also talk to Abou Joseph about the switch?
+[00:20:51] Tarek: Yes. I'll go down this afternoon. I'll also ask for the real schedule, because the printed one on the door is a work of fiction.
+[00:21:00] Maya: Wait, what is the schedule now? Honestly I never know when I can use the electric kettle.
+[00:21:07] Tarek: According to the paper, state power is until about ten, then generator till noon, state again from noon to four, then generator.
+[00:21:17] Karim: That's fantasy. Yesterday the state power was gone at one.
+[00:21:22] Tarek: That's what I'm saying. The paper is a suggestion.
+[00:21:26] Lina: Could we just track it for a week? A shared note where whoever is at the office writes down when the power changes.
+[00:21:34] Rania: That's a nice low-effort idea. Maya, can you make a shared note?
+[00:21:39] Maya: Sure. I'll make a pinned thread in our team chat. "Power log." People write the time and what happened.
+[00:21:47] Karim: I can do better. A tiny script that pings the router every ten seconds and logs when it loses connection.
+[00:21:55] Rania: Karim, we have a hiring process to run. Don't build a dashboard for the generator.
+[00:22:01] Karim: It would be twenty lines of code.
+[00:22:03] Lina: It would start as twenty lines.
+[00:22:06] Karim: ...Fair.
+[00:22:09] Maya: I like the manual log, honestly. It's low-tech and it catches the thing the script wouldn't, like when the lights flicker but the internet stays up.
+[00:22:19] Tarek: Okay, manual log, one week. Then we show Abou Joseph the real data and ask him to stop lying.
+[00:22:27] Rania: Be nice to him, Tarek. We need him.
+[00:22:30] Tarek: I'm always nice. I bring him coffee.
+[00:22:34] Lina: Can I raise another thing? On days when the office has no power at all, can we have a default of working from home without a discussion?
+[00:22:43] Rania: What do you mean by "no power at all"?
+[00:22:46] Lina: Like when both state power and the generator are down for an hour or more. Last month we lost half a day because people sat there waiting.
+[00:22:56] Karim: I support this. If the internet is down for more than thirty minutes, people go home or work from a café.
+[00:23:03] Rania: Hmm. Thirty minutes feels short, we'd be home every other day. Let's say an hour.
+[00:23:10] Karim: An hour is a lot of dead time.
+[00:23:13] Tarek: Make it forty-five. Compromise.
+[00:23:16] Rania: Okay. Forty-five minutes without internet, you're free to leave and work elsewhere, no need to ask. Just post in the chat.
+[00:23:24] Maya: Wonderful. I'll write that in the team handbook.
+[00:23:28] Karim: We have a team handbook?
+[00:23:30] Maya: We do. It's a page. It has the Wi-Fi password and the rule about the dishwasher.
+[00:23:37] Tarek: The dishwasher rule is important.
+[00:23:40] Rania: Who keeps ignoring the dishwasher rule?
+[00:23:43] Tarek: I can't say. I won't say. But his name is Karim.
+[00:23:47] Karim: I put things in the dishwasher! I just don't always press the button!
+[00:23:52] Lina: That's the whole point of the dishwasher.
+[00:23:55] Rania: Okay, let's get back. Internet: Karim picks the 4G router and the UPS. Tarek talks to Abou Joseph. Maya starts the power log. And the forty-five-minute rule. Anything else?
+[00:24:09] Lina: Just one: the office coffee machine is on the same circuit as the router. Is that true?
+[00:24:15] Tarek: ...I'm not sure. Why?
+[00:24:18] Lina: Because I noticed that the internet drops when someone makes coffee. Maybe not always, but I've noticed it twice.
+[00:24:26] Karim: That's actually plausible. A big appliance trips something or causes a voltage dip.
+[00:24:32] Maya: So the coffee machine is the villain?
+[00:24:35] Tarek: I'll check the circuits. If it's the coffee, I'll be heartbroken but I'll deal with it.
+[00:24:42] Rania: Do not move the coffee machine without telling me. There'd be a revolt.
+[00:24:47] Tarek: Understood. Tarek, coffee, circuits. A sacred mission.
+[00:24:52] Rania: Good. Okay, last big item. The team offsite in Batroun.
+[00:24:58] Maya: Yes! I've been waiting for this one.
+[00:25:01] Karim: Is this the part where we all write on sticky notes and say what we love about each other?
+[00:25:06] Rania: Possibly. I'd say there's a thirty percent chance.
+[00:25:10] Karim: I'm calling in sick.
+[00:25:12] Rania: You'd get a sticky note anyway. Okay, seriously. Two days, one night, in Batroun. Goal: a bit of strategy, a bit of rest, and getting to know each other, especially with the new hire joining soon.
+[00:25:27] Maya: And Lina, you're coming in person, right? Not on a screen on a stick?
+[00:25:32] Lina: I'll be there in person. I'm already looking forward to the sea.
+[00:25:37] Tarek: It's not a swimming season, is it?
+[00:25:40] Rania: Depends when we go. That's the first question: date.
+[00:25:44] Maya: I checked a few options. The weekend of the 17th and 18th, or the 24th and 25th. Friday to Saturday, back on Saturday evening.
+[00:25:54] Karim: Not the 17th. I have a thing.
+[00:25:57] Maya: What thing?
+[00:25:58] Karim: A family thing. A cousin thing.
+[00:26:01] Maya: Karim, are you being mysterious on purpose?
+[00:26:04] Karim: A little. But it's real. The 17th is out.
+[00:26:09] Tarek: The 24th is bad for me. My sister's coming from Montreal that week.
+[00:26:15] Rania: Okay, so the 17th is out for Karim and the 24th is out for Tarek. Is there a third option?
+[00:26:22] Maya: The following weekend, the 31st and the 1st.
+[00:26:27] Lina: Hmm, the first of the month is bad for me. Rent, bills, and my landlord is very Lebanese about it.
+[00:26:35] Rania: What does that mean, "very Lebanese about it"?
+[00:26:38] Lina: He calls in person, he brings his cousin, there's food. It's a whole event.
+[00:26:44] Karim: That sounds like an offsite.
+[00:26:46] Rania: Okay, we're going around in circles. Tarek, can you move your sister's thing?
+[00:26:52] Tarek: She's flying in on the Wednesday. I'll see her Wednesday night and Thursday. I could be in Batroun Friday. It's just a bit tight.
+[00:27:01] Rania: So the 24th works if Tarek can make it, and it means Karim can't use the cousin excuse.
+[00:27:08] Karim: The cousin thing was on the 17th.
+[00:27:10] Rania: Yes, I know. That's why the 24th works.
+[00:27:14] Tarek: Fine. I'll do the 24th. But I might leave early on Saturday, I'll let you know.
+[00:27:21] Maya: Early like what time?
+[00:27:23] Tarek: Lunch. After lunch I'm free, after lunch I'm a ghost.
+[00:27:28] Rania: Okay. So the 24th and 25th. Maya, please lock that in. Next: where to stay.
+[00:27:36] Maya: I have two options. One is a guesthouse right on the old town side, with six rooms, a terrace, and a small kitchen. The other is a bigger place a bit up the hill, with a pool but no sea view.
+[00:27:50] Lina: Pool is not a priority if the sea is right there.
+[00:27:54] Karim: Pool is not a priority if it's cold. Is it cold at that time?
+[00:27:59] Tarek: Cold by Lebanese standards. Nobody dies. Everyone wears a jacket and complains.
+[00:28:06] Maya: The guesthouse in the old town costs about eighty dollars a room per night. The hill place is about sixty-five, but we'd need a car for everything.
+[00:28:16] Rania: Six rooms for five people, and we'd have a spare. Do we share rooms?
+[00:28:21] Karim: Absolutely not.
+[00:28:23] Tarek: I'd share. I don't mind.
+[00:28:26] Lina: I mind. I mind a lot.
+[00:28:29] Rania: Single rooms. We're adults. If it's too expensive we do something else, but not sharing.
+[00:28:36] Maya: Okay. And since we'd have one spare room, maybe we could invite the new hire?
+[00:28:42] Rania: Not before they've started. That's weird. But let's think about it, maybe they start before the offsite and join.
+[00:28:50] Karim: Then they'd meet us for the first time in a guesthouse. "Hi, welcome to the company, here's your room next to your boss."
+[00:28:57] Maya: Right, so no. Maybe not.
+[00:29:00] Rania: Let's not decide that now. We hold the spare room and release it if we don't need it.
+[00:29:06] Maya: Okay. So the old town guesthouse, six rooms, I'll call them to check availability for the 24th.
+[00:29:14] Tarek: Do they have parking? That's a big deal in Batroun in season.
+[00:29:19] Maya: I'll ask. I think there's a lot nearby but not private.
+[00:29:24] Rania: Transport. Who's driving?
+[00:29:27] Karim: I can drive. I have the big car.
+[00:29:30] Lina: Please, no. I've been in a car with Karim.
+[00:29:34] Karim: I'm a careful driver!
+[00:29:36] Maya: You're a careful driver who takes the highway like you're in a movie.
+[00:29:41] Karim: The highway is where you're supposed to go fast.
+[00:29:44] Tarek: I'll drive. I have a seven-seater and I know the road.
+[00:29:49] Rania: Okay, Tarek drives, Karim rides with him and does the navigation.
+[00:29:54] Karim: I don't need navigation. I know the road.
+[00:29:57] Tarek: You're navigating because you'll look at the phone anyway and I want you to be useful.
+[00:30:03] Lina: And I'm coming from Jounieh side, so maybe I meet you there. I'll just drive up myself.
+[00:30:10] Rania: That's easier. Lina meets us there. The rest of us go in Tarek's car, we leave Friday around ten.
+[00:30:17] Maya: Ten is optimistic. I'd say ten thirty, because someone will be late.
+[00:30:22] Karim: Why are you looking at me?
+[00:30:24] Maya: I'm looking at the screen, Karim.
+[00:30:27] Rania: Okay, ten thirty. Then what's the plan for Friday? Lunch, then what?
+[00:30:34] Maya: Lunch by the sea, then a working session in the afternoon, two to three hours, then free time, then dinner.
+[00:30:43] Karim: How "working" is the working session?
+[00:30:46] Rania: I want us to talk about the next six months. What we want to build, what we want to stop doing, how we split the work between engineering and the rest. Not a presentation, a conversation.
+[00:30:59] Karim: With slides?
+[00:31:01] Rania: No slides. Nobody opens a laptop.
+[00:31:04] Karim: This is hostile.
+[00:31:06] Lina: This is wonderful. Finally someone says it.
+[00:31:10] Tarek: I'd like to propose a hike, maybe. There's a nice walk near the coast, just an hour.
+[00:31:17] Karim: Hike no. I don't hike. I walk to my car and I walk to the kitchen.
+[00:31:22] Maya: It's an easy coastal path, not a mountain.
+[00:31:26] Karim: That's what they say right before the mountain.
+[00:31:30] Rania: Okay, hike is optional. Whoever wants goes. Whoever doesn't sits at the café and judges.
+[00:31:37] Karim: I accept my role.
+[00:31:40] Lina: What about something on the water? Kayaking, paddle boarding?
+[00:31:45] Tarek: It's too cold, Lina. I'm not going into the water at that time.
+[00:31:50] Lina: Kayaking isn't swimming.
+[00:31:53] Tarek: Kayaking is swimming with extra steps. You tip, you swim.
+[00:31:58] Maya: I vote for the kayak. I want a photo of Karim in a life jacket.
+[00:32:03] Karim: Veto. Absolutely not.
+[00:32:06] Rania: You can't veto, Karim, you're one of five. Let's check the price and the weather. If the sea is calm, we try. If not, we skip.
+[00:32:16] Lina: Fine, I'll look into it.
+[00:32:19] Maya: Now food. Saturday morning breakfast at the guesthouse. Friday dinner, any proposals?
+[00:32:27] Tarek: There's a seafood place I like on the old port. Not fancy, but fresh.
+[00:32:33] Rania: Does everyone eat fish? Any allergies, any people who don't eat something?
+[00:32:39] Maya: I'm fine with everything. Except I don't like raw stuff.
+[00:32:44] Lina: I'm vegetarian most of the time but I eat fish. I'm what you call a "flexible vegetarian."
+[00:32:51] Karim: That's not a thing.
+[00:32:53] Lina: It's a thing, Karim. It's my thing.
+[00:32:56] Rania: I don't eat shellfish, so avoid a menu that's all shrimp.
+[00:33:02] Tarek: Understood. No shrimp for Rania, vegetarian options for Lina, and for Karim we'll bring a sandwich.
+[00:33:09] Karim: I'll have the fish. I'm brave.
+[00:33:13] Maya: Okay, I'll make a note of all of that and call the restaurant to book a table. Maybe a table for six, in case the new hire is around.
+[00:33:23] Rania: Five. I told you, not before they've started.
+[00:33:27] Maya: Five, sorry. Old habit of being optimistic.
+[00:33:32] Karim: Let's talk about the cost. How much per person are we spending?
+[00:33:37] Rania: Good question. I have a rough number. Rooms, about four hundred and eighty for the night if we take six, or four hundred if five. Food, maybe two hundred and fifty for everything. Fuel and parking, fifty. Activities, a hundred, depending.
+[00:33:55] Lina: So roughly nine hundred for everything.
+[00:33:58] Rania: A bit under, if we're careful. I'm okay with up to a thousand. That's the ceiling.
+[00:34:05] Karim: A thousand dollars for five people, that's two hundred each. It's actually reasonable.
+[00:34:11] Tarek: And the company pays all of it, including drinks?
+[00:34:15] Rania: Company pays for dinner and one round of drinks. After that, you buy your own.
+[00:34:21] Tarek: One round is a very philosophical amount.
+[00:34:25] Rania: One round per person, Tarek. I'm not an animal.
+[00:34:29] Maya: Can we also have a small gift for the host, like a box of sweets? It's a nice gesture.
+[00:34:36] Rania: Sure, but I'm not paying for sweets from Beirut when Batroun has its own. We buy them there.
+[00:34:43] Karim: Fine. Local sweets, local economy.
+[00:34:47] Lina: What about a game night? On Friday after dinner. Something silly, cards, maybe a board game.
+[00:34:55] Tarek: Cards, yes. I can bring the big deck. We play tarneeb.
+[00:35:01] Karim: I don't know how to play tarneeb.
+[00:35:04] Tarek: You're Lebanese, Karim. It's in your blood.
+[00:35:08] Karim: It isn't. My family played backgammon.
+[00:35:12] Maya: Then backgammon! Karim and Tarek, to the death.
+[00:35:17] Tarek: I accept. I'll take his money.
+[00:35:20] Karim: We're not playing for money. We're playing for honor.
+[00:35:24] Tarek: So I'll take his honor.
+[00:35:27] Rania: Okay, game night is in. Let me propose something else. A short group activity on Saturday morning, where each person presents one thing they learned this year. Five minutes, no slides.
+[00:35:42] Karim: Is that the sticky-note thing again?
+[00:35:45] Rania: No sticky notes. Just talking.
+[00:35:48] Karim: Okay, I can do that. I learned that the best code is the code you didn't write.
+[00:35:54] Maya: That's deep.
+[00:35:56] Karim: I read it on the internet.
+[00:35:59] Lina: I'd like to propose something different. A "no phones" hour in the evening. Everyone puts their phones in a basket and we just talk.
+[00:36:09] Tarek: Ya Lina, no. I need my phone. My sister might call.
+[00:36:14] Lina: It's one hour.
+[00:36:16] Tarek: I can't. I'll panic.
+[00:36:19] Karim: I second the rejection. No phone basket. We're not in a retreat in the mountains.
+[00:36:25] Rania: Okay, rejected. But I'd ask that during the Friday working session, phones are away. That's just respect.
+[00:36:33] Lina: Fine. I'll take the working session.
+[00:36:37] Maya: What about photos? I'd like someone to take a group picture. Actually, many pictures.
+[00:36:43] Karim: Maya, you're the designated photographer. You always are.
+[00:36:47] Maya: I don't mind. But I want to be in at least one photo.
+[00:36:51] Tarek: We'll set a timer. And we'll all pretend to be spontaneous.
+[00:36:56] Rania: Okay, let me summarize the offsite. The 24th and 25th. Old town guesthouse if available. Tarek drives, Lina meets us there. Leaving at ten thirty. Friday lunch, working session without laptops, optional hike or kayak, seafood dinner, backgammon and cards. Saturday: breakfast, one-thing-I-learned round, then lunch and back.
+[00:37:23] Maya: And the cost is up to a thousand dollars.
+[00:37:26] Rania: Up to a thousand, and I'd like to be under.
+[00:37:30] Karim: Who owns what?
+[00:37:32] Rania: Maya, you handle the guesthouse and the restaurant. Lina, you check kayak options and weather. Tarek, car and cards. Karim, you handle...
+[00:37:44] Karim: The seat next to the window?
+[00:37:46] Rania: You prepare the questions for the working session. Three questions, big ones, about what we should do next.
+[00:37:54] Karim: Why me?
+[00:37:56] Rania: Because you've been complaining for months that we never talk about the real stuff.
+[00:38:01] Karim: ...That's true. Okay. I'll bring three questions.
+[00:38:06] Lina: Can I add a fourth question? About how we make decisions as a team.
+[00:38:12] Rania: Yes, but let's keep it to three in total. Karim and Lina, talk and agree on the three.
+[00:38:19] Karim: Lina, we'll fight about this.
+[00:38:22] Lina: I look forward to it.
+[00:38:25] Tarek: One more thing. Do we tell the candidates about the offsite? Like, as a perk?
+[00:38:31] Rania: I'd mention it casually in the team conversation. "We do an offsite once or twice a year." No promises about this specific one.
+[00:38:40] Maya: Good. I don't want someone to say yes just because of Batroun.
+[00:38:46] Karim: Honestly, I'd say yes because of Batroun.
+[00:38:49] Tarek: Everyone would. It's the best thing in the north after the hummus in Tripoli.
+[00:38:55] Lina: Careful, Nadine's from Tripoli.
+[00:38:58] Tarek: Then I stand by my statement and I respect her city.
+[00:39:03] Rania: Okay. Let's make sure we don't forget the small stuff. Maya, do you want to write an agenda for these two days?
+[00:39:11] Maya: Yes. I'll make a one-page plan and share it by Monday.
+[00:39:16] Karim: Please add "free time" in big letters.
+[00:39:20] Maya: It's in big letters. I know my audience.
+[00:39:24] Rania: Good. Any last thoughts on the offsite? Anyone worried about something?
+[00:39:30] Lina: I'm slightly worried that "no laptops" will be broken in the first ten minutes.
+[00:39:36] Karim: By me, you mean.
+[00:39:38] Lina: By you, yes.
+[00:39:40] Karim: I'll leave my laptop in the car. In the trunk. Locked.
+[00:39:45] Tarek: I'll hold the key.
+[00:39:48] Karim: This is slavery.
+[00:39:51] Maya: It's a team-building exercise.
+[00:39:54] Rania: Okay. I think we've covered a lot. Let me go through the action items one last time so nobody can say they didn't hear them.
+[00:40:04] Rania: Hiring. Maya sends the take-home today after Karim reviews it. Lina writes the rubric by tomorrow. Karim and Lina grade. Pairing session of seventy-five minutes with Karim. Team conversation with everyone, Lina on video. Decision by end of next week. I prepare the offer template.
+[00:40:25] Maya: And salary band is seven fifty to nine fifty in dollars, with insurance and three office days for the first three months.
+[00:40:33] Rania: Yes. And the transport allowance for Nadine, if she's the one, we discuss later.
+[00:40:40] Rania: Office. Karim picks the 4G router and the UPS this week. Tarek talks to Abou Joseph about the switch and checks the coffee circuit. Maya starts the power log. Forty-five minutes without internet and you're free to work elsewhere.
+[00:40:57] Tarek: And I get to keep the coffee machine where it is, unless science proves otherwise.
+[00:41:03] Rania: Yes. Offsite. The 24th and 25th. Maya on the guesthouse and restaurant, Lina on kayak and weather, Tarek on car and cards, Karim and Lina on the three questions.
+[00:41:18] Karim: Can we have the three questions as a surprise?
+[00:41:21] Rania: No. I want to see them before. Send them by the end of next week.
+[00:41:26] Karim: A surprise for me, then. I'll be surprised by my own questions.
+[00:41:31] Maya: Please send them early. I don't trust last-minute Karim.
+[00:41:36] Karim: I'm a deadline athlete. Deadlines make me strong.
+[00:41:40] Lina: Deadlines make you sloppy.
+[00:41:43] Karim: Both can be true.
+[00:41:46] Rania: Okay, a few minutes left. Anything else before we wrap up? Anyone have something that isn't on the list?
+[00:41:54] Tarek: Quick one. Can we do something about the kitchen fridge? Someone's yogurt has been there since before the summer.
+[00:42:02] Maya: It's not mine.
+[00:42:04] Karim: It's not mine either.
+[00:42:06] Lina: I'm remote. I'm innocent.
+[00:42:09] Rania: Then it's a ghost yogurt. Tarek, as the head of coffee circuits, you may also have the honor of throwing it away.
+[00:42:18] Tarek: I accept. A new title, "Head of Coffee and Yogurt."
+[00:42:23] Maya: That's going on your business card.
+[00:42:27] Karim: One more thing, small. Can we move the Thursday sync to the morning? Afternoons are when the generator and the internet fight each other.
+[00:42:37] Rania: Good point. Thursday at ten instead of three?
+[00:42:42] Lina: Ten works for me.
+[00:42:44] Maya: Ten works.
+[00:42:46] Tarek: Ten's a bit early, but fine. I'll bring manaeesh.
+[00:42:51] Karim: Now I'm in favor.
+[00:42:54] Rania: Okay, Thursday at ten. Maya, update the calendar invite please.
+[00:43:00] Maya: Done, I'll do it right after this call.
+[00:43:04] Lina: Before we close, can I ask about the new hire's laptop? Are we ordering one or do they bring their

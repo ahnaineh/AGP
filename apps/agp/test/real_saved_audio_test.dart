@@ -15,7 +15,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
-import '../../../packages/agp_agent/test/support/writer_handoff.dart';
 import 'desktop_integration_test.dart'
     show call, message, offlineProvider, openAiResponse;
 
@@ -107,7 +106,7 @@ void main() {
           whisper: config['whisper'] as String,
           diarizer: config['diarizer'] as String,
         );
-        await profiles.validateAndSave(profile, '', remember: false);
+        await profiles.validateAndSave(profile, '');
         await run.batch(id, profile);
         final sources = <SourceSnapshot>[];
         for (var offset = 0; ; offset += 100) {
@@ -160,30 +159,13 @@ void main() {
               jsonDecode(input.last['output'] as String)
                   as Map<String, dynamic>;
           final item = switch (requests++) {
-            0 => call('memory_search', {'query': anchor}, 'delegate'),
-            1 => call('agp_search_passages', {'query': anchor}, 'search'),
-            2 => call('agp_expand_passage', {
-              'passage_id': (output()['hits'] as List).first['passage_id'],
-            }, 'expand'),
-            3 => message(
+            0 => call('agp_search', {'query': anchor}, 'search'),
+            1 => message(
               jsonEncode({
-                'text': (expanded = output())['text'],
-                'evidence': [expanded['source']],
-                'open_questions': <String>[],
-              }),
-            ),
-            4 => message(
-              jsonEncode({
-                'claims': [
-                  {
-                    'kind': 'report',
-                    'evidence': [
-                      (readWriterHandoff(output())['statements'] as List)
-                          .first['id'],
-                    ],
-                  },
-                ],
-                'gaps': <String>[],
+                'answer': (expanded =
+                    (output()['passages'] as List).first
+                        as Map<String, dynamic>)['text'],
+                'citations': [expanded['cite']],
               }),
             ),
             _ => throw StateError('Unexpected scripted request'),
@@ -194,14 +176,13 @@ void main() {
           await desktop.ask(
             'Quote saved speech mentioning $anchor.',
             client: client,
-            primeDecisionSearch: false,
           );
         } finally {
           client.close();
         }
         final turn = desktop.turns.single;
         expect(turn.status, RunStatus.succeeded, reason: turn.reason);
-        expect(requests, 5);
+        expect(requests, 2);
         final citations = (turn.answer!['evidence'] as List)
             .cast<Map<String, dynamic>>();
         expect(citations, isNotEmpty);

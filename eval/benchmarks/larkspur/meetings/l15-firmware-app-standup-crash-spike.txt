@@ -1,0 +1,50 @@
+id: l15
+title: Firmware & App Standup: iOS vs Android Crash Spike
+started_at: 2025-11-11T14:00:00Z
+timezone: Europe/Lisbon
+---
+[00:00:05] Bruno: Okay, let's jump in before the afternoon gets away from us. Cláudia, thanks for hopping in—I know you're juggling support onboarding this week.
+[00:00:13] Cláudia: No worries, the two new agents are running DeskHarbor drills, so I've got ten minutes. Also, did anyone walk past the roasted chestnut cart by Santos station? Whole street smells like São Martinho.
+[00:00:25] Gonçalo: Bought a cone at lunch and burned two fingertips, so if I type slow today, that's why.
+[00:00:32] Martim: Classic November eleventh. Smoke and warm chestnuts outside, Kotlin stack traces inside.
+[00:00:39] Bruno: Right, let's start with the good news first so Martim doesn't throw his laptop. Wake word—where did model two-point-four land after the weekend soak?
+[00:00:49] Gonçalo: Super clean. We ran the living-room noise rig nonstop from Friday night through Monday morning—radio, soap operas, podcasts, kitchen clatter. Model two-point-four on Hello Wren came in at zero point four false wakes per twenty-four hours.
+[00:01:07] Bruno: Zero point four a day—cleanly under our point-five ceiling.
+[00:01:13] Gonçalo: Yep. We also re-ran Okay Wren side by side on the same audio tracks, and it was still firing over one point one because "okay" shows up constantly.
+[00:01:25] Cláudia: Thank goodness. After seeing Beatriz's Berlin focus-group clips where people mangled "Larkspur," I was dreading support calls on how to say it. Hello Wren feels completely natural.
+[00:01:38] Bruno: Agreed—three syllables, clear vowels, nobody stumbles, and it doesn't fire on "when" or "friend" like the old phrase did. So I'm calling it: Hello Wren on model two-point-four is locked for launch.
+[00:01:54] Gonçalo: Freezing the model binary in the release branch this afternoon.
+[00:02:00] Bruno: Great. Okay, Martim—give us the bad news on Android.
+[00:02:06] Martim: Ugh. So over the weekend Google pushed an Android fifteen security and BLE permission patch to Pixel and a wave of Samsung test phones. Monday morning our telemetry dashboard went bright red.
+[00:02:21] Cláudia: How bad are we talking?
+[00:02:24] Martim: Android crashes spiked all the way up to five point two percent of sessions. Right after the Android fifteen BLE permission prompt, the Wi-Fi credential handoff callback fires out of order over GATT and kills the app cold.
+[00:02:41] Bruno: Five point two percent. And Inês's gate for December shipment is under one percent on both platforms.
+[00:02:49] Cláudia: Please tell me iOS isn't doing the same thing.
+[00:02:53] Martim: No, iOS didn't budge—actually drifted down to zero point six percent crashes across the latest TestFlight cohort, zero Bluetooth regressions. It's strictly Android's GATT queue choking on the new Android fifteen permission flow.
+[00:03:09] Gonçalo: I hit it three times in a row on the Pixel nine on my desk this morning. Tap Allow a beat too late, the connection object gets garbage-collected mid-write, and boom—native crash.
+[00:03:22] Martim: Yeah, I tried wrapping it in a retry yesterday and it just kicked the race condition two screens further down. The whole Android BLE GATT connection queue needs a clean rewrite as a single serialized state machine.
+[00:03:37] Bruno: Okay, do it properly once instead of slapping band-aids on it. When can you land the rewrite and soak-test it?
+[00:03:46] Martim: Not by Friday—Sprint eighteen wraps Friday and we're already Tuesday afternoon. If I rush it in three days, Gonçalo will just reject the build.
+[00:03:56] Gonçalo: Oh, I definitely will.
+[00:03:59] Martim: See? Give me a clean runway—I'll commit to finishing the Android BLE GATT rewrite, merging it, and soaking it by the end of next sprint.
+[00:04:10] Bruno: End of next sprint. That still leaves us buffer before we freeze the release candidate in early December. Confident that gets Android under one percent?
+[00:04:21] Martim: Yeah, almost the entire five-point-two spike is that exact GATT callback race. Serializing the queue should pull us cleanly below one percent.
+[00:04:31] Bruno: Alright, if you're heads-down on Android BLE, we're taking two things off our plate right now. First, scope: we're cutting offline local voice timers and kitchen alarms from launch and deferring them to OTA one-point-one.
+[00:04:47] Cláudia: Normal timers over Wi-Fi still work, right?
+[00:04:50] Bruno: Yeah, online timers work fine—it's just standalone offline timers when the internet's out that slip to one-point-one alongside multi-room stereo pairing. Saves firmware and app UI cycles we need for stability.
+[00:05:05] Cláudia: Makes sense. I'll tell Beatriz not to mention offline kitchen alarms in the launch FAQ.
+[00:05:12] Martim: Huge relief—skipping the offline alarm sync screen saves me three days easily.
+[00:05:19] Bruno: Second, app store submissions. Martim, you keep the Apple App Store submission since iOS is nearly baked and you already own App Store Connect. Gonçalo, I'm reassigning the Google Play Store submission and Play Console paperwork to you—data safety form, release tracks, bundle upload—all yours so Martim doesn't touch Play Console.
+[00:05:44] Gonçalo: Got it, happy to take Google Play. Martim, just bump my Play Console account to release-manager rights today—last month I was read-only.
+[00:05:55] Martim: Good catch, flipping that right after we hang up, and I'll share Beatriz's localized graphics for English, Portuguese, German, and Swedish.
+[00:06:06] Cláudia: Quick check on Play Console—do we need a support phone number, or is email plus our DeskHarbor portal fine?
+[00:06:14] Gonçalo: Email and web URL are fine; I'll plug in the support address you sent last month and send you a screenshot before submitting.
+[00:06:23] Cláudia: Perfect. And Martim, should we pause external Android beta invites while crashes are at five point two percent?
+[00:06:32] Martim: Yes, hold new external Android invites until the GATT rewrite lands—keep iOS invites rolling since zero point six percent is solid.
+[00:06:42] Bruno: Cool. Gonçalo, anything blocking Friday's PVT call with Kestrel on the embedded side?
+[00:06:49] Gonçalo: Nothing blocking. Line Three logs look healthy, and I'm soaking the TLS socket heap patch tonight.
+[00:06:57] Bruno: Awesome. Quick recap: Hello Wren locked on model two-point-four at zero point four false wakes a day, offline local timers deferred to one-point-one, Martim lands the Android GATT rewrite by the end of next sprint and keeps Apple App Store, Gonçalo takes Google Play. Everyone good?
+[00:07:19] Martim: Good—diving into the GATT state machine now.
+[00:07:23] Gonçalo: All clear. Might grab one more bag of chestnuts on my way back to the lab.
+[00:07:30] Cláudia: Bring some for the support desk—we're freezing by the window. Thanks, everyone!
+[00:07:36] Bruno: Thanks all, see you tomorrow.

@@ -77,18 +77,11 @@ final class DesktopEmbeddings {
     return (encoder: encoder, close: encoder.dispose);
   }
 
-  bool get supported {
-    try {
-      LinuxX64E5Bundle.requireSupportedPlatform();
-      return true;
-    } on UnsupportedError {
-      return false;
-    }
-  }
+  bool get supported => DesktopX64E5Bundle.supported;
 
   String get installedPath => p.join(
     (_installedModels ?? _externalModels ?? models).path,
-    LinuxX64E5Bundle.manifest.id,
+    DesktopX64E5Bundle.manifest.id,
   );
   String? get savedModelRoot => _externalModels?.path;
   bool get testing => _modelTest != null;
@@ -109,7 +102,7 @@ final class DesktopEmbeddings {
       (_active?.indexed ?? 0) > 0;
 
   String get status {
-    if (!supported) return 'E5 requires Linux x64';
+    if (!supported) return 'E5 requires Linux or Windows x64';
     if (_opening) return 'Verifying local E5';
     if (!_optedIn) {
       return _message == null
@@ -223,7 +216,7 @@ final class DesktopEmbeddings {
   }
 
   static Directory _versionAt(Directory root) =>
-      Directory(p.join(root.path, LinuxX64E5Bundle.manifest.id));
+      Directory(p.join(root.path, DesktopX64E5Bundle.manifest.id));
 
   Future<Directory> _modelRoot(Directory? externalModels) async {
     if (externalModels != null) return externalModels;
@@ -238,17 +231,17 @@ final class DesktopEmbeddings {
     _opening = true;
     _onChanged();
     try {
-      LinuxX64E5Bundle.requireSupportedPlatform();
+      DesktopX64E5Bundle.requireSupportedPlatform();
       var externalModels = _externalModels;
       if (installedModels != null) {
         final selected = p.normalize(installedModels.absolute.path);
         externalModels = Directory(
-          p.basename(selected) == LinuxX64E5Bundle.manifest.id
+          p.basename(selected) == DesktopX64E5Bundle.manifest.id
               ? p.dirname(selected)
               : selected,
         );
       } else if (cache != null) {
-        await LinuxX64E5Bundle.installFromDirectory(models, cache);
+        await DesktopX64E5Bundle.installFromDirectory(models, cache);
         externalModels = null;
       }
       // This entry point is only called in response to explicit opt-in.
@@ -546,9 +539,10 @@ final class DesktopEmbeddings {
     if (!_runnable) throw const _MaintenanceYield();
   }
 
-  /// A compatible, partially covered active index can serve current sources
-  /// while the remainder stays discoverable through lexical retrieval.
-  Future<HybridRetrievalCapability?> capability() async {
+  /// Semantic scoring for search, when the bundled model and a compatible
+  /// index are ready. A partially built index still helps; keyword search
+  /// covers everything regardless.
+  Future<SemanticScores?> semanticScores() async {
     final encoder = _worker?.encoder;
     if (encoder == null) return null;
     final active = await _store.activeEmbeddingCoverage();
@@ -557,12 +551,11 @@ final class DesktopEmbeddings {
         active.profileId != encoder.profile.id) {
       return null;
     }
-    return HybridRetrievalCapability(
-      encoder: encoder,
-      generationId: active.generationId,
-      locality: ModelLocality.sameMachine,
-      maxQueryCharacters: 240,
-    );
+    return (String query) async {
+      // E5 queries are short; longer text adds nothing but latency.
+      final text = query.length > 240 ? query.substring(0, 240) : query;
+      return _store.semanticChunkScores(await encoder.encodeQuery(text));
+    };
   }
 
   Future<void> close() async {
@@ -579,7 +572,8 @@ final class DesktopEmbeddings {
   static String _modelFailure(Object error, {bool importing = false}) {
     return switch (error) {
       DesktopEmbeddingFailure(:final message) => message,
-      UnsupportedError() => 'The bundled E5 runtime requires Linux x64.',
+      UnsupportedError() =>
+        'The bundled E5 runtime requires Linux or Windows x64.',
       FileSystemException(:final message, :final path, :final osError) =>
         '$message${path == null ? '' : ': $path'}. '
             '${osError == null ? '' : '${osError.message}. '}'

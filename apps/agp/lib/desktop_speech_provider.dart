@@ -74,6 +74,16 @@ List<SpeechOption> speechOptions(SpeechProvider provider, String model) =>
       ],
     };
 
+/// The language used until the user picks one for a provider and model.
+///
+/// Prefers Arabic + English where the model offers it. Meetings in Lebanon
+/// often mix both languages, and with English only a provider can drop the
+/// Arabic speech without any error.
+SpeechOption defaultSpeechOption(List<SpeechOption> options) {
+  if (options.contains(SpeechOption.bilingual)) return SpeechOption.bilingual;
+  return options.first;
+}
+
 class SpeechFailure implements Exception {
   const SpeechFailure(this.message);
   final String message;
@@ -204,7 +214,7 @@ class SpeechCloud {
       timeout: const Duration(minutes: 15),
     );
     final id = created['id'];
-    if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) {
+    if (id is! String || !_isSpeechmaticsJobId(id)) {
       throw const SpeechFailure('Speechmatics did not return a valid job ID.');
     }
     final job = _smBatch.replace(path: '${_smBatch.path}/$id');
@@ -677,3 +687,15 @@ SpeechWord speechWord(
     overlap: overlap,
   );
 }
+
+bool _isAsciiAlphanumeric(int code) =>
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a);
+
+bool _isSpeechmaticsJobId(String id) =>
+    id.isNotEmpty &&
+    id.length <= 100 &&
+    id.codeUnits.every(
+      (code) => _isAsciiAlphanumeric(code) || code == 0x5f || code == 0x2d,
+    );

@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 
-import 'runtime.dart' show AgentFailure;
+import 'core.dart' show AgentFailure, isAsciiLowerAlnum, validIdentifier;
 
-typedef SynthesisGenerate = Future<ModelResponse> Function(
-  ModelRequest request, {
-  CancellationToken? cancel,
-});
+typedef SynthesisGenerate =
+    Future<ModelResponse> Function(
+      ModelRequest request, {
+      CancellationToken? cancel,
+    });
 
 /// A single text-only generation. The caller binds an explicitly chosen model
 /// and owns transport limits. Only the lease-bound worker can publish proposals.
@@ -25,7 +26,6 @@ class MeetingSynthesisExecutor {
   static const windowCheckpointVersion = 'meeting-account-windows-v1';
   static const _maxOutputBytes = 16000;
   static const _maxBlocks = 20;
-  static final _blockId = RegExp(r'^[a-z][a-z0-9-]{0,63}$');
 
   final SynthesisGenerate generate;
   final int maxContextCharacters;
@@ -58,7 +58,7 @@ class MeetingSynthesisExecutor {
         prior != null &&
             prior.blocks.every(
               (block) =>
-                  _blockId.hasMatch(block.id) &&
+                  _validBlockId(block.id) &&
                   !block.inference &&
                   block.evidence.isNotEmpty &&
                   block.evidence.every(
@@ -235,7 +235,7 @@ class MeetingSynthesisExecutor {
         final body = entry['body'];
         final sources = entry[citationKey];
         if (id is! String ||
-            !_blockId.hasMatch(id) ||
+            !_validBlockId(id) ||
             heading is! String ||
             heading.trim().isEmpty ||
             heading.length > 160 ||
@@ -327,3 +327,11 @@ Return only JSON with 1 to 20 concise blocks and no extra keys:
 {"blocks":[{"id":"stable-lowercase-slug","heading":"Short heading","body":"Account text","spans":[1]}]}.
 Every block must cite one or more supplied span numbers.
 ''';
+
+/// A lower-case letter, then up to 63 lower-case letters, digits or hyphens.
+bool _validBlockId(String id) => validIdentifier(
+  id,
+  maxLength: 64,
+  first: (c) => c >= 0x61 && c <= 0x7A,
+  rest: (c) => isAsciiLowerAlnum(c) || c == 0x2D,
+);

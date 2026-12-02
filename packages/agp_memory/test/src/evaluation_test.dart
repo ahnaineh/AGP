@@ -1,148 +1,183 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agp_memory/src/evaluation.dart';
-import 'package:agp_memory/src/models.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:agp_memory/src/cli.dart';
 import 'package:test/test.dart';
 
+Directory writeBenchmark(
+  Map<String, String> meetings,
+  List<Map<String, Object?>> questions,
+) {
+  final dir = Directory.systemTemp.createTempSync('agp-bench');
+  Directory('${dir.path}/meetings').createSync();
+  meetings.forEach(
+    (name, text) =>
+        File('${dir.path}/meetings/$name.txt').writeAsStringSync(text),
+  );
+  File(
+    '${dir.path}/questions.json',
+  ).writeAsStringSync(jsonEncode({'id': 'tiny', 'questions': questions}));
+  return dir;
+}
+
+const meetingText = '''
+title: Pricing
+started_at: 2026-10-05T07:00:00Z
+---
+[00:00:05] Rania: Decision: delivery fee is two dollars flat.
+[00:00:10] Karim: And the courier is RideFast.
+''';
+
 void main() {
-  late Map<String, dynamic> seed;
-  setUp(() {
-    seed =
-        jsonDecode(
-              File(
-                '../../eval/fixtures/launch-history.json',
-              ).readAsStringSync(),
-            )
-            as Map<String, dynamic>;
-  });
-
   test(
-    'seed replays ordered frontiers without gold or future source access',
+    'parses meeting headers and validates gold phrases against the corpus',
     () async {
-      var calls = 0;
-      final result = await ReplayRunner(
-        adapterId: 'test-v1',
-        adapter: (query, scope, context) async {
-          calls++;
-          expect(scope.containsKey('gold'), isFalse);
-          if (calls <= 2) {
-            expect(await context.readSource('u_client'), isNull);
-            expect(await context.readSource('s_early'), isNull);
-          }
-          final sources = await context.findSources('launch', limit: 100);
-          return ReplayAnswer(
-            text: 'DO NOT EXPORT',
-            citations: sources
-                .map(
-                  (s) => SourceRef(
-                    sourceId: s.input.sourceId,
-                    revision: s.input.revision,
-                  ),
-                )
-                .toList(),
-          );
-        },
-      ).run(ReplayFixture.parse(jsonEncode(seed)));
-      expect(calls, 20);
-      expect(result.json['failures'], isEmpty);
-      final steps = (result.json['steps'] as List).cast<Map<String, dynamic>>();
-      expect(
-        steps
-            .where((s) => s['action'] == 'background')
-            .every((s) => s['status'] == 'unsupported'),
-        isTrue,
-      );
-      final deleted = steps.firstWhere(
-        (s) => s['checkpoint'] == 'after_delete',
-      );
-      expect(
-        (deleted['visible_frontier'] as Map).containsKey('u_client'),
-        isFalse,
-      );
-      expect(result.encode(), isNot(contains('DO NOT EXPORT')));
-      expect(result.encode(), isNot(contains('The client confirmed')));
-      expect(
-        (result.json['questions'] as List).every(
-          (q) => q['semantic_status'] == 'ungraded',
-        ),
-        isTrue,
-      );
-    },
-  );
-
-  test('invalid future gold and unknown actions fail before adapter runs', () {
-    seed['questions'][0]['gold']['acceptable_evidence_groups'] = [
-      [
-        {'kind': 'source', 'id': 'u_client', 'revision': 1},
-      ],
-    ];
-    expect(() => ReplayFixture.parse(jsonEncode(seed)), throwsFormatException);
-    seed['questions'] = <Object?>[];
-    seed['steps'].add({'action': 'imaginary_synthesis'});
-    expect(() => ReplayFixture.parse(jsonEncode(seed)), throwsFormatException);
-  });
-
-  test('clock advances monotonically and backwards advance rejected', () async {
-    seed['steps'].insert(0, {
-      'action': 'advance_clock',
-      'to': '2026-11-01T00:00:00Z',
-    });
-    final report = await ReplayRunner(
-      adapterId: 'test-v1',
-      adapter: lexicalReplayAdapter,
-    ).run(ReplayFixture.parse(jsonEncode(seed)));
-    final clocks = (report.json['steps'] as List)
-        .map((s) => DateTime.parse(s['clock'] as String))
-        .toList();
-    for (var i = 1; i < clocks.length; i++) {
-      expect(clocks[i].isBefore(clocks[i - 1]), isFalse);
-    }
-    seed['steps'].add({
-      'action': 'advance_clock',
-      'to': '2026-01-01T00:00:00Z',
-    });
-    expect(() => ReplayFixture.parse(jsonEncode(seed)), throwsFormatException);
-  });
-
-  test(
-    'failed adapters retained and negative questions never get free recall',
-    () async {
-      final report = await ReplayRunner(
-        adapterId: 'test-v1',
-        adapter: (_, _, _) async => throw StateError('private source text'),
-      ).run(ReplayFixture.parse(jsonEncode(seed)));
-      expect((report.json['questions'] as List).length, 20);
-      expect((report.json['failures'] as List).length, 20);
-      expect(report.encode(), isNot(contains('private source text')));
-    },
-  );
-  test(
-    'unobserved and stale citations are invalid; sufficient sets need every member',
-    () async {
-      final report = await ReplayRunner(
-        adapterId: 'test-v1',
-        adapter: (_, _, context) async {
-          await context.readSource('s_monday');
-          return ReplayAnswer(
-            citations: [
-              SourceRef(sourceId: 's_monday', revision: 1),
-              SourceRef(sourceId: 's_monday', revision: 1),
-              SourceRef(sourceId: 's_reason', revision: 1),
+      final dir = writeBenchmark(
+        {'m1': meetingText},
+        [
+          {
+            'id': 'q1',
+            'query': 'what is the fee',
+            'evidence': [
+              ['two dollars flat'],
             ],
-          );
-        },
-      ).run(ReplayFixture.parse(jsonEncode(seed)));
-      final queries = (report.json['questions'] as List)
-          .cast<Map<String, dynamic>>();
-      final q03 = queries.firstWhere((q) => q['id'] == 'Q03');
-      expect(q03['citation_count'], 2);
-      expect(q03['valid_citation_count'], 1);
-      expect(q03['best_evidence_group_recall'], 0.5);
-      expect(q03['sufficient_evidence'], isFalse);
-      final q16 = queries.firstWhere((q) => q['id'] == 'Q16');
-      expect(q16['best_evidence_group_recall'], isNull);
-      expect(q16['sufficient_evidence'], isNull);
+          },
+        ],
+      );
+      final b = await Benchmark.load(dir);
+      expect(b.meetings.single.meeting.title, 'Pricing');
+      expect(b.meetings.single.transcript, startsWith('[00:00:05]'));
+
+      final bad = writeBenchmark(
+        {'m1': meetingText},
+        [
+          {
+            'id': 'q1',
+            'query': 'x',
+            'evidence': [
+              ['three dollars'],
+            ],
+          },
+        ],
+      );
+      await expectLater(Benchmark.load(bad), throwsFormatException);
     },
   );
+
+  test('rank is the first depth at which a gold group is satisfied', () {
+    final groups = [
+      ['alpha', 'beta'],
+      ['gamma'],
+    ];
+    expect(firstSatisfiedRank(['x', 'alpha', 'beta'], groups), 3);
+    expect(firstSatisfiedRank(['Gamma!'], groups), 1);
+    expect(firstSatisfiedRank(['alpha'], groups), isNull);
+    expect(
+      firstSatisfiedRank(
+        ['a b', 'c d'],
+        [
+          ['b c'],
+        ],
+      ),
+      isNull,
+    );
+    expect(
+      firstSatisfiedRank(
+        ['foxtrot'],
+        [
+          ['fox'],
+        ],
+      ),
+      isNull,
+    );
+  });
+
+  test('retrieval evaluation scores each question and summarizes', () async {
+    final dir = writeBenchmark(
+      {'m1': meetingText},
+      [
+        {
+          'id': 'q1',
+          'query': 'how much is delivery',
+          'evidence': [
+            ['two dollars flat'],
+          ],
+        },
+        {
+          'id': 'q2',
+          'query': 'who is the courier',
+          'split': 'dev',
+          'evidence': [
+            ['RideFast'],
+          ],
+        },
+        {'id': 'q3', 'query': 'instagram budget', 'expect_abstain': true},
+      ],
+    );
+    final b = await Benchmark.load(dir);
+    final store = await b.materialize();
+    final report = await evaluateRetrieval(
+      b,
+      store,
+      adapter: lexicalAdapter,
+      adapterId: 'bm25',
+      splits: {'test', 'dev'},
+    );
+    final rows = report['questions'] as List;
+    expect(rows.map((r) => (r as Map)['id']), ['q1', 'q2']);
+    expect((report['summary'] as Map)['questions'], 2);
+    await store.close();
+  });
+
+  test('the bundled benchmark is valid', () async {
+    final b = await Benchmark.load(
+      Directory('../../eval/benchmarks/qamar-pilot'),
+    );
+    expect(b.meetings, hasLength(4));
+    expect(b.questions.where((q) => q.split == 'test'), hasLength(24));
+  });
+
+  test('CLI scores retrieval on a benchmark directory', () async {
+    final out = _Sink(), err = _Sink();
+    final code = await runCli(
+      [
+        'eval-retrieval',
+        '--benchmark',
+        '../../eval/benchmarks/qamar-pilot',
+        '--split',
+        'all',
+      ],
+      output: out,
+      error: err,
+    );
+    expect(code, 0, reason: err.text);
+    expect(out.text, contains('recall@5'));
+  });
+
+  test('the long benchmark is valid', () async {
+    final b = await Benchmark.load(
+      Directory('../../eval/benchmarks/qamar-pilot-long'),
+    );
+    expect(b.meetings.every((m) => m.transcript.length > 30000), isTrue);
+  });
+
+  test('the AMI benchmark is valid', () async {
+    final b = await Benchmark.load(
+      Directory('../../eval/benchmarks/ami-es2008'),
+    );
+    expect(b.meetings, hasLength(4));
+    expect(b.questions.where((q) => q.split == 'test'), hasLength(22));
+  });
+}
+
+class _Sink implements IOSink {
+  final _buffer = StringBuffer();
+  String get text => _buffer.toString();
+  @override
+  void writeln([Object? object = '']) => _buffer.writeln(object);
+  @override
+  void write(Object? object) => _buffer.write(object);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

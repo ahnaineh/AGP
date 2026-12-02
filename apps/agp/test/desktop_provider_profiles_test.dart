@@ -98,6 +98,105 @@ void main() {
   }
 
   test(
+    'stored profile names and keyring IDs keep their original character bounds',
+    () async {
+      final profilesFile = File('${workspace.path}/provider-profiles-v1.json');
+      final id = '0a' * 16;
+      final otherSlot = 'b9' * 16;
+      Future<ProviderProfiles> load(
+        String storedId,
+        String name,
+        String slot,
+      ) async {
+        await profilesFile.writeAsString(
+          jsonEncode({
+            'version': 2,
+            'profiles': [
+              {
+                'id': storedId,
+                'name': name,
+                'provider': 'openai',
+                'model': 'offline-model',
+                'keyringId': slot,
+                'models': <Object?>[],
+              },
+            ],
+            'retiredKeyringIds': <String>[],
+            'roles': <String, Object?>{},
+          }),
+        );
+        final profiles = ProviderProfiles(workspace, keyring);
+        await profiles.load();
+        return profiles;
+      }
+
+      for (final (storedId, name, slot, valid) in [
+        (id, 'Équipe', otherSlot, true),
+        (id, 'Saved model', id, true),
+        (id.toUpperCase(), 'Saved model', id, false),
+        (id.substring(1), 'Saved model', id, false),
+        (id, 'Saved\tmodel', id, false),
+        (id, 'Saved\u007fmodel', id, false),
+        (id, 'Saved model', '${otherSlot}a', false),
+        (id, 'Saved model', otherSlot.toUpperCase(), false),
+        (id, 'Saved model', 'transcription-$otherSlot', false),
+      ]) {
+        final profiles = await load(storedId, name, slot);
+        expect(
+          profiles.loadError,
+          valid ? isNull : isNotNull,
+          reason: '$storedId $slot',
+        );
+        if (valid) expect(profiles.profiles.single.name, name);
+      }
+    },
+  );
+
+  test(
+    'a role routed to a model its connection does not list is refused',
+    () async {
+      final file = File('${workspace.path}/provider-profiles-v1.json');
+      final id = '0a' * 16;
+      Future<String?> loadWith(List<Object?> models) async {
+        await file.writeAsString(
+          jsonEncode({
+            'version': 2,
+            'profiles': [
+              {
+                'id': id,
+                'name': 'Saved model',
+                'provider': 'openai',
+                'model': 'offline-model',
+                'keyringId': null,
+                'models': models,
+              },
+            ],
+            'retiredKeyringIds': <String>[],
+            'roles': {
+              'chat': {
+                'connection': id,
+                'model': 'offline-model',
+                'upstream': null,
+              },
+            },
+          }),
+        );
+        final profiles = ProviderProfiles(workspace, keyring);
+        await profiles.load();
+        return profiles.loadError;
+      }
+
+      expect(
+        await loadWith([
+          {'id': 'offline-model', 'upstream': null, 'capability': 'chat'},
+        ]),
+        isNull,
+      );
+      expect(await loadWith(<Object?>[]), isNotNull);
+    },
+  );
+
+  test(
     'profiles persist, session connection and consent reset on reopen',
     () async {
       await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-key-a');

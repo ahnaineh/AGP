@@ -330,18 +330,25 @@ final class DesktopNotes {
         (meetingId: id, noteId: row['note_id'] as String),
   ].take(5).toList();
 
-  NoteLink? correctionFromTurn(String runId) {
-    final rows = _db.select(
-      'SELECT meeting_id, note_id FROM note_corrections WHERE run_id=?',
-      [runId],
-    );
-    return rows.isEmpty
-        ? null
-        : (
-            meetingId: rows.single['meeting_id'] as String,
-            noteId: rows.single['note_id'] as String,
-          );
-  }
+  static const _turnReceipts =
+      "run_id=? OR substr(run_id, 1, length(?) + 1)=? || '#'";
+
+  List<NoteLink> correctionsFromTurn(String runId) => [
+    for (final row in _db.select(
+      'SELECT meeting_id, note_id FROM note_corrections WHERE $_turnReceipts '
+      'GROUP BY meeting_id, note_id ORDER BY min(rowid)',
+      [runId, runId, runId],
+    ))
+      (
+        meetingId: row['meeting_id'] as String,
+        noteId: row['note_id'] as String,
+      ),
+  ];
+
+  bool hasCorrectionsFromTurn(String runId) => _db.select(
+    'SELECT 1 FROM note_corrections WHERE $_turnReceipts LIMIT 1',
+    [runId, runId, runId],
+  ).isNotEmpty;
 
   /// The correction and its originating turn receipt share one transaction.
   /// The stable fact note ID also deduplicates an explicit repeat in a new turn.
@@ -366,17 +373,21 @@ final class DesktopNotes {
       'SELECT fingerprint FROM note_corrections WHERE run_id=?',
       [runId],
     );
-    if (prior.isNotEmpty) {
-      if (prior.single['fingerprint'] != identity) {
-        throw StateError('This turn already recorded a different correction.');
-      }
-      return correctionFromTurn(runId)!;
+    if (prior.isNotEmpty && prior.single['fingerprint'] != identity) {
+      throw StateError('This turn already recorded a different correction.');
     }
     final id = noteId ?? 'correction-$identity';
     final link = (meetingId: meetingId, noteId: id);
     final existing = readNote(link);
+    if (prior.isNotEmpty || (noteId == null && existing != null)) {
+      if (existing?.text != body) {
+        throw StateError(
+          'The note changed. Read its current wording before revising.',
+        );
+      }
+      return link;
+    }
     if (noteId == null) {
-      if (existing != null) return link;
       _insert(
         id,
         meetingId,
@@ -726,3 +737,18 @@ final class DesktopNotes {
     }
   }
 }
+
+Map<String, String> encodeNoteLink(NoteLink link) => {
+  'meetingId': link.meetingId,
+  'noteId': link.noteId,
+};
+
+List<NoteLink> decodeNoteLinks(Object? values) => [
+  if (values is List)
+    for (final value in values)
+      if (value case {
+        'meetingId': final String meetingId,
+        'noteId': final String noteId,
+      })
+        (meetingId: meetingId, noteId: noteId),
+];

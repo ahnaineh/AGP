@@ -18,8 +18,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-import '../../../packages/agp_agent/test/support/writer_handoff.dart';
-
 Map<String, Object?> call(String name, Map<String, Object?> args, String id) =>
     {
       'type': 'function_call',
@@ -44,6 +42,7 @@ http.Response openAiResponse(Map<String, Object?> item) => http.Response(
   jsonEncode({
     'model': 'explicit-model-id',
     'status': 'completed',
+    'usage': {'input_tokens': 3000, 'output_tokens': 140},
     'output': [item],
   }),
   200,
@@ -370,319 +369,6 @@ void main() {
     },
   );
 
-  for (final provider in [LiveProvider.openai, LiveProvider.gemini]) {
-    test(
-      'offline ${provider.name}: desktop follow-up after reopen retrieves fresh citations',
-      () async {
-        await c.seedSynthetic();
-        c.configure(
-          SessionProvider(provider, 'explicit-model-id', 'OFFLINE-ONLY-SECRET'),
-        );
-        const originalQuestion =
-            '  What was approved and what remains undecided?\n'
-            'Identify who owns the booking and preserve any qualifiers. 🎙️  ';
-        const followUp = 'And who owns it?';
-        const focus = 'Read the original planning evidence.';
-        const childDraft =
-            'The room booking is assigned to Jon; invitations are undecided.';
-        const referents = ['observatory room booking'];
-        late Map<String, dynamic> passage;
-        late String investigationId;
-        late String resumePassage;
-        late String releasedPriorAnswer;
-        var requests = 0;
-        Future<http.Response> respond(http.Request request) async {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          final n = requests++ % 5;
-          if (provider == LiveProvider.openai) {
-            expect(body['model'], 'explicit-model-id');
-            expect(body.containsKey('reasoning'), false);
-            expect(
-              request.headers['authorization'],
-              'Bearer OFFLINE-ONLY-SECRET',
-            );
-          } else {
-            expect(
-              request.url.path.endsWith('/explicit-model-id:generateContent'),
-              true,
-            );
-            expect(request.headers['x-goog-api-key'], 'OFFLINE-ONLY-SECRET');
-          }
-          final tools = body['tools'] as List<dynamic>;
-          String userText() => provider == LiveProvider.openai
-              ? (body['input'] as List).last['content'] as String
-              : (body['contents'] as List).last['parts'][0]['text'] as String;
-          Map<String, dynamic> lastToolOutput() =>
-              (provider == LiveProvider.openai
-                      ? jsonDecode(
-                          (body['input'] as List).last['output'] as String,
-                        )
-                      : (body['contents'] as List)
-                            .last['parts'][0]['functionResponse']['response']['output'])
-                  as Map<String, dynamic>;
-          if (requests == 1) {
-            final context = jsonDecode(userText()) as Map;
-            expect(context['currentQuestion'], originalQuestion);
-            expect(
-              context['untrustedNotebookOrientation'],
-              isA<Map<String, dynamic>>(),
-            );
-          }
-          if (requests == 6) {
-            final context = jsonDecode(userText()) as Map;
-            expect(context['currentQuestion'], followUp);
-            final prior =
-                (context['untrustedPriorTurns'] as List).single as Map;
-            expect(prior['question'], originalQuestion);
-            expect(prior['status'], 'succeeded');
-            expect(prior['answer'], releasedPriorAnswer);
-            expect(context['untrustedAvailableInvestigations'], [
-              {
-                'investigation_id': investigationId,
-                'prior_turn': prior['sequence'],
-              },
-            ]);
-            expect(
-              request.body,
-              isNot(contains('SYNTHETIC EXPLORATION FIXTURE')),
-            );
-            expect(request.body, isNot(contains(planningSource)));
-          }
-          final declarations = provider == LiveProvider.openai
-              ? tools
-              : (tools.single as Map<String, dynamic>)['functionDeclarations']
-                    as List<dynamic>;
-          expect(
-            declarations.cast<Map<String, dynamic>>().map(
-              (tool) => tool['name'],
-            ),
-            n == 0 || n == 4
-                ? ['memory_search']
-                : [
-                    'agp_search_passages',
-                    'agp_expand_passage',
-                    'agp_find_sources',
-                    'agp_find_pages',
-                    'agp_read_page',
-                  ],
-          );
-          if (n == 1) {
-            final task = jsonDecode(userText()) as Map;
-            expect(
-              task['originalQuestion'],
-              requests > 5 ? followUp : originalQuestion,
-            );
-            expect(task['investigationQuery'], focus);
-            final notebook = task['untrustedNotebook'] as Map;
-            expect(
-              notebook['recent_synthesis_job_gaps'],
-              containsPair('pending', 1),
-            );
-            if (requests > 5) {
-              expect(task['untrustedFollowUpReferents'], referents);
-              final hints = task['untrustedInvestigationHints'] as Map;
-              final checked = (hints['checked_passages'] as List).first as Map;
-              expect(checked['source'], passage['source']);
-              resumePassage = checked['passage_id'] as String;
-              expect(hints['open_questions'], ['decision_status']);
-              expect(request.body, isNot(contains(childDraft)));
-              expect(request.body, isNot(contains('Original excerpt:')));
-            }
-          }
-          if (n == 3) {
-            passage = lastToolOutput();
-            expect(passage['text'], contains('observatory'));
-            expect(passage['source'], {
-              'type': 'source',
-              'id': planningSource,
-              'revision': 1,
-              'start_utf16': passage['start_utf16'],
-              'end_utf16': passage['end_utf16'],
-            });
-          }
-          String citePassage() {
-            if (n == 3) {
-              return jsonEncode({
-                'text': childDraft,
-                'evidence': [passage['source']],
-                'open_questions': ['decision_status'],
-              });
-            }
-            final handoff = readWriterHandoff(lastToolOutput());
-            final offers = (handoff['statements'] as List<dynamic>)
-                .cast<Map<String, dynamic>>();
-            final ids = [
-              for (final quote in [
-                'Jon: I will book the telescope room by Tuesday.',
-                'The invitation is not approved yet.',
-              ])
-                offers.singleWhere((offer) => offer['text'] == quote)['id'],
-            ];
-            return jsonEncode({
-              'claims': [
-                {'kind': 'report', 'evidence': ids},
-              ],
-              'gaps': <String>[],
-            });
-          }
-
-          if (n == 4) {
-            final output = lastToolOutput();
-            if (requests == 5) {
-              investigationId = output['investigation_id'] as String;
-            } else {
-              expect(output['investigation_id'], investigationId);
-            }
-            expect(readWriterHandoff(output)['excerpts'], [
-              {'source': passage['source'], 'text': passage['text']},
-            ]);
-          }
-          final Object item = switch (n) {
-            0 => call('memory_search', {
-              'query': focus,
-              if (requests > 5) ...{
-                'referents': referents,
-                'investigation_id': investigationId,
-              },
-            }, 'delegate'),
-            1 when requests > 5 => call('agp_expand_passage', {
-              'passage_id': resumePassage,
-            }, 'resume'),
-            1 => call('agp_search_passages', {'query': 'observatory'}, 'find'),
-            2 => call('agp_expand_passage', {
-              'passage_id': (requests > 5
-                  ? lastToolOutput()
-                  : (lastToolOutput()['hits'] as List).first)['passage_id'],
-            }, 'expand'),
-            3 || 4 => message(citePassage()),
-            _ => throw StateError('Unexpected extra request'),
-          };
-          if (provider == LiveProvider.openai) {
-            return http.Response(
-              jsonEncode({
-                'model': 'explicit-model-id',
-                'status': 'completed',
-                'output': [item],
-              }),
-              200,
-            );
-          }
-          final value = item as Map<String, Object?>;
-          final part = value['type'] == 'function_call'
-              ? {
-                  'functionCall': {
-                    'name': value['name'],
-                    'args': jsonDecode(value['arguments']! as String),
-                  },
-                }
-              : {'text': citePassage()};
-          return http.Response(
-            jsonEncode({
-              'candidates': [
-                {
-                  'content': {
-                    'role': 'model',
-                    'parts': [part],
-                  },
-                  'finishReason': 'STOP',
-                },
-              ],
-            }),
-            200,
-          );
-        }
-
-        (Object, StackTrace)? mockFailure;
-        final client = MockClient((request) async {
-          try {
-            return await respond(request);
-          } catch (error, stack) {
-            mockFailure = (error, stack);
-            rethrow;
-          }
-        });
-        await c.ask(originalQuestion, client: client);
-        if (mockFailure case (final error, final stack)) {
-          Error.throwWithStackTrace(error, stack);
-        }
-        expect(
-          c.turns.single.status,
-          RunStatus.succeeded,
-          reason: c.turns.single.reason,
-        );
-        expect(requests, 5);
-        final saved = c.turns.single.answer!;
-        releasedPriorAnswer = saved['text'] as String;
-        expect(releasedPriorAnswer, contains('Jon'));
-        expect(releasedPriorAnswer, isNot(contains(childDraft)));
-        expect(saved['modelCalls'], 5);
-        expect(saved['toolCalls'], 3);
-        expect(saved['internalOperations'], 18);
-        final ref = SourceRef.fromJson(
-          (saved['evidence'] as List<dynamic>).single as Map<String, dynamic>,
-        );
-        expect(ref.toJson(), passage['source']);
-        final delivered = await readSavedExcerpt(c.memory, ref);
-        expect(delivered.excerpt.text, passage['text']);
-        expect(delivered.newerRevision, isFalse);
-        await c.close();
-        c = await DesktopController.open(dir);
-        expect(c.configuration, isNull);
-        c.configure(
-          SessionProvider(provider, 'explicit-model-id', 'OFFLINE-ONLY-SECRET'),
-        );
-        await c.ask(followUp, client: client);
-        if (mockFailure case (final error, final stack)) {
-          Error.throwWithStackTrace(error, stack);
-        }
-        expect(requests, 10);
-        expect(
-          c.turns.last.status,
-          RunStatus.succeeded,
-          reason: c.turns.last.reason,
-        );
-        expect(c.turns.last.answer!['evidence'], saved['evidence']);
-        final meeting = c.meetings.single;
-        await c.importTranscript(
-          meeting: meeting,
-          sourceId: ref.sourceId,
-          revision: 2,
-          text: 'SYNTHETIC correction: invitations are now approved.',
-          reason: 'User correction',
-        );
-        expect((await c.memory.readSource(ref.sourceId))!.input.revision, 2);
-        final historical = await readSavedExcerpt(c.memory, ref);
-        expect(historical.excerpt.text, delivered.excerpt.text);
-        expect(historical.newerRevision, isTrue);
-        await c.close();
-        c = await DesktopController.open(dir);
-        expect(c.configuration, isNull);
-        expect(c.turns.map((turn) => turn.status), [
-          RunStatus.succeeded,
-          RunStatus.succeeded,
-        ]);
-        expect(c.turns.first.answer, saved);
-        expect(
-          (await c.memory.findSources('invitations')).single.input.revision,
-          2,
-        );
-        // Release the mandatory Windows byte-range lock before inspecting every
-        // persisted file, including the lock file, for leaked credentials.
-        await c.close();
-        for (final file in dir.listSync().whereType<File>()) {
-          expect(
-            latin1
-                .decode(file.readAsBytesSync())
-                .contains('OFFLINE-ONLY-SECRET'),
-            false,
-            reason: 'Credential persisted in ${file.path}',
-          );
-        }
-        client.close();
-      },
-    );
-  }
-
   for (final change in [
     'corrected',
     'historical',
@@ -708,7 +394,8 @@ void main() {
         await c.chat.startRun(writer, 'saved-run');
         await c.chat.completeText(writer, 'saved-run', [
           jsonEncode({
-            'version': 1,
+            'version': 2,
+            'automaticContext': true,
             'text': 'Prior evidence-based answer',
             'provider': 'gemini',
             'model': 'prior-model',
@@ -759,107 +446,76 @@ void main() {
         final client = MockClient((request) async {
           requests++;
           final body = jsonDecode(request.body) as Map;
-          final text = (body['input'] as List).last['content'] as String;
-          final context = jsonDecode(text) as Map;
-          expect(context['currentQuestion'], 'Does that still stand?');
+          final turns = [
+            for (final item in body['input'] as List)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          expect(turns.last, ('user', 'Does that still stand?'));
           if (change == 'deleted turn') {
-            expect(context['untrustedPriorTurns'], isNull);
+            expect(turns, hasLength(1));
           } else {
-            final prior =
-                (context['untrustedPriorTurns'] as List).single as Map;
-            expect(prior['question'], 'What was the plan?');
-            expect(prior['status'], 'succeeded');
+            expect(turns.first, ('user', 'What was the plan?'));
+            // A prior answer whose evidence changed is withheld from context.
+            final priorAnswer = turns.where((t) => t.$1 == 'assistant');
             if (change == 'historical') {
-              expect(prior['answer'], 'Prior evidence-based answer');
+              expect(priorAnswer.single.$2, 'Prior evidence-based answer');
             } else {
-              expect(prior['answerOmission'], 'unverifiedEvidence');
+              expect(priorAnswer, isEmpty);
             }
           }
           expect(request.body, isNot(contains('prior-model')));
-          expect(request.body, isNot(contains(planningSource)));
-          // Even an eligible prior answer cannot authorize a final citation.
-          return openAiResponse(message(answer));
+          return openAiResponse(
+            message(
+              '{"answer":"I can check the current records.","citations":[]}',
+            ),
+          );
         });
         addTearDown(client.close);
         await c.ask('Does that still stand?', client: client);
         expect(requests, 1);
-        expect(c.turns.last.status, RunStatus.failed);
-        expect(c.turns.last.reason, 'unread_evidence');
-        expect(c.turns.last.encodedAnswer, isEmpty);
-      },
-    );
-  }
-
-  for (final blockedAttempt in [1, 2]) {
-    test(
-      'archive mutation before transport blocks request $blockedAttempt',
-      () async {
-        await c.seedSynthetic();
-        c.configure(offlineProvider());
-        var checks = 0;
-        c.beforeProviderDispatch = () async {
-          if (++checks == blockedAttempt) {
-            await c.memory.deleteSource(
-              planningSource,
-              operationId: 'pre-wire-purge',
-            );
-          }
-        };
-        var sent = 0;
-        final client = MockClient((_) async {
-          sent++;
-          return openAiResponse(
-            call('memory_search', {'query': 'Check the plan'}, 'delegate'),
-          );
-        });
-        addTearDown(client.close);
-        await c.ask('What is the plan?', client: client);
-        expect(checks, blockedAttempt);
-        expect(sent, blockedAttempt - 1);
-        final turn = c.turns.single;
-        expect(turn.status, RunStatus.failed);
-        expect(
-          turn.reason,
-          blockedAttempt == 1
-              ? 'stale_context_retry'
-              : 'child_stale_context_retry',
-        );
-        expect(turn.encodedAnswer, isEmpty);
-        final journal = File('${dir.path}/request-${turn.runId}.jsonl');
-        expect(
-          journal
-              .readAsLinesSync()
-              .map(jsonDecode)
-              .where((row) => row['event'] == 'admission'),
-          hasLength(blockedAttempt - 1),
-        );
+        expect(c.turns.last.status, RunStatus.succeeded);
       },
     );
   }
 
   test('terminal chat publication holds the archive mutation fence', () async {
     c.configure(offlineProvider());
-    final externalArchive = sqlite3.open('${dir.path}/memory.sqlite');
-    addTearDown(externalArchive.close);
+    Future<void>? concurrentWrite;
+    var writeFinished = false;
     var publicationChecked = false;
     c.beforeAnswerCommit = () async {
-      expect(
-        () => externalArchive.execute('BEGIN IMMEDIATE'),
-        throwsA(
-          isA<SqliteException>().having((e) => e.resultCode, 'SQLite code', 5),
-        ),
+      // An archive mutation started from outside the publication waits for
+      // it: the store is the archive's single writer and the publication
+      // holds its write transaction.
+      concurrentWrite = Zone.root.run(
+        () => c.memory
+            .deleteMeeting('fence-probe')
+            .then((_) => writeFinished = true),
       );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(writeFinished, isFalse);
       publicationChecked = true;
     };
     final client = MockClient(
-      (_) async => openAiResponse(message('{"text":"A reply","evidence":[]}')),
+      (_) async =>
+          openAiResponse(message('{"answer":"A reply","citations":[]}')),
     );
     addTearDown(client.close);
     await c.ask('Hello', client: client);
     expect(publicationChecked, isTrue);
     expect(c.turns.single.status, RunStatus.succeeded);
-    externalArchive.execute('BEGIN IMMEDIATE');
-    externalArchive.execute('ROLLBACK');
+    await concurrentWrite;
+    expect(writeFinished, isTrue);
+    // No other connection can write to the archive while the app has it open.
+    final externalArchive = sqlite3.open('${dir.path}/memory.sqlite');
+    addTearDown(externalArchive.close);
+    expect(
+      () => externalArchive.execute('BEGIN IMMEDIATE'),
+      throwsA(
+        isA<SqliteException>().having((e) => e.resultCode, 'SQLite code', 5),
+      ),
+    );
   });
 
   for (final closeInstead in [false, true]) {
@@ -1013,87 +669,6 @@ void main() {
     );
   }
 
-  for (final version in [1, 2, 3, 4, 5, 6, 7]) {
-    test('preflight opens and preserves data in AGP schema $version', () async {
-      await c.close();
-      final file = File('${dir.path}/memory.sqlite');
-      await file.delete();
-      final db = sqlite3.open(file.path);
-      final snapshot = jsonDecode(
-        File(
-          '../../packages/agp_memory/drift_schemas/memory/drift_schema_v$version.json',
-        ).readAsStringSync(),
-      ) as Map<String, dynamic>;
-      for (final entity in snapshot['fixed_sql'] as List<dynamic>) {
-        final statements =
-            (entity as Map<String, dynamic>)['sql'] as List<dynamic>;
-        final sql = statements.cast<Map<String, dynamic>>().singleWhere(
-          (entry) => entry['dialect'] == 'sqlite',
-        );
-        db.execute(sql['sql'] as String);
-      }
-      db.execute('INSERT INTO store_meta(id,sequence) VALUES (1,7)');
-      if (version >= 6) {
-        db.execute(
-          "INSERT INTO archive_identity VALUES (1, 'existing-archive')",
-        );
-      }
-      db.execute('PRAGMA user_version=$version');
-      db.close();
-      c = await DesktopController.open(dir);
-      expect(await c.memory.sequence, 7);
-      final archiveId = await c.memory.investigationArchiveId();
-      expect(
-        archiveId,
-        version >= 6 ? 'existing-archive' : matches(r'^[a-f0-9]{32}$'),
-      );
-      await c.seedSynthetic();
-      expect(c.meetings.single.id, 'synthetic-planning');
-      await c.close();
-      c = await DesktopController.open(dir);
-      expect(c.meetings.single.id, 'synthetic-planning');
-      expect(await c.memory.investigationArchiveId(), archiveId);
-      final migrated = sqlite3.open(file.path, mode: OpenMode.readOnly);
-      try {
-        expect(
-          migrated.select('PRAGMA user_version').single['user_version'],
-          7,
-        );
-      } finally {
-        migrated.close();
-      }
-    });
-  }
-
-  for (final setup in [
-    'CREATE VIEW foreign_view AS SELECT 1',
-    'CREATE TABLE foreign_table (id INTEGER); PRAGMA user_version=1',
-    'CREATE TABLE foreign_table (id INTEGER); PRAGMA user_version=4',
-    'CREATE TABLE sqliteXforeign (id INTEGER)',
-    'PRAGMA application_id=123',
-    'PRAGMA user_version=2',
-    'CREATE TABLE store_meta (id INTEGER); PRAGMA user_version=1',
-  ]) {
-    test(
-      'preflight rejects foreign database without changing bytes: $setup',
-      () async {
-        await c.close();
-        final file = File('${dir.path}/memory.sqlite');
-        await file.delete();
-        final db = sqlite3.open(file.path);
-        db.execute(setup);
-        db.close();
-        final before = await file.readAsBytes();
-        await expectLater(DesktopController.open(dir), throwsStateError);
-        expect(await file.readAsBytes(), before);
-        // Restore a fresh supported store for shared teardown, and prove the
-        // rejected open released its OS workspace lock.
-        await file.delete();
-        c = await DesktopController.open(dir);
-      },
-    );
-  }
-
   test(
     'import rejects identity/revision conflicts and keeps canonical metadata',
     () async {
@@ -1184,66 +759,6 @@ void main() {
   });
 
   test(
-    'oversized retrieved evidence saves a specific context failure',
-    () async {
-      final date = DateTime.utc(2026, 11, 10);
-      await c.memory.ingest(
-        SourceInput(
-          eventId: 'large-event',
-          sourceId: 'large-source',
-          revision: 1,
-          kind: SourceKind.transcript,
-          content: 'Fixture evidence ' * 2000,
-          recordedAt: date,
-          ingestedAt: date,
-          finalized: true,
-        ),
-      );
-      c.configure(
-        SessionProvider(
-          LiveProvider.openai,
-          'explicit-model-id',
-          'OFFLINE-ONLY-SECRET',
-        ),
-      );
-      var requests = 0;
-      final client = MockClient((_) async {
-        final items = switch (requests++) {
-          0 => [
-            call('memory_search', {'query': 'Find evidence'}, 'delegate'),
-          ],
-          1 => [
-            for (var i = 0; i < 12; i++)
-              call('agp_search_passages', {
-                'query': 'evidence',
-                'limit': 5,
-              }, 'find-$i'),
-          ],
-          _ => throw StateError('Unexpected request after context failure'),
-        };
-        return http.Response(
-          jsonEncode({
-            'model': 'explicit-model-id',
-            'status': 'completed',
-            'output': items,
-          }),
-          200,
-        );
-      });
-      addTearDown(client.close);
-      await c.ask('Find evidence', client: client);
-      expect(requests, 2);
-      await c.close();
-      c = await DesktopController.open(dir);
-      final turn = c.turns.single;
-      expect(turn.status, RunStatus.failed);
-      expect(turn.reason, 'child_tool_result_context_budget');
-      expect(turn.failureDescription, contains('retrieved evidence exceeded'));
-      expect(turn.answer, isNull);
-    },
-  );
-
-  test(
     'startup recovers interrupted and cancels queued work without dispatch',
     () async {
       final chat = c.chat;
@@ -1274,33 +789,38 @@ void main() {
       await c.close();
       c = await DesktopController.open(dir);
       expect(c.turns.last.status, RunStatus.cancelled);
+      expect(await c.chat.attempts('queued-run'), isEmpty);
+      c.configure(offlineProvider());
+      final client = MockClient(
+        (_) async =>
+            openAiResponse(message('{"answer":"Recovered.","citations":[]}')),
+      );
+      addTearDown(client.close);
+      await c.retry('queued-run', client: client);
+      expect((await c.chat.attempts('queued-run')).single.number, 1);
+      expect(c.turns.last.status, RunStatus.succeeded);
+      expect(c.turns.last.answer!['text'], 'Recovered.');
     },
   );
 
   test(
-    'source mutation during generation suppresses stale answer release',
+    'a correction during generation keeps an answer that does not cite it',
     () async {
       await c.seedSynthetic();
-      c.configure(
-        SessionProvider(
-          LiveProvider.openai,
-          'explicit-model-id',
-          'OFFLINE-ONLY-SECRET',
-        ),
-      );
+      c.configure(offlineProvider());
       final entered = Completer<void>();
       final response = Completer<http.Response>();
       final client = MockClient((_) {
         entered.complete();
         return response.future;
       });
-      final pending = c.ask('Question about current evidence', client: client);
+      final pending = c.ask('How are you?', client: client);
       await entered.future;
       await c.memory.ingestMeetingSource(
         c.meetings.single,
         SourceInput(
           eventId: 'external-correction',
-          sourceId: 'synthetic-planning-transcript',
+          sourceId: planningSource,
           revision: 2,
           kind: SourceKind.transcript,
           content: 'SYNTHETIC corrected evidence',
@@ -1312,61 +832,581 @@ void main() {
         ),
       );
       response.complete(
-        http.Response(
-          jsonEncode({
-            'model': 'explicit-model-id',
-            'status': 'completed',
-            'output': [message('{"text":"stale answer","evidence":[]}')],
-          }),
-          200,
-        ),
+        openAiResponse(message('{"answer":"I am well.","citations":[]}')),
       );
       await pending;
-      expect(c.turns.single.status, RunStatus.failed);
-      expect(c.turns.single.reason, 'stale_context_retry');
-      expect(c.turns.single.encodedAnswer, isEmpty);
-      client.close();
+      expect(
+        c.turns.single.status,
+        RunStatus.succeeded,
+        reason: c.turns.single.reason,
+      );
+      expect(c.turns.single.answer!['text'], 'I am well.');
     },
   );
 
   test(
-    'desktop interrupts runaway discovery before consuming the writer slot',
+    'deleting a cited source during generation withholds the answer',
     () async {
-      c.configure(
-        SessionProvider(
-          LiveProvider.openai,
-          'explicit-model-id',
-          'OFFLINE-ONLY-SECRET',
-        ),
-      );
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final second = Completer<void>();
+      final release = Completer<void>();
       var requests = 0;
-      final client = MockClient((_) async {
-        final n = requests++;
-        expect(requests, lessThanOrEqualTo(19));
-        return http.Response(
-          jsonEncode({
-            'model': 'explicit-model-id',
-            'status': 'completed',
-            'output': [
-              n == 0
-                  ? call('memory_search', {'query': 'Investigate'}, 'delegate')
-                  : call('agp_search_passages', {
-                      'query': 'missing',
-                    }, 'find-$n'),
-            ],
-          }),
-          200,
+      String? cite;
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        if (requests++ == 0) {
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        }
+        final output = (body['input'] as List).lastWhere(
+          (item) => item['type'] == 'function_call_output',
+        );
+        cite =
+            ((jsonDecode(output['output'] as String) as Map)['passages']
+                        as List)
+                    .first['cite']
+                as String;
+        second.complete();
+        await release.future;
+        return openAiResponse(
+          message(
+            jsonEncode({
+              'answer': 'Jon books the room.',
+              'citations': [cite],
+            }),
+          ),
         );
       });
-      await c.ask('Investigate', client: client);
-      expect(requests, 19);
+      final pending = c.ask('Who books the telescope room?', client: client);
+      await second.future;
+      await c.memory.deleteSource(planningSource, operationId: 'privacy');
+      release.complete();
+      await pending;
+      expect(cite, 'S1');
       expect(c.turns.single.status, RunStatus.failed);
-      expect(c.turns.single.reason, 'child_model_budget');
+      expect(c.turns.single.reason, 'evidence_withdrawn');
       expect(c.turns.single.encodedAnswer, isEmpty);
-      expect(c.canContinueInvestigation(c.turns.single.runId), isTrue);
-      client.close();
     },
   );
+
+  test('a sourced answer stays in the history of the next question', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    var requests = 0;
+    List<(String, String)>? followUp;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      final input = body['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        case 1:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          final cite =
+              ((jsonDecode(output['output'] as String) as Map)['passages']
+                      as List)
+                  .first['cite'];
+          return openAiResponse(
+            message(
+              jsonEncode({
+                'answer': 'Jon books the room.',
+                'citations': [cite],
+              }),
+            ),
+          );
+        default:
+          followUp = [
+            for (final item in input)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          return openAiResponse(
+            message('{"answer":"Yes, still Jon.","citations":[]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Who books the telescope room?', client: client);
+    expect(c.turns.single.status, RunStatus.succeeded);
+    await c.ask('Is that still the case?', client: client);
+    expect(followUp, contains(('assistant', 'Jon books the room.')));
+  });
+
+  test(
+    'a follow-up is withheld when its earlier evidence is deleted meanwhile',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      var requests = 0;
+      final client = MockClient((request) async {
+        final input = (jsonDecode(request.body) as Map)['input'] as List;
+        switch (requests++) {
+          case 0:
+            return openAiResponse(
+              call('agp_search', {'query': 'telescope room'}, 'search'),
+            );
+          case 1:
+            final output = input.lastWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            final cite =
+                ((jsonDecode(output['output'] as String) as Map)['passages']
+                        as List)
+                    .first['cite'];
+            return openAiResponse(
+              message(
+                jsonEncode({
+                  'answer': 'Jon books the room.',
+                  'citations': [cite],
+                }),
+              ),
+            );
+          default:
+            // The source behind the earlier answer disappears while the
+            // follow-up is being generated; the follow-up cites nothing new.
+            await c.memory.deleteSource(planningSource, operationId: 'gone');
+            return openAiResponse(
+              message('{"answer":"Yes, still Jon.","citations":[]}'),
+            );
+        }
+      });
+      addTearDown(client.close);
+      await c.ask('Who books the telescope room?', client: client);
+      await c.ask('Is that still the case?', client: client);
+      expect(c.turns.last.status, RunStatus.failed);
+      expect(c.turns.last.encodedAnswer, isEmpty);
+    },
+  );
+
+  test('deleting a source withholds an uncited follow-up paraphrase from later context', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    var requests = 0;
+    List<(String, String)>? afterDelete;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_search', {'query': 'telescope room'}, 'search'),
+          );
+        case 1:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          final cite =
+              ((jsonDecode(output['output'] as String) as Map)['passages']
+                      as List)
+                  .first['cite'];
+          return openAiResponse(
+            message(
+              jsonEncode({
+                'answer': 'Jon books the room.',
+                'citations': [cite],
+              }),
+            ),
+          );
+        case 2:
+          // Paraphrases the earlier sourced answer without citing new spans.
+          return openAiResponse(
+            message('{"answer":"Still Jon.","citations":[]}'),
+          );
+        default:
+          afterDelete = [
+            for (final item in input)
+              if (item['role'] == 'user' || item['role'] == 'assistant')
+                (item['role'] as String, item['content'] as String),
+          ];
+          return openAiResponse(
+            message('{"answer":"I have no record of that.","citations":[]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Who books the telescope room?', client: client);
+    await c.ask('Who was that again?', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.turns.last.answer!['evidence'], isEmpty);
+    await c.memory.deleteSource(planningSource, operationId: 'deleted');
+    await c.ask('Remind me one more time.', client: client);
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(afterDelete, isNot(contains(('assistant', 'Jon books the room.'))));
+    expect(afterDelete, isNot(contains(('assistant', 'Still Jon.'))));
+  });
+
+  test(
+    'an unanchored note is readable, and editing it mid-answer stops it',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      final link = c.notes.applyCorrection(
+        runId: 'manual-note',
+        meetingId: meeting,
+        text: 'Ask Jon about the projector.',
+      );
+      var requests = 0;
+      String? noteText;
+      final client = MockClient((request) async {
+        final input = (jsonDecode(request.body) as Map)['input'] as List;
+        switch (requests++) {
+          case 0:
+            return openAiResponse(
+              call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+            );
+          default:
+            final output = input.lastWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            noteText =
+                ((jsonDecode(output['output'] as String) as Map)['notes']
+                            as List)
+                        .first['text']
+                    as String;
+            // The user edits the note in the dialog while the answer runs.
+            c.notes.edit(meeting, link.noteId, 'Ask Mia about the projector.');
+            return openAiResponse(
+              message('{"answer":"Ask Jon.","citations":["N1"]}'),
+            );
+        }
+      });
+      addTearDown(client.close);
+      await c.ask('What did I note for this meeting?', client: client);
+      expect(noteText, 'Ask Jon about the projector.');
+      expect(c.turns.last.status, RunStatus.failed);
+      expect(c.turns.last.reason, 'note_changed');
+      expect(c.turns.last.encodedAnswer, isEmpty);
+    },
+  );
+
+  test('editing a note on an unread page does not abort the answer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final meeting = c.meetings.single.id;
+    c.notes.addUser(meeting, 'note-1', 'First page note ${'a' * 6000}');
+    c.notes.addUser(meeting, 'note-2', 'Second page note ${'b' * 6000}');
+    final ordered = c.notes.list(meeting);
+    expect(ordered, hasLength(2));
+    final unread = ordered.last;
+    var requests = 0;
+    Map<String, dynamic>? page;
+    final client = MockClient((request) async {
+      final input = (jsonDecode(request.body) as Map)['input'] as List;
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+          );
+        default:
+          final output = input.lastWhere(
+            (item) => item['type'] == 'function_call_output',
+          );
+          page = jsonDecode(output['output'] as String) as Map<String, dynamic>;
+          // Edit the note on page 2, which was not returned to the model.
+          c.notes.edit(meeting, unread.id, 'Edited unread note.');
+          return openAiResponse(
+            message('{"answer":"Read the first note.","citations":["N1"]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('What is my latest note?', client: client);
+    expect(page!['notes'], hasLength(1));
+    expect(page!['next_offset'], 1);
+    expect(
+      c.turns.last.status,
+      RunStatus.succeeded,
+      reason: c.turns.last.reason,
+    );
+    expect(c.turns.last.answer!['text'], 'Read the first note.');
+  });
+
+  test('a revise never overwrites a note the user edited meanwhile', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final meeting = c.meetings.single.id;
+    final link = c.notes.applyCorrection(
+      runId: 'manual-note-2',
+      meetingId: meeting,
+      text: 'Ask Jon about the projector.',
+    );
+    var requests = 0;
+    final client = MockClient((request) async {
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_user_notes', {'meeting_id': meeting}, 'n'),
+          );
+        case 1:
+          // The user edits the note while the model proposes a revision.
+          c.notes.edit(meeting, link.noteId, 'Ask Mia about the projector.');
+          return openAiResponse(
+            call('agp_note_revise', {
+              'note': 'N1',
+              'text': 'Ask Sam about the projector.',
+            }, 'r'),
+          );
+        default:
+          return openAiResponse(message('{"answer":"Done.","citations":[]}'));
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('Change my note to Sam.', client: client);
+    expect(c.notes.readNote(link)!.text, 'Ask Mia about the projector.');
+  });
+
+  test(
+    'a failed turn that persisted a note write cannot be retried in place',
+    () async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      var requests = 0;
+      final client = MockClient((request) async {
+        if (requests++ == 0) {
+          return openAiResponse(
+            call('agp_note_add', {
+              'meeting_id': meeting,
+              'text': 'The open evening is Saturday.',
+            }, 'add'),
+          );
+        }
+        return http.Response('upstream error', 500);
+      });
+      addTearDown(client.close);
+      await c.ask('Note that the open evening is Saturday.', client: client);
+      final runId = c.turns.single.runId;
+      expect(c.turns.single.status, RunStatus.failed);
+      expect(
+        c.notes.list(meeting).single.text,
+        'The open evening is Saturday.',
+      );
+      expect(c.canRetry(runId), isFalse);
+      var retryRequests = 0;
+      final retryClient = MockClient((_) async {
+        retryRequests++;
+        return openAiResponse(message('{"answer":"Done.","citations":[]}'));
+      });
+      addTearDown(retryClient.close);
+      await c.retry(runId, client: retryClient);
+      expect(retryRequests, 0);
+      expect(await c.chat.attempts(runId), hasLength(1));
+      await c.close();
+      c = await DesktopController.open(dir);
+      expect(c.canRetry(runId), isFalse);
+    },
+  );
+
+  for (final forget in [true, false]) {
+    test(
+      'a failed personal ${forget ? "forget" : "save"} cannot repeat after restart',
+      () async {
+        c.configure(offlineProvider());
+        c.setPersonalMemoryEnabled(true);
+        final first = c.personalMemory.save(statement: 'Travel by train.');
+        final last = c.personalMemory.save(statement: 'Travel by bus.');
+        var requests = 0;
+        final client = MockClient((_) async {
+          if (requests++ == 0) {
+            return openAiResponse(
+              call('agp_personal_search', {'query': 'travel'}, 'search'),
+            );
+          }
+          if (requests == 2) {
+            return openAiResponse(
+              forget
+                  ? call('agp_personal_forget', {'id': last.id}, 'forget')
+                  : call('agp_personal_save', {
+                      'statement': 'Travel by boat.',
+                    }, 'save'),
+            );
+          }
+          return http.Response('upstream unavailable', 503);
+        });
+        addTearDown(client.close);
+        await c.ask(
+          forget
+              ? 'Forget my latest travel preference.'
+              : 'Remember I travel by boat.',
+          client: client,
+        );
+        final run = c.turns.single;
+        expect(run.status, RunStatus.failed);
+        expect(c.personalMemory.entries(), hasLength(forget ? 1 : 3));
+        if (!forget) {
+          // Settings can remove the saved entry. The turn still wrote it.
+          c.forgetPersonalMemory(c.personalMemory.entries().first.id);
+        }
+        await c.close();
+        c = await DesktopController.open(dir);
+        c.configure(offlineProvider());
+        c.setPersonalMemoryEnabled(true);
+        expect(c.canRetry(run.runId), isFalse);
+        await c.retry(run.runId, client: client);
+        expect(requests, 3);
+        expect(await c.chat.attempts(run.runId), hasLength(1));
+        expect(c.personalMemory.entry(first.id), isNotNull);
+      },
+    );
+  }
+
+  test('a read-only retry offers search and no mutation tools', () async {
+    c.configure(offlineProvider());
+    c.setPersonalMemoryEnabled(true);
+    final fail = MockClient((_) async => http.Response('unavailable', 503));
+    addTearDown(fail.close);
+    await c.ask('Read my notes and travel preferences.', client: fail);
+    final runId = c.turns.single.runId;
+    final offered = <String>{};
+    final retry = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map;
+      for (final tool in body['tools'] as List) {
+        offered.add(tool['name'] as String);
+      }
+      return openAiResponse(message('{"answer":"Read only.","citations":[]}'));
+    });
+    addTearDown(retry.close);
+    await c.retry(runId, client: retry);
+    expect(c.turns.single.status, RunStatus.succeeded);
+    expect(offered, containsAll(['agp_personal_search', 'agp_user_notes']));
+    expect(
+      offered.intersection({
+        'agp_personal_save',
+        'agp_personal_forget',
+        'agp_note_add',
+        'agp_note_revise',
+      }),
+      isEmpty,
+    );
+  });
+
+  testWidgets('a failed turn links every saved correction note', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.runAsync(() async {
+      await c.seedSynthetic();
+      c.configure(offlineProvider());
+      final meeting = c.meetings.single.id;
+      final texts = [
+        'Book the room on Thursday.',
+        'Ask Jon to send invitations.',
+      ];
+      var requests = 0;
+      final client = MockClient((_) async {
+        if (requests == texts.length) return http.Response('unavailable', 503);
+        final index = requests++;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': meeting,
+            'text': texts[index],
+          }, 'add-$index'),
+        );
+      });
+      addTearDown(client.close);
+      await c.ask(
+        'Note that we need to book the room on Thursday and ask Jon to send invitations.',
+        client: client,
+      );
+      expect(c.turns.single.status, RunStatus.failed);
+      expect(c.notes.list(meeting), hasLength(2));
+    });
+    await tester.pumpWidget(AgpApp(controller: c));
+    await tester.pumpAndSettle();
+    expect(find.text('Open correction note'), findsNWidgets(2));
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  test('active recording identity is given to the assistant and accepted by the note writer', () async {
+    await c.seedSynthetic();
+    c.configure(offlineProvider());
+    final startedAt = DateTime.utc(2032, 6, 21, 14, 40);
+    final captureId = 'capture-${startedAt.microsecondsSinceEpoch}-bb';
+    c.notes.startCapture(captureId, startedAt);
+    var requests = 0;
+    String? systemText;
+    Map<String, dynamic>? toolResult;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final input = body['input'] as List;
+      if (requests++ == 0) {
+        systemText =
+            (input.firstWhere((item) => item['role'] == 'system')
+                    as Map)['content']
+                as String?;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': captureId,
+            'text': 'Check the mic level.',
+          }, 'add-recording-note'),
+        );
+      }
+      final output = input.lastWhere(
+        (item) => item['type'] == 'function_call_output',
+      );
+      toolResult =
+          jsonDecode(output['output'] as String) as Map<String, dynamic>;
+      return openAiResponse(
+        message(
+          '{"answer":"Added your note to this recording.","citations":[]}',
+        ),
+      );
+    });
+    addTearDown(client.close);
+    await c.ask(
+      'Add a note to this recording: check the mic level.',
+      activeRecordingId: captureId,
+      client: client,
+    );
+    expect(
+      systemText,
+      contains(
+        'Active recording right now ("this recording"): {"id":"$captureId"',
+      ),
+    );
+    expect(
+      systemText,
+      contains(
+        'Currently open meeting ("this meeting"): {"id":"synthetic-planning"',
+      ),
+    );
+    expect(toolResult, contains('saved'));
+    expect(c.turns.last.status, RunStatus.succeeded);
+    expect(c.notes.list(captureId).single.text, 'Check the mic level.');
+    expect(c.turns.last.noteLinks.single.meetingId, captureId);
+  });
+
+  test('personal memory edited while answering withholds the answer', () async {
+    c.configure(offlineProvider());
+    c.setPersonalMemoryEnabled(true);
+    final entry = c.personalMemory.save(statement: 'I prefer short answers.');
+    var requests = 0;
+    final client = MockClient((request) async {
+      switch (requests++) {
+        case 0:
+          return openAiResponse(
+            call('agp_personal_search', {'query': 'answers'}, 'p'),
+          );
+        default:
+          c.personalMemory.edit(entry.id, statement: 'I prefer long answers.');
+          return openAiResponse(
+            message('{"answer":"You like short answers.","citations":["P1"]}'),
+          );
+      }
+    });
+    addTearDown(client.close);
+    await c.ask('How do I like my answers?', client: client);
+    expect(c.turns.last.status, RunStatus.failed);
+    expect(c.turns.last.reason, 'personal_memory_changed');
+    expect(c.turns.last.encodedAnswer, isEmpty);
+  });
 
   test('exit cancels in-flight generation before releasing stores', () async {
     c.configure(
@@ -1558,14 +1598,14 @@ void main() {
           'version': 2,
           'model': 'current-offline-model-with-a-long-identifier',
           'toolCalls': 3,
-          'internalOperations': 8,
+          'recoveredErrors': 1,
         }),
-      SavedTurn('legacy', 'Legacy question')
+      SavedTurn('earlier', 'Earlier question')
         ..status = RunStatus.succeeded
         ..encodedAnswer = jsonEncode({
           ...common,
-          'version': 1,
-          'model': 'legacy-model',
+          'version': 2,
+          'model': 'earlier-model',
           'toolCalls': 11,
         }),
     ];
@@ -1580,19 +1620,19 @@ void main() {
     await tester.tap(copy);
     expect(copied, 'Example reply');
 
-    final legacy = find.text('legacy-model');
+    final earlier = find.text('earlier-model');
     final current = find.text('current-offline-model-with-a-long-identifier');
-    expect(Theme.of(tester.element(legacy)).brightness, Brightness.dark);
-    const legacyDetails =
-        'openai / legacy-model\n2 model calls\n11 total operations';
+    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
+    const earlierDetails =
+        'openai / earlier-model\n2 model calls\n11 tool calls';
     const currentDetails =
         'openai / current-offline-model-with-a-long-identifier'
-        '\n2 model calls\n3 model tool calls\n8 internal operations';
-    expect(find.text(legacyDetails), findsNothing);
-    await tester.ensureVisible(legacy);
-    await tester.tap(legacy);
+        '\n2 model calls\n3 tool calls\n1 recovered mistake';
+    expect(find.text(earlierDetails), findsNothing);
+    await tester.ensureVisible(earlier);
+    await tester.tap(earlier);
     await tester.pumpAndSettle();
-    expect(find.text(legacyDetails), findsOneWidget);
+    expect(find.text(earlierDetails), findsOneWidget);
     Tooltip.dismissAllToolTips();
     await tester.pumpAndSettle();
 
@@ -1607,7 +1647,7 @@ void main() {
   });
 
   testWidgets(
-    'sources sheet opens distinct pinned spans and legacy originals',
+    'sources sheet opens distinct pinned spans and whole-source originals',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
@@ -1898,7 +1938,7 @@ void main() {
       await tester.enterText(name, 'Work draft');
       await tester.tap(find.text('Memory & notes'));
       await tester.pumpAndSettle();
-      expect(find.text('Learn and recall in this session'), findsOneWidget);
+      expect(find.text('Remember what I tell you'), findsOneWidget);
       await tester.tap(find.text('Connections'));
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);

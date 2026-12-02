@@ -1,0 +1,4 @@
+{"event":"ok","model":"anthropic/claude-sonnet-5.5","prompt_tokens":1169,"completion_tokens":468,"cost_usd":0.007018,"spent_usd":0.007018}
+{"event":"ok","model":"anthropic/claude-sonnet-5.5","prompt_tokens":1892,"completion_tokens":321,"cost_usd":0.006994,"spent_usd":0.014012}
+{"event":"ok","model":"anthropic/claude-sonnet-5.5","prompt_tokens":2412,"completion_tokens":772,"cost_usd":0.012544,"spent_usd":0.026556}
+{"event":"ok","model":"anthropic/claude-sonnet-5.5","prompt_tokens":1556,"completion_tokens":465,"cost_usd":0.007762,"spent_usd":0.034318}

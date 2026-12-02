@@ -1,0 +1,442 @@
+id: m3
+title: QA and launch readiness
+started_at: 2025-11-02T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:05] Rania: Okay, QA week. Karim, where are we?
+[00:00:08] Karim: Feature complete as of Friday. The pharmacist approval screen works, CedarPay redirect works in sandbox, and the pickup-only flag is live, QMR-217 is closed.
+[00:00:19] Rania: Great. Load testing?
+[00:00:22] Karim: That's the bad news. We ran the load test on Saturday. We need to handle five hundred concurrent users for the launch marketing push. The system fell over at about three hundred. Order confirmations were taking forty seconds and some timed out.
+[00:00:37] Maya: Forty seconds is forever on a phone.
+[00:00:40] Karim: Yes. I think it's the pharmacist approval polling, every open app is polling every two seconds. I want to replace it with push notifications. Maybe four days of work.
+[00:00:50] Rania: Okay. Tarek, pharmacies?
+[00:00:53] Tarek: Pharmacy Nour saw the prototype, he liked it, but he says he wants to wait and see how the first month goes with the others. So it's a soft no for now. Still two pharmacies.
+[00:01:04] Rania: Hmm. Okay. So let me propose the launch plan. Launch date Monday November seventeenth. Condition one: the load test passes at five hundred concurrent users. Condition two: we have the third pharmacy. If we don't have the third pharmacy, we launch in Hamra only, with Mazen, and add Achrafieh later.
+[00:01:23] Tarek: Why Hamra only? Al Amal in Achrafieh is signed and ready.
+[00:01:27] Rania: Because with two pharmacies across two districts the riders are spread thin and we lose money on every cross-district order, as you keep reminding us.
+[00:01:34] Tarek: Ha. Okay, now you're listening to me.
+[00:01:37] Lina: I don't love it. Al Amal signed in good faith, if we leave them out at launch it damages the relationship.
+[00:01:43] Karim: Can we decide this when we know if the load test passes? If it doesn't pass, there's no launch on the seventeenth anyway.
+[00:01:49] Rania: Okay. So what we agree today: target launch November seventeenth, conditional on the load test passing at five hundred concurrent users. The Hamra-only question we decide at the go/no-go meeting. Agreed?
+[00:02:00] Lina: Agreed.
+[00:02:01] Karim: Agreed.
+[00:02:02] Tarek: Agreed.
+[00:02:03] Maya: Yes.
+[00:02:05] Rania: Maya, design QA?
+[00:02:08] Maya: The Arabic layout has bugs. The prices show up mirrored, so two dollars shows as "00.2$" in right to left. And the order status timeline goes the wrong direction. Karim knows, there are tickets.
+[00:02:20] Karim: QMR-231 and QMR-232. Both small.
+[00:02:24] Maya: Also the fee is now on the first screen like we agreed. People in the second round of testing understood it immediately.
+[00:02:30] Tarek: Can I bring up the fee? We've now had three weeks of test deliveries. Average cost per cross-district delivery is two dollars sixty. I propose two fifty flat, or two dollars within a district and three across.
+[00:02:43] Lina: Two-tier pricing is confusing for users.
+[00:02:46] Rania: I don't want to decide the fee change today. We have enough moving pieces. Bring the numbers to the go/no-go meeting.
+[00:02:53] Tarek: Third time I raise it. Fine.
+[00:02:56] Rania: Lina, anything?
+[00:02:58] Lina: Me Haddad sent the written opinion about prescriptions, I uploaded it to the shared drive. And the budget is on track, we spent four thousand two hundred so far, mostly RideFast test runs.
+[00:03:08] Rania: Good. Wait, Karim, sorry, going back. If the push notification change takes four days, when do we re-run the load test?
+[00:03:15] Karim: If I start today, re-run on Friday the seventh. Hmm, actually Saturday the eighth, I need a day to test it properly.
+[00:03:22] Rania: Okay, load test re-run on November eighth. Go/no-go meeting on the twelfth.
+[00:03:27] Maya: Is the twelfth a Wednesday?
+[00:03:29] Rania: Yes, Wednesday the twelfth.
+[00:03:31] Tarek: Also I need to recruit more riders if we launch in both districts. Four is not enough. I'd want six.
+[00:03:37] Rania: Start talking to RideFast about two more, but don't commit until the go/no-go.
+[00:03:42] Tarek: Okay.
+[00:03:44] Rania: Action items. Karim: push notifications instead of polling, load test re-run November eighth, fix QMR-231 and QMR-232. Tarek: rider numbers and the fee data for the go/no-go, and keep Nour warm. Maya: finish Arabic QA. Lina: launch budget update. Thanks everyone.
+[00:04:04] Rania: Okay, let's move on. Investor update. The deck goes out end of next week, and I want us to stop treating it like a last-minute thing.
+[00:04:12] Tarek: Last-minute is our brand.
+[00:04:15] Rania: Not this time. Tarek, you have the numbers slide?
+[00:04:19] Tarek: I have a draft. Weekly active users, orders per user, average basket, repeat rate. Karim, I need the analytics export again.
+[00:04:29] Karim: Which one? With the test accounts or without?
+[00:04:32] Tarek: Without! Please, without.
+[00:04:35] Karim: Last time you said "just send it" and I sent it with.
+[00:04:39] Tarek: Last time I was in a taxi and I didn't read it. Different situation.
+[00:04:44] Maya: Ha.
+[00:04:46] Rania: Okay. What's the story we're telling? Investors don't read numbers, they read direction.
+[00:04:53] Tarek: Direction is up. Weekly active users are up thirty-one percent since the last update.
+[00:04:59] Rania: Thirty-one from what base, though?
+[00:05:02] Tarek: Ya3ni, from a small base. But it's up.
+[00:05:06] Rania: Right, so we say the base. If we hide it they'll find it in thirty seconds and then they don't trust the rest.
+[00:05:13] Tarek: Fine. Then my headline is total installs. That's the big number, it looks great on a slide.
+[00:05:20] Rania: No. Installs is a vanity number. Half of those people opened the app once.
+[00:05:26] Tarek: But it's the biggest number we have!
+[00:05:29] Rania: That's exactly why it's dangerous. Headline is weekly active users and repeat rate. Installs can go in small print.
+[00:05:37] Lina: I agree with Rania. Last time one of them asked me about installs versus active and I had no answer.
+[00:05:44] Tarek: Okay, okay. Rejected. I'll cry quietly.
+[00:05:48] Maya: Can I say something about the design of the deck? Last time it had eleven slides with paragraphs. Nobody reads paragraphs.
+[00:05:56] Rania: What do you propose?
+[00:05:58] Maya: Eight slides max. One message per slide, the message is the title, and then one chart or one picture.
+[00:06:05] Karim: What about the tech slide?
+[00:06:07] Maya: What tech slide?
+[00:06:09] Karim: The one I want to add. Architecture, the migration to the new backend services, uptime.
+[00:06:15] Rania: Karim, they're investors, not engineers. One line. "Backend rebuilt, uptime ninety-nine point something." That's it.
+[00:06:23] Karim: One line is a bit insulting to four months of work.
+[00:06:27] Rania: It's one line with a lot of respect behind it.
+[00:06:31] Karim: Hmm. Okay. But I want the uptime number to be real.
+[00:06:36] Karim: I'll pull it from the monitoring, not from my memory.
+[00:06:40] Tarek: Your memory says a hundred percent.
+[00:06:43] Karim: My memory is optimistic, that's different from lying.
+[00:06:48] Rania: Lina, what about partner stores? Do we have new numbers?
+[00:06:53] Lina: Yes. We went from twenty-two to thirty-four partner stores since the last update. Mostly small neighborhood supermarkets, the baqalas, and two bigger chains are in conversation.
+[00:07:05] Rania: Two bigger chains, are they signed?
+[00:07:08] Lina: No. In conversation. I don't want it on the slide as if it's done.
+[00:07:13] Rania: Agreed. We can say "in discussions" if you're comfortable.
+[00:07:18] Lina: Comfortable, as long as it says discussions and not "secured."
+[00:07:23] Tarek: I wrote "secured" in my draft.
+[00:07:26] Lina: Tarek.
+[00:07:27] Tarek: I'll fix it, I'll fix it.
+[00:07:31] Maya: Should I put the store logos on a slide? It looks strong when there are logos.
+[00:07:37] Lina: Only the ones who agreed. I'll send you a list of who said yes to being shown.
+[00:07:43] Maya: Perfect.
+[00:07:45] Rania: What about retention? Tarek, you had the cohort chart.
+[00:07:50] Tarek: I did, and I'd rather not show it.
+[00:07:53] Rania: Why?
+[00:07:54] Tarek: Because week six drops. People order twice, then disappear.
+[00:08:00] Rania: That's exactly what we show.
+[00:08:03] Tarek: Rania, we show them our worst chart?
+[00:08:06] Rania: We show them we know about it and what we're doing about it. That's the whole point of the update. If we pretend it isn't there, they'll ask in the call anyway.
+[00:08:15] Lina: And we have an explanation, no? The substitution problem. People get a replacement item they didn't want and they don't come back.
+[00:08:23] Karim: The data supports that a bit. Orders with two or more substitutions have a much lower second-order rate.
+[00:08:30] Rania: Good. So the slide is: problem we found, what we changed, early result.
+[00:08:36] Karim: The early result is a little early.
+[00:08:39] Rania: Then we say "early signal" and we're honest about it.
+[00:08:44] Tarek: Okay. I'll put the week six chart in and I'll hate it.
+[00:08:49] Maya: I can make it less painful. If I annotate the dip it looks like a decision, not a mistake.
+[00:08:56] Tarek: Maya, you're hired.
+[00:08:58] Maya: I'm already hired, you just never say thank you.
+[00:09:02] Tarek: Thank you, thank you. Officially, in the minutes.
+[00:09:07] Rania: There are no minutes. I'm just writing things down badly.
+[00:09:11] Lina: I can do the minutes.
+[00:09:13] Rania: Please don't volunteer, I'll make you do it every week.
+[00:09:17] Lina: Too late, I said it.
+[00:09:20] Rania: Okay. Next slide, the product. What did we ship since the last update?
+[00:09:26] Karim: Saved baskets, the reorder button, the new search, and the Arabic layout work.
+[00:09:33] Maya: And the new home screen.
+[00:09:35] Karim: Right, and the new home screen. Sorry, Maya.
+[00:09:38] Maya: It's okay. I'm not offended. I'm a little offended.
+[00:09:43] Rania: We don't list features. We list what changed for the user. "Reorder your weekly basket in two taps." That kind of sentence.
+[00:09:51] Maya: I like that. And I'll use two screenshots, one in Arabic and one in English, side by side.
+[00:09:58] Karim: Do you have a final Arabic screenshot? Not a broken one.
+[00:10:02] Maya: I'll make sure it's a good one. I'm not that cruel.
+[00:10:07] Tarek: Can I propose we add a slide about the market size? Investors love it.
+[00:10:12] Rania: They already know the market size. They invested in the market.
+[00:10:16] Tarek: Hmm. Okay, but a small one in the appendix?
+[00:10:20] Rania: Appendix is fine. Nobody reads the appendix, so you can do what you want there.
+[00:10:25] Tarek: That's the nicest thing you've said to me today.
+[00:10:29] Rania: Team slide. We're hiring one senior mobile engineer, that's the ask.
+[00:10:35] Karim: Yes please. I'm tired of being the senior mobile engineer, the backend engineer, and the person who restarts the servers.
+[00:10:42] Lina: You like restarting the servers.
+[00:10:44] Karim: I like it the way people like getting a tooth pulled.
+[00:10:49] Rania: And the second ask is introductions. We want two or three intros to regional funds, ideally someone who has done consumer apps in Gulf markets.
+[00:10:59] Tarek: That's a good ask. I can list the funds I'd like.
+[00:11:03] Rania: Send me the list, not a paragraph. A list.
+[00:11:07] Tarek: A list with bullet points. I'm learning.
+[00:11:11] Rania: So the structure is: one, headline numbers; two, retention and what we learned; three, partner stores; four, product; five, team and asks. Maya, that's five plus cover and appendix.
+[00:11:24] Maya: That's seven. I could add a thank-you slide.
+[00:11:28] Rania: No thank-you slide. End on the ask.
+[00:11:32] Maya: Okay, strong. I like ending on the ask.
+[00:11:36] Lina: Timeline? When do we review?
+[00:11:39] Rania: Draft Monday, review Wednesday together, send Friday morning. Not Friday at midnight.
+[00:11:46] Tarek: Friday morning, understood. I'll set an alarm.
+[00:11:50] Karim: You'll snooze it.
+[00:11:52] Tarek: I'll snooze it once. One time.
+[00:11:56] Rania: Okay, owners. Tarek: numbers and the asks list, by Monday. Karim: the uptime line and the clean export, by Friday this week.
+[00:12:07] Karim: Clean export, Friday, yes.
+[00:12:10] Rania: Lina: store numbers and the list of logos we can show. Maya: template and screenshots.
+[00:12:18] Maya: Template by Monday, screenshots by Tuesday.
+[00:12:22] Lina: I'll do the list by Monday too.
+[00:12:25] Rania: Good. And I write the cover note. Anything else on the deck?
+[00:12:30] Karim: Just one thing. Do we mention the security audit in the update? Because it's relevant to the next topic.
+[00:12:37] Rania: Good segue, actually. Let's keep it as a maybe, I'll decide after we talk about it. But let's do OKRs first, because they affect what we say.
+[00:12:47] Tarek: Yalla, OKRs. The part where we write ambitious sentences.
+[00:12:52] Rania: The part where we write measurable sentences. Different thing.
+[00:12:57] Rania: So Q1. I'd like to limit it to three objectives for the grocery app, maximum. Not seven.
+[00:13:05] Lina: We said seven last quarter?
+[00:13:07] Rania: We said five and did two properly.
+[00:13:11] Lina: Okay, that's fair.
+[00:13:14] Rania: Let me start with the one I care about most. Make the app a weekly habit. That's about the week six drop we just talked about.
+[00:13:23] Tarek: So the key result is four-week retention.
+[00:13:27] Rania: Yes. What's the number now?
+[00:13:30] Tarek: Around eighteen percent at week four.
+[00:13:33] Rania: And what's a number that's ambitious but believable?
+[00:13:37] Tarek: Thirty.
+[00:13:38] Karim: Thirty is a big jump. That's almost double.
+[00:13:42] Tarek: Ambitious!
+[00:13:44] Karim: Ambitious is twenty-five. Thirty is a wish.
+[00:13:48] Lina: Could we do twenty-six as the target and thirty as the stretch?
+[00:13:53] Rania: I like the target and stretch idea. We write twenty-six, and if we get thirty we celebrate.
+[00:14:00] Tarek: With what? A cake?
+[00:14:02] Rania: With a real lunch, not man'oushe from the corner.
+[00:14:07] Tarek: Now I'm motivated.
+[00:14:10] Maya: For this objective, can I add a design key result? Something like reorder usage. How many orders start from the reorder button.
+[00:14:19] Karim: That's measurable, I can track that.
+[00:14:22] Rania: Good. What number?
+[00:14:24] Maya: Right now it's around nine percent of orders. I'd say thirty percent by the end of the quarter.
+[00:14:31] Karim: Thirty percent of all orders through reorder. Hmm. That depends on how many are repeat customers.
+[00:14:38] Maya: Yes, so maybe thirty percent of orders from returning users?
+[00:14:43] Rania: Better, that's cleaner. Write it that way.
+[00:14:47] Lina: Second objective. Reduce the bad experiences. Substitutions, out-of-stock, late picking.
+[00:14:54] Rania: Yes, this is yours, Lina. Give me one key result.
+[00:14:58] Lina: Orders with two or more substitutions, from twenty-two percent to under ten.
+[00:15:05] Karim: That's a big drop. That one depends on the stores, not on us.
+[00:15:10] Lina: Partly on the stores, partly on our app. If the app shows stock more honestly and lets the customer pick preferences, it improves.
+[00:15:19] Karim: The stock sync is the hard part. Some of these stores update inventory on paper.
+[00:15:25] Lina: On paper, yes, I know. That's why I'd go with fifteen, not ten.
+[00:15:30] Rania: Fifteen. And we add a second key result for the stores. How many have the inventory sync working?
+[00:15:38] Lina: Out of thirty-four, maybe twelve now. Twenty-five by end of quarter?
+[00:15:44] Rania: Okay, realistic?
+[00:15:46] Lina: With Karim's help, yes. Without Karim's help, no.
+[00:15:50] Karim: Everyone needs Karim. I'm becoming a public service.
+[00:15:55] Rania: That's why the third objective matters. Reliability. Karim, what do you propose?
+[00:16:01] Karim: Crash-free sessions at ninety-nine point five percent. Right now we're at ninety-eight point two on Android.
+[00:16:09] Maya: Is that bad?
+[00:16:10] Karim: It's not terrible but it's the kind of thing that gets people to uninstall. On Android phones with little memory it's worse.
+[00:16:19] Rania: Okay. Crash-free ninety-nine point five. Another one?
+[00:16:23] Karim: App start time under three seconds on the cheap Android phones. Right now it's five or six.
+[00:16:30] Tarek: Five or six seconds, wow. I'd already have closed the app.
+[00:16:35] Karim: You have an iPhone, you don't know the pain.
+[00:16:38] Tarek: I know the pain of the price of the iPhone.
+[00:16:42] Rania: Okay, that's the three. Let me read them back. One: weekly habit, four-week retention twenty-six percent, reorder thirty percent of returning-user orders. Two: fewer bad experiences, heavy-substitution orders under fifteen percent, twenty-five stores with inventory sync. Three: reliability, crash-free ninety-nine point five and start time under three seconds.
+[00:17:10] Lina: That's seven key results. Rania, you said keep it small.
+[00:17:15] Rania: Six. I count six.
+[00:17:18] Lina: Two plus two plus two. That's six. Sorry, I counted the objectives.
+[00:17:23] Rania: Six key results. It's fine. Anyone think we're missing something big?
+[00:17:29] Tarek: Growth. Nothing in there about getting more users.
+[00:17:34] Rania: Right. Do we want a growth objective or do we fix retention first?
+[00:17:39] Tarek: I want a growth number. Even a small one. Otherwise investors read the OKRs and think we gave up on growth.
+[00:17:47] Karim: But if we grow before we fix retention we're pouring water into a bucket with a hole.
+[00:17:53] Tarek: I know the bucket metaphor, Karim. Everyone knows the bucket metaphor.
+[00:17:58] Rania: He's right though, that's my worry too.
+[00:18:02] Tarek: Then a compromise. A growth key result under the habit objective. New weekly active users from referrals. People bringing friends and family.
+[00:18:12] Lina: Referrals could work well here. Everybody orders for the family, the group chat does the rest.
+[00:18:19] Maya: A shared basket would be nice for that. My mother and my aunt would both use it. Fighting over what to buy, but using it.
+[00:18:28] Karim: A shared basket is a whole feature. That's not a Q1 thing unless we drop something.
+[00:18:34] Maya: I'm not proposing it for Q1, I'm just saying it's a good idea for referrals.
+[00:18:40] Rania: Park it. Put "shared basket" in the ideas list. Tarek, referral key result, what number?
+[00:18:47] Tarek: Fifteen percent of new users come from a referral.
+[00:18:51] Karim: What is it now?
+[00:18:53] Tarek: Maybe four percent. I'm guessing.
+[00:18:56] Karim: Then I'll check, and we'll fix the number once I have the real one.
+[00:19:01] Rania: Good. So that's seven key results. I accept the seven.
+[00:19:06] Lina: Ha, victory.
+[00:19:08] Rania: Next. Who owns each? Objective one: Tarek and Maya. Two: Lina. Three: Karim.
+[00:19:17] Karim: And who owns the things that need me but aren't mine?
+[00:19:21] Rania: You still own the crash rate. Lina owns the stores, but she can ask you for help in a specific, written way.
+[00:19:29] Lina: A written request. With dates.
+[00:19:32] Karim: I accept that, because I don't accept "Karim, quick question" in the hallway.
+[00:19:38] Lina: It's never a quick question.
+[00:19:41] Tarek: How often do we check progress? Every Monday?
+[00:19:45] Rania: Every second Monday, fifteen minutes, just the numbers on one page. If it takes longer, we're doing it wrong.
+[00:19:53] Maya: Can the numbers be on a dashboard so I don't have to ask Karim?
+[00:19:58] Karim: Everybody says that. A dashboard. And then I build it and nobody opens it.
+[00:20:03] Maya: I'll open it. I promise.
+[00:20:06] Karim: I'll hold you to that. Okay, a basic one, maybe a day and a half.
+[00:20:12] Rania: Fine, but not before the clean export for Tarek.
+[00:20:17] Karim: Yes, boss, clean export first.
+[00:20:21] Rania: Okay. I'll write the OKRs into one page and send it tonight. Please react to it by Thursday. If I don't hear from you I assume you agree.
+[00:20:31] Tarek: Silence equals consent. A dangerous rule.
+[00:20:35] Rania: A necessary rule.
+[00:20:38] Lina: Can I add one more worry? The stores' inventory sync might need someone on our side to visit. Calling doesn't work with some of them.
+[00:20:48] Rania: Visits are fine, but they take time. Tarek, can you go with Lina some days?
+[00:20:54] Tarek: I can do Tuesday and Thursday mornings. Afternoons I'm with the accountant.
+[00:21:00] Lina: Tuesdays are good. I'll plan the first round for next week, five stores.
+[00:21:06] Tarek: Bring coffee. The baqala owners always give us coffee, but we should bring something too.
+[00:21:12] Lina: I'll bring manaqish.
+[00:21:15] Tarek: Now I'm really in.
+[00:21:19] Rania: Okay, are we done with OKRs? Anything that bothers anyone?
+[00:21:24] Karim: One thing. Six or seven key results is fine, but only if we agree that if something urgent comes, we remove something, not add it.
+[00:21:34] Rania: Agreed. Nothing gets added without something going out.
+[00:21:39] Karim: Can that be written at the top of the page?
+[00:21:42] Rania: It will be at the top, in bold.
+[00:21:46] Maya: Make it red.
+[00:21:48] Rania: I'll make it red.
+[00:21:51] Rania: Okay, next. Security audit of the admin dashboard. Karim, you've been talking to the firm.
+[00:21:58] Karim: Yes. Beacon Security, they're a Beirut and Dubai firm. I spoke with them twice. They'd do a penetration test of the admin dashboard and the APIs behind it.
+[00:22:10] Tarek: Why do we need this now?
+[00:22:12] Karim: Because the admin dashboard can see everything. Customer addresses, phone numbers, order history, store accounts. If someone gets in there, it's over.
+[00:22:22] Lina: And the dashboard is what ops uses all day.
+[00:22:26] Karim: Exactly. And honestly the dashboard is the part I'm least proud of. We built it fast in the first month and it grew without anybody reviewing it.
+[00:22:36] Rania: How long does the audit take?
+[00:22:39] Karim: Two weeks of testing, then a week for the report. They'd work on a staging copy, not production.
+[00:22:46] Rania: Staging copy with real data?
+[00:22:49] Karim: No, fake data. I'd never give them the real data without more paperwork.
+[00:22:55] Tarek: What does it cost? I have to ask, I'm the one who sees the bank account.
+[00:23:00] Karim: Their quote is nine thousand dollars for the full scope. Six thousand if we limit it to the dashboard and skip the mobile app.
+[00:23:09] Tarek: Nine thousand. Ya Allah.
+[00:23:12] Karim: I know. But a breach costs more, and also investors will ask about it sooner or later.
+[00:23:19] Rania: That's true, the investors will ask. In the last call somebody asked if we had ever had an external review.
+[00:23:26] Tarek: And we said?
+[00:23:27] Rania: We said "soon."
+[00:23:29] Tarek: Soon is a word with no date.
+[00:23:32] Rania: Which is why we need a date now.
+[00:23:36] Maya: Could we negotiate the price? Everything in Beirut has a negotiable price.
+[00:23:41] Karim: I tried a bit. They went down from ten to nine. I could ask again.
+[00:23:46] Tarek: Let me call them. I'm better at this than you.
+[00:23:50] Karim: You're better at it because you're not embarrassed to ask.
+[00:23:54] Tarek: Exactly. Embarrassment is expensive.
+[00:23:58] Rania: Okay. Scope first. Is the dashboard alone enough? Or should the mobile app be included?
+[00:24:05] Karim: My opinion, dashboard plus the APIs. The mobile app is mostly a client of the same APIs. If the APIs are strong, the app is covered about eighty percent.
+[00:24:17] Lina: What about the store accounts? The store owners log into a smaller portal. Is that in scope?
+[00:24:24] Karim: Good question. It's a separate login but the same backend. I'd ask them to include it, it's probably a small extra.
+[00:24:32] Lina: Please include it. If a store owner can see another store's orders, that's a real problem and I'd be the one explaining it.
+[00:24:41] Karim: I'll ask for it in the scope.
+[00:24:44] Rania: What do we already know is weak?
+[00:24:47] Karim: Honestly? Three things. Admin passwords are shared by two people on ops. There's no two-factor. And the roles are too broad, almost everyone is "admin."
+[00:25:00] Lina: That's me. I'm the two people.
+[00:25:03] Karim: Not only you.
+[00:25:05] Lina: It was just easier when the team was small!
+[00:25:09] Karim: I know, it's not blame. It was a decision for speed.
+[00:25:14] Rania: So why wait for an audit to fix those? Those are known problems.
+[00:25:19] Karim: That's a fair point. I'd fix the obvious ones before the audit starts so they don't spend their time, and our money, finding things we already know.
+[00:25:29] Tarek: Yes. I don't want to pay nine thousand dollars to hear "you have no two-factor."
+[00:25:35] Karim: I can add two-factor in a couple of days. And separate accounts per person, and basic roles, viewer, support, admin.
+[00:25:44] Rania: Do it. Before the audit starts. Can that be done in two weeks?
+[00:25:49] Karim: If I don't get pulled onto the crash fixes. This is again the thing where everyone needs me.
+[00:25:56] Rania: Okay. Priority: access cleanup first, then crashes. I'll say it out loud so it's on record.
+[00:26:04] Karim: Thank you. Saying it out loud helps.
+[00:26:08] Lina: What changes for me and the ops team? Will we lose access to things we need?
+[00:26:14] Karim: Support role can see orders and customer contact, but can't export all customers or change store settings. Anything bigger needs the admin role.
+[00:26:25] Lina: Who has the admin role?
+[00:26:27] Karim: Me, Rania, and maybe you.
+[00:26:30] Lina: Not Tarek?
+[00:26:32] Tarek: I don't need it. I'd only break something.
+[00:26:35] Karim: He's right. Last time he tried to edit a store name and changed it for all the stores.
+[00:26:41] Tarek: That was a very educational experience.
+[00:26:45] Rania: Okay. Another question. Does the audit firm see any customer data at all?
+[00:26:51] Karim: No. Staging, fake data, and a signed confidentiality agreement. I'll send the draft to everyone, and Rania signs.
+[00:27:00] Rania: Fine. Anything that needs someone to look at the agreement?
+[00:27:04] Karim: It's standard. A two-page document, I can read it over with you.
+[00:27:09] Rania: Good, we'll go through it together, Thursday.
+[00:27:13] Tarek: Can I ask about timing? If the audit is during the quarter and finds big problems, does that wreck our OKRs?
+[00:27:21] Karim: It might. Findings usually come as a list, critical, high, medium. Critical ones we fix immediately, the rest we schedule.
+[00:27:30] Rania: Then we reserve some time. Karim, how much?
+[00:27:34] Karim: I'd say plan for ten engineer-days in the quarter for fixes. If it's less, good.
+[00:27:42] Rania: Okay. Ten days reserved. I'll mark it in the OKR page, so it doesn't look like an extra.
+[00:27:50] Karim: That helps, thank you.
+[00:27:53] Maya: Can I ask something non-technical? When do we tell people we did the audit? Like on the website?
+[00:27:59] Rania: Not before we have the report and we've fixed the serious things. We don't say "audited" when it's still open.
+[00:28:07] Maya: Makes sense. And after, we could say something simple, like "independently tested."
+[00:28:13] Rania: Maybe. We decide when we see the result.
+[00:28:17] Tarek: And the investor deck? You said you'd decide.
+[00:28:21] Rania: One line: "External security review scheduled, access controls hardened." That's true now.
+[00:28:28] Karim: I'm okay with that. It's true if I finish the two-factor.
+[00:28:33] Rania: Then finish the two-factor.
+[00:28:36] Karim: Message received, with pressure.
+[00:28:40] Rania: Alright. Decision on the audit. Scope: dashboard, APIs, store portal. Tarek negotiates the price. Karim does the access cleanup first. Anyone against?
+[00:28:53] Tarek: Does the nine thousand include the retest? When we fix things, someone should check we fixed them.
+[00:28:59] Karim: Good point. I'll ask. Many firms include one retest, some charge extra.
+[00:29:06] Tarek: I'll make that a condition. Retest included or I walk.
+[00:29:11] Lina: He won't walk. He'll stay and drink their coffee.
+[00:29:15] Tarek: I'll walk slowly while drinking their coffee.
+[00:29:19] Rania: Good. Karim sends Tarek the quote and the scope by tomorrow.
+[00:29:24] Karim: Tomorrow morning.
+[00:29:27] Rania: Next topic, last one. The project management tool.
+[00:29:32] Tarek: Ah, here we go.
+[00:29:34] Rania: I know. Some of you have feelings.
+[00:29:37] Lina: I have feelings and also a spreadsheet.
+[00:29:41] Rania: Let me explain why I'm asking. We have tasks in Trello, in the spreadsheet, in WhatsApp messages, and in Karim's head.
+[00:29:50] Karim: My head is well organized.
+[00:29:53] Rania: Your head has no export button.
+[00:29:56] Karim: Fair.
+[00:29:58] Rania: What I want is one place where I can see what's being worked on, who owns it, and when it's due. Not five places.
+[00:30:07] Tarek: And what are you proposing? A new tool?
+[00:30:10] Rania: I'd like us to try Linear. Karim already uses it for a side project and he likes it.
+[00:30:17] Karim: I do like it. It's fast, and it connects with our code repository so tasks close when the code is merged.
+[00:30:26] Tarek: It's for engineers. I'm not an engineer, I'll be lost.
+[00:30:31] Karim: It's simple, Tarek. You make a task, you give it an owner, you give it a date.
+[00:30:37] Tarek: That's also what a notebook does.
+[00:30:40] Lina: I agree with Tarek a bit. The tool should work for ops and business too, not just engineers. In Trello I can drag a card for a store visit and it makes sense to me.
+[00:30:52] Rania: Okay, so what are the alternatives? Maya, you looked at some, right?
+[00:30:57] Maya: I did a quick comparison. Notion, ClickUp, Linear, and staying with Trello but cleaning it up.
+[00:31:05] Rania: And your impression?
+[00:31:07] Maya: Notion is flexible but it becomes a mess if nobody is disciplined. ClickUp has everything, too much, the screen is full of buttons. Linear is clean but a bit engineer-first. Trello is simple, but the problem is us, not the tool.
+[00:31:25] Tarek: The problem is us. I agree with that.
+[00:31:29] Rania: That's true too, I don't think a tool fixes discipline. But right now Trello has forty cards nobody has touched in two months.
+[00:31:38] Lina: A lot of those are mine.
+[00:31:41] Rania: I'm not pointing at anyone.
+[00:31:43] Lina: You said forty and then you looked at me.
+[00:31:46] Rania: I looked at the wall behind you.
+[00:31:49] Lina: Sure.
+[00:31:51] Karim: Can I say why Trello isn't enough for engineering? There's no real sprint cycle, no estimates, no link to the code. I spend an hour a week updating things by hand.
+[00:32:03] Maya: And design requests get lost. I get them in WhatsApp, in email, sometimes by voice note.
+[00:32:10] Tarek: Voice notes are efficient.
+[00:32:12] Maya: Voice notes are chaos, Tarek. I can't search a voice note.
+[00:32:17] Tarek: I'll stop sending voice notes. Well, I'll send fewer.
+[00:32:22] Rania: So, what do we want from any tool? Let's write the requirements, short. Anyone.
+[00:32:28] Maya: One, everyone can use it without training. Two, works well in Arabic, because I want to write some task names in Arabic.
+[00:32:37] Karim: Linear does Arabic text okay, but not the interface. The interface is English only.
+[00:32:43] Lina: That's fine for me, I work in English and Arabic all day. But the store owners will never be in it anyway.
+[00:32:51] Rania: Good. Three?
+[00:32:53] Karim: Connects with code and the chat tool.
+[00:32:57] Tarek: Four, cheap. Please.
+[00:33:00] Karim: Linear is about eight dollars per person per month. We're five, so it's forty dollars. Trello we pay almost nothing.
+[00:33:09] Tarek: Forty dollars, that's fine. That's less than the coffee machine repair.
+[00:33:14] Rania: And it needs a good mobile app, because Lina is in stores and Tarek is in taxis.
+[00:33:20] Tarek: And the accountant's office.
+[00:33:22] Lina: The Linear mobile app is okay. Not amazing.
+[00:33:26] Karim: Okay is enough if it's only for checking and commenting.
+[00:33:31] Rania: Alright. Proposal: we trial Linear for two weeks. Everything new goes in there. Old Trello stays read-only. After two weeks we decide whether to keep it.
+[00:33:43] Tarek: And if I hate it?
+[00:33:45] Rania: Then you tell us exactly what you hate, and we try to fix it, or we change.
+[00:33:51] Tarek: I hate that it's new.
+[00:33:53] Rania: That's not specific.
+[00:33:55] Tarek: It's very specific. It's new.
+[00:33:58] Lina: Can I propose something different? Instead of moving everything, we only move the engineering tasks to Linear, and ops and business stay in Trello.
+[00:34:08] Rania: Then we still have two places.
+[00:34:11] Lina: Two places that make sense is better than one place that doesn't.
+[00:34:15] Karim: I'd rather have one place. The problem is exactly that tasks cross over. A store problem becomes a bug, a bug becomes a design change.
+[00:34:25] Lina: Okay, true. Like the stock sync, it's a store task and also an engineering task.
+[00:34:31] Rania: Exactly. I'd reject the split version for that reason. One place, two-week trial.
+[00:34:38] Lina: Fine. But I want a template for the store visits, so I don't have to retype everything.
+[00:34:45] Karim: I can set up templates. A store visit template, a bug template, a design request template.
+[00:34:52] Maya: Design request template with fields: what, why, deadline, link to the reference. Please make "deadline" required.
+[00:35:01] Tarek: Required deadlines. I feel attacked.
+[00:35:05] Maya: You're the one who says "urgent" and then doesn't reply for four days.
+[00:35:10] Tarek: That's an unfair summary.
+[00:35:13] Maya: Is it inaccurate?
+[00:35:15] Tarek: ...It's not inaccurate.
+[00:35:18] Rania: Let's talk about migration. Who moves the old cards?
+[00:35:23] Karim: I wouldn't move all of them. Only open ones that still matter. Everything else we archive.
+[00:35:30] Rania: Agreed. Each person reviews their own cards. If a card is dead, close it. If it's alive, move it.
+[00:35:38] Lina: How many days for that?
+[00:35:40] Rania: Until the end of next week. And on Monday after, we start in Linear for real.
+[00:35:47] Tarek: Let me understand. This week we do nothing?
+[00:35:50] Rania: This week Karim sets up the workspace and the templates, and we all get invites. Next week you clean your cards and put in new ones.
+[00:35:59] Tarek: Okay, that's manageable.
+[00:36:02] Karim: I can do the setup tomorrow afternoon. I'll make five labels, not twenty. Nobody uses twenty labels.
+[00:36:10] Maya: Five labels, yes. Last time in Trello we had fourteen colors and nobody remembered what green meant.
+[00:36:17] Lina: Green meant "waiting for Tarek."
+[00:36:20] Tarek: That's a very big category.
+[00:36:23] Rania: Okay. A few rules. One: every task has one owner, not two. Two: every task has a date or it isn't a task. Three: no tasks created in WhatsApp. If it's in WhatsApp, it doesn't exist.
+[00:36:38] Tarek: Rule three is going to hurt.
+[00:36:41] Rania: You can send a WhatsApp saying "I created the task." That's allowed.
+[00:36:46] Tarek: That I can do.
+[00:36:48] Karim: Another rule, please. Bugs get a priority, and only one thing can be "urgent" at a time. Otherwise urgent means nothing.
+[00:36:57] Rania: Good rule. Who decides what's urgent?
+[00:37:00] Karim: For bugs, me. For anything else, Rania.
+[00:37:04] Rania: Okay. And if two things are urgent, I choose, and everybody's unhappy equally.
+[00:37:10] Lina: That's a fair system.
+[00:37:13] Maya: Can we also have a weekly view where I see everything due that week? I plan my days around that.
+[00:37:20] Karim: Yes, there's a view for that. I'll save it as a shared view.
+[00:37:25] Maya: Perfect. Now I'm starting to like it.
+[00:37:29] Tarek: Maya, don't turn against me.
+[00:37:32] Maya: I'm not turning, I'm adapting.
+[00:37:36] Rania: Anything we need before we say yes to the trial? Budget isn't an issue, forty dollars. Any data concerns?
+[00:37:44] Karim: Data is stored in the EU. And we can export everything if we leave, which is important to me. I never want to be trapped in a tool again.
+[00:37:54] Rania: Okay. So the decision: two-week Linear trial, starting Monday after next, the workspace set up by Karim, everyone cleans their own Trello cards by end of next week.
+[00:38:06] Lina: Agreed, with the store visit template.
+[00:38:09] Maya: Agreed, with required deadlines.
+[00:38:12] Tarek: Agreed, under protest.
+[00:38:15] Karim: Agreed. Happily.
+[00:38:18] Rania: Noted: Tarek, under protest.
+[00:38:21] Tarek: Write it with a smiley.
+[00:38:24] Rania: I'll write it with a very small smiley.
+[00:38:28] Lina: One more question about the trial. How do we judge it? After two weeks, how do we know it worked?
+[00:38:35] Rania: Good question. Let's pick measures now so we're not arguing on feelings. Karim?
+[00:38:41] Karim: Number of tasks without an owner, which should be zero. And how many tasks are overdue without comment.
+[00:38:50] Rania: Plus a simple question to everyone: do you know what you're working on and what's next, yes or no.
+[00:38:57] Tarek: And a question: do you want to throw the laptop out of the window.
+[00:39:01] Rania: We can include that as a scale from one to ten.
+[00:39:05] Tarek: Good. I'd be a seven.
+[00:39:08] Rania: Already a seven, before we start.
+[00:39:11] Tarek: It's a good prediction. I'm a forecaster.
+[00:39:15] Rania: So we'll check on the second Monday. Fifteen minutes, same slot as the OKR check, why not combine them?
+[00:39:23] Karim: Comb

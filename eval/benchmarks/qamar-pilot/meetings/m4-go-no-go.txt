@@ -1,0 +1,37 @@
+id: m4
+title: Go / no-go
+started_at: 2025-11-12T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:04] Rania: Okay, this is the go/no-go for the pilot launch on Monday the seventeenth. Karim, load test.
+[00:00:10] Karim: Passed. We re-ran it on Saturday with the push notifications. It held six hundred and fifty concurrent users, confirmations under three seconds. We stopped at six fifty because the test tool hit its own limit, not ours.
+[00:00:24] Maya: Yes!
+[00:00:25] Rania: Amazing. Okay, condition one is met. Tarek, pharmacies.
+[00:00:30] Tarek: Pharmacy Nour said no. Definitely no, he signed with a competitor last week. So we have Mazen in Hamra and Al Amal in Achrafieh.
+[00:00:39] Rania: Okay. So the question from last time: Hamra only, or both?
+[00:00:43] Lina: Both. My position hasn't changed. Al Amal is ready and they've been patient.
+[00:00:48] Tarek: I've talked to RideFast, they can give us two more riders, so six in total, starting the sixteenth. With six riders, both districts work.
+[00:00:57] Karim: From a tech side it doesn't matter, both are configured.
+[00:01:01] Rania: Okay. Then I change my position. We launch in both Hamra and Achrafieh on November seventeenth, with Mazen and Al Amal, and six riders. Hamra-only is off the table.
+[00:01:12] Lina: Great.
+[00:01:13] Rania: Tarek, confirm the two extra riders with RideFast by Saturday the fifteenth.
+[00:01:18] Tarek: Will do. Now. The fee. Can I finally talk about the fee?
+[00:01:22] Rania: Yalla, go.
+[00:01:24] Tarek: Three weeks of test data, plus last week. Average cost per delivery overall is two dollars twenty, cross-district two sixty. At two dollars flat we lose money on sixty percent of orders. My proposal: two dollars fifty flat.
+[00:01:38] Lina: And I have a counter-proposal that I think solves the basket size problem. Two dollars fifty flat, but free delivery for orders above forty dollars. Bigger orders pay for themselves.
+[00:01:48] Karim: Free above forty is easy to implement, it's one rule.
+[00:01:52] Maya: And it's easy to explain on the first screen. "Two fifty, free over forty."
+[00:01:57] Rania: Okay, I like it. Decision: delivery fee is two dollars fifty flat, free for orders above forty dollars. Still priced in USD with lira accepted at the daily rate. This replaces the two dollar fee.
+[00:02:09] Tarek: Finally. Thank you.
+[00:02:11] Lina: I'll update the price list and the budget. With the new fee, the pilot cost drops to around nine thousand.
+[00:02:17] Rania: Good. Maya, Arabic bugs?
+[00:02:20] Maya: Fixed. QMR-231 and 232 are closed. I also did one more round of testing with my grandmother, honestly the best tester, she found that the "confirm" button is too close to "cancel" on small phones.
+[00:02:33] Karim: I'll move it today, that's ten minutes.
+[00:02:36] Rania: Ha, thank your grandmother. Okay. Anything that would stop us launching?
+[00:02:41] Karim: One risk: CedarPay's production keys. We're still in sandbox. They said by Friday the fourteenth. If they're late, we launch cash-only and add CedarPay later.
+[00:02:51] Rania: Okay, so if CedarPay keys are late we launch cash on delivery only. Agreed?
+[00:02:56] Lina: Agreed.
+[00:02:57] Tarek: Agreed.
+[00:02:59] Rania: Then it's a go. Launch Monday November seventeenth, both districts. Action items: Tarek confirms riders by the fifteenth. Lina updates price list and budget. Karim moves the confirm button and chases CedarPay production keys. Maya updates the fee text on the first screen. Next meeting is the launch retro on December first.
+[00:03:20] Maya: Mabrouk everyone!
+[00:03:22] Karim: Don't jinx it.

@@ -2,7 +2,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
@@ -475,26 +474,12 @@ void main() {
       await store.ingest(input('a', revision: 2, text: 'Proposal: Monday'));
       final rebuilt = await worker.runOne(meetingId: 'm');
       expect(rebuilt.status, 'committed', reason: rebuilt.reason);
-      final run = await MemoryRun.start(
-        store,
-        runId: 'discover',
-        readOnly: true,
-      );
-      final startup = await run.notebookStartup(
-        'Proposal Monday',
-        openingQuery: 'Proposal Monday',
-      );
+      final found = await store.searchNotebook('Proposal Monday');
       expect(
-        startup.pages.single.snapshot.revision,
+        found.hits.single.revision,
         rebuilt.receipt!.changedRevisions[account],
       );
-      expect(startup.opening!.ref.revision, 2);
-      expect(
-        (await run.openCitedPassage(startup.opening!.ref))!.text,
-        'Proposal: Monday',
-      );
-      expect((await run.notebookStartup('Friday')).pages, isEmpty);
-      await run.finish();
+      expect((await store.searchNotebook('Friday')).hits, isEmpty);
       expect((await worker.runOne(meetingId: 'm')).status, 'idle');
     },
   );
@@ -688,15 +673,18 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('synthesis-rollback-');
       final file = File('${dir.path}/store.sqlite');
-      final disk = MemoryStore.open(file);
+      var disk = MemoryStore.open(file);
       try {
         await seed(disk);
+        // The store is the archive's only writer; inject between opens.
+        await disk.close();
         final raw = sqlite3.open(file.path);
         raw.execute(
           "CREATE TRIGGER fail_coverage BEFORE INSERT ON synthesis_state "
           "BEGIN SELECT RAISE(ABORT,'injected transaction failure'); END",
         );
         raw.close();
+        disk = MemoryStore.open(file);
         final seq = await disk.sequence;
         // Deferring also touches this table, so both writes deliberately fail.
         await expectLater(
@@ -809,91 +797,4 @@ void main() {
       }
     },
   );
-
-  for (final version in [2, 3, 4, 6]) {
-    test(
-      'v$version upgrades preserve queued work and authoritative sequence',
-      () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'synthesis-v$version-',
-        );
-        final file = File('${dir.path}/old.sqlite');
-        final raw = sqlite3.open(file.path);
-        final schema =
-            jsonDecode(
-                  File(
-                    'drift_schemas/memory/drift_schema_v$version.json',
-                  ).readAsStringSync(),
-                )
-                as Map;
-        for (final dynamic entity in schema['fixed_sql'] as List) {
-          for (final dynamic sql in (entity as Map)['sql'] as List) {
-            if ((sql as Map)['dialect'] == 'sqlite') {
-              raw.execute(sql['sql'] as String);
-            }
-          }
-        }
-        raw.execute('INSERT INTO store_meta(id,sequence) VALUES(1,17)');
-        raw.execute(
-          "INSERT INTO outbox_jobs(id,kind,target_id,target_revision,commit_sequence) VALUES('legacy','reindex_page','p',1,17)",
-        );
-        if (version == 4) {
-          raw.execute(
-            "INSERT INTO synthesis_state(job_id,outcome,reason) VALUES('legacy','blocked','oversized_scope')",
-          );
-        }
-        if (version == 6) {
-          raw.execute(
-            "INSERT INTO archive_identity VALUES (1,'preserved-identity')",
-          );
-        }
-        raw.execute('PRAGMA user_version=$version');
-        raw.close();
-        final disk = MemoryStore.open(file);
-        try {
-          expect(await disk.sequence, 17);
-          expect((await disk.inspectJobs()).single['id'], 'legacy');
-          final legacy = await disk.inspectSynthesis('legacy');
-          expect(legacy?['reason'], version == 4 ? 'oversized_scope' : null);
-          final upgraded = sqlite3.open(file.path);
-          try {
-            expect(
-              upgraded.select('PRAGMA user_version').single['user_version'],
-              7,
-            );
-            expect(
-              upgraded.select('SELECT * FROM synthesis_progress'),
-              isEmpty,
-            );
-            expect(
-              upgraded.select('SELECT * FROM synthesis_stage_admissions'),
-              isEmpty,
-            );
-            if (version == 6) {
-              expect(
-                upgraded
-                    .select('SELECT * FROM archive_identity')
-                    .single
-                    .values
-                    .last,
-                'preserved-identity',
-              );
-            }
-          } finally {
-            upgraded.close();
-          }
-          expect(
-            (await SynthesisWorker(
-              disk,
-              (data) async => scripted(data),
-            ).runOne()).status,
-            'idle',
-          );
-        } finally {
-          await disk.close();
-          await dir.delete(recursive: true);
-        }
-      },
-    );
-  }
 }

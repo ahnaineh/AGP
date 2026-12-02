@@ -94,7 +94,9 @@ final class SegmentSpec {
   }) : anchors = List.unmodifiable(anchors),
        gaps = List.unmodifiable(gaps) {
     for (final id in [sessionId, trackId, epochId, segmentId]) {
-      if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id)) {
+      if (id.isEmpty ||
+          id.length > 100 ||
+          !id.codeUnits.every(_isIdCharacter)) {
         throw ArgumentError('Invalid ID');
       }
     }
@@ -174,19 +176,38 @@ void validateAssetPath(String path) {
       p.windows.isAbsolute(path) ||
       p.posix.normalize(path) != path ||
       parts.isEmpty ||
-      parts.any(
-        (s) =>
-            RegExp(
-              r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])($|\.)',
-              caseSensitive: false,
-            ).hasMatch(s) ||
-            s.endsWith('.') ||
-            !RegExp(r'^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}$').hasMatch(s),
-      ) ||
+      !parts.every(_isAssetPathComponent) ||
       p.posix.extension(path) != '.wav' ||
       path.length > 240) {
     throw ArgumentError('Expected safe relative .wav path');
   }
+}
+
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isIdCharacter(int code) =>
+    _isAsciiDigit(code) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code == 0x5f || // _
+    code == 0x2d; // -
+
+bool _isAssetPathComponent(String value) {
+  if (value.isEmpty ||
+      value.length > 121 ||
+      !_isIdCharacter(value.codeUnitAt(0)) ||
+      value.endsWith('.') ||
+      !value.codeUnits.every((code) => _isIdCharacter(code) || code == 0x2e)) {
+    return false;
+  }
+  final dot = value.indexOf('.');
+  final stem = (dot == -1 ? value : value.substring(0, dot)).toUpperCase();
+  final isDevice =
+      const {'CON', 'PRN', 'AUX', 'NUL'}.contains(stem) ||
+      (stem.length == 4 &&
+          (stem.startsWith('COM') || stem.startsWith('LPT')) &&
+          _isAsciiDigit(stem.codeUnitAt(3)));
+  return !isDevice;
 }
 
 final class RecoveryEntry {

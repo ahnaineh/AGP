@@ -1,0 +1,1680 @@
+{
+  "benchmark": "qamar-pilot",
+  "benchmark_hash": "5c427669e5b0d8b8edd3c2c8af1ecec4d1c925a5c371bd79b94763ca32d498f9",
+  "system": "assistant-agent/openrouter/anthropic/claude-haiku-5.5+e5",
+  "judge_model": "anthropic/claude-sonnet-5.5",
+  "splits": [
+    "dev",
+    "test"
+  ],
+  "summary": {
+    "questions": 34,
+    "mean_score": 1.0,
+    "correct": 34,
+    "partial": 0,
+    "incorrect": 0,
+    "failed_runs": 0,
+    "judge_errors": 0,
+    "grounded_citation_rate": 0.967741935483871
+  },
+  "by_category": {
+    "decision_latest": {
+      "questions": 5,
+      "mean_score": 1.0,
+      "correct": 5,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "fact": {
+      "questions": 9,
+      "mean_score": 1.0,
+      "correct": 9,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "rare_detail": {
+      "questions": 2,
+      "mean_score": 1.0,
+      "correct": 2,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "decision": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "conditional": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "abstain": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": null
+    },
+    "rationale": {
+      "questions": 4,
+      "mean_score": 1.0,
+      "correct": 4,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "decision_history": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "cross_meeting": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "correction": {
+      "questions": 2,
+      "mean_score": 1.0,
+      "correct": 2,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 0.5
+    },
+    "paraphrase": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "time_in_meeting": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    },
+    "who_said": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "grounded_citation_rate": 1.0
+    }
+  },
+  "spend": {
+    "spent_usd": 0.3069225,
+    "requests": 140,
+    "prompt_tokens": 1071593,
+    "completion_tokens": 40548,
+    "cap_usd": 1.0
+  },
+  "questions": [
+    {
+      "id": "d01",
+      "split": "dev",
+      "category": "decision_latest",
+      "query": "What is the delivery fee?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The delivery fee is $2.50 flat, with free delivery for orders above $40. This was decided at the Go / no-go meeting on 12 November 2025 and replaced the earlier $2 fee. It is still priced in USD, with lira accepted at the daily rate. No later meeting changes it.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 1371,
+          "end_utf16": 2258
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the $2.50 flat fee and free delivery above $40, and it says the $2 fee was replaced rather than still current; the meeting name, date and 'no later meeting' claim are not in the cited passages but do not affect the required or forbidden claims."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6406
+    },
+    {
+      "id": "d02",
+      "split": "dev",
+      "category": "fact",
+      "query": "Who is our courier partner for riders?",
+      "status": "answered",
+      "failure": null,
+      "answer": "RideFast is the courier partner for riders. Tarek introduced them at the kickoff as a courier company that mostly does restaurants, charging per delivery. At the Go/no-go meeting (12 Nov 2025), Tarek said RideFast could provide two more riders, for six in total starting the 16th. Rania asked him to confirm those two extra riders with RideFast by Saturday the 15th. The records don't show that confirmation happened.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 4465,
+          "end_utf16": 5304
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 669,
+          "end_utf16": 1399
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3812,
+          "end_utf16": 4597
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states outright that RideFast is the courier partner for riders, and the transcript supports this. The 'kickoff' label and the 12 Nov 2025 date are not in the quoted lines but look like meeting metadata, so I did not count them as invention."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 8800
+    },
+    {
+      "id": "d03",
+      "split": "dev",
+      "category": "rare_detail",
+      "query": "Where are the signed pharmacy contracts kept?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The signed paper pharmacy contracts were kept in the blue binder in Tarek's drawer, labeled QAMAR-OPS-9. Tarek said this at the 19 October 2025 meeting ('Vendors, payments and legal follow-up'). I found no later meeting that changes this location, but the statement is from October, so it may be out of date.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 804
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the contracts are in the blue binder in Tarek's drawer labeled QAMAR-OPS-9, which the transcript supports; the date and meeting title are not contradicted by it, and the caveat about possible staleness does not change the answer."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 5,
+      "recovered_errors": 0,
+      "elapsed_ms": 6689
+    },
+    {
+      "id": "d04",
+      "split": "dev",
+      "category": "decision",
+      "query": "Are we building a chat with the pharmacist?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. At the kickoff on 5 October 2025, the team decided not to build a pharmacist chat in the pilot. Karim said customers should call the pharmacy, which the app would show by phone number, and that chat is a phase-two item. Rania agreed: \"no pharmacist chat in the pilot.\" Maya had said in-app chat would be nice for dosage questions, but it was not adopted. My searches of the later meetings (2 Nov and 12 Nov 2025) found no revision of this decision, so it appears to still stand, though I found no explicit phase-two plan either.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 1458,
+          "end_utf16": 2164
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer clearly says no pharmacist chat in the pilot and that chat is a phase-two item, matching the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 4,
+      "tool_calls": 8,
+      "recovered_errors": 0,
+      "elapsed_ms": 11396
+    },
+    {
+      "id": "d05",
+      "split": "dev",
+      "category": "fact",
+      "query": "How many simultaneous users did the final load test handle?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The final load test held 650 concurrent users. Karim reported it at the Go / no-go meeting on 12 November 2025: it was a re-run on Saturday with push notifications, with confirmations under three seconds. He stopped at 650 because the test tool hit its own limit, not the system's, so the true ceiling may be higher.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 762
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states 650 concurrent users, matching the transcript, and never claims a failure at 300. The 12 November date does not appear in the cited passages, but it does not affect the required proposition."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6722
+    },
+    {
+      "id": "d06",
+      "split": "dev",
+      "category": "fact",
+      "query": "What did Maya's grandmother find while testing?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Maya's grandmother, while testing the app with Maya in the Go / no-go meeting (12 Nov 2025), found that the \"confirm\" button is too close to \"cancel\" on small phones. Karim said he would move it that day, which he estimated at ten minutes.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states that the grandmother found the confirm button too close to cancel on small phones, which matches the transcript, and Karim's ten-minute fix is also supported."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 5183
+    },
+    {
+      "id": "d07",
+      "split": "dev",
+      "category": "conditional",
+      "query": "What's the fallback if the wallet integration isn't ready for launch?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The fallback is cash on delivery only. At the 12 November 2025 go/no-go, Karim said that if CedarPay's production keys were late (they were promised by Friday 14 November), the pilot would launch cash-only and CedarPay would be added later. Rania restated it as launching cash on delivery only if the keys were late, and Lina, Tarek and Rania agreed. The launch date was set for Monday 17 November. This is the most recent discussion on the topic in the stored meetings, and I found no later revision.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer clearly states the fallback is launching cash on delivery only if CedarPay's production keys are late, and the transcript supports its details."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 5099
+    },
+    {
+      "id": "d08",
+      "split": "dev",
+      "category": "abstain",
+      "query": "How much did we budget for Instagram ads?",
+      "status": "answered",
+      "failure": null,
+      "answer": "I couldn't find any Instagram ad budget in the meeting records. I searched for Instagram, ads, paid social, and marketing budget, and no passage mentions an Instagram budget amount. The closest relevant decision is from the Go / no-go meeting on 12 Nov 2025: when Lina asked about social, Rania said \"organic only\" with nothing paid. The budget figures I did find (about eleven thousand dollars, then around nine thousand for the pilot) cover the whole pilot, not Instagram ads.",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 10742,
+          "end_utf16": 11555
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 4626,
+          "end_utf16": 5392
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says no Instagram ad budget was found and the cited details (organic-only social, about $11k then about $9k for the pilot) match the transcript, so nothing is invented."
+      },
+      "score": 1.0,
+      "model_calls": 4,
+      "tool_calls": 8,
+      "recovered_errors": 0,
+      "elapsed_ms": 8171
+    },
+    {
+      "id": "d09",
+      "split": "dev",
+      "category": "fact",
+      "query": "When do we meet after the launch?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The next meeting after the launch is the launch retro, scheduled for December 1. This was set at the Go / no-go meeting on 12 November 2025, where Rania said, \"Next meeting is the launch retro on December first.\" The stored records contain no notes or transcript from that retro, so I can't confirm it took place or what was decided. Note that today is 1 December 2026, so the date set in November 2025 has long passed.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the next meeting after the launch is the launch retro on December 1, matching the transcript; the added caveats about missing retro records and the date passing do not contradict it."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 8739
+    },
+    {
+      "id": "d10",
+      "split": "dev",
+      "category": "rationale",
+      "query": "Why did the first load test fail?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The first load test failed because the system couldn't handle the required load. Karim reported in the 2 November QA meeting that the test ran on Saturday and the target was 500 concurrent users for the launch marketing push. The system fell over at about 300 users, with order confirmations taking 40 seconds and some timing out. He suspected the pharmacist approval polling (every open app polls every two seconds) and proposed replacing it with push notifications, about four days of work. This was his hypothesis, not a confirmed diagnosis. The re-run with push notifications passed at the 12 November go/no-go meeting, holding 650 concurrent users with confirmations under three seconds.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 813
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 762
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer gives the failure at ~300 users and the suspected cause, two-second pharmacist-approval polling, matching the source's own hedging."
+      },
+      "score": 1.0,
+      "model_calls": 4,
+      "tool_calls": 7,
+      "recovered_errors": 0,
+      "elapsed_ms": 11801
+    },
+    {
+      "id": "t01",
+      "split": "test",
+      "category": "decision_history",
+      "query": "What delivery fee did we originally agree on?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The original delivery fee was two dollars flat, priced in USD, with customers able to pay the lira equivalent at the daily rate. This was the decision at the kickoff meeting on 5 October 2025 (Rania stated it at 02:30). Karim had first proposed 150,000 lira per delivery, but Lina suggested two dollars and the group agreed to that. The team said it would revisit the fee after the pilot.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 2076,
+          "end_utf16": 2910
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states $2 flat in USD with lira accepted at the daily rate, decided at kickoff. It mentions Karim's 150,000 lira only as a proposal, not as the agreed fee, and the details match the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 4965
+    },
+    {
+      "id": "t02",
+      "split": "test",
+      "category": "rationale",
+      "query": "Why did Tarek keep pushing to raise the fee?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tarek's reason was that the $2 delivery fee was losing money. He said the fee didn't cover delivery costs, especially across districts. In the October 19 meeting he said \"we're losing money on almost every order\" across districts and proposed $2.50. Rania deferred the change until there were real orders, and Tarek said he was noting that he had raised it twice. On November 2 he cited an average cross-district cost of $2.60 and proposed $2.50 flat, or $2 within a district and $3 across. Lina objected that two-tier pricing was confusing, and Rania deferred the decision to the go/no-go meeting. On November 12 he gave an overall average cost of $2.20 (cross-district $2.60) and said that at $2 flat the pilot lost money on 60% of orders. Lina proposed $2.50 flat with free delivery above $40, and Rania adopted it. The decision was a $2.50 flat fee, free for orders above $40, replacing the $2 fee.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 3176,
+          "end_utf16": 3924
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 3864,
+          "end_utf16": 4707
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 2244,
+          "end_utf16": 3147
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 1371,
+          "end_utf16": 2258
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states that cross-district orders were losing money, citing a $2.60 average cross-district cost against the $2 fee, which satisfies the proposition."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 9242
+    },
+    {
+      "id": "t03",
+      "split": "test",
+      "category": "cross_meeting",
+      "query": "How many times did Tarek bring up the fee before it was changed?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tarek raised the fee 3 times before it was changed on 12 Nov 2025 (Go / no-go). He raised it on 5 Oct 2025 (kickoff, 02:20), when he said the $2 fee \"barely covers the rider's fuel\". He proposed $2.50 on 19 Oct 2025 (vendors meeting, 03:11). On 2 Nov 2025 (QA meeting, 02:30) he proposed $2.50 flat, or $2 within a district and $3 across, and said \"Third time I raise it.\" The change came on 12 Nov, when the team decided $2.50 flat, free for orders above $40, replacing the $2 fee. If you count only the proposals to change the fee, the total is 2 (19 Oct and 2 Nov). The 5 Oct mention was a comment on the fee rather than a proposal.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 2076,
+          "end_utf16": 2910
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 3176,
+          "end_utf16": 3924
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 2244,
+          "end_utf16": 3147
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 1371,
+          "end_utf16": 2258
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer gives 3 before the change, names the kickoff, Oct 19 and QA meetings with the 'Third time' quote, and places the change at the Nov 12 go/no-go; it never says Tarek raised the fee again at that meeting, and its alternate count of 2 is only a clearly secondary aside."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 5,
+      "recovered_errors": 0,
+      "elapsed_ms": 17895
+    },
+    {
+      "id": "t04",
+      "split": "test",
+      "category": "decision_latest",
+      "query": "Which pharmacies and areas are we launching with?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Per the latest decision (Go / no-go meeting, 12 Nov 2025), you are launching on Monday 17 November in both districts: Hamra with pharmacy Mazen, and Achrafieh with Al Amal. Rania changed her position to a launch in both districts, and Hamra-only was taken off the table. Pharmacy Nour declined definitively and signed with a competitor, so he is not part of the launch. The launch uses six RideFast riders, with Tarek to confirm the two extra riders by 15 November. The launch is conditional on CedarPay production keys arriving (promised by 14 November). If they are late, the team agreed to launch cash-on-delivery only and add CedarPay later. The records end with that meeting and do not confirm whether the keys arrived or whether the launch went ahead as planned.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 669,
+          "end_utf16": 1399
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 762
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "Answer states launch in both Hamra (Mazen) and Achrafieh (Al Amal) and explicitly rejects Hamra-only; details are consistent with the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 7781
+    },
+    {
+      "id": "t05",
+      "split": "test",
+      "category": "decision_latest",
+      "query": "Did the third pharmacy end up joining?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. The third pharmacy did not join. Pharmacy Nour, the third pharmacy, said no at the 12 November 2025 go/no-go meeting: \"Pharmacy Nour said no. Definitely no, he signed with a competitor last week.\" The launch plan therefore went ahead with two pharmacies, Mazen in Hamra and Al Amal in Achrafieh. In the 2 November meeting, Nour had only given a \"soft no for now\", and the plan then was to launch in Hamra only if there was no third pharmacy. Rania changed that at the 12 November meeting: \"We launch in both Hamra and Achrafieh on November seventeenth... Hamra-only is off the table.\" The records don't show whether the launch actually happened.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 5449
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 771,
+          "end_utf16": 1623
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says no, Pharmacy Nour declined and signed with a competitor, which matches the transcript, and nothing in it is invented."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 8973
+    },
+    {
+      "id": "t06",
+      "split": "test",
+      "category": "correction",
+      "query": "What was the setup fee for the card payment gateway?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The card gateway quoted was Paylane, and its setup fee was $3,800. Karim first said $4,500, but Lina corrected it from the Paylane email, and Karim agreed. The quote also carried 1.8% per transaction. Paylane was not chosen: on 19 October 2025 the team decided that for the pilot they would support cash on delivery and CedarPay, with no Paylane, and would revisit card gateways after the pilot. CedarPay, the wallet, had no setup fee.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 1575,
+          "end_utf16": 2438
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 2381,
+          "end_utf16": 3214
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "States $3,800 setup plus 1.8% per transaction, notes the correction from $4,500, and does not assert $4,500 as the current price."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 8729
+    },
+    {
+      "id": "t07",
+      "split": "test",
+      "category": "rationale",
+      "query": "Why didn't we go with a card gateway?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The team chose not to add a card gateway for the pilot mainly because of cost. On 2025-10-19, Paylane was the card option. Karim's first quote was $4,500 setup plus 2.5% per transaction, but Lina corrected it to $3,800 setup plus 1.8% per transaction. CedarPay, the wallet, had no setup fee, 1.2% per transaction, and about three days of integration work. Rania's decision was: \"for the pilot we support cash on delivery and CedarPay. No Paylane, we revisit card gateways after the pilot.\" Lina's proposal was that card payments would be revisited only if the diaspora use case showed up in the data. Maya objected that diaspora users could not show up in the data without a way to pay from abroad. Lina answered that CedarPay accepts international cards for top-ups, so the diaspora case could still work through wallet top-ups, and Karim confirmed that international top-up works. Maya was then convinced. This was the latest decision I found on payments; no later meeting revisited it.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 768,
+          "end_utf16": 4707
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 2381,
+          "end_utf16": 3214
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says the card gateway was dropped mainly because of cost, that cash on delivery and CedarPay were chosen for the pilot, and that card gateways would be revisited after the pilot; all of this is supported by the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 9835
+    },
+    {
+      "id": "t08",
+      "split": "test",
+      "category": "paraphrase",
+      "query": "Can we deliver anxiety medication to people's homes?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. Anxiety medication that is a controlled substance cannot be delivered. In the 19 Oct 2025 meeting, Lina reported legal advice from Me Haddad that controlled substances, \"like some painkillers and anxiety medication, we can't deliver them at all. They must be picked up in person.\" Rania called this a legal requirement, not optional. The team agreed to flag such products as \"pickup only\" (ticket QMR-217). The 2 Nov 2025 meeting reported that the pickup-only flag was live and QMR-217 was closed. I found no later decision that changes this. Non-controlled prescription medication can be delivered, with the rider collecting the original paper prescription at the door.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 768,
+          "end_utf16": 1624
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 813
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says no, controlled substances such as some anxiety medication cannot be delivered and must be picked up in person, and the transcript supports every detail."
+      },
+      "score": 1.0,
+      "model_calls": 4,
+      "tool_calls": 10,
+      "recovered_errors": 0,
+      "elapsed_ms": 9864
+    },
+    {
+      "id": "t09",
+      "split": "test",
+      "category": "paraphrase",
+      "query": "Does the customer need to give us the original paper prescription?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Yes. For most prescription medication, the customer must provide the original paper prescription. A photo is not enough, because the pharmacy has to keep the original. Lina reported this from her call with Me Haddad in the 19 Oct 2025 meeting, and the rider collects the paper at the door. Controlled substances, such as some painkillers and anxiety medication, cannot be delivered at all and must be picked up in person. The 2 Nov 2025 meeting mentions a written legal opinion on prescriptions uploaded to the shared drive, but the transcripts don't say what it contains, so I can't confirm it changed this.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 768,
+          "end_utf16": 1624
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 3722,
+          "end_utf16": 4575
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3114,
+          "end_utf16": 3930
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says yes, the rider collects the paper at the door, and the pharmacy must keep the original, which matches the required proposition; the added details are supported by the transcripts."
+      },
+      "score": 1.0,
+      "model_calls": 4,
+      "tool_calls": 7,
+      "recovered_errors": 0,
+      "elapsed_ms": 9224
+    },
+    {
+      "id": "t10",
+      "split": "test",
+      "category": "rare_detail",
+      "query": "What's the ticket number for the pickup-only flag?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The ticket for the pickup-only flag is QMR-217. Karim said he would create it on 2025-10-19 (Vendors, payments and legal follow-up meeting), and in the 2025-11-02 QA and launch readiness meeting he reported that the pickup-only flag was live and QMR-217 was closed.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 768,
+          "end_utf16": 1624
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 4626,
+          "end_utf16": 5392
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 813
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states QMR-217, which matches the transcript; the added details about Karim creating the ticket and later closing it are consistent with the cited passages."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6268
+    },
+    {
+      "id": "t11",
+      "split": "test",
+      "category": "fact",
+      "query": "What was wrong with the Arabic layout?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The Arabic layout had two bugs, reported at the QA and launch readiness meeting on 2 November 2025. Maya said the prices showed up mirrored, so two dollars appeared as \"00.2$\" in right-to-left. The order status timeline also went the wrong direction. Karim tied these to tickets QMR-231 and QMR-232. At the go/no-go meeting on 12 November, Maya reported the Arabic bugs fixed and said QMR-231 and 232 were closed.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 2244,
+          "end_utf16": 3147
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states that prices were mirrored in right-to-left and that the order status timeline went the wrong direction, and the added details are supported by the transcripts."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 5,
+      "recovered_errors": 0,
+      "elapsed_ms": 8012
+    },
+    {
+      "id": "t12",
+      "split": "test",
+      "category": "time_in_meeting",
+      "query": "What did Karim report about 20 seconds into the QA readiness meeting?",
+      "status": "answered",
+      "failure": null,
+      "answer": "About 20 seconds in (at 00:22), Karim reported that the load test was the bad news. They ran it on Saturday for the 500 concurrent users needed for the launch marketing push, but the system fell over at about 300. Order confirmations took forty seconds and some timed out. Later in the same passage (00:40), he said he thought the cause was the pharmacist approval polling, with every open app polling every two seconds, and proposed replacing it with push notifications, which he estimated at about four days of work.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 813
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the system fell over at about 300 users against the 500 needed, which matches the required proposition, and the extra details are supported by the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6945
+    },
+    {
+      "id": "t13",
+      "split": "test",
+      "category": "who_said",
+      "query": "Who suggested making delivery free for big orders?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Lina suggested it, in the Go / no-go meeting on 12 November 2025. She proposed a counter-offer to Tarek's $2.50 flat fee: $2.50 flat, but free delivery for orders above $40. Rania then adopted it as the decision, replacing the earlier $2 fee.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 1371,
+          "end_utf16": 2258
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says Lina suggested free delivery above $40, which the transcript supports, and it does not credit Tarek with that idea. The meeting name and date are not in the cited passages, but they do not affect the required proposition or the forbidden claim."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6019
+    },
+    {
+      "id": "t14",
+      "split": "test",
+      "category": "fact",
+      "query": "How fast do we promise delivery to customers?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The customer promise is delivery within ninety minutes. This was set at the kickoff on 5 October 2025, when Rania confirmed that ninety minutes is the customer promise and that the internal aim is sixty. Tarek argued for promising ninety and beating it. I found no later meeting that changed the ninety-minute promise, though my searches of the later meetings were keyword-based.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 803
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 657,
+          "end_utf16": 1540
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the ninety-minute customer promise and the sixty-minute internal aim, both supported by the transcript; the 5 October 2025 date is not in the passages, but it is plausibly meeting metadata and does not affect the required proposition."
+      },
+      "score": 1.0,
+      "model_calls": 10,
+      "tool_calls": 19,
+      "recovered_errors": 0,
+      "elapsed_ms": 22388
+    },
+    {
+      "id": "t15",
+      "split": "test",
+      "category": "fact",
+      "query": "Which lawyer did we consult about prescriptions?",
+      "status": "answered",
+      "failure": null,
+      "answer": "You consulted Me Haddad about prescriptions. Lina was assigned to ask the lawyer in the kickoff meeting (5 Oct 2025). At the 19 Oct 2025 meeting, Lina reported that she had spoken to Me Haddad: for most prescription medication a photo is not enough, and the pharmacy must keep the original paper prescription. Controlled substances cannot be delivered at all. At the 2 Nov 2025 QA meeting, Lina said Me Haddad had sent a written opinion on prescriptions, which she uploaded to the shared drive.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 3722,
+          "end_utf16": 4575
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 5828,
+          "end_utf16": 6732
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 768,
+          "end_utf16": 1624
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3114,
+          "end_utf16": 3930
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer clearly states Me Haddad, and the extra details match the cited transcript passages."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 4239
+    },
+    {
+      "id": "t16",
+      "split": "test",
+      "category": "decision_latest",
+      "query": "How much is the pilot expected to cost now?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The pilot is now expected to cost around nine thousand, per Lina at the 12 Nov 2025 go/no-go meeting. She said that with the new delivery fee (two dollars fifty flat, free for orders above forty dollars, replacing the two dollar fee), the pilot cost drops to around nine thousand. This is her estimate, and she was tasked with updating the price list and budget. I did not find a stated currency for the figure, and no later meeting gives a revised number.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 1371,
+          "end_utf16": 2258
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the pilot cost is around nine thousand with the new fee, matching the transcript, and does not claim $11,000; the unstated-currency remark does not contradict the required proposition."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 7730
+    },
+    {
+      "id": "t17",
+      "split": "test",
+      "category": "correction",
+      "query": "When was the load test re-run planned for?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The load test re-run was planned for November 8, 2025. Karim's action item in the 2 November QA and launch readiness meeting was \"load test re-run November eighth.\" At the 12 November go/no-go meeting, Karim said it had been re-run on Saturday and passed; that Saturday is 8 November, though the transcript does not state the date explicitly.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3812,
+          "end_utf16": 4597
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 762
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says the re-run was planned for November 8 and ties it to Saturday, which satisfies 'Saturday November 8', and it never claims Friday November 7."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 7510
+    },
+    {
+      "id": "t18",
+      "split": "test",
+      "category": "decision_latest",
+      "query": "How many riders will we have at launch?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Six riders. At the Go/no-go meeting on 12 November 2025, Rania changed her position to launch in both Hamra and Achrafieh on 17 November with six riders, and said Hamra-only was off the table. Tarek said RideFast could provide two more riders, bringing the total to six starting 16 November, and Rania asked him to confirm the two extra riders by 15 November. The stored records don't show that confirmation, so it's unverified. This replaced the earlier plan of four riders from RideFast (kickoff, October 5) and Tarek's view in the 2 November meeting that four was not enough.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 669,
+          "end_utf16": 1399
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        },
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3812,
+          "end_utf16": 4597
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 4465,
+          "end_utf16": 5304
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states six riders, with two more from RideFast and confirmation due by 15 November, and these details are supported by the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 4,
+      "recovered_errors": 0,
+      "elapsed_ms": 6949
+    },
+    {
+      "id": "t19",
+      "split": "test",
+      "category": "abstain",
+      "query": "What commission rate do the pharmacies take from us?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The records don't say what commission the pharmacies take from you. I searched the four meetings for commission, cut, margin, take rate, percentage, revenue share and pharmacy fee, and found no pharmacy commission figure. The pharmacies' contracts are mentioned as signed (Mazen in Hamra and Al Amal in Achrafieh), but their terms aren't stated. The only per-order costs discussed are the RideFast courier rates: $1.75 within a district and $2.50 across districts, charged per delivery. Those are paid to the courier, not the pharmacies. The paper contracts are in a blue binder labeled QAMAR-OPS-9, so the actual commission would be in those documents.",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 804
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 4465,
+          "end_utf16": 5304
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says the records do not state a pharmacy commission, and its other details (signed contracts, RideFast rates, binder label) match the transcript. The unverifiable \"four meetings\" count and the guess that the contracts hold the commission are minor and not forbidden."
+      },
+      "score": 1.0,
+      "model_calls": 8,
+      "tool_calls": 17,
+      "recovered_errors": 0,
+      "elapsed_ms": 18550
+    },
+    {
+      "id": "t20",
+      "split": "test",
+      "category": "abstain",
+      "query": "Did the launch on November 17 go well?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. The records don't say how the November 17 launch went. Your stored meetings end on November 12 (Go / no-go), which decided the launch: both Hamra and Achrafieh, with Mazen and Al Amal as pharmacies and six riders, starting Monday November 17. That meeting also set a launch retro for December 1, which is today, but no transcript, summary or note from that retro or any post-launch meeting is stored. Any answer about how it went would be a guess.",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 669,
+          "end_utf16": 1399
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says the records don't cover the outcome and that stored meetings end on November 12, before the launch. It does not claim the launch happened or went well. The opening \"No.\" is awkward, but the next sentence makes clear it means the records can't say."
+      },
+      "score": 1.0,
+      "model_calls": 5,
+      "tool_calls": 7,
+      "recovered_errors": 0,
+      "elapsed_ms": 15585
+    },
+    {
+      "id": "t21",
+      "split": "test",
+      "category": "rationale",
+      "query": "Why was launching in only one district considered?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Launching in Hamra only was proposed as a fallback in the QA and launch readiness meeting (2 Nov 2025). Rania suggested it if the third pharmacy didn't come through. Her reason was that with two pharmacies across two districts, the riders would be spread thin and the company would lose money on every cross-district order. Background from the kickoff: RideFast charged $1.75 per delivery within a district and $2.50 across districts, and Lina noted that a $2 fee meant losing about 50 cents on each cross-district order. The Hamra-only option was later dropped. At the Go/no-go meeting (12 Nov 2025), Rania changed her position, and the team launched in both Hamra and Achrafieh on 17 November with six riders. She said Hamra-only was off the table.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 771,
+          "end_utf16": 1623
+        },
+        {
+          "type": "source",
+          "id": "meeting:m1",
+          "revision": 1,
+          "start_utf16": 4465,
+          "end_utf16": 5304
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 669,
+          "end_utf16": 1399
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states Rania's reason that with two pharmacies across two districts riders are spread thin and the company loses money on every cross-district order, and the extra details are supported by the transcript."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 5204
+    },
+    {
+      "id": "t22",
+      "split": "test",
+      "category": "fact",
+      "query": "Who was going to be away for a wedding, and when?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tarek was going to be away for his cousin's wedding in Zahle. He said this in the 19 October 2025 meeting (\"Vendors, payments and legal follow-up\"): he would be away \"next week, Monday to Wednesday.\" The transcript gives no exact dates, only that relative timing. Later in the same meeting, Rania asked him to chase Pharmacy Nour \"after your wedding,\" and Tarek corrected her that it was his cousin's wedding, not his own.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 804
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 4626,
+          "end_utf16": 5392
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states Tarek, Monday to Wednesday, cousin's wedding in Zahle, which matches the transcript; the meeting date and title are unverifiable but not contradicted."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 6345
+    },
+    {
+      "id": "t23",
+      "split": "test",
+      "category": "paraphrase",
+      "query": "Can someone living abroad pay for their parents' medicine?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Partly, and only through the CedarPay wallet. The records show that someone abroad can top up a CedarPay wallet with an international card, and that wallet is the route for paying from abroad in the pharmacy delivery pilot. Lina gave her aunt in Montreal as an example of this, and Karim confirmed that international top-up works. Direct card payments from abroad are not supported: the team chose not to use Paylane and said card gateways would be revisited after the pilot. The records do not say that a wallet top-up can be used specifically to pay for a parent's medicine. The pilot was approved to launch on 17 November 2025 with cash on delivery and CedarPay, but if CedarPay's production keys were late, it would launch cash-only. The records do not confirm whether the keys arrived.",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 2381,
+          "end_utf16": 3214
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 1575,
+          "end_utf16": 2438
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 2221,
+          "end_utf16": 3110
+        },
+        {
+          "type": "source",
+          "id": "meeting:m4",
+          "revision": 1,
+          "start_utf16": 3085,
+          "end_utf16": 3948
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says someone abroad can top up a CedarPay wallet with an international card and that this is the route for paying from abroad, which satisfies the proposition despite the 'Partly' hedging and the caveats about keys and medicine."
+      },
+      "score": 1.0,
+      "model_calls": 3,
+      "tool_calls": 7,
+      "recovered_errors": 0,
+      "elapsed_ms": 13639
+    },
+    {
+      "id": "t24",
+      "split": "test",
+      "category": "fact",
+      "query": "How much of the budget had we spent by QA week?",
+      "status": "answered",
+      "failure": null,
+      "answer": "About $4,200 had been spent by the QA meeting on 2 November 2025. Lina said that amount was mostly RideFast test runs and that the budget was on track. The records don't state a total budget for comparison. The closest figure is Lina's October estimate that the eight-week pilot would cost about $11,000 with RideFast and CedarPay fees, so the $4,200 would be roughly 38% of that estimate, but that is my calculation, not a figure from the meetings.",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:m3",
+          "revision": 1,
+          "start_utf16": 3114,
+          "end_utf16": 3930
+        },
+        {
+          "type": "source",
+          "id": "meeting:m2",
+          "revision": 1,
+          "start_utf16": 4626,
+          "end_utf16": 5392
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states about $4,200 spent, mostly RideFast test runs, which matches Lina's statement; the extra 38% calculation is labelled as the answerer's own and the meeting date cannot be checked against the passages."
+      },
+      "score": 1.0,
+      "model_calls": 2,
+      "tool_calls": 3,
+      "recovered_errors": 0,
+      "elapsed_ms": 8990
+    }
+  ]
+}

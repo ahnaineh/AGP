@@ -241,36 +241,34 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
             else
               for (final (offset, index) in visible.indexed)
                 _entry(context, rows, index, offset, visible.length),
-            if (selected != null && visible.contains(selected)) ...[
-              const Divider(),
-              if (widget.kind == AnswerPresentationKind.chart)
-                SelectableText(rows[selected].quote),
-              Wrap(
-                spacing: 4,
-                children: [
-                  TextButton.icon(
-                    onPressed: () => host.onOpenSource(rows[selected]),
-                    icon: const Icon(Icons.source_outlined, size: 17),
-                    label: const Text('Open source'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => host.onCopy(rows[selected]),
-                    icon: const Icon(Icons.copy_outlined, size: 16),
-                    label: const Text('Copy excerpt'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => host.onFollowUp(rows[selected]),
-                    icon: const Icon(Icons.reply, size: 19),
-                    label: const Text('Draft follow-up'),
-                  ),
-                ],
-              ),
-            ],
+            if (widget.kind == AnswerPresentationKind.table && selected != null)
+              _actions(rows[selected]),
           ],
         ),
       ),
     );
   }
+
+  Widget _actions(AnswerPresentationRow row) => Wrap(
+    spacing: 4,
+    children: [
+      TextButton.icon(
+        onPressed: () => host.onOpenSource(row),
+        icon: const Icon(Icons.source_outlined, size: 17),
+        label: const Text('Open source'),
+      ),
+      TextButton.icon(
+        onPressed: () => host.onCopy(row),
+        icon: const Icon(Icons.copy_outlined, size: 16),
+        label: const Text('Copy excerpt'),
+      ),
+      TextButton.icon(
+        onPressed: () => host.onFollowUp(row),
+        icon: const Icon(Icons.reply, size: 19),
+        label: const Text('Draft follow-up'),
+      ),
+    ],
+  );
 
   Widget _tableHeading(BuildContext context, String label) => Padding(
     padding: const EdgeInsets.all(8),
@@ -290,7 +288,7 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
     final active = _selected == index;
     final chart = widget.kind == AnswerPresentationKind.chart;
     final content = Semantics(
-      selected: active,
+      expanded: active,
       child: TextButton(
         style: TextButton.styleFrom(
           alignment: Alignment.centerLeft,
@@ -311,6 +309,8 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
                   ),
                 ),
                 if (chart) Text(row.value!, style: theme.textTheme.titleSmall),
+                const SizedBox(width: 6),
+                Icon(active ? Icons.expand_less : Icons.expand_more, size: 18),
               ],
             ),
             const SizedBox(height: 4),
@@ -322,14 +322,28 @@ class _MeetingEvidenceCardState extends State<_MeetingEvidenceCard> {
         ),
       ),
     );
+    final entry = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        content,
+        if (active)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [if (chart) SelectableText(row.quote), _actions(row)],
+            ),
+          ),
+      ],
+    );
     return chart
-        ? Padding(padding: const EdgeInsets.only(bottom: 2), child: content)
+        ? Padding(padding: const EdgeInsets.only(bottom: 2), child: entry)
         : TimelineLane(
             label: row.value!,
             active: active,
             first: offset == 0,
             last: offset == length - 1,
-            child: content,
+            child: entry,
           );
   }
 

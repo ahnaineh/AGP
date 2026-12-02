@@ -95,6 +95,47 @@ void main() {
     },
   );
 
+  test('a cancelled submission admits exactly one first attempt', () async {
+    await submit();
+    await store.cancel(writer, 'r1');
+    final resumed = await Future.wait([
+      for (var i = 0; i < 3; i++)
+        store.resumeReadOnlyRun(writer, 'r1', expectedAttempt: 0),
+    ]);
+    expect(resumed.where((admitted) => admitted), hasLength(1));
+    expect((await store.attempts('r1')).single.number, 1);
+    expect((await store.run('r1')).cancelRequested, isFalse);
+  });
+
+  test(
+    'resuming uses one new attempt and leaves the submission intact',
+    () async {
+      await submit();
+      await store.startRun(writer, 'r1');
+      await store.cancel(writer, 'r1');
+      await store.finish(writer, 'r1', RunStatus.cancelled);
+      final retries = await Future.wait([
+        for (var i = 0; i < 3; i++)
+          store.resumeReadOnlyRun(writer, 'r1', expectedAttempt: 1),
+      ]);
+      expect(retries.where((admitted) => admitted), hasLength(1));
+      expect((await store.run('r1')).cancelRequested, isFalse);
+      await store.finish(writer, 'r1', RunStatus.failed);
+      expect(
+        await store.resumeReadOnlyRun(writer, 'r1', expectedAttempt: 1),
+        isFalse,
+      );
+      expect((await store.attempts('r1')).map((attempt) => attempt.status), [
+        RunStatus.cancelled,
+        RunStatus.failed,
+      ]);
+      expect(
+        (await store.replay()).where((event) => event.data is UserSubmitted),
+        hasLength(1),
+      );
+    },
+  );
+
   test(
     'optimistic conflict and duplicate run ID leave no partial turn or head',
     () async {

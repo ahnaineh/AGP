@@ -12,7 +12,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_provider_profiles.dart';
 
-import 'desktop_speech_run.dart' show FinalizedSpeechTurn;
+import 'desktop_speech_run.dart'
+    show FinalizedSpeechTurn, liveSpeechTurnBytes, maxLiveSpeechTurnBytes;
 
 export 'desktop_speech_run.dart' show FinalizedSpeechTurn;
 
@@ -83,6 +84,11 @@ class DesktopHeadsUp extends ChangeNotifier {
         CREATE TABLE IF NOT EXISTS calendar_options (
           id INTEGER PRIMARY KEY, timezone TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS calendar_audio_clocks (
+          meeting TEXT NOT NULL, track TEXT NOT NULL, epoch TEXT NOT NULL,
+          frame_zero_micros INTEGER NOT NULL,
+          PRIMARY KEY (meeting, track, epoch)
+        );
         CREATE TABLE IF NOT EXISTS items (
           id TEXT PRIMARY KEY, meeting TEXT NOT NULL, payload TEXT NOT NULL,
           visible INTEGER NOT NULL, updated INTEGER NOT NULL
@@ -152,6 +158,25 @@ class DesktopHeadsUp extends ChangeNotifier {
     notifyListeners();
   }
 
+  DateTime? turnWallTime(FinalizedSpeechTurn turn) {
+    try {
+      final zero =
+          _db.select(
+                'SELECT frame_zero_micros FROM calendar_audio_clocks '
+                'WHERE meeting=? AND track=? AND epoch=?',
+                [turn.meetingId, turn.track, turn.epoch],
+              ).firstOrNull?['frame_zero_micros']
+              as int?;
+      if (zero == null) return null;
+      return DateTime.fromMicrosecondsSinceEpoch(
+        zero,
+        isUtc: true,
+      ).add(Duration(milliseconds: turn.startMs));
+    } on SqliteException {
+      return null;
+    }
+  }
+
   final _pending = <FinalizedSpeechTurn>[];
   final _receivedAt = <FinalizedSpeechTurn, int>{};
   final _clock = Stopwatch()..start();
@@ -168,7 +193,10 @@ class DesktopHeadsUp extends ChangeNotifier {
   int _requests = 0;
   String? issue;
 
-  void acceptFinalizedTurns(List<FinalizedSpeechTurn> turns) {
+  void acceptFinalizedTurns(
+    List<FinalizedSpeechTurn> turns, {
+    DateTime? frameZeroAt,
+  }) {
     if (_closed || turns.isEmpty) return;
     try {
       if (!enabled) return;
@@ -192,12 +220,24 @@ class DesktopHeadsUp extends ChangeNotifier {
         return;
       }
       if (route == null) return;
+      final first = turns.first;
+      if (frameZeroAt != null) {
+        _db.execute(
+          'INSERT OR IGNORE INTO calendar_audio_clocks VALUES (?, ?, ?, ?)',
+          [
+            meeting,
+            first.track,
+            first.epoch,
+            frameZeroAt.microsecondsSinceEpoch,
+          ],
+        );
+      }
       for (final turn in turns) {
         if (turn.meetingId != meeting ||
             turn.startMs < 0 ||
             turn.endMs <= turn.startMs ||
             turn.text.trim().isEmpty ||
-            _encodedSize(turn) > 1400 ||
+            _encodedSize(turn) > maxLiveSpeechTurnBytes ||
             !_seen.add(turn)) {
           continue;
         }
@@ -467,7 +507,7 @@ class DesktopHeadsUp extends ChangeNotifier {
   }
 
   static int _encodedSize(FinalizedSpeechTurn turn) =>
-      utf8.encode(jsonEncode(jsonEncode(turn.text))).length + 150;
+      liveSpeechTurnBytes(turn.text);
 
   (String?, HeadsUpRevision) _parse(
     Object? raw,
@@ -595,6 +635,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
       _db.execute('DELETE FROM items WHERE meeting=?', [id]);
       _db.execute('DELETE FROM metrics WHERE meeting=?', [id]);
+      _db.execute('DELETE FROM calendar_audio_clocks WHERE meeting=?', [id]);
     });
     notifyListeners();
   }
@@ -787,7 +828,8 @@ is conflict, with a quote from each account. The title should describe the
 disagreement neutrally. Use action for an explicit commitment or a concrete
 stated work deadline, even without a named assignee or explicit assent.
 For example, "We need to submit the final project on Wednesday at 5 PM"
-is an action. Cite the deadline verbatim and leave date interpretation to the app.
+is an action. Quote any stated time zone and correction along with the deadline
+when they occur in the same turn. Leave date interpretation to the app.
 Cite verbatim evidence, up to four distinct turns, at least one from new_turns.
 Combine each topic into one update if several new turns concern it.
 ''';

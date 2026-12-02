@@ -1,5 +1,3 @@
-# Moved: Runtime, consistency, and operations
+# Moved: Memory runtime and consistency
 
-This document is now maintained at [Runtime, consistency, and operations](subsystems/memory/runtime.md). The application documentation starts at the [documentation index](README.md).
-
-This forwarding page preserves previously shared links; it is not a separate specification.
+See [Memory runtime and consistency](subsystems/memory/runtime.md) and the [documentation index](README.md).

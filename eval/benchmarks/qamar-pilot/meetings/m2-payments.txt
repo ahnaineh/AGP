@@ -1,0 +1,51 @@
+id: m2
+title: Vendors, payments and legal follow-up
+started_at: 2025-10-19T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:03] Rania: Morning. Let's start with updates. Tarek, pharmacies.
+[00:00:08] Tarek: Two signed. Pharmacie Mazen in Hamra, which we knew, and Saidaliyat Al Amal in Achrafieh. The third one, Pharmacy Nour in Hamra, is still thinking. The owner wants to see the app first.
+[00:00:21] Rania: That's fair. Maya, can we show him the mockups?
+[00:00:24] Maya: Yes, I can show him the prototype. It's clickable now.
+[00:00:28] Tarek: Also, the signed contracts, the paper ones, I put them in the blue binder in my drawer, the one labeled QAMAR-OPS-9. In case anyone needs them while I'm away next week.
+[00:00:38] Lina: Wait, you're away next week?
+[00:00:40] Tarek: Monday to Wednesday, my cousin's wedding in Zahle.
+[00:00:43] Lina: Mabrouk!
+[00:00:44] Tarek: Thanks.
+[00:00:46] Rania: Okay. Legal. Lina?
+[00:00:48] Lina: So I spoke to Me Haddad. Short version: for most prescription medication, a photo is not enough, the pharmacy has to keep the original paper prescription. So Maya's flow is correct, the rider collects the paper at the door. For controlled substances, like some painkillers and anxiety medication, we can't deliver them at all. They must be picked up in person.
+[00:01:08] Maya: So we need a flag on products: controlled, not deliverable.
+[00:01:11] Karim: The pharmacies' product lists don't have that flag. We'd have to maintain it ourselves.
+[00:01:16] Rania: Then we maintain it ourselves. It's a legal requirement, not optional. Karim, can you add a "pickup only" flag to the catalog?
+[00:01:23] Karim: Yes. I'll make a ticket. It's small. QMR-217.
+[00:01:27] Rania: Great. Payments. Karim, quotes.
+[00:01:30] Karim: Paylane came back. It's four thousand five hundred dollars setup, plus two point five percent per transaction.
+[00:01:37] Lina: That's a lot of money for a pilot.
+[00:01:39] Karim: Yeah. CedarPay, the wallet, has no setup fee, and one point two percent per transaction, and the integration is a redirect, maybe three days of work.
+[00:01:48] Lina: Sorry, Karim, can I correct something? I looked at the Paylane email you forwarded, it's not four thousand five hundred. It's three thousand eight hundred setup, and one point eight percent per transaction. The four five was their old price list.
+[00:02:00] Karim: Oh, you're right, I mixed up the two attachments. Three thousand eight hundred and one point eight percent. Still expensive.
+[00:02:06] Rania: Still expensive, yes. So what do we do?
+[00:02:09] Lina: My proposal: cash on delivery plus CedarPay for the pilot. No Paylane. If the diaspora use case shows up in the data, we revisit card payments after the pilot.
+[00:02:18] Maya: But the diaspora use case can't show up in the data if there's no way for them to pay from abroad.
+[00:02:23] Lina: CedarPay accepts international cards for top-ups, no? So my aunt-in-Montreal example still works, she tops up the wallet.
+[00:02:30] Karim: It does, I checked. International top-up works.
+[00:02:33] Maya: Okay then I'm convinced.
+[00:02:35] Rania: Decision: for the pilot we support cash on delivery and CedarPay. No Paylane, we revisit card gateways after the pilot. Karim builds the CedarPay redirect.
+[00:02:45] Karim: Yes.
+[00:02:46] Rania: Design update, Maya.
+[00:02:49] Maya: Mockups are done, both languages. I tested with five people, three in Arabic. Main finding: people didn't understand "pickup only" when it was an icon, so I'm using text. Also two people were confused that the delivery fee only appears at checkout, they want to see it on the first screen.
+[00:03:07] Rania: Then show it on the first screen. Two dollars, big and clear.
+[00:03:11] Tarek: About that two dollars. I've now done the numbers with RideFast for two weeks of test runs. Across districts we're losing money on almost every order. I'd like to propose two dollars fifty.
+[00:03:21] Lina: We agreed two dollars for the pilot.
+[00:03:23] Tarek: I know, that's why I'm proposing a change.
+[00:03:25] Rania: I hear you. But I don't want to change the price before we even launch. Let's keep two dollars and look at it again when we have real orders, not test runs.
+[00:03:33] Tarek: Okay. But I'm writing it down that I raised it twice.
+[00:03:37] Rania: Duly noted, ya Tarek.
+[00:03:39] Karim: Backend status: the order flow is adapted, rider assignment works, I'm now on the pharmacist approval screen. I'm about a week behind my four-week estimate because the grocery backend assumed every item is in stock.
+[00:03:52] Rania: A week behind means launch slips?
+[00:03:55] Karim: Not necessarily. If QA starts November second, we can still make mid-November. But there's no buffer anymore.
+[00:04:02] Rania: Okay. Then QA starts November second, hard date. Anything else?
+[00:04:07] Lina: Budget. With RideFast and CedarPay fees, the eight-week pilot costs about eleven thousand dollars, assuming three hundred orders a week. Most of it is riders.
+[00:04:17] Rania: Eleven thousand, fine, that's within what we planned. Okay, action items: Karim, QMR-217 pickup-only flag and CedarPay redirect. Maya, show the prototype to Pharmacy Nour with Tarek, and move the fee to the first screen. Lina, send me the budget sheet. Tarek, after your wedding, chase Nour.
+[00:04:36] Tarek: Not my wedding, my cousin's!
+[00:04:38] Rania: Ha, sorry. Okay, thanks all.

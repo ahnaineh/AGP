@@ -61,7 +61,7 @@ class ProviderAdapters {
       final ts = msg['ts'];
       final text = msg['text'];
       if (ts is! String ||
-          !RegExp(r'^\d{1,16}\.\d{6}$').hasMatch(ts) ||
+          !_isSlackTimestamp(ts) ||
           text is! String ||
           text.trim().isEmpty) {
         continue;
@@ -113,8 +113,7 @@ class ProviderAdapters {
           slack: true,
         );
         final ts = requiredString(result, 'ts');
-        if (result['channel'] != action.target ||
-            !RegExp(r'^\d{1,16}\.\d{6}$').hasMatch(ts)) {
+        if (result['channel'] != action.target || !_isSlackTimestamp(ts)) {
           throw const IntegrationFailure(
             'Slack returned an unexpected message identity.',
           );
@@ -176,4 +175,15 @@ class ProviderAdapters {
   );
   static Uri _slack(String name, [Map<String, String>? query]) =>
       Uri.https('slack.com', '/api/$name', query);
+}
+
+bool _isSlackTimestamp(String value) {
+  final dot = value.length - 7;
+  if (dot < 1 || dot > 16 || value[dot] != '.') return false;
+  for (var i = 0; i < value.length; i++) {
+    if (i == dot) continue;
+    final code = value.codeUnitAt(i);
+    if (code < 0x30 || code > 0x39) return false;
+  }
+  return true;
 }

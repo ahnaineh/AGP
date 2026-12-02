@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_embeddings.dart';
@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 const _sourceId = 'synthetic-planning-transcript';
 
@@ -36,7 +37,7 @@ void main() {
     final finishDisposal = Completer<void>();
     var delayDisposal = false;
     final bundle = Directory(p.join(directory.path, 'embedding-models'));
-    final modelId = LinuxX64E5Bundle.manifest.id;
+    final modelId = DesktopX64E5Bundle.manifest.id;
     await Directory(p.join(bundle.path, modelId)).create(recursive: true);
     final settings = File(p.join(workspace.path, 'embeddings.json'));
 
@@ -109,7 +110,7 @@ void main() {
     expect(fixture.opens, 2);
     expect(embeddings.installedPath, p.join(moved.path, modelId));
     expect(embeddings.active?.generationId, 'desktop-e5-auto-generation');
-  }, skip: Abi.current() != Abi.linuxX64);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   testWidgets(
     'Settings retries a failed local index without an archive change',
@@ -152,7 +153,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
 
   testWidgets('automatic indexing has no manual settings', (tester) async {
@@ -219,7 +220,7 @@ void main() {
       await _importCatering(c);
       expect(fixture.opens, 0);
       expect(fixture.documents, isEmpty);
-      expect(await c.embeddings.capability(), isNull);
+      expect(await c.embeddings.semanticScores(), isNull);
 
       fixture.holdNext('dinner menu');
       await c.enableEmbeddings();
@@ -256,7 +257,7 @@ void main() {
         1,
       );
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
 
   test('Ask uses stale active coverage, updates catch up, and exclusions are fenced', () async {
@@ -327,9 +328,9 @@ void main() {
     await c.memory.excludeSource(_sourceId, operationId: 'exclude-planning');
     await observed.future.timeout(const Duration(seconds: 6));
     c.removeListener(onCoverage);
-    expect(await c.embeddings.capability(), isNull);
+    expect(await c.embeddings.semanticScores(), isNull);
     expect(c.embeddings.active?.complete, isTrue);
-  }, skip: Abi.current() != Abi.linuxX64);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   test(
     'index error preserves coverage, and advanced controls pause and retry',
@@ -357,7 +358,7 @@ void main() {
       expect(c.embeddings.status, contains('needs attention'));
       expect(c.embeddings.building, isFalse);
       expect(c.embeddings.active?.indexed, 1);
-      expect(await c.embeddings.capability(), isNotNull);
+      expect(await c.embeddings.semanticScores(), isNotNull);
 
       fixture.fail = false;
       c.embeddings.resume();
@@ -365,8 +366,71 @@ void main() {
       expect(c.embeddings.message, isNull);
       expect(c.embeddings.active?.complete, isTrue);
     },
-    skip: Abi.current() != Abi.linuxX64,
+    skip: !DesktopX64E5Bundle.supported,
   );
+
+  test('derived-index rebuild on open advances sequence and the desktop rebuilds embeddings', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-e5-rebuild');
+    addTearDown(() => workspace.delete(recursive: true));
+    final fixture = _FixtureEncoder();
+    var c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    await c.seedSynthetic();
+    await c.enableEmbeddings();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.active?.complete, isTrue);
+    final id = c.embeddings.active!.generationId;
+    final seqBefore = await c.memory.sequence;
+    // The app is the archive's only writer: mark its indexes outdated while
+    // it is closed, as an older build would have left them.
+    await c.close();
+    final dbFile = File(p.join(workspace.path, 'memory.sqlite'));
+    final raw = sqlite3.open(dbFile.path);
+    raw.execute("UPDATE derived_indexes SET version='1' WHERE name='format'");
+    raw.close();
+
+    c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    addTearDown(c.close);
+    // The rebuild dropped serving coverage and advanced the sequence, so the
+    // desktop builder catches the same generation up on the new chunks.
+    expect(await c.memory.sequence, greaterThan(seqBefore));
+    c.embeddings.wake();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.message, isNull);
+    expect(c.embeddings.active?.generationId, id);
+    expect(c.embeddings.active?.complete, isTrue);
+    expect(c.embeddings.active?.indexed, 1);
+  }, skip: !DesktopX64E5Bundle.supported);
+
+  test('packaged E5 query matches the Linux x64 reference', () async {
+    final reference = jsonDecode(
+      await File('test/fixtures/e5_query_linux_x64.json').readAsString(),
+    ) as Map<String, dynamic>;
+    final expected = (reference['vector'] as List).cast<double>();
+    final queue = await openNativeE5(Directory(installed!));
+    addTearDown(queue.dispose);
+    final actual = await queue.encode(
+      reference['query'] as String,
+      E5Mode.query,
+    );
+    expect(actual, hasLength(384));
+    expect(actual.length, expected.length);
+    var dot = 0.0, norm = 0.0, largestError = 0.0;
+    for (var i = 0; i < actual.length; i++) {
+      dot += actual[i] * expected[i];
+      norm += actual[i] * actual[i];
+      largestError = math.max(largestError, (actual[i] - expected[i]).abs());
+    }
+    expect(norm, closeTo(1, 1e-10));
+    // Quantized CPU kernels can round differently across x64 processors.
+    expect(dot, greaterThanOrEqualTo(0.995));
+    expect(largestError, lessThanOrEqualTo(0.025));
+  }, skip: installed == null ? 'Set AGP_E5_TEST_INSTALLATION' : false);
 
   test(
     'installed native E5 indexes automatically across import and restart',
@@ -375,7 +439,7 @@ void main() {
       var c = await DesktopController.open(workspace);
       addTearDown(() => c.close());
       await c.seedSynthetic();
-      expect(await c.embeddings.capability(), isNull);
+      expect(await c.embeddings.semanticScores(), isNull);
       expect(await c.embeddings.models.exists(), isFalse);
 
       await c.enableEmbeddings(
@@ -545,21 +609,15 @@ Future<void> _investigate(
     'type': 'function_call',
     'status': 'completed',
     'name': name,
-    'call_id': name,
+    'call_id': '$name-${args.hashCode}',
     'arguments': jsonEncode(args),
   };
-  final answer = jsonEncode({
-    'text': 'Jon will book the telescope room.',
-    'evidence': [
-      {'id': _sourceId, 'revision': revision},
-    ],
-  });
-  final message = {
+  Map<String, Object?> message(String text) => {
     'type': 'message',
     'role': 'assistant',
     'status': 'completed',
     'content': [
-      {'type': 'output_text', 'text': answer},
+      {'type': 'output_text', 'text': text},
     ],
   };
 
@@ -567,59 +625,47 @@ Future<void> _investigate(
     SessionProvider(LiveProvider.openai, 'offline-fixture', 'unused'),
   );
   var requests = 0;
+  String? planningCite;
   final client = MockClient((request) async {
     final body = jsonDecode(request.body) as Map;
-    final names = (body['tools'] as List).map((tool) => (tool as Map)['name']);
     final step = requests++;
-    Map<String, dynamic> toolOutput() =>
-        jsonDecode(((body['input'] as List).last as Map)['output'] as String)
-            as Map<String, dynamic>;
+    List<Map<String, dynamic>> passages() =>
+        ((jsonDecode(((body['input'] as List).last as Map)['output'] as String)
+                    as Map)['passages']
+                as List)
+            .cast<Map<String, dynamic>>();
     final Map<String, Object?> item;
     if (step == 0) {
-      item = call('memory_search', {
-        'query': 'Find the room reservation owner',
-      });
+      item = call('agp_search', {'query': 'telescope room booking'});
     } else if (step == 1) {
-      expect(names, contains('agp_search_passages'));
-      expect(names.contains('agp_retrieve_sources'), hybrid);
-      item = hybrid
-          ? call('agp_retrieve_sources', {
-              'query': 'astronomy venue reservation',
-            })
-          : call('agp_search_passages', {'query': 'telescope room'});
-    } else if (hybrid && step == 2) {
-      final output = jsonDecode(
-        ((body['input'] as List).last as Map)['output'] as String,
-      ) as Map;
-      expect(output['mode'], 'hybrid');
-      expect((output['coverage'] as Map)['indexed'], indexed);
-      final hits = output['hits'] as List;
-      expect((hits.first as Map)['source'], {
-        'type': 'source',
-        'id': _sourceId,
-        'revision': revision,
-      });
-      item = call('agp_search_passages', {
-        'query': readPendingSource ? 'vegetarian meals' : 'telescope room',
-      });
-    } else if (readPendingSource && step == 3) {
-      final hits = toolOutput()['hits'] as List;
-      expect(
-        hits.map((hit) => (hit as Map)['source'] as Map),
-        contains(containsPair('id', 'zz-catering')),
+      final planning = passages().firstWhere(
+        (p) => p['source_id'] == _sourceId,
       );
-      // The final answer still cites the planning source.
-      item = {
-        ...call('agp_search_passages', {'query': 'telescope room'}),
-        'call_id': 'planning-passage',
-      };
+      expect(planning['revision'], revision);
+      planningCite = planning['cite'] as String;
+      item = readPendingSource
+          ? call('agp_search', {'query': 'vegetarian meals'})
+          : message(
+              jsonEncode({
+                'answer': 'Jon will book the telescope room.',
+                'citations': [planningCite],
+              }),
+            );
     } else {
-      item = message;
+      // A source the semantic index has not reached is still found by keyword.
+      expect(passages().map((p) => p['source_id']), contains('zz-catering'));
+      item = message(
+        jsonEncode({
+          'answer': 'Jon will book the telescope room.',
+          'citations': [planningCite],
+        }),
+      );
     }
     return http.Response(
       jsonEncode({
         'model': 'offline-fixture',
         'status': 'completed',
+        'usage': {'input_tokens': 3000, 'output_tokens': 140},
         'output': [item],
       }),
       200,
@@ -630,10 +676,12 @@ Future<void> _investigate(
   } finally {
     client.close();
   }
-  expect(
-    controller.turns.last.status,
-    RunStatus.succeeded,
-    reason: controller.turns.last.reason,
-  );
-  expect(requests, readPendingSource ? 6 : (hybrid ? 5 : 4));
+  final turn = controller.turns.last;
+  expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+  expect(requests, readPendingSource ? 3 : 2);
+  final cited = (turn.answer!['evidence'] as List).single as Map;
+  expect(cited['id'], _sourceId);
+  expect(cited['revision'], revision);
+  // With a ready index, searches also used local semantic scores.
+  expect((turn.answer!['encodingCalls'] as int) > 0, hybrid);
 }

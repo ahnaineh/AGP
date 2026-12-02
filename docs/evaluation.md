@@ -1,24 +1,7 @@
 # Application and subsystem evaluation
 
-Status: **independent memory evaluation agreed; additional application evaluation boundaries proposed**.
+Run storage and tool-loop tests independently of capture or provider access. The [retrieval benchmark](subsystems/memory/evaluation.md) measures ranked evidence. Grade complete answers separately using a fixed rubric and exact opened citations. Include questions with missing evidence, corrections, competing dates, and conflicting accounts.
 
-Keep the memory engine evaluable in pure Dart without Flutter, microphone capture, ASR or external integrations. The [memory evaluation specification](subsystems/memory/evaluation.md) defines the detailed proposed harness and quality metrics; the [fixture pack](../eval/README.md) contains runnable synthetic retrieval cases alongside draft operational scenarios. The [hybrid demo](demos/hybrid-retrieval.md) measures mechanics only; real-model semantic quality remains unvalidated.
+For provider runs, record the model, revision, input set, limits, and outcome. Label live, scripted, and offline evidence. Keep development cases separate from held-out acceptance. Keep real recordings, transcripts, credentials, and provider payloads out of Git.
 
-Other components need separate evidence so failures can be attributed correctly:
-
-| Area | Evidence to gather |
-| --- | --- |
-| Capture | Real device/system audio, recording state, stop/reconnect/suspend behavior and media recovery. |
-| Transcription | Word/name/timestamp accuracy, speaker attribution and corrected-source propagation. |
-| Memory | Retrieval coverage, evidence fidelity, synthesis drift, chronology, deletion and growth. |
-| Chat/context | Constraint preservation through compaction, tool-protocol validity, provider switching, interruption and recovery. |
-| Embeddings | Same-machine inference, retrieval quality/resource use and safe index migration. |
-| Provider runtime | Multi-step tools, streaming, structured output, capability failures, policy and cancellation behavior per adapter. |
-| Insights/actions | Suggestion revision/withdrawal, conflicting evidence and distinction between proposal, authorization and verified effect. |
-| Desktop/storage | Responsive UI, process/model lifecycle, disk failures, backup/restore and Windows/Linux packaging. |
-
-Use deterministic fake providers for state/control checks and selected real models for semantic quality. Provider tests, subsystem tests and full application/device tests establish different things. A passing mocked tool test does not prove real provider cancellation, local-only execution or captured audio quality.
-
-Proposed evaluation layers: pure Dart component tests; transcript-replay subsystem evaluation; provider conformance; then desktop/device end-to-end validation. Keep prompt, model, embedding, chunking and context-policy versions in run metadata so optimization comparisons are reproducible. Hardware and monetary budgets, exact cases and numeric acceptance thresholds remain open.
-
-Local-model checks belong in the first functional integration, rather than being postponed until after cloud-only behavior shapes the architecture. Fully local profiles must not use a remote judge or hidden cloud fallback. Do not add real user meetings or raw traces to the repository.
+An end-to-end check should use the actual desktop Send path, verify what was saved, and reopen citations after restart. Check capture, transcription, and platform behavior separately. See the [transcription evaluation guide](subsystems/transcription/README.md).

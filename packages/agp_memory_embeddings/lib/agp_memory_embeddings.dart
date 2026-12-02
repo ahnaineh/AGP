@@ -13,9 +13,9 @@ final class OnnxE5EmbeddingEncoder implements ChunkEmbeddingEncoder {
     Directory appModelDirectory, {
     int maxPending = 32,
   }) async {
-    final manifest = LinuxX64E5Bundle.manifest;
+    final manifest = DesktopX64E5Bundle.manifest;
     final profile = EmbeddingProfile(
-      modelArtifact: LinuxX64E5Bundle.modelArtifact,
+      modelArtifact: DesktopX64E5Bundle.modelArtifact,
       modelRevision: manifest.modelRevision,
       runtime: '${manifest.runtimeIdentity}; bundle=${manifest.id}',
       quantization: manifest.quantization,

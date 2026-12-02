@@ -1,0 +1,692 @@
+part of 'assistant.dart';
+
+/// A model-facing, recoverable error: its message becomes the tool result.
+class _ToolError implements Exception {
+  _ToolError(this.code, this.message);
+  final String code, message;
+}
+
+const _descriptions = {
+  'agp_search':
+      'Search meeting transcripts and messages. Returns ranked passages, each with a citation handle (S…), '
+      'meeting, when (absolute time), at (time into the meeting) and speakers. Use short keyword queries and '
+      'several wordings. Filters: meeting_ids, speakers, kinds, from/before (ISO dates), at_from/at_to ("mm:ss"). '
+      'order: relevance (default), newest or oldest; with an empty query, newest/oldest browse by time. '
+      'exact: true matches the query as a phrase (names, identifiers).',
+  'agp_list_meetings':
+      'List meetings, newest first, with id, title, start time, speakers and duration. Optional from/before ISO dates.',
+  'agp_read_source':
+      'Read a contiguous excerpt of a source with a citation handle: around a chunk (chunk + radius 0..3), '
+      'over a time range (at_from/at_to, "mm:ss"), or from the start.',
+  'agp_find_summaries':
+      'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
+  'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
+  'agp_user_notes':
+      'Read the notes the user wrote on a meeting (meeting_id). Each note has a citation handle (N…). '
+      'Long lists come in pages: pass next_offset as offset to read more.',
+  'agp_note_add':
+      'Record a note or correction on a meeting (meeting_id, text). Pass cite with the S… handle of the '
+      'passage it is about, when there is one.',
+  'agp_note_revise':
+      'Change the text of one of the user\'s notes: note is its N… handle from agp_user_notes or agp_note_add; '
+      'text is the full new text.',
+  'agp_personal_search':
+      'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
+  'agp_personal_save':
+      'Save one lasting preference or fact the user stated about themselves. statement: short, in the user\'s '
+      'words; topic: the project or topic it applies to, if any; replaces: id of an earlier entry it updates.',
+  'agp_personal_forget':
+      'Forget a personal memory entry by id, when the user asks you to.',
+};
+
+const _string = {'type': 'string'};
+const _strings = {'type': 'array', 'items': _string};
+const _int = {'type': 'integer'};
+
+Map<String, Object?> _schema(String name) => {
+  'type': 'object',
+  'properties': switch (name) {
+    'agp_search' => {
+      'query': _string,
+      'meeting_ids': _strings,
+      'speakers': _strings,
+      'kinds': {
+        'type': 'array',
+        'items': {
+          'enum': ['transcript', 'user_message', 'imported_document'],
+        },
+      },
+      'from': _string,
+      'before': _string,
+      'at_from': _string,
+      'at_to': _string,
+      'order': {
+        'enum': ['relevance', 'newest', 'oldest'],
+      },
+      'exact': {'type': 'boolean'},
+      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 15},
+    },
+    'agp_list_meetings' => {'from': _string, 'before': _string},
+    'agp_read_source' => {
+      'source_id': _string,
+      'revision': _int,
+      'chunk': _int,
+      'radius': {'type': 'integer', 'minimum': 0, 'maximum': 3},
+      'at_from': _string,
+      'at_to': _string,
+    },
+    'agp_find_summaries' => {'query': _string},
+    'agp_read_summary' => {'page_id': _string},
+    'agp_user_notes' => {
+      'meeting_id': _string,
+      'offset': {'type': 'integer', 'minimum': 0},
+    },
+    'agp_note_add' => {'meeting_id': _string, 'text': _string, 'cite': _string},
+    'agp_note_revise' => {'note': _string, 'text': _string},
+    'agp_personal_search' => {'query': _string},
+    'agp_personal_save' => {
+      'statement': _string,
+      'topic': _string,
+      'replaces': _int,
+    },
+    'agp_personal_forget' => {'id': _int},
+    _ => throw ArgumentError(name),
+  },
+  'required': switch (name) {
+    'agp_read_source' => ['source_id'],
+    'agp_find_summaries' => ['query'],
+    'agp_read_summary' => ['page_id'],
+    'agp_user_notes' => ['meeting_id'],
+    'agp_note_add' => ['meeting_id', 'text'],
+    'agp_note_revise' => ['note', 'text'],
+    'agp_personal_search' => ['query'],
+    'agp_personal_save' => ['statement'],
+    'agp_personal_forget' => ['id'],
+    _ => <String>[],
+  },
+};
+
+final _registered = Expando<Set<String>>('agp_tools');
+
+void _register(Genkit ai, Iterable<String> names) {
+  final done = _registered[ai] ??= <String>{};
+  for (final name in names) {
+    if (!done.add(name)) continue;
+    ai.defineTool<Map<String, dynamic>, Object?>(
+      name: name,
+      description: _descriptions[name]!,
+      inputSchema: SchemanticType.from<Map<String, dynamic>>(
+        jsonSchema: _schema(name),
+        parse: (v) => Map<String, dynamic>.from(v as Map),
+      ),
+      // The host validates and dispatches tool calls itself.
+      fn: (_, _) async =>
+          throw const AgentFailure('automatic_dispatch_forbidden'),
+    );
+  }
+}
+
+String _offset(int ms) {
+  final s = ms ~/ 1000;
+  String two(int v) => v.toString().padLeft(2, '0');
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+  return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
+}
+
+/// Everything one answer's tools need, plus the citation handle registry.
+class _Tools {
+  _Tools({
+    required this.run,
+    required this.agent,
+    required this.budget,
+    required this.cancel,
+    required this.encodingAllowed,
+  });
+  final AnswerRun run;
+  final AssistantAgent<dynamic> agent;
+  final RequestBudget budget;
+  final CancellationToken cancel;
+  final bool encodingAllowed;
+  int maxResultCharacters = 7000;
+
+  /// Set by single retrieval, which sends a search result as-is: whether the
+  /// request carrying [result] fits the context. Passages are trimmed until
+  /// it does, the last one included, before their handles are issued. The
+  /// agent leaves it unset (compaction makes room later).
+  bool Function(Map<String, Object?> result)? fitsContext;
+  int encodings = 0;
+  final sources = <String, SourceRef>{};
+  final sourceTexts = <String, String>{};
+  final sourceMeetings = <String, String?>{};
+  final notes = <String, NoteCitation>{};
+  final personal = <String, PersonalMemoryItem>{};
+  final saved = <PersonalMemoryItem>[];
+  final forgotten = <int>[];
+  final notesWritten = <UserNote>[];
+  final _handleOf = <String, String>{};
+
+  final pendingRefs = <SourceRef>[];
+  final pendingHandles = <String>{};
+  final shownHandles = <String>{};
+  // The note revision each N… handle showed the model; revisions must match
+  // it, not a newer revision written earlier in the same batch.
+  final shownNotes = <String, NoteCitation>{};
+  final pendingNotes = <UserNote>[];
+  int _personalCount = 0;
+  bool usedPrivateEvidence = false;
+
+  void finishBatch({required bool shown}) {
+    if (shown) {
+      run.recordShown(pendingRefs);
+      shownHandles.addAll(pendingHandles);
+      for (final h in pendingHandles) {
+        if (notes[h] case final note?) shownNotes[h] = note;
+      }
+      if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
+      usedPrivateEvidence |= pendingHandles.any(
+        (h) => h.startsWith('P') || h.startsWith('N'),
+      );
+    }
+    pendingRefs.clear();
+    pendingHandles.clear();
+    pendingNotes.clear();
+  }
+
+  String _sourceHandle(SourceRef ref, String text, String? meetingId) {
+    final key = jsonEncode(ref.toJson());
+    final handle = _handleOf[key] ??= () {
+      final h = 'S${sources.length + 1}';
+      sources[h] = ref;
+      sourceTexts[h] = text;
+      sourceMeetings[h] = meetingId;
+      return h;
+    }();
+    pendingRefs.add(ref);
+    pendingHandles.add(handle);
+    return handle;
+  }
+
+  List<String> get names => [
+    'agp_search',
+    'agp_list_meetings',
+    'agp_read_source',
+    'agp_find_summaries',
+    'agp_read_summary',
+    if (agent.userNotes != null) 'agp_user_notes',
+    if (!agent.readOnly && agent.notesWriter != null) ...[
+      'agp_note_add',
+      'agp_note_revise',
+    ],
+    if (agent.personalMemory != null) ...[
+      'agp_personal_search',
+      if (!agent.readOnly) ...[
+        if (agent.personalMemory!.canSave) 'agp_personal_save',
+        'agp_personal_forget',
+      ],
+    ],
+  ];
+
+  Future<Object?> dispatch(String name, Object? raw) async {
+    final a = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : throw _ToolError('invalid_arguments', 'Arguments must be an object.');
+    return switch (name) {
+      'agp_search' => _search(a),
+      'agp_list_meetings' => _meetings(a),
+      'agp_read_source' => _readSource(a),
+      'agp_find_summaries' => _findSummaries(a),
+      'agp_read_summary' => _readSummary(a),
+      'agp_user_notes' => _userNotes(a),
+      'agp_note_add' => _noteAdd(a),
+      'agp_note_revise' => _noteRevise(a),
+      'agp_personal_search' => _personalSearch(a),
+      'agp_personal_save' => _personalSave(a),
+      'agp_personal_forget' => _personalForget(a),
+      _ => throw _ToolError('unknown_tool', 'Unknown tool $name.'),
+    };
+  }
+
+  String _required(Map<String, dynamic> a, String key) {
+    final v = a[key];
+    if (v is! String || v.trim().isEmpty) {
+      throw _ToolError('invalid_arguments', '$key is required.');
+    }
+    return v.trim();
+  }
+
+  Future<Object?> _search(Map<String, dynamic> a) async {
+    final query = (a['query'] as String?)?.trim() ?? '';
+    final order = switch (a['order']) {
+      null || 'relevance' => SearchOrder.relevance,
+      'newest' => SearchOrder.newest,
+      'oldest' => SearchOrder.oldest,
+      final o => throw _ToolError('invalid_arguments', 'Unknown order $o.'),
+    };
+    if (query.isEmpty && order == SearchOrder.relevance) {
+      throw _ToolError(
+        'invalid_arguments',
+        'Give a query, or use order newest/oldest to browse by time.',
+      );
+    }
+    final limit = (a['limit'] as int?) ?? 8;
+    if (limit < 1 || limit > 15) {
+      throw _ToolError('invalid_arguments', 'limit must be 1..15.');
+    }
+    final exact = a['exact'] == true;
+    Map<(String, int, int), double>? vectorScores;
+    String? note;
+    final semantic = agent.semanticScores;
+    if (query.isNotEmpty && !exact && semantic != null) {
+      if (!encodingAllowed) {
+        note =
+            'Semantic search is not allowed by policy; results are keyword-only.';
+      } else if (budget.tryReserveEncoding()) {
+        encodings++;
+        try {
+          vectorScores = await _withCancellation(
+            semantic(query),
+            cancel,
+            timeout: const Duration(seconds: 20),
+          );
+        } on AgentFailure catch (e) {
+          if (e.code == 'cancelled') rethrow;
+          note = 'Semantic search timed out; results are keyword-only.';
+        }
+      }
+    }
+    final result = await run.search(
+      recordDelivered: false,
+      ChunkSearchRequest(
+        query: query,
+        exact: exact,
+        meetingIds: _set(a['meeting_ids']),
+        speakers: _set(a['speakers']),
+        kinds: _set(a['kinds'])?.map((k) {
+          return switch (k) {
+            'transcript' => SourceKind.transcript,
+            'user_message' => SourceKind.userMessage,
+            'imported_document' => SourceKind.importedDocument,
+            _ => throw _ToolError('invalid_arguments', 'Unknown kind $k.'),
+          };
+        }).toSet(),
+        recordedFrom: _date(a['from'], 'from'),
+        recordedBefore: _date(a['before'], 'before'),
+        offsetFromMs: _offsetArg(a['at_from'], 'at_from'),
+        offsetToMs: _offsetArg(a['at_to'], 'at_to'),
+        order: order,
+        limit: limit,
+        vectorScores: vectorScores,
+      ),
+    );
+    // Handles are issued only for passages kept after trimming; until then
+    // each passage carries the handle it would get.
+    final pending = <String, String>{};
+    String provisional(SourceRef ref) {
+      final key = jsonEncode(ref.toJson());
+      return _handleOf[key] ??
+          pending.putIfAbsent(
+            key,
+            () => 'S${sources.length + pending.length + 1}',
+          );
+    }
+
+    final passages = [
+      for (final p in result.passages)
+        {
+          'cite': provisional(p.ref),
+          'source_id': p.ref.sourceId,
+          'revision': p.ref.revision,
+          'chunk': p.chunkIndex,
+          'of_chunks': p.chunkCount,
+          if (p.meetingId != null) 'meeting_id': p.meetingId,
+          if (p.meetingTitle != null) 'meeting': p.meetingTitle,
+          'when': p.spokenAt.toUtc().toIso8601String(),
+          if (p.offsetStartMs != null) 'at': _offset(p.offsetStartMs!),
+          if (p.speakers.isNotEmpty) 'speakers': p.speakers,
+          'text': p.text,
+        },
+    ];
+    final out = <String, Object?>{
+      'passages': passages,
+      if (passages.isEmpty)
+        'note':
+            'No matches. Try other keywords or synonyms, or remove filters.',
+      'semantic_note': ?note,
+    };
+    bool fits() =>
+        jsonEncode(out).length <= maxResultCharacters &&
+        (fitsContext?.call(out) ?? true);
+    while (passages.length > 1 && !fits()) {
+      passages.removeLast();
+      out['truncated'] =
+          'Lower-ranked passages omitted; narrow the search to see more.';
+    }
+    // A host search sends its result as-is, so a last passage that still
+    // does not fit is dropped before its handle is issued.
+    if (fitsContext != null && passages.isNotEmpty && !fits()) {
+      passages.clear();
+      out['truncated'] = 'No passage fit in the remaining context.';
+    }
+    // Queue the retained passages for the next dispatch.
+    final kept = result.passages.take(passages.length).toList();
+    for (final p in kept) {
+      _sourceHandle(p.ref, p.text, p.meetingId);
+    }
+    return out;
+  }
+
+  Future<Object?> _meetings(Map<String, dynamic> a) async => {
+    'meetings': [
+      for (final m in await run.meetings(
+        startedFrom: _date(a['from'], 'from'),
+        startedBefore: _date(a['before'], 'before'),
+      ))
+        {
+          'id': m.meeting.id,
+          'title': m.meeting.title,
+          'started_at': m.meeting.startedAt.toUtc().toIso8601String(),
+          if (m.speakers.isNotEmpty) 'speakers': m.speakers,
+          if (m.durationMs != null) 'duration': _offset(m.durationMs!),
+        },
+    ],
+  };
+
+  Future<Object?> _readSource(Map<String, dynamic> a) async {
+    final id = _required(a, 'source_id');
+    final radius = (a['radius'] as int?) ?? 1;
+    if (radius < 0 || radius > 3) {
+      throw _ToolError('invalid_arguments', 'radius must be 0..3.');
+    }
+    final window = await run.readSource(
+      id,
+      revision: a['revision'] as int?,
+      aroundChunk: a['chunk'] as int?,
+      radius: radius,
+      offsetFromMs: _offsetArg(a['at_from'], 'at_from'),
+      offsetToMs: _offsetArg(a['at_to'], 'at_to'),
+      maxChars: maxResultCharacters - 600,
+      recordDelivered: false,
+    );
+    if (window == null) {
+      throw _ToolError(
+        'not_found',
+        'No readable content for $id there. It may not exist, be outside the range, or have been removed.',
+      );
+    }
+    final input = window.input;
+    return {
+      'cite': _sourceHandle(window.ref, window.text, input.meetingId),
+      'source_id': id,
+      'revision': window.ref.revision,
+      if (input.meetingId != null) 'meeting_id': input.meetingId,
+      'recorded_at': input.recordedAt.toUtc().toIso8601String(),
+      if (input.reason != null) 'correction_reason': input.reason,
+      'chunks':
+          '${window.fromChunk}..${window.toChunk} of ${window.chunkCount}',
+      if (window.offsetStartMs != null) 'from': _offset(window.offsetStartMs!),
+      if (window.offsetEndMs != null) 'to': _offset(window.offsetEndMs!),
+      'truncated': window.truncated,
+      'text': window.text,
+    };
+  }
+
+  Future<Object?> _findSummaries(Map<String, dynamic> a) async {
+    final hits = await run.findNotes(
+      _required(a, 'query'),
+      collect: pendingRefs.addAll,
+    );
+    return {
+      'summaries': [
+        for (final h in hits) {'page_id': h.pageId, 'title': h.title},
+      ],
+      if (hits.isEmpty) 'note': 'No matching summaries.',
+    };
+  }
+
+  Future<Object?> _readSummary(Map<String, dynamic> a) async {
+    final id = _required(a, 'page_id');
+    final page = (await run.readNotesPage(
+      id,
+      collect: pendingRefs.addAll,
+    ))?.page;
+    if (page == null) {
+      throw _ToolError('not_found', 'No readable summary $id.');
+    }
+    final out = {
+      'page_id': id,
+      'title': page.title,
+      'machine_written': true,
+      'blocks': [
+        for (final b in page.blocks) {'heading': b.heading, 'body': b.body},
+      ],
+    };
+    final blocks = out['blocks']! as List;
+    while (blocks.length > 1 && jsonEncode(out).length > maxResultCharacters) {
+      blocks.removeLast();
+    }
+    return out;
+  }
+
+  Future<Object?> _userNotes(Map<String, dynamic> a) async {
+    final meetingId = _required(a, 'meeting_id');
+    final offset = (a['offset'] as int?) ?? 0;
+    if (offset < 0) {
+      throw _ToolError('invalid_arguments', 'offset must be 0 or more.');
+    }
+    final found = await agent.userNotes!(meetingId);
+    // Fit the page into the tool result budget; one oversized note is
+    // shortened rather than dropped.
+    final perNote = (maxResultCharacters - 400).clamp(400, 1 << 20);
+    final page = <Map<String, Object?>>[];
+    var used = 200, next = offset;
+    while (next < found.length) {
+      final n = found[next];
+      final text = n.text.length > perNote
+          ? '${n.text.substring(0, perNote)}…'
+          : n.text;
+      final cost = text.length + 80;
+      if (page.isNotEmpty && used + cost > maxResultCharacters) break;
+      page.add({
+        'cite': _noteHandle(n),
+        if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
+        'text': text,
+        if (text.length != n.text.length) 'shortened': true,
+      });
+      pendingNotes.add(n);
+      used += cost;
+      next++;
+    }
+    return {
+      'notes': page,
+      if (next < found.length) 'next_offset': next,
+      if (found.isEmpty) 'note': 'The user has no notes on this meeting.',
+    };
+  }
+
+  Future<Object?> _noteAdd(Map<String, dynamic> a) async {
+    final handle = a['cite'];
+    SourceAnchor? anchor;
+    if (handle is String && handle.trim().isNotEmpty) {
+      final ref = sources[handle.trim()];
+      if (!shownHandles.contains(handle.trim()) ||
+          ref == null ||
+          !run.showedPassage(ref)) {
+        throw _ToolError(
+          'invalid_arguments',
+          'cite must be an S… handle you were shown.',
+        );
+      }
+      anchor = (
+        sourceId: ref.sourceId,
+        revision: ref.revision,
+        start: ref.startUtf16!,
+        end: ref.endUtf16!,
+      );
+    }
+    await run.checkpoint(requireCurrent: true);
+    final note = await agent.notesWriter!.add(
+      meetingId: _required(a, 'meeting_id'),
+      text: _required(a, 'text'),
+      anchor: anchor,
+    );
+    notesWritten.add(note);
+    return {
+      'saved': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
+    };
+  }
+
+  /// One handle per note; revising a note keeps its handle current.
+  String _noteHandle(UserNote n) {
+    final citation = NoteCitation(
+      meetingId: n.meetingId,
+      noteId: n.noteId,
+      revision: n.revision,
+    );
+    for (final e in notes.entries) {
+      if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {
+        notes[e.key] = citation;
+        pendingHandles.add(e.key);
+        return e.key;
+      }
+    }
+    final h = 'N${notes.length + 1}';
+    notes[h] = citation;
+    pendingHandles.add(h);
+    return h;
+  }
+
+  Future<Object?> _noteRevise(Map<String, dynamic> a) async {
+    final handle = _required(a, 'note');
+    final target = shownNotes[handle];
+    if (target == null) {
+      throw _ToolError(
+        'invalid_arguments',
+        'note must be an N… handle from agp_user_notes or agp_note_add.',
+      );
+    }
+    await run.checkpoint(requireCurrent: true);
+    final note = await agent.notesWriter!.revise(
+      meetingId: target.meetingId,
+      noteId: target.noteId,
+      expectedRevision: target.revision,
+      text: _required(a, 'text'),
+    );
+    notesWritten.add(note);
+    return {
+      'revised': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
+    };
+  }
+
+  String _personalHandle(PersonalMemoryItem item) {
+    for (final e in personal.entries) {
+      if (e.value.id == item.id) {
+        pendingHandles.add(e.key);
+        return e.key;
+      }
+    }
+    final h = 'P${++_personalCount}';
+    pendingHandles.add(h);
+    personal[h] = item;
+    return h;
+  }
+
+  Map<String, Object?> _personalJson(PersonalMemoryItem e) => {
+    'cite': _personalHandle(e),
+    'id': e.id,
+    'statement': e.statement,
+    'topic': ?e.topic,
+    'recorded_at': e.recordedAt.toUtc().toIso8601String(),
+    if (!e.current) 'replaced': true,
+  };
+
+  Future<Object?> _personalSearch(Map<String, dynamic> a) async {
+    final found = await agent.personalMemory!.search(_required(a, 'query'));
+    return {
+      'entries': found.map(_personalJson).toList(),
+      if (found.isEmpty) 'note': 'Nothing saved matches.',
+    };
+  }
+
+  Future<Object?> _personalSave(Map<String, dynamic> a) async {
+    final memory = agent.personalMemory!;
+    if (!memory.canSave) {
+      throw _ToolError('not_allowed', 'Saving personal memory is turned off.');
+    }
+    final topic = (a['topic'] as String?)?.trim();
+    final replaces = a['replaces'] as int?;
+    if (replaces != null) _requireShownPersonalId(replaces);
+    final PersonalMemoryItem item;
+    try {
+      item = await memory.save(
+        statement: _required(a, 'statement'),
+        topic: topic == null || topic.isEmpty ? null : topic,
+        replaces: replaces,
+      );
+    } on ArgumentError catch (e) {
+      // The store's validation (length, unknown replaces id) is correctable.
+      throw _ToolError('invalid_arguments', '${e.message}');
+    }
+    saved.add(item);
+    return {'saved': _personalJson(item)};
+  }
+
+  void _requireShownPersonalId(int id) {
+    if (!personal.entries.any(
+      (e) => e.value.id == id && shownHandles.contains(e.key),
+    )) {
+      throw _ToolError(
+        'invalid_arguments',
+        'Use an entry id you were shown by a previous tool call.',
+      );
+    }
+  }
+
+  Future<Object?> _personalForget(Map<String, dynamic> a) async {
+    final id = a['id'];
+    if (id is! int) throw _ToolError('invalid_arguments', 'id is required.');
+    _requireShownPersonalId(id);
+    if (!await agent.personalMemory!.forget(id)) {
+      throw _ToolError('not_found', 'No personal memory entry $id.');
+    }
+    personal.removeWhere((h, item) {
+      if (item.id != id) return false;
+      shownHandles.remove(h);
+      pendingHandles.remove(h);
+      return true;
+    });
+    forgotten.add(id);
+    return {'forgotten': id};
+  }
+}
+
+Set<String>? _set(Object? v) {
+  if (v == null) return null;
+  if (v is! List) throw _ToolError('invalid_arguments', 'Expected a list.');
+  final s = v.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toSet();
+  return s.isEmpty ? null : s;
+}
+
+DateTime? _date(Object? v, String field) {
+  if (v == null || (v is String && v.trim().isEmpty)) return null;
+  final parsed = v is String ? DateTime.tryParse(v.trim()) : null;
+  if (parsed == null) {
+    throw _ToolError('invalid_arguments', '$field must be an ISO date.');
+  }
+  return parsed;
+}
+
+/// "mm:ss", "h:mm:ss" or a number of seconds, as milliseconds.
+int? _offsetArg(Object? v, String field) {
+  if (v == null || (v is String && v.trim().isEmpty)) return null;
+  if (v is num) return (v * 1000).round();
+  final parts = '$v'.trim().split(':');
+  final numbers = parts.map(int.tryParse).toList();
+  if (parts.length > 3 || numbers.any((n) => n == null || n < 0)) {
+    throw _ToolError('invalid_arguments', '$field must look like "mm:ss".');
+  }
+  var seconds = 0;
+  for (final n in numbers) {
+    seconds = seconds * 60 + n!;
+  }
+  return seconds * 1000;
+}

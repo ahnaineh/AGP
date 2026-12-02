@@ -247,51 +247,6 @@ final class ChatStore {
     });
   }
 
-  /// Protect turns created before contextual privacy was set at submission.
-  /// Run this during host recovery, before starting any new model work.
-  Future<void> withholdPriorSubmissions(
-    WriterToken writer, {
-    required String branchId,
-    required Iterable<String> submissionIds,
-  }) => _mutate(writer, () async {
-    checkedId(branchId);
-    final active = await _rows(
-      "SELECT 1 FROM runs WHERE branch_id=? AND status IN ('running','cancelRequested') LIMIT 1",
-      [branchId],
-    );
-    if (active.isNotEmpty) {
-      throw const ChatConflict(
-        'Cannot withhold old context while a run is active',
-      );
-    }
-    final changed = await _rows(
-      """
-UPDATE runs SET withhold_context=1
-WHERE branch_id=? AND deleted=0 AND withhold_context=0 AND submission_id IN (
-  SELECT value FROM json_each(?)
-) RETURNING id
-""",
-      [checkedId(branchId), jsonEncode(submissionIds.toList())],
-    );
-    if (changed.isNotEmpty) {
-      // A newly protected turn after the summary cursor was never an input.
-      await _write(
-        '''
-DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
-  SELECT 1 FROM events e
-  WHERE e.branch_id=chat_continuations.branch_id AND e.type='userSubmitted'
-  AND e.sequence<=chat_continuations.through_sequence
-  AND json_extract(e.payload,'\$.runId') IN (SELECT value FROM json_each(?))
-)
-''',
-        [
-          branchId,
-          jsonEncode(changed.map((row) => row.read<String>('id')).toList()),
-        ],
-      );
-    }
-  });
-
   Future<RunRecord> run(String id) async {
     final row = await _one('SELECT * FROM runs WHERE id=?', [checkedId(id)]);
     return RunRecord(
@@ -329,6 +284,17 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
             true;
     if (wasBookmarked == bookmarked) return;
     await _append(writer, branchId, TurnBookmarkChanged(runId, bookmarked));
+  });
+
+  /// Delete every member of a projected turn in one transaction.
+  Future<void> deleteTurns(
+    WriterToken writer, {
+    required String branchId,
+    required Iterable<String> runIds,
+  }) => _mutate(writer, () async {
+    for (final runId in runIds) {
+      await deleteTurn(writer, branchId: branchId, runId: runId);
+    }
   });
 
   /// Remove a terminal turn's request, text, event payloads and tool payloads.
@@ -400,7 +366,7 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
     );
   }
 
-  /// Starts the sole supported attempt (1). Interrupted attempts cannot resume.
+  /// Starts the first attempt of a queued run.
   Future<void> startRun(WriterToken writer, String runId) =>
       _mutate(writer, () async {
         final current = await run(runId);
@@ -418,6 +384,52 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
         ]);
         await _status(writer, current, RunStatus.running, 'started');
       });
+
+  /// Starts a fresh, explicitly requested attempt on a read-only turn.
+  /// Use zero for a submission cancelled before its first attempt. The
+  /// expected attempt number makes duplicate requests harmless.
+  Future<bool> resumeReadOnlyRun(
+    WriterToken writer,
+    String runId, {
+    required int expectedAttempt,
+  }) => _mutate(writer, () async {
+    final current = await run(runId);
+    final previous = (await attempts(runId)).lastOrNull;
+    if (current.isDeleted ||
+        (previous?.number ?? 0) != expectedAttempt ||
+        (previous == null && current.status != RunStatus.cancelled) ||
+        !{
+          RunStatus.failed,
+          RunStatus.cancelled,
+          RunStatus.interrupted,
+        }.contains(current.status)) {
+      return false;
+    }
+    final unavailable = await _rows(
+      """
+SELECT 1 FROM runs WHERE branch_id=? AND status IN ('queued','running','cancelRequested')
+UNION ALL SELECT 1 FROM operations WHERE run_id=?
+UNION ALL SELECT 1 FROM events WHERE branch_id=? AND type='textAppended'
+  AND json_extract(payload,'\$.runId')=?
+LIMIT 1
+""",
+      [current.branchId, runId, current.branchId, runId],
+    );
+    if (unavailable.isNotEmpty) return false;
+    await _write('INSERT INTO attempts VALUES (?,?,?,?)', [
+      runId,
+      expectedAttempt + 1,
+      writer.epoch,
+      RunStatus.running.name,
+    ]);
+    await _write(
+      'UPDATE runs SET owner_epoch=?,cancel_requested=0 WHERE id=?',
+      [writer.epoch, runId],
+    );
+    await _invalidateCoveredRun(current);
+    await _status(writer, current, RunStatus.running, 'resumed');
+    return true;
+  });
 
   Future<void> appendText(WriterToken writer, String runId, String text) {
     final data = TextAppended(runId, text);
@@ -519,7 +531,12 @@ DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
       """SELECT e.payload, e.payload_version FROM events e
 JOIN runs r ON r.branch_id=e.branch_id AND r.id=json_extract(e.payload,'\$.runId')
 WHERE e.branch_id=? AND r.id=? AND r.deleted=0 AND r.status='failed'
-AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
+AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'
+AND e.sequence > COALESCE((
+  SELECT max(s.sequence) FROM events s WHERE s.branch_id=e.branch_id
+  AND s.type='runChanged' AND json_extract(s.payload,'\$.runId')=r.id
+  AND json_extract(s.payload,'\$.status')='running'
+),0) ORDER BY e.sequence DESC LIMIT 1""",
       [branchId, runId],
     );
     if (rows.isEmpty) return null;
@@ -859,10 +876,10 @@ AND r.cancel_requested=0 AND e.type='partialInvestigationEvidence'""",
       status.name,
       current.id,
     ]);
-    await _write('UPDATE attempts SET status=? WHERE run_id=?', [
-      status.name,
-      current.id,
-    ]);
+    await _write(
+      'UPDATE attempts SET status=? WHERE run_id=? AND number=(SELECT max(number) FROM attempts WHERE run_id=?)',
+      [status.name, current.id, current.id],
+    );
     await _append(
       writer,
       current.branchId,

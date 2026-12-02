@@ -16,4 +16,4 @@ One request can be in flight with a three-second coalescing interval, up to 120 
 
 `heads-up-v1.sqlite` stores items, evidence, edits and dismissal state. It also stores check outcomes, accepted update counts and elapsed milliseconds from arrival of the oldest new turn in a check to validation and the SQLite write. That number includes local scheduling and provider time. It excludes audio capture, ASR time, the final commit wait and painting. Published metrics and item revisions commit together. User edit/dismiss/restore counts are separate outcome rows. Request journals hold provider accounting metadata. Exact quote validation establishes provenance and still leaves semantic classification for review.
 
-[Native screenshots and verification results](verification.md)
+[Recording overlay and reopened review](../../../desktop-design-review/README.md)

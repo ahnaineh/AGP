@@ -239,7 +239,7 @@ void main() {
       final recordings = await rolling.recordings();
       expect(
         recordings.where((item) => item.canChoose).map((item) => item.id),
-        [captureId, legacyId],
+        [captureId, singleFileId],
       );
       expect(
         recordings.singleWhere((item) => item.id == oldChunkId).canChoose,
@@ -379,7 +379,19 @@ void main() {
 
       await _choose(tester, mic);
       final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(1), '0.2');
+      for (final invalid in ['.2', '0.', '0.2000', '+0.2', '٠.٢', '0.2.0']) {
+        await tester.enterText(fields.at(1), invalid);
+        await tester.tap(find.text('Save intervals'));
+        await tester.pump();
+        expect(
+          find.text(
+            'Enter a start before the end for each interval, within the recording duration.',
+          ),
+          findsOneWidget,
+          reason: invalid,
+        );
+      }
+      await tester.enterText(fields.at(1), ' 000000000.200 ');
       await tester.tap(find.text('Add interval'));
       await tester.pump();
       await tester.enterText(fields.at(2), '0.1');

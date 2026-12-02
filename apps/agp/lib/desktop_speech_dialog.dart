@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_run.dart';
-import 'desktop_transcription_controller.dart';
-import 'desktop_transcription_dialog.dart';
+import 'desktop_saved_recordings.dart';
 
 class SpeechSettingsPanel extends StatefulWidget {
   const SpeechSettingsPanel(this.profiles, {super.key});
@@ -149,18 +148,14 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
                 onPressed: !notBusy
                     ? null
                     : () => _run(
-                        () => profiles.validateAndSave(
-                          (
-                            provider: SpeechProvider.local,
-                            model: local.model,
-                            language: _localLanguage ?? local.language,
-                            python: _python.text.trim(),
-                            whisper: _whisper.text.trim(),
-                            diarizer: _diarizer.text.trim(),
-                          ),
-                          '',
-                          remember: false,
-                        ),
+                        () => profiles.validateAndSave((
+                          provider: SpeechProvider.local,
+                          model: local.model,
+                          language: _localLanguage ?? local.language,
+                          python: _python.text.trim(),
+                          whisper: _whisper.text.trim(),
+                          diarizer: _diarizer.text.trim(),
+                        ), ''),
                       ),
                 child: const Text('Check local models and use'),
               ),
@@ -214,27 +209,23 @@ class _Notice extends StatelessWidget {
 Future<void> showSpeechBatch(
   BuildContext context,
   DesktopSpeechRun run,
-  DesktopTranscriptionController recordings, {
-  required Future<void> Function(String) onLegacySaved,
+  DesktopSavedRecordings recordings, {
   String? captureId,
   VoidCallback? onSettings,
 }) => showDialog<void>(
   context: context,
-  builder: (_) =>
-      _SpeechBatch(run, recordings, onLegacySaved, captureId, onSettings),
+  builder: (_) => _SpeechBatch(run, recordings, captureId, onSettings),
 );
 
 class _SpeechBatch extends StatefulWidget {
   const _SpeechBatch(
     this.run,
     this.recordings,
-    this.onLegacySaved,
     this.captureId,
     this.onSettings,
   );
   final DesktopSpeechRun run;
-  final DesktopTranscriptionController recordings;
-  final Future<void> Function(String) onLegacySaved;
+  final DesktopSavedRecordings recordings;
   final String? captureId;
   final VoidCallback? onSettings;
   @override
@@ -248,9 +239,6 @@ class _SpeechBatchState extends State<_SpeechBatch> {
           (item) => widget.captureId == null || item.id == widget.captureId,
         )
         .toList(),
-  );
-  late final _unfinished = _recordings.then(
-    (_) => widget.recordings.recordings(unfinishedWhisper: true),
   );
   String? _capture, _error;
   DesktopSpeechRun get run => widget.run;
@@ -400,29 +388,6 @@ class _SpeechBatchState extends State<_SpeechBatch> {
           ),
         ),
         actions: [
-          FutureBuilder<List<SavedCapture>>(
-            future: _unfinished,
-            builder: (context, snapshot) {
-              final target = widget.captureId ?? _capture;
-              if (!(snapshot.data?.any(
-                    (item) => target == null || item.id == target,
-                  ) ??
-                  false)) {
-                return const SizedBox.shrink();
-              }
-              return TextButton(
-                onPressed: run.busy
-                    ? null
-                    : () => showLegacyTranscription(
-                        context,
-                        widget.recordings,
-                        captureId: target,
-                        onSaved: widget.onLegacySaved,
-                      ),
-                child: const Text('Continue unfinished Whisper transcript'),
-              );
-            },
-          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),

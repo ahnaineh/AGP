@@ -56,7 +56,11 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       final drafts = {
         for (final item in visible)
           if (!item.dismissed)
-            item.id: headsUpCalendarFields(item, deadlineTimezone: zone),
+            item.id: headsUpCalendarFields(
+              item,
+              deadlineTimezone: zone,
+              turnWallTime: detector.turnWallTime,
+            ),
       };
       return AlertDialog(
         title: const Text('Meeting heads-up'),
@@ -123,6 +127,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                     _Revision(
                       item.history.last,
                       showTitle: item.editedTitle != null,
+                      showDeadlineContext:
+                          drafts[item.id]?.spokenDeadline != null,
                     ),
                     if (item.history.length > 1)
                       ExpansionTile(
@@ -364,9 +370,14 @@ String _kind(HeadsUpKind kind) => switch (kind) {
 };
 
 class _Revision extends StatelessWidget {
-  const _Revision(this.revision, {required this.showTitle});
+  const _Revision(
+    this.revision, {
+    required this.showTitle,
+    this.showDeadlineContext = false,
+  });
   final HeadsUpRevision revision;
   final bool showTitle;
+  final bool showDeadlineContext;
 
   @override
   Widget build(BuildContext context) {
@@ -397,6 +408,8 @@ class _Revision extends StatelessWidget {
                     style: textTheme.labelSmall,
                   ),
                   SelectableText('“${source.quote}”'),
+                  if (showDeadlineContext && source.quote != source.turn.text)
+                    SelectableText('Full turn: “${source.turn.text}”'),
                 ],
               ),
             ),
