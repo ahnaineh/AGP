@@ -1107,7 +1107,8 @@ void main() {
         sourceId: 'tickets',
         revision: 1,
         kind: SourceKind.userMessage,
-        content: 'Open tickets on Monday: 12. Open tickets on Friday: 1,200. Change in open tickets: -12. Open tickets change: −12. Net: −12 open tickets.',
+        content:
+            'Open tickets on Monday: 12. Open tickets on Friday: 1,200. Change in open tickets: -12. Open tickets change: −12. Net: −12 open tickets.',
         recordedAt: DateTime.utc(2026, 11, 20),
         ingestedAt: DateTime.utc(2026, 11, 20),
         finalized: true,
