@@ -208,3 +208,7 @@ R1 says the squeeze to 39% at €219 (l11, Oct 21) came from "Helion battery swi
   - t023: €480 → €420 (l14)
   - t010: 735 g → 715 g (l12)
 - My blind answers missed several of these misstatements but reached the same final values. No `my_error` classifications.
+
+## Later label changes
+
+- **d016 (dev), 2026-12-02.** The question asks for the suppliers in order and why the earlier ones were dropped. The third proposition also required Helion's zero-reject incoming QC result, and the first two carried pack capacities and Boreal's certificate status. None of these is asked for, and both baseline runs marked otherwise complete answers partial for leaving out "zero rejects". The propositions now require only the order and the drop reasons; the extra details moved to the notes. Found by automated review on PR #65. The 2026-12-02 baseline results were graded with the old label.
