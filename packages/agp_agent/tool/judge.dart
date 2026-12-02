@@ -88,16 +88,50 @@ Verdict rules: "correct" = every required proposition satisfied and no forbidden
       ),
     ],
   );
-  final raw = response.text;
-  final start = raw.indexOf('{'), end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) {
-    throw const FormatException('Judge returned no JSON');
-  }
-  final j = Map<String, Object?>.from(
-    jsonDecode(raw.substring(start, end + 1)) as Map,
-  );
+  final j = parseJudgeReply(response.text);
   if (!{'correct', 'partial', 'incorrect'}.contains(j['verdict'])) {
     throw const FormatException('Judge returned an invalid verdict');
   }
   return j;
+}
+
+/// The first complete JSON object in a judge reply. Judges sometimes add a
+/// note after the object (which may itself contain braces), so the object
+/// ends at its matching brace, not at the last brace in the text.
+Map<String, Object?> parseJudgeReply(String raw) {
+  for (
+    var start = raw.indexOf('{');
+    start >= 0;
+    start = raw.indexOf('{', start + 1)
+  ) {
+    var depth = 0;
+    var inString = false, escaped = false;
+    for (var i = start; i < raw.length; i++) {
+      final c = raw[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == '\\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}' && --depth == 0) {
+        try {
+          return Map<String, Object?>.from(
+            jsonDecode(raw.substring(start, i + 1)) as Map,
+          );
+        } on FormatException {
+          break;
+        }
+      }
+    }
+  }
+  throw const FormatException('Judge returned no JSON');
 }

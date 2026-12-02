@@ -103,6 +103,7 @@ Future<void> main(List<String> args) async {
           'previous_score': row['score'],
           'benchmark_hash': benchmark.hash,
         }
+        ..remove('judge_error')
         ..['judgement'] = judgement
         ..['score'] = switch (judgement['verdict']) {
           'correct' => 1.0,
