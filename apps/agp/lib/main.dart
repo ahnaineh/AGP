@@ -38,10 +38,16 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
     final uiPreferences = await UiPreferencesStore.open(workspaceDir);
-    final controller = await DesktopController.open(
-      workspaceDir,
-      uiPreferences: uiPreferences,
-    );
+    final DesktopController controller;
+    try {
+      controller = await DesktopController.open(
+        workspaceDir,
+        uiPreferences: uiPreferences,
+      );
+    } catch (_) {
+      uiPreferences.dispose();
+      rethrow;
+    }
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux

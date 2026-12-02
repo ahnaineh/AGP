@@ -822,11 +822,20 @@ void main() {
         );
         final saveChanges = find.widgetWithText(FilledButton, 'Save changes');
         await tester.ensureVisible(saveChanges);
+        await tester.pumpAndSettle();
         await tester.tap(saveChanges);
         await tester.pumpAndSettle();
+        expect(saveChanges, findsNothing);
         expect(
           find.text('Use concise numbered lists in recaps.'),
           findsOneWidget,
+        );
+        expect(
+          controller.personalMemory
+              .entries()
+              .where((e) => e.current)
+              .map((e) => e.statement),
+          contains('Use concise numbered lists in recaps.'),
         );
 
         // Expand replaced history and restore older entry
