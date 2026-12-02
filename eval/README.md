@@ -15,3 +15,31 @@ dart run agp_memory eval-retrieval --benchmark ../../eval/benchmarks/qamar-pilot
 Add `--output report.json` to save the JSON report.
 
 **Qamar Pilot test example (offline, BM25 chunks, 2026-12-01, 22 questions).** Recall@1 was 45.45% (10/22), recall@3 was 86.36% (19/22), and recall@5 and recall@10 were both 90.91% (20/22). Mean reciprocal rank was 0.6303. Retrieval scoring skips the two abstention questions in this split.
+
+## Answer evaluation (live, recorded, replayable)
+
+`packages/agp_agent/tool/eval_answers.dart` runs the assistant on every question and grades each answer with an LLM judge. The judge sees the question, the labels, the answer and the cited passages. Every run writes three files next to `--output`:
+
+- `OUT` — the report: config, summary, each question's answer, citations, judgement, score, cost, model latency, and budget use.
+- `OUT.cassette.jsonl.gz` — every model exchange in order (request SHA-256, response, latency).
+- `OUT.traces.jsonl.gz` — each question's full trajectory: model turns, tool calls and results, the evidence ledger, the released answer and the judgement.
+
+```sh
+cd packages/agp_agent
+# Live (needs OPENROUTER_API_KEY; always set a spend cap).
+dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
+  --spend-cap 3 --output ../../eval/results/RUN/agent-1.json
+# The simpler design: one host search, one model call, same checks.
+dart run tool/eval_answers.dart ... --system single-retrieval --output .../single-1.json
+# Offline replay of a recorded run: no key, no network. Fails any question whose
+# requests differ from the recording, so a clean replay reproduces the run exactly.
+dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
+  --replay ../../eval/results/RUN/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
+# Repeat runs, confidence intervals, paired differences, cost per correct answer.
+dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json \
+  --run single=s1.json,s2.json,s3.json --baseline single
+# One question's trajectory as Markdown.
+dart run tool/show_trace.dart --traces .../agent-1.json.traces.jsonl.gz --id t012
+```
+
+Options: `--e5 DIR` adds local E5 semantic search; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.
