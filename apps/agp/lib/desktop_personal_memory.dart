@@ -95,6 +95,20 @@ class DesktopPersonalMemory {
         edited INTEGER NOT NULL DEFAULT 0
       );
     ''');
+    _db.execute(
+      'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
+    );
+  }
+
+  bool hasWritesFromTurn(String runId) => _db.select(
+    'SELECT 1 FROM mutation_runs WHERE run_id=?',
+    [runId],
+  ).isNotEmpty;
+
+  void _recordWrite(String? runId) {
+    if (runId != null) {
+      _db.execute('INSERT OR IGNORE INTO mutation_runs VALUES (?)', [runId]);
+    }
   }
 
   T _transaction<T>(T Function() body) {
@@ -198,6 +212,7 @@ class DesktopPersonalMemory {
         [id, target],
       );
     }
+    _recordWrite(sourceRunId);
     _bump();
     return (saved: entry(id)!, replaced: target);
   });
@@ -250,15 +265,17 @@ class DesktopPersonalMemory {
   });
 
   /// Permanently deletes an entry. Returns false when it did not exist.
-  bool forget(int id) => _transaction(() {
-    final existed = entry(id) != null;
-    _db.execute(
-      'UPDATE memories SET replaced_by = NULL WHERE replaced_by = ?',
-      [id],
-    );
+  bool forget(int id, {String? sourceRunId}) => _transaction(() {
+    final removed = entry(id);
+    if (removed == null) return false;
+    _db.execute('UPDATE memories SET replaced_by = ? WHERE replaced_by = ?', [
+      removed.replacedBy,
+      id,
+    ]);
     _db.execute('DELETE FROM memories WHERE id = ?', [id]);
-    if (existed) _bump();
-    return existed;
+    _recordWrite(sourceRunId);
+    _bump();
+    return true;
   });
 
   void close() => _db.close();
@@ -335,7 +352,7 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     if (!deliveredUnchanged) {
       throw const AgentFailure('personal_memory_changed');
     }
-    final removed = store.forget(id);
+    final removed = store.forget(id, sourceRunId: sourceRunId);
     if (removed) _forgottenHere.add(id);
     return removed;
   }

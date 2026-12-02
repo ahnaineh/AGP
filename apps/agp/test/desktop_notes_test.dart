@@ -20,6 +20,27 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('repeating an addition conflicts after the user edits the note', () {
+    final original = notes.applyCorrection(
+      runId: 'original#0',
+      meetingId: 'planning',
+      text: 'Thursday',
+    );
+    notes.edit('planning', original.noteId, 'Friday');
+    for (final id in ['repeat#0', 'original#0']) {
+      expect(
+        () => notes.applyCorrection(
+          runId: id,
+          meetingId: 'planning',
+          text: 'Thursday',
+        ),
+        throwsStateError,
+      );
+    }
+    expect(notes.list('planning').single.text, 'Friday');
+    expect(notes.hasCorrectionsFromTurn('repeat'), isFalse);
+  });
+
   test('first frame anchor survives edits and pause while an unretained tail does not', () {
     notes.startCapture('capture-one', DateTime.utc(2026));
     notes.addUser(

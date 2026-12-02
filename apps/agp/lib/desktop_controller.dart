@@ -512,12 +512,16 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   Duration? investigationTimeout;
 
+  bool _hasWritesFromTurn(String runId) =>
+      notes.hasCorrectionsFromTurn(runId) ||
+      personalMemory.hasWritesFromTurn(runId);
+
   /// Failed, cancelled and interrupted read-only answers can be sent again
-  /// in place. Turns that already persisted note writes are excluded.
+  /// in place. Turns that already persisted writes are excluded.
   bool canRetry(String runId) {
     final turn = turns.where((t) => t.runId == runId).firstOrNull;
     return turn != null &&
-        !notes.hasCorrectionsFromTurn(runId) &&
+        !_hasWritesFromTurn(runId) &&
         const {
           RunStatus.failed,
           RunStatus.cancelled,
@@ -1605,14 +1609,13 @@ class DesktopController extends ChangeNotifier {
         );
         await chat.startRun(_writer, id);
       } else {
-        if (notes.hasCorrectionsFromTurn(id)) return;
+        if (_hasWritesFromTurn(id)) return;
         final attempt = (await chat.attempts(id)).lastOrNull;
-        if (attempt == null ||
-            !await chat.resumeReadOnlyRun(
-              _writer,
-              id,
-              expectedAttempt: attempt.number,
-            )) {
+        if (!await chat.resumeReadOnlyRun(
+          _writer,
+          id,
+          expectedAttempt: attempt?.number ?? 0,
+        )) {
           return;
         }
       }
@@ -1812,6 +1815,7 @@ class DesktopController extends ChangeNotifier {
                       note.revision,
             ),
             personalMemory: personal,
+            readOnly: retryRunId != null,
           ).answer(
             run: await AnswerRun.start(memory, runId: id),
             question: context.current.text,
