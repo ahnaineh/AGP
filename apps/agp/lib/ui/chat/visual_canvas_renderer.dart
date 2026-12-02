@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'mermaid_renderer.dart';
+import 'visual_webview_host.dart';
 
 // ---------------------------------------------------------------------------
 // 1. Strict Sandbox Sanitizer
@@ -3682,23 +3683,74 @@ class AgpVisualCanvasContent extends StatelessWidget {
   }
 }
 
+@immutable
+final class _SnapshotCacheKey {
+  const _SnapshotCacheKey({
+    required this.host,
+    required this.source,
+    required this.brightness,
+    required this.accentArgb,
+    required this.surfaceArgb,
+  });
+
+  final VisualWebViewHost host;
+  final String source;
+  final Brightness brightness;
+  final int accentArgb;
+  final int surfaceArgb;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _SnapshotCacheKey &&
+          identical(host, other.host) &&
+          source == other.source &&
+          brightness == other.brightness &&
+          accentArgb == other.accentArgb &&
+          surfaceArgb == other.surfaceArgb;
+
+  @override
+  int get hashCode => Object.hash(
+    identityHashCode(host),
+    source,
+    brightness,
+    accentArgb,
+    surfaceArgb,
+  );
+}
+
+String _visualCanvasBadgeLabel(String format) {
+  final lower = format.toLowerCase();
+  if (lower == 'mermaid') return 'Mermaid';
+  if (lower == 'html') return 'HTML';
+  return format;
+}
+
 /// Interactive T3-style chrome card wrapping a sandboxed HTML/SVG visual canvas.
 ///
 /// Features:
-/// - Clean editorial header with format pill (`SVG` / `HTML Visual`) and title
+/// - Clean editorial header with format pill (`SVG` / `HTML` / `HTML Visual` / `Mermaid`) and title
+/// - **Interact** action (when native sandboxed WebView is available) opening a live interactive preview window
 /// - **Rendered / Source** toggle (`Inspect` / `Rendered`)
 /// - **Copy** source action with confirmation state
 /// - **Expand** action opening a pan/zoom [InteractiveViewer] dialog
 /// - Optional [customBuilder] override for custom host hooks or tests
+/// - Optional [webViewHost] bridge (defaults to [VisualWebViewHost.instance])
 class AgpVisualCanvasCard extends StatefulWidget {
   const AgpVisualCanvasCard({
     super.key,
     required this.block,
     this.customBuilder,
+    this.webViewHost,
   });
 
   final VisualCanvasBlock block;
   final VisualCanvasRenderer? customBuilder;
+  final VisualWebViewHost? webViewHost;
+
+  @visibleForTesting
+  static void clearSnapshotCache() =>
+      _AgpVisualCanvasCardState._snapshotCache.clear();
 
   @override
   State<AgpVisualCanvasCard> createState() => _AgpVisualCanvasCardState();
@@ -3711,31 +3763,110 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     styleRules: <CanvasCssRule>[],
   );
 
+  static const int _maxSnapshotCacheEntries = 32;
+  static final Map<_SnapshotCacheKey, Uint8List> _snapshotCache =
+      <_SnapshotCacheKey, Uint8List>{};
+
+  static final RegExp _interactiveSvgRe = RegExp(
+    r'<\s*(?:script|foreignobject)\b',
+    caseSensitive: false,
+  );
+
+  static void _putSnapshotCache(_SnapshotCacheKey key, Uint8List bytes) {
+    _snapshotCache.remove(key);
+    _snapshotCache[key] = bytes;
+    while (_snapshotCache.length > _maxSnapshotCacheEntries) {
+      _snapshotCache.remove(_snapshotCache.keys.first);
+    }
+  }
+
   late ParsedCanvasDocument _doc;
   bool _showSource = false;
   bool _copied = false;
   Timer? _resetTimer;
 
+  bool? _webViewAvailable;
+  Uint8List? _snapshotBytes;
+  _SnapshotCacheKey? _activeSnapshotKey;
+  _SnapshotCacheKey? _inFlightSnapshotKey;
+  _SnapshotCacheKey? _pendingSnapshotKey;
+  AgpThemeTokens? _pendingSnapshotTokens;
+  bool _snapshotAttempted = false;
+  int _availabilityCheckGeneration = 0;
+
+  VisualWebViewHost get _host =>
+      widget.webViewHost ?? VisualWebViewHost.instance;
+
   bool get _isMermaid => widget.block.format.toLowerCase() == 'mermaid';
 
-  String get _formatBadgeLabel => _isMermaid ? 'Mermaid' : widget.block.format;
+  bool get _isSvg => widget.block.format.toUpperCase() == 'SVG';
+
+  bool get _isWebViewBlock =>
+      !_isMermaid &&
+      (!_isSvg || _interactiveSvgRe.hasMatch(widget.block.source));
+
+  bool get _canUseWebView =>
+      _webViewAvailable == true &&
+      _isWebViewBlock &&
+      !_showSource &&
+      widget.customBuilder == null;
+
+  String get _formatBadgeLabel => _visualCanvasBadgeLabel(widget.block.format);
 
   @override
   void initState() {
     super.initState();
     _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
+    if (_isWebViewBlock && widget.customBuilder == null) {
+      _probeWebViewAvailability();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_canUseWebView) {
+      _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: false);
+    }
   }
 
   @override
   void didUpdateWidget(covariant AgpVisualCanvasCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.block.source != widget.block.source ||
-        oldWidget.block.format != widget.block.format) {
+    final blockChanged =
+        oldWidget.block.source != widget.block.source ||
+        oldWidget.block.format != widget.block.format;
+    final hostChanged = oldWidget.webViewHost != widget.webViewHost;
+
+    if (blockChanged) {
       _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
       _showSource = false;
+      _snapshotBytes = null;
+      _activeSnapshotKey = null;
+      _inFlightSnapshotKey = null;
+      _pendingSnapshotKey = null;
+      _pendingSnapshotTokens = null;
+      _snapshotAttempted = false;
     }
     if ((oldWidget.customBuilder == null) != (widget.customBuilder == null)) {
       _showSource = false;
+    }
+    if (hostChanged) {
+      _webViewAvailable = null;
+      _snapshotBytes = null;
+      _activeSnapshotKey = null;
+      _inFlightSnapshotKey = null;
+      _pendingSnapshotKey = null;
+      _pendingSnapshotTokens = null;
+      _snapshotAttempted = false;
+    }
+
+    if (_isWebViewBlock && widget.customBuilder == null) {
+      if (_webViewAvailable == null) {
+        _probeWebViewAvailability();
+      } else if (_canUseWebView) {
+        _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: false);
+      }
     }
   }
 
@@ -3743,6 +3874,127 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   void dispose() {
     _resetTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _probeWebViewAvailability() async {
+    final gen = ++_availabilityCheckGeneration;
+    final host = _host;
+    final available = await host.isAvailable();
+    if (!mounted || gen != _availabilityCheckGeneration || !identical(host, _host)) {
+      return;
+    }
+    if (_webViewAvailable != available) {
+      setState(() {
+        _webViewAvailable = available;
+        if (!available) {
+          _snapshotBytes = null;
+          _activeSnapshotKey = null;
+          _inFlightSnapshotKey = null;
+          _pendingSnapshotKey = null;
+          _pendingSnapshotTokens = null;
+          _snapshotAttempted = false;
+        }
+      });
+    }
+    if (available && _canUseWebView) {
+      _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: true);
+    }
+  }
+
+  void _ensureSnapshot(
+    AgpThemeTokens tokens, {
+    required bool notifyOnCacheHit,
+  }) {
+    if (!_canUseWebView) return;
+    final key = _SnapshotCacheKey(
+      host: _host,
+      source: widget.block.source,
+      brightness: tokens.brightness,
+      accentArgb: tokens.accent.toARGB32(),
+      surfaceArgb: tokens.surface.toARGB32(),
+    );
+    if (_activeSnapshotKey == key &&
+        (_snapshotBytes != null || _snapshotAttempted)) {
+      return;
+    }
+    if (_inFlightSnapshotKey == key) {
+      _pendingSnapshotKey = null;
+      _pendingSnapshotTokens = null;
+      return;
+    }
+
+    final cached = _snapshotCache[key];
+    if (cached != null) {
+      _pendingSnapshotKey = null;
+      _pendingSnapshotTokens = null;
+      _putSnapshotCache(key, cached);
+      if (notifyOnCacheHit) {
+        if (!mounted) return;
+        setState(() {
+          _activeSnapshotKey = key;
+          _snapshotBytes = cached;
+          _snapshotAttempted = true;
+        });
+      } else {
+        _activeSnapshotKey = key;
+        _snapshotBytes = cached;
+        _snapshotAttempted = true;
+      }
+      return;
+    }
+
+    if (_inFlightSnapshotKey != null) {
+      // Serialize snapshots so animated theme transitions coalesce cleanly.
+      _pendingSnapshotKey = key;
+      _pendingSnapshotTokens = tokens;
+      return;
+    }
+
+    _inFlightSnapshotKey = key;
+    final host = _host;
+    final source = widget.block.source;
+    unawaited(() async {
+      final bytes = await host.renderSnapshot(
+        html: source,
+        tokens: tokens,
+        width: 760,
+        height: 440,
+      );
+      if (!mounted || !identical(host, _host)) {
+        return;
+      }
+      final validBytes = (bytes != null && bytes.isNotEmpty) ? bytes : null;
+      if (validBytes != null) {
+        _putSnapshotCache(key, validBytes);
+      }
+      final wasCurrent = _inFlightSnapshotKey == key;
+      if (wasCurrent) {
+        _inFlightSnapshotKey = null;
+      }
+      final pendingKey = _pendingSnapshotKey;
+      final pendingTokens = _pendingSnapshotTokens;
+      _pendingSnapshotKey = null;
+      _pendingSnapshotTokens = null;
+
+      if (wasCurrent && pendingKey == null) {
+        setState(() {
+          _activeSnapshotKey = key;
+          _snapshotBytes = validBytes;
+          _snapshotAttempted = true;
+        });
+      } else if (wasCurrent && pendingTokens != null && _canUseWebView) {
+        _ensureSnapshot(pendingTokens, notifyOnCacheHit: true);
+      }
+    }());
+  }
+
+  Future<void> _openInteractiveWindow() async {
+    final tokens = AgpThemeTokens.of(context);
+    await _host.openInteractive(
+      title: widget.block.title,
+      html: widget.block.source,
+      tokens: tokens,
+    );
   }
 
   Future<void> _copySource() async {
@@ -3761,6 +4013,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
       builder: (dialogContext) => _VisualCanvasExpandedDialog(
         block: widget.block,
         document: _doc,
+        snapshotBytes: _canUseWebView ? _snapshotBytes : null,
       ),
     );
   }
@@ -3770,6 +4023,9 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final block = widget.block;
+    final usingWebViewSnapshot = _canUseWebView && _snapshotBytes != null;
+    final showSanitizedBadge =
+        _doc.sanitized.hadStrippedContent && !(_webViewAvailable == true && _isWebViewBlock);
 
     final actionButtonStyle = TextButton.styleFrom(
       minimumSize: const Size(0, 30),
@@ -3846,13 +4102,34 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (_canUseWebView)
+                      Tooltip(
+                        message: 'Open interactive visual',
+                        child: TextButton.icon(
+                          onPressed: _openInteractiveWindow,
+                          style: actionButtonStyle.copyWith(
+                            foregroundColor: WidgetStatePropertyAll(
+                              tokens.accent,
+                            ),
+                          ),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                          label: const Text('Interact'),
+                        ),
+                      ),
                     Tooltip(
                       message: _showSource
                           ? 'Show rendered visual'
                           : 'View visual source',
                       child: TextButton.icon(
-                        onPressed: () =>
-                            setState(() => _showSource = !_showSource),
+                        onPressed: () {
+                          setState(() => _showSource = !_showSource);
+                          if (!_showSource && _canUseWebView) {
+                            _ensureSnapshot(
+                              AgpThemeTokens.of(context),
+                              notifyOnCacheHit: true,
+                            );
+                          }
+                        },
                         style: actionButtonStyle,
                         icon: Icon(
                           _showSource
@@ -3896,7 +4173,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
             ),
           ),
 
-          // Body: custom hook, source inspector, or live sandboxed render
+          // Body: custom hook, source inspector, browser snapshot, or pure-Dart fallback
           if (_showSource)
             Container(
               color: tokens.codeBg,
@@ -3922,19 +4199,47 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
             )
           else if (widget.customBuilder case final builder?)
             builder(context, block)
+          else if (usingWebViewSnapshot)
+            Padding(
+              padding: EdgeInsets.all(tokens.spaceLg),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Image.memory(
+                    _snapshotBytes!,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true,
+                    semanticLabel: '${block.title} visual preview',
+                    errorBuilder: (context, _, _) => AgpVisualCanvasContent(
+                      source: block.source,
+                      isSvgHint: _isSvg,
+                      isMermaidHint: _isMermaid,
+                      document: _doc,
+                    ),
+                  ),
+                ),
+              ),
+            )
           else
             Padding(
               padding: EdgeInsets.all(tokens.spaceLg),
               child: AgpVisualCanvasContent(
                 source: block.source,
-                isSvgHint: block.format.toUpperCase() == 'SVG',
+                isSvgHint: _isSvg,
                 isMermaidHint: _isMermaid,
                 document: _isMermaid ? null : _doc,
               ),
             ),
 
           // Subtle metadata / sandbox notice footer
-          if (block.metadata.isNotEmpty || _doc.sanitized.hadStrippedContent)
+          if (block.metadata.isNotEmpty || showSanitizedBadge)
             Container(
               padding: EdgeInsets.symmetric(
                 horizontal: tokens.spaceLg,
@@ -3949,7 +4254,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (_doc.sanitized.hadStrippedContent)
+                  if (showSanitizedBadge)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,
@@ -4008,10 +4313,12 @@ class _VisualCanvasExpandedDialog extends StatefulWidget {
   const _VisualCanvasExpandedDialog({
     required this.block,
     required this.document,
+    this.snapshotBytes,
   });
 
   final VisualCanvasBlock block;
   final ParsedCanvasDocument document;
+  final Uint8List? snapshotBytes;
 
   @override
   State<_VisualCanvasExpandedDialog> createState() =>
@@ -4092,9 +4399,7 @@ class _VisualCanvasExpandedDialogState
                           borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
-                          widget.block.format.toLowerCase() == 'mermaid'
-                              ? 'Mermaid'
-                              : widget.block.format,
+                          _visualCanvasBadgeLabel(widget.block.format),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: tokens.accent,
                             fontWeight: FontWeight.w700,
@@ -4171,17 +4476,43 @@ class _VisualCanvasExpandedDialogState
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 880),
-                        child: AgpVisualCanvasContent(
-                          source: widget.block.source,
-                          isSvgHint: widget.block.format.toUpperCase() == 'SVG',
-                          isMermaidHint:
-                              widget.block.format.toLowerCase() == 'mermaid',
-                          expanded: true,
-                          document:
-                              widget.block.format.toLowerCase() == 'mermaid'
-                              ? null
-                              : widget.document,
-                        ),
+                        child: widget.snapshotBytes != null
+                            ? Image.memory(
+                                widget.snapshotBytes!,
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.medium,
+                                gaplessPlayback: true,
+                                errorBuilder: (context, _, _) =>
+                                    AgpVisualCanvasContent(
+                                      source: widget.block.source,
+                                      isSvgHint:
+                                          widget.block.format.toUpperCase() ==
+                                          'SVG',
+                                      isMermaidHint:
+                                          widget.block.format.toLowerCase() ==
+                                          'mermaid',
+                                      expanded: true,
+                                      document:
+                                          widget.block.format.toLowerCase() ==
+                                              'mermaid'
+                                          ? null
+                                          : widget.document,
+                                    ),
+                              )
+                            : AgpVisualCanvasContent(
+                                source: widget.block.source,
+                                isSvgHint:
+                                    widget.block.format.toUpperCase() == 'SVG',
+                                isMermaidHint:
+                                    widget.block.format.toLowerCase() ==
+                                    'mermaid',
+                                expanded: true,
+                                document:
+                                    widget.block.format.toLowerCase() ==
+                                        'mermaid'
+                                    ? null
+                                    : widget.document,
+                              ),
                       ),
                     ),
                   ),

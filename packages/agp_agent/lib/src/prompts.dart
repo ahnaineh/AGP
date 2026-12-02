@@ -77,7 +77,7 @@ When you are done, reply with ONLY this JSON object:
   table: {"kind":"table","rows":[{"cite":"S1","quote":"exact quote"}]}
   timeline: {"kind":"timeline","rows":[{"cite":"S1","quote":"...","value":"14 May 2031"}]} (full date in quote)
   chart: {"kind":"chart","metric":"open tickets","rows":[{"cite":"S1","quote":"...","value":"12"}]} (plain number + metric words in each quote)
-- Live visuals in "answer": ```svg, ```mermaid (flowchart/sequence/state), and ```visual-canvas (HTML/CSS+SVG using var(--accent), var(--surface), var(--text), var(--muted), var(--border); no scripts/external URLs) render natively. Meeting visuals: grounded data only. If asked for a demo/illustrative visual without meeting data, emit one in "answer" labeled clearly as illustrative—never in "presentation".''';
+- Live visuals in "answer": ```svg, ```mermaid (flowchart/sequence/state), and ```visual-canvas / ```html (sandboxed offline HTML/CSS/SVG/JS using var(--accent), var(--surface), var(--text), var(--muted), var(--border); no external URLs) render natively. Meeting visuals: grounded data only. If asked for a demo/illustrative visual without meeting data, emit one in "answer" labeled clearly as illustrative—never in "presentation".''';
 }
 
 String _personal(bool canSave, bool canForget) =>

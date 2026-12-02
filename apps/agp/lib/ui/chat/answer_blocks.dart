@@ -9,6 +9,7 @@ import '../theme/agp_theme_tokens.dart';
 import 'markdown_block_view.dart';
 import 'mermaid_renderer.dart';
 import 'visual_canvas_renderer.dart';
+import 'visual_webview_host.dart';
 
 /// Optional custom renderer hook for [VisualCanvasBlock]s (e.g., future
 /// sandboxed WebView or native SVG renderer).
@@ -130,7 +131,11 @@ final class VisualCanvasBlock extends AnswerBlock {
 }
 
 final _canvasFenceStartRe = RegExp(
-  r'^(`{3,}|~{3,})\s*(svg|mermaid|visual-canvas|visual|html-visual|html-canvas|agp-visual|canvas)(?:\s+(.*))?$',
+  r'^(`{3,}|~{3,})\s*(svg|mermaid|visual-canvas|visual|html-visual|html-canvas|agp-visual|canvas|html)(?:\s+(.*))?$',
+  caseSensitive: false,
+);
+final _visualHtmlFenceContentRe = RegExp(
+  r'<(?:!doctype\s+html|html|style|svg|canvas|script|div|section|article|main|header|footer|nav|table|figure|form|button|input|select|textarea|progress|meter|h[1-6])\b|\bstyle\s*=',
   caseSensitive: false,
 );
 final _anyFenceStartRe = RegExp(r'^(`{3,}|~{3,})');
@@ -158,16 +163,18 @@ List<AnswerBlock> parseAnswerBlocks(
     final trimmedLeft = lines[i].trimLeft();
     final canvasMatch = _canvasFenceStartRe.firstMatch(trimmedLeft);
     if (canvasMatch != null) {
-      flushMarkdown();
       final marker = canvasMatch.group(1)!;
       final rawFormat = canvasMatch.group(2)!.toLowerCase();
       final explicitTitle = canvasMatch.group(3)?.trim();
+      final openingLine = lines[i];
       final sourceLines = <String>[];
+      String? closingLine;
       i++;
       while (i < lines.length) {
         final cur = lines[i].trim();
         if (cur.startsWith(marker[0] * marker.length) &&
             cur.replaceAll(marker[0], '').isEmpty) {
+          closingLine = lines[i];
           i++;
           break;
         }
@@ -175,6 +182,19 @@ List<AnswerBlock> parseAnswerBlocks(
         i++;
       }
       final source = sourceLines.join('\n').trim();
+      final isPlainCodeHtml =
+          rawFormat == 'html' &&
+          (explicitTitle == null || explicitTitle.isEmpty) &&
+          !_visualHtmlFenceContentRe.hasMatch(source);
+      if (isPlainCodeHtml) {
+        buffer.add(openingLine);
+        buffer.addAll(sourceLines);
+        if (closingLine != null) {
+          buffer.add(closingLine);
+        }
+        continue;
+      }
+      flushMarkdown();
       blocks.add(_buildVisualCanvasBlock(rawFormat, source, explicitTitle));
       continue;
     }
@@ -265,8 +285,12 @@ VisualCanvasBlock _buildVisualCanvasBlock(
   final looksLikePureSvg =
       leading.startsWith('<svg') ||
       (leading.startsWith('<?xml') && leading.contains('<svg'));
-  final isSvg = rawFormat == 'svg' || looksLikePureSvg;
-  final format = isSvg ? 'SVG' : 'HTML Visual';
+  final isSvg = rawFormat == 'svg' || (rawFormat != 'html' && looksLikePureSvg);
+  final format = isSvg
+      ? 'SVG'
+      : rawFormat == 'html'
+      ? 'html'
+      : 'HTML Visual';
 
   String? extractedTitle;
   final titleMatch = RegExp(
@@ -319,6 +343,7 @@ class AnswerBlocksView extends StatelessWidget {
     this.onFollowUp,
     this.onOpenEvidenceItem,
     this.visualCanvasBuilder,
+    this.webViewHost,
     this.selectable = true,
   });
 
@@ -333,6 +358,7 @@ class AnswerBlocksView extends StatelessWidget {
   final ValueChanged<AnswerPresentationRow>? onFollowUp;
   final ValueChanged<EvidenceCardItem>? onOpenEvidenceItem;
   final VisualCanvasRenderer? visualCanvasBuilder;
+  final VisualWebViewHost? webViewHost;
   final bool selectable;
 
   @override
@@ -402,6 +428,7 @@ class AnswerBlocksView extends StatelessWidget {
           VisualCanvasBlock() => VisualCanvasBlockView(
             block: block,
             customBuilder: visualCanvasBuilder,
+            webViewHost: webViewHost,
           ),
         },
       );
@@ -1183,12 +1210,17 @@ class VisualCanvasBlockView extends StatelessWidget {
     super.key,
     required this.block,
     this.customBuilder,
+    this.webViewHost,
   });
 
   final VisualCanvasBlock block;
   final VisualCanvasRenderer? customBuilder;
+  final VisualWebViewHost? webViewHost;
 
   @override
-  Widget build(BuildContext context) =>
-      AgpVisualCanvasCard(block: block, customBuilder: customBuilder);
+  Widget build(BuildContext context) => AgpVisualCanvasCard(
+    block: block,
+    customBuilder: customBuilder,
+    webViewHost: webViewHost,
+  );
 }
