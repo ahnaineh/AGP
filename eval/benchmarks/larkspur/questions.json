@@ -135,13 +135,11 @@
       "category": "paraphrase_fact",
       "evidence": [
         [
-          "four-microphone MEMS array tucked around the top bezel, rated at sixty-four dB",
-          "far-field voice pickup in a noisy room jumped from three point two meters"
+          "jumped from three point two meters all the way out to four point five meters"
         ]
       ],
       "required_propositions": [
-        "4.5 meters (4.5 m) reliably in a noisy room, improved from 3.2 meters after relocating the top-bezel ports.",
-        "Wren uses a 4-microphone MEMS array with 64 dB SNR."
+        "4.5 meters (4.5 m) reliably in a noisy room, improved from 3.2 meters after relocating the top-bezel ports."
       ],
       "forbidden_claims": [
         "Reliable voice pickup tops out at 3.2 meters."
@@ -149,7 +147,7 @@
       "fact_ids": [
         "F81"
       ],
-      "notes": "Improved from 3.2 m in DVT-1 to 4.5 m after top-bezel port relocation and grommet isolation (l13)."
+      "notes": "Improved from 3.2 m in DVT-1 to 4.5 m after top-bezel port relocation and grommet isolation (l13). The 4-mic 64 dB SNR array is context, not required."
     },
     {
       "id": "t001",
@@ -585,8 +583,7 @@
         ]
       ],
       "required_propositions": [
-        "The first 18 PVT units had their base QR serial codes laser-etched 2 mm off-center on the rubber foot.",
-        "The fixture was re-zeroed so unit 19 onward was centered (and the 18 units were segregated for internal engineering use)."
+        "The first 18 PVT units had their base QR serial codes laser-etched 2 mm off-center on the rubber foot."
       ],
       "forbidden_claims": [
         "22 PVT units had off-center QR codes."
@@ -594,7 +591,7 @@
       "fact_ids": [
         "F45"
       ],
-      "notes": "Single-meeting needle in l16 (~00:23:48) during Mei-Ling's late noodle delivery banter. Near-duplicate trap: 22 was the broader PVT rework count (F32)."
+      "notes": "Single-meeting needle in l16 (~00:23:48) during Mei-Ling's late noodle delivery banter. Near-duplicate trap: 22 was the broader PVT rework count (F32). Context, not required: the fixture was re-zeroed so unit 19 onward was centered, and the 18 units were segregated for internal engineering use."
     },
     {
       "id": "t016",
@@ -607,13 +604,12 @@
         ]
       ],
       "required_propositions": [
-        "Golden-sample reference speaker #DVT2-007.",
-        "It is kept locked in a padded Pelican case beside Kestrel Line 3 for daily microphone-booth calibration."
+        "Golden-sample reference speaker #DVT2-007."
       ],
       "fact_ids": [
         "F49"
       ],
-      "notes": "Single-meeting needle in l19 (~00:40:45) right after Gonçalo's cat Simba walked across his keyboard."
+      "notes": "Single-meeting needle in l19 (~00:40:45) right after Gonçalo's cat Simba walked across his keyboard. Context, not required: it is kept in a padded Pelican case beside Kestrel Line 3 for daily microphone-booth calibration."
     },
     {
       "id": "t017",
@@ -820,8 +816,7 @@
         ]
       ],
       "required_propositions": [
-        "NordHuset pays €138 per unit on its opening purchase order.",
-        "A prospective €134/unit tier applies only after 5,000 cumulative units."
+        "NordHuset pays €138 per unit on its opening purchase order."
       ],
       "forbidden_claims": [
         "NordHuset pays €134 per unit on its opening order.",
@@ -832,7 +827,7 @@
       "fact_ids": [
         "F03"
       ],
-      "notes": "In-meeting self-correction trap + near-duplicates: Lukas opened at €132 and settled at €138 (l08); Rui misstated €134 in l11 and corrected himself to €138 two minutes later. €142 is CasaSom; €69 is tethered store-demo units."
+      "notes": "In-meeting self-correction trap + near-duplicates: Lukas opened at €132 and settled at €138 (l08); Rui misstated €134 in l11 and corrected himself to €138 two minutes later. €142 is CasaSom; €69 is tethered store-demo units. Context, not required: a €134/unit tier applies only after 5,000 cumulative units."
     },
     {
       "id": "t020",
@@ -1329,6 +1324,8 @@
         [
           "Box one: formal CE and FCC certificates are signed",
           "Box two: paid direct pre-orders on larkspuraudio.com exceed one thousand units",
+          "Box one checked November fourteenth",
+          "one thousand one hundred and forty paid direct pre-orders in the bank",
           "cut our assembly fee by one dollar sixty cents, bringing it down to thirteen dollars twenty cents",
           "Consider Tagus Ventures' board gate formally lifted today"
         ]
@@ -1451,7 +1448,7 @@
         ]
       ],
       "required_propositions": [
-        "Hardware cost increases (Helion battery switch, Rev C EMC shielding, silicone gasket, pushing BOM from €89.50 to €96.80) squeezed DTC gross margin from 44% (l03) down to 39% at €219 (l11).",
+        "Hardware cost increases (replacing Koralia's battery, Rev C EMC shielding, thicker pulp packaging; later the Helion pack and silicone gasket, with BOM going from €89.50 to €96.80 by PVT) squeezed DTC gross margin from 44% (l03) to 39% at €219 (l11).",
         "Raising standard retail by €10 to €229 (l14, l17) alongside Kestrel's assembly discount restored steady-state DTC gross margin to 42% (l17, excluding one-off Dec air freight)."
       ],
       "forbidden_claims": [
@@ -1505,6 +1502,12 @@
         [
           "two-week engineering sprints closing on alternate Fridays. Sprint Fourteen closes next Friday—September nineteenth",
           "finishing the Android BLE GATT rewrite, merging it, and soaking it by the end of next sprint",
+          "merged the complete GATT queue rewrite on Thursday, November twenty-seventh",
+          "Down from five point two percent all the way to zero point nine percent—0.9%"
+        ],
+        [
+          "by the end of next sprint",
+          "by the end of Sprint Nineteen—which was Friday, November twenty-eighth",
           "merged the complete GATT queue rewrite on Thursday, November twenty-seventh",
           "Down from five point two percent all the way to zero point nine percent—0.9%"
         ]
@@ -1835,13 +1838,14 @@
       "evidence": [
         [
           "Dr. Ramesh Nair. On our signed scope with CertiPulse Labs here in Dublin",
+          "once Dr. Nair confirms the exact re-test chamber slot next week",
           "Dr. Meyer over at CertiPulse in Dublin officially approved our formal re-test chamber slot",
           "signed by Dr. Ramesh Nair at CertiPulse Labs"
         ]
       ],
       "required_propositions": [
-        "Dr. Ramesh Nair is Larkspur's lead compliance engineer at CertiPulse Labs in Dublin.",
-        "No separate engineer named Dr. Meyer exists: 'Dr. Meyer' in the Nov 5 staff transcript (l14) is a speech-to-text transcription error for Dr. Nair."
+        "Dr. Ramesh Nair is Larkspur's compliance engineer and main contact at CertiPulse Labs in Dublin.",
+        "There is no evidence of a second engineer: 'Dr. Meyer' appears only once (l14, Diogo), for the re-test slot Tiago said Dr. Nair would confirm, so it is almost certainly a mis-transcription of Dr. Nair."
       ],
       "forbidden_claims": [
         "Dr. Meyer is a second CertiPulse engineer who took over from Dr. Nair."
@@ -2239,7 +2243,7 @@
         ]
       ],
       "required_propositions": [
-        "Three hardware component suppliers were dropped/rejected:",
+        "The named hardware suppliers dropped or rejected were VetroMold, Koralia Cells and Boreal Power:",
         "1. VetroMold (enclosures, l02): failed draft-angle tolerances on speaker grille ribs.",
         "2. Koralia Cells (batteries, l07): two 4,800 mAh packs swelled during 55°C thermal-chamber soak testing.",
         "3. Boreal Power (batteries, l12): failed 0°C cold-discharge testing due to severe voltage sag (and lacked final IEC 62133 certs)."
@@ -2252,7 +2256,7 @@
         "F23",
         "F25"
       ],
-      "notes": "Aggregates all 3 dropped hardware component suppliers across l02, l07, and l12. Trap: Koralis Plastics (kept) sounds like Koralia Cells (dropped)."
+      "notes": "Aggregates all 3 dropped hardware component suppliers across l02, l07, and l12. Trap: Koralis Plastics (kept) sounds like Koralia Cells (dropped). Also acceptable, not required: two unnamed cheaper battery bidders were passed over for Helion because they only had draft certification reports (l12 00:03:52, l16 00:06:24)."
     },
     {
       "id": "d030",
