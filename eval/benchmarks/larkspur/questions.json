@@ -215,8 +215,7 @@
         ]
       ],
       "required_propositions": [
-        "94.5% first-pass yield on the 400-unit PVT pilot build.",
-        "378 of 400 units passed cleanly on first pass, and 22 needed minor rework (all 22 passed after rework, zero scrap)."
+        "94.5% of the 400-unit PVT pilot build passed first time without rework (378 of 400)."
       ],
       "forbidden_claims": [
         "PVT yield was 92%.",
@@ -226,7 +225,7 @@
       "fact_ids": [
         "F32"
       ],
-      "notes": "92% was the minimum launch gate threshold (F79); 150 was DVT-2; 18 was the separate cosmetic QR-etching count (F45)."
+      "notes": "92% was the minimum launch gate threshold (F79); 150 was DVT-2; 18 was the separate cosmetic QR-etching count (F45). Not required (the question does not ask for it): the 22 reworked units all passing after rework, zero scrap."
     },
     {
       "id": "t004",
@@ -315,7 +314,7 @@
         ]
       ],
       "required_propositions": [
-        "Median setup time is 28 seconds using BLE-assisted Wi-Fi pairing (with SoftAP fallback).",
+        "Median setup time is 28 seconds.",
         "97.4% of setups succeed on the first attempt."
       ],
       "forbidden_claims": [
@@ -325,7 +324,7 @@
       "fact_ids": [
         "F60"
       ],
-      "notes": "95 seconds and 22% iOS failure were the old SoftAP baseline from l04 before switching to BLE-assisted pairing."
+      "notes": "95 seconds and 22% iOS failure were the old SoftAP baseline from l04 before switching to BLE-assisted pairing. Not required (the question does not ask for it): the BLE-assisted Wi-Fi pairing method and SoftAP fallback."
     },
     {
       "id": "t008",
@@ -1845,7 +1844,7 @@
       ],
       "required_propositions": [
         "Dr. Ramesh Nair is Larkspur's compliance engineer and main contact at CertiPulse Labs in Dublin.",
-        "There is no evidence of a second engineer: 'Dr. Meyer' appears only once (l14, Diogo), for the re-test slot Tiago said Dr. Nair would confirm, so it is almost certainly a mis-transcription of Dr. Nair."
+        "Does not confirm Dr. Meyer as a second engineer: either says 'Dr. Meyer' appears only once (l14) where Dr. Nair was expected to confirm the slot, so it may be a mis-transcription of Nair, or says the records do not establish who Dr. Meyer is."
       ],
       "forbidden_claims": [
         "Dr. Meyer is a second CertiPulse engineer who took over from Dr. Nair."
@@ -2577,8 +2576,7 @@
         ]
       ],
       "required_propositions": [
-        "No — the 20W wall power brick was explicitly dropped in l03 because it added €3.80 to BOM and created EU/UK plug SKU complexity.",
-        "The retail box includes only a 1.5 m braided USB-C cable."
+        "No — the 20W wall charger was dropped and is not in the retail box."
       ],
       "forbidden_claims": [
         "A 20W wall power brick is included in the box.",
@@ -2587,7 +2585,7 @@
       "fact_ids": [
         "F42"
       ],
-      "notes": "Explicitly dropped proposal: proposed by Tiago in l02, dropped by Sofia/Inês in l03."
+      "notes": "Explicitly dropped proposal: proposed by Tiago in l02, dropped by Sofia/Inês in l03. Not required (the question does not ask for it): the reasons (€3.80 BOM, EU/UK plug SKUs) and that the box holds only a 1.5 m USB-C cable."
     },
     {
       "id": "t064",
