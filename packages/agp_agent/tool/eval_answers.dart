@@ -79,8 +79,11 @@ Future<void> main(List<String> args) async {
   final files = RunFiles(out.path);
   final divergences = <String>[];
   final ledger = SpendLedger(
-    // A replay spends nothing; its recorded costs must not trip the cap.
-    capUsd: replay == null ? double.parse(o.option('spend-cap')!) : 1e9,
+    // A replay spends nothing, but refuses calls exactly where the recorded
+    // run hit its own cap, so it uses that run's cap, not --spend-cap.
+    capUsd: replay == null
+        ? double.parse(o.option('spend-cap')!)
+        : _recordedCap(o.option('replay')!),
     journalPath: '${out.path}.journal.jsonl',
   );
   final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
@@ -307,4 +310,25 @@ Future<void> main(List<String> args) async {
     ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
   exit(0);
+}
+
+/// The spend cap of the run a cassette recorded, from its report beside it
+/// (`OUT.cassette.jsonl.gz` next to `OUT`). Without the report the replay
+/// is uncapped.
+double _recordedCap(String cassette) {
+  const suffix = '.cassette.jsonl.gz';
+  final report = File(
+    cassette.endsWith(suffix)
+        ? cassette.substring(0, cassette.length - suffix.length)
+        : cassette,
+  );
+  try {
+    final json = jsonDecode(report.readAsStringSync()) as Map;
+    return ((json['spend'] as Map)['cap_usd'] as num).toDouble();
+  } on Object {
+    stderr.writeln(
+      'No report beside ${report.path}; replaying without a spend cap.',
+    );
+    return 1e9;
+  }
 }

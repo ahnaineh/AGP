@@ -41,6 +41,8 @@ Future<void> main(List<String> args) async {
     stderr.writeln('Refusing to overwrite ${out.path}');
     exit(73);
   }
+  // Before any paid call, so the results always have somewhere to go.
+  out.parent.createSync(recursive: true);
   final reportPath = o.option('report')!;
   final report =
       jsonDecode(File(reportPath).readAsStringSync()) as Map<String, Object?>;
