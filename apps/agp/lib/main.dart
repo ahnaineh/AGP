@@ -1991,7 +1991,7 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   Widget? _personalSources(SavedTurn turn) {
-    final preferences = turn.personalEntryIds;
+    final preferences = turn.personalEvidence;
     if (preferences.isEmpty) return null;
     return TextButton.icon(
       onPressed: () => act(
@@ -2173,9 +2173,10 @@ class _DesktopShellState extends State<DesktopShell>
                             _markAnswerNow(capture, turn, meetingText),
                       ],
                     ] else ...[
-                      if (c.notes.correctionFromTurn(turn.runId)
-                          case final recovered?)
-                        _correctionLinks([recovered], showText: false),
+                      _correctionLinks(
+                        c.notes.correctionsFromTurn(turn.runId),
+                        showText: false,
+                      ),
                       if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {

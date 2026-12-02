@@ -54,10 +54,11 @@ class SavedTurn {
       _decodeNoteCitations(answer?['noteEvidence']);
 
   /// Personal memory entries the answer relied on.
-  List<int> get personalEntryIds => [
+  List<PersonalEvidence> get personalEvidence => [
     for (final item
         in answer?['personalEvidence'] as List<Object?>? ?? const [])
-      if (item case {'entry': final int id}) id,
+      if (item case {'entry': final int id})
+        (id: id, fingerprint: item['fingerprint'] as String?),
   ];
 
   /// Caveats the host attached to the answer (corrected sources, cut-offs).
@@ -146,11 +147,8 @@ List<ContextSourceRef>? _decodeContextRefs(Object? value) {
   return refs;
 }
 
-// New source-free replies can carry dialogue. Older uncited answers have no
-// provenance marker, so keep the historical evidence requirements for them.
 HistoricalAnswer? _decodeContextAnswer(String encoded) {
   final answer = jsonDecode(encoded);
-  if (answer case {'version': 2, 'automaticContext': false}) return null;
   if (answer case {
     'version': 2,
     'automaticContext': true,
@@ -162,7 +160,7 @@ HistoricalAnswer? _decodeContextAnswer(String encoded) {
     if (direct == null || inherited == null) return null;
     return HistoricalAnswer(text, references: {...direct, ...inherited});
   }
-  return HistoricalAnswer.decodeInvestigation(encoded);
+  return null;
 }
 
 final class _ArchiveEvidenceReader implements ContextEvidenceReader {
@@ -512,12 +510,16 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   Duration? investigationTimeout;
 
+  bool _hasWritesFromTurn(String runId) =>
+      notes.hasCorrectionsFromTurn(runId) ||
+      personalMemory.hasWritesFromTurn(runId);
+
   /// Failed, cancelled and interrupted read-only answers can be sent again
-  /// in place. Turns that already persisted note writes are excluded.
+  /// in place. Turns that already persisted writes are excluded.
   bool canRetry(String runId) {
     final turn = turns.where((t) => t.runId == runId).firstOrNull;
     return turn != null &&
-        !notes.hasCorrectionsFromTurn(runId) &&
+        !_hasWritesFromTurn(runId) &&
         const {
           RunStatus.failed,
           RunStatus.cancelled,
@@ -1605,14 +1607,13 @@ class DesktopController extends ChangeNotifier {
         );
         await chat.startRun(_writer, id);
       } else {
-        if (notes.hasCorrectionsFromTurn(id)) return;
+        if (_hasWritesFromTurn(id)) return;
         final attempt = (await chat.attempts(id)).lastOrNull;
-        if (attempt == null ||
-            !await chat.resumeReadOnlyRun(
-              _writer,
-              id,
-              expectedAttempt: attempt.number,
-            )) {
+        if (!await chat.resumeReadOnlyRun(
+          _writer,
+          id,
+          expectedAttempt: attempt?.number ?? 0,
+        )) {
           return;
         }
       }
@@ -1627,6 +1628,7 @@ class DesktopController extends ChangeNotifier {
       final timeout = investigationTimeout;
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
       ChatContext? answerContext;
+      final run = await AnswerRun.start(memory, runId: id);
       PersonalMemoryTools? personalTools;
       // Revision of every note shown to the model or written by this Send.
       final deliveredNotes = <NoteLink, String>{};
@@ -1634,18 +1636,23 @@ class DesktopController extends ChangeNotifier {
         (e) => notes.readNote(e.key)?.revision == e.value,
       );
       Future<void> Function()? checkCompactionDispatch;
-      Future<void> checkDispatch() async {
-        await beforeProviderDispatch?.call();
+      void checkLocalEvidence() {
         if (personalTools?.deliveredUnchanged == false) {
           throw const AgentFailure('personal_memory_changed');
         }
         if (!notesUnchanged()) throw const AgentFailure('note_changed');
+      }
+
+      Future<void> checkDispatch() async {
+        await beforeProviderDispatch?.call();
         try {
           if (answerContext case final context?) {
-            await context.ensureCurrent(isCancelled: isCancelled);
+            await context.ensureDialogueCurrent(isCancelled: isCancelled);
           } else {
             await checkCompactionDispatch?.call();
           }
+          await run.checkpoint(requireCurrent: true);
+          checkLocalEvidence();
         } catch (e) {
           final code = _askContextFailure(e);
           if (code != null) throw AgentFailure(code);
@@ -1710,6 +1717,7 @@ class DesktopController extends ChangeNotifier {
               maxEvidenceChecks: 64,
             ),
             loadContinuation: retryRunId != null,
+            dialogueOnly: true,
             compaction: compactionRegistration == null
                 ? null
                 : ChatCompaction(
@@ -1804,6 +1812,17 @@ class DesktopController extends ChangeNotifier {
               notes,
               writableMeetings,
               id,
+              withEvidence: (anchor, write) => memory.publishWithCitations(
+                [],
+                (_) async {
+                  await context.ensureDialogueCurrent(isCancelled: isCancelled);
+                  if (isCancelled()) throw const AgentFailure('cancelled');
+                  checkLocalEvidence();
+                  return write();
+                },
+                delivered: [...run.deliveredRevisions, ?anchor],
+                expectedPolicy: run.policyVersion,
+              ),
               onWritten: (note) =>
                   deliveredNotes[(
                         meetingId: note.meetingId,
@@ -1812,8 +1831,9 @@ class DesktopController extends ChangeNotifier {
                       note.revision,
             ),
             personalMemory: personal,
+            readOnly: retryRunId != null,
           ).answer(
-            run: await AnswerRun.start(memory, runId: id),
+            run: run,
             question: context.current.text,
             history: history,
             activeRecording: activeRecording,
@@ -1829,7 +1849,7 @@ class DesktopController extends ChangeNotifier {
       if (outcome.saved.isNotEmpty || outcome.forgotten.isNotEmpty) {
         notifyListeners();
       }
-      final answer = outcome.answer;
+      final released = outcome.answer;
       if (isCancelled()) {
         cancel();
         await _cancelWrite;
@@ -1839,96 +1859,117 @@ class DesktopController extends ChangeNotifier {
           RunStatus.cancelled,
           reason: 'cancelled',
         );
-      } else if (answer != null) {
-        final directRefs = {
-          for (final ref in answer.sources)
-            (
-              sourceId: ref.sourceId,
-              revision: ref.revision,
-              historical: ref.historical,
-            ),
-        };
-        final inheritedRefs = [
-          for (final ref in context.checkedReferences)
-            if (!directRefs.contains(ref)) ref,
-        ];
-        // Sourced answers rejoin later context through source revalidation.
-        // Notes and personal memory cannot be revalidated the same way, and
-        // ChatContext checks at most 64 references per answer, so withhold
-        // answers whose dependencies cannot be preserved.
-        final automaticContext =
-            answer.notes.isEmpty &&
-            answer.personal.isEmpty &&
-            directRefs.length + inheritedRefs.length <= 64;
-        final encoded = jsonEncode({
-          'version': 2,
-          'text': answer.text,
-          'status': answerStatusName(answer.status),
-          'evidence': answer.sources.map((e) => e.toJson()).toList(),
-          if (automaticContext && inheritedRefs.isNotEmpty)
-            'contextEvidence': [
-              for (final ref in inheritedRefs)
-                SourceRef(
+      } else if (released != null) {
+        await memory.publishWithCitations(
+          released.sources,
+          (report) async {
+            final answer = released.withCheckedSources(report);
+            final directRefs = {
+              for (final ref in answer.sources)
+                (
                   sourceId: ref.sourceId,
                   revision: ref.revision,
                   historical: ref.historical,
-                ).toJson(),
-            ],
-          if (answer.notes.isNotEmpty)
-            'noteEvidence': answer.notes.map((n) => n.toJson()).toList(),
-          if (answer.personal.isNotEmpty)
-            'personalEvidence': [
-              for (final item in answer.personal) {'entry': item.id},
-            ],
-          if (answer.limitations.isNotEmpty) 'limitations': answer.limitations,
-          if (outcome.notesWritten.isNotEmpty)
-            'noteLinks': [
-              for (final note in outcome.notesWritten)
-                encodeNoteLink((
-                  meetingId: note.meetingId,
-                  noteId: note.noteId,
-                )),
-            ],
-          'presentation': ?answer.presentation?.toJson(),
-          'automaticContext': automaticContext,
-          'provider': config.provider.name,
-          'model': config.modelId,
-          'modelCalls': outcome.modelCalls,
-          'toolCalls': outcome.toolCalls,
-          'encodingCalls': outcome.encodingCalls,
-          'recoveredErrors': outcome.recoveredErrors,
-          'sourceSequence': await memory.sequence,
-        });
-        await memory.publishWithCitations(answer.sources, () async {
-          // Under the archive write lock: the earlier answers this one builds
-          // on must still be backed by their sources.
-          await context.ensureReferencesEligible(isCancelled: isCancelled);
-          return chat.completeText(
-            _writer,
-            id,
-            _answerChunks(encoded),
-            isCancelled: isCancelled,
-            basedOn: context,
-            beforeCommit: () async {
-              await beforeAnswerCommit?.call();
-              if (personal?.deliveredUnchanged == false) {
-                throw const AgentFailure('personal_memory_changed');
-              }
-              if (!notesUnchanged()) throw const AgentFailure('note_changed');
-              for (final note in answer.notes) {
-                final current = notes.readNote((
-                  meetingId: note.meetingId,
-                  noteId: note.noteId,
-                ));
-                if (current?.revision != note.revision) {
-                  throw const ChatContextException(
-                    ContextFailure.staleEvidence,
-                  );
+                ),
+            };
+            final inheritedRefs =
+                {
+                  ...context.checkedReferences,
+                  for (final ref in run.deliveredRevisions)
+                    (
+                      sourceId: ref.sourceId,
+                      revision: ref.revision,
+                      historical: ref.historical,
+                    ),
+                }..removeWhere(
+                  // A direct citation already covers its revision, whichever
+                  // way it is marked.
+                  (ref) => directRefs.any(
+                    (d) =>
+                        d.sourceId == ref.sourceId &&
+                        d.revision == ref.revision,
+                  ),
+                );
+            // Sourced answers rejoin later context through source revalidation.
+            // Notes and personal memory cannot be revalidated the same way, and
+            // ChatContext checks at most 64 references per answer, so withhold
+            // answers whose dependencies cannot be preserved.
+            final automaticContext =
+                !outcome.usedPrivateEvidence &&
+                directRefs.length + inheritedRefs.length <= 64;
+            final encoded = jsonEncode({
+              'version': 2,
+              'text': answer.text,
+              'status': answerStatusName(answer.status),
+              'evidence': answer.sources.map((e) => e.toJson()).toList(),
+              if (inheritedRefs.isNotEmpty)
+                'contextEvidence': [
+                  for (final ref in inheritedRefs)
+                    SourceRef(
+                      sourceId: ref.sourceId,
+                      revision: ref.revision,
+                      historical: ref.historical,
+                    ).toJson(),
+                ],
+              if (answer.notes.isNotEmpty)
+                'noteEvidence': answer.notes.map((n) => n.toJson()).toList(),
+              if (answer.personal.isNotEmpty)
+                'personalEvidence': [
+                  for (final item in answer.personal)
+                    {
+                      'entry': item.id,
+                      'fingerprint': personalFingerprint(item),
+                    },
+                ],
+              if (answer.limitations.isNotEmpty)
+                'limitations': answer.limitations,
+              if (outcome.notesWritten.isNotEmpty)
+                'noteLinks': [
+                  for (final note in outcome.notesWritten)
+                    encodeNoteLink((
+                      meetingId: note.meetingId,
+                      noteId: note.noteId,
+                    )),
+                ],
+              'presentation': ?answer.presentation?.toJson(),
+              'automaticContext': automaticContext,
+              'provider': config.provider.name,
+              'model': config.modelId,
+              'modelCalls': outcome.modelCalls,
+              'toolCalls': outcome.toolCalls,
+              'encodingCalls': outcome.encodingCalls,
+              'recoveredErrors': outcome.recoveredErrors,
+              'sourceSequence': await memory.sequence,
+            });
+            // Under the archive write lock: the earlier answers this one builds
+            // on must still be backed by their sources.
+            await context.ensureReferencesEligible(isCancelled: isCancelled);
+            return chat.completeText(
+              _writer,
+              id,
+              _answerChunks(encoded),
+              isCancelled: isCancelled,
+              basedOn: context,
+              beforeCommit: () async {
+                await beforeAnswerCommit?.call();
+                checkLocalEvidence();
+                for (final note in answer.notes) {
+                  final current = notes.readNote((
+                    meetingId: note.meetingId,
+                    noteId: note.noteId,
+                  ));
+                  if (current?.revision != note.revision) {
+                    throw const ChatContextException(
+                      ContextFailure.staleEvidence,
+                    );
+                  }
                 }
-              }
-            },
-          );
-        });
+              },
+            );
+          },
+          delivered: run.deliveredRevisions,
+          expectedPolicy: run.policyVersion,
+        );
         published = true;
         _activeRunId = null;
       } else {
@@ -2054,7 +2095,15 @@ Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
 
 /// Lets the assistant record corrections and notes on meetings.
 final class _NotesWriter implements MeetingNotesWriter {
-  _NotesWriter(this.notes, this.meetings, this.runId, {this.onWritten});
+  _NotesWriter(
+    this.notes,
+    this.meetings,
+    this.runId, {
+    required this.withEvidence,
+    this.onWritten,
+  });
+  final Future<UserNote> Function(SourceRef? anchor, UserNote Function() write)
+  withEvidence;
   final DesktopNotes notes;
   final List<Meeting> meetings;
   final String runId;
@@ -2087,20 +2136,24 @@ final class _NotesWriter implements MeetingNotesWriter {
     SourceAnchor? anchor,
   }) async {
     _requireMeeting(meetingId);
+    final passage = anchor == null
+        ? null
+        : SourceRef(
+            sourceId: anchor.sourceId,
+            revision: anchor.revision,
+            startUtf16: anchor.start,
+            endUtf16: anchor.end,
+          );
     try {
-      return _read(
-        notes.applyCorrection(
-          runId: '$runId#${_count++}',
-          meetingId: meetingId,
-          text: text,
-          passage: anchor == null
-              ? null
-              : SourceRef(
-                  sourceId: anchor.sourceId,
-                  revision: anchor.revision,
-                  startUtf16: anchor.start,
-                  endUtf16: anchor.end,
-                ),
+      return await withEvidence(
+        passage,
+        () => _read(
+          notes.applyCorrection(
+            runId: '$runId#${_count++}',
+            meetingId: meetingId,
+            text: text,
+            passage: passage,
+          ),
         ),
       );
     } on StateError catch (e) {
@@ -2119,28 +2172,31 @@ final class _NotesWriter implements MeetingNotesWriter {
   }) async {
     _requireMeeting(meetingId);
     final current = notes.readNote((meetingId: meetingId, noteId: noteId));
-    if (current?.author != 'user') {
-      throw FormatException('No user note $noteId on meeting $meetingId.');
-    }
-    if (current!.revision != expectedRevision) {
-      throw const FormatException(
-        'The note changed since you read it. Read it again before revising.',
-      );
-    }
-    try {
-      return _read(
-        notes.applyCorrection(
-          runId: '$runId#${_count++}',
-          meetingId: meetingId,
-          text: text,
-          noteId: noteId,
-        ),
-      );
-    } on StateError catch (e) {
-      throw FormatException(e.message);
-    } on ArgumentError catch (e) {
-      throw FormatException('${e.message}');
-    }
+    return withEvidence(current?.citation, () {
+      final current = notes.readNote((meetingId: meetingId, noteId: noteId));
+      if (current?.author != 'user') {
+        throw FormatException('No user note $noteId on meeting $meetingId.');
+      }
+      if (current!.revision != expectedRevision) {
+        throw const FormatException(
+          'The note changed since you read it. Read it again before revising.',
+        );
+      }
+      try {
+        return _read(
+          notes.applyCorrection(
+            runId: '$runId#${_count++}',
+            meetingId: meetingId,
+            text: text,
+            noteId: noteId,
+          ),
+        );
+      } on StateError catch (e) {
+        throw FormatException(e.message);
+      } on ArgumentError catch (e) {
+        throw FormatException('${e.message}');
+      }
+    });
   }
 }
 

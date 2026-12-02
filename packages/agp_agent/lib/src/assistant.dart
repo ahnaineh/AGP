@@ -84,6 +84,31 @@ class AssistantAnswer {
   /// Host-observed caveats: cut-off investigations, corrected sources.
   final List<String> limitations;
 
+  /// Apply the classification from the latest archive fence.
+  AssistantAnswer withCheckedSources(ReleaseReport report) => AssistantAnswer(
+    text,
+    status: status,
+    sources: [
+      ...report.current,
+      for (final r in report.superseded)
+        SourceRef(
+          sourceId: r.sourceId,
+          revision: r.revision,
+          historical: true,
+          startUtf16: r.startUtf16,
+          endUtf16: r.endUtf16,
+        ),
+    ],
+    notes: notes,
+    personal: personal,
+    limitations: [
+      ...limitations,
+      if (report.superseded.isNotEmpty)
+        '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
+    ],
+    presentation: report.superseded.isEmpty ? presentation : null,
+  );
+
   /// Optional table, timeline or chart of cited evidence.
   final AnswerPresentation? presentation;
 }
@@ -98,6 +123,7 @@ class AssistantOutcome {
     required this.encodingCalls,
     required this.recoveredErrors,
     required this.peakContextCharacters,
+    this.usedPrivateEvidence = false,
     List<PersonalMemoryItem> saved = const [],
     List<int> forgotten = const [],
     List<UserNote> notesWritten = const [],
@@ -106,6 +132,7 @@ class AssistantOutcome {
        saved = List.unmodifiable(saved),
        forgotten = List.unmodifiable(forgotten);
   final AssistantAnswer? answer;
+  final bool usedPrivateEvidence;
   final String? failure;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
@@ -156,6 +183,7 @@ class AssistantAgent<C> {
     this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
+    this.readOnly = false,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
@@ -169,6 +197,7 @@ class AssistantAgent<C> {
   final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
+  final bool readOnly;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
 
@@ -230,6 +259,7 @@ class AssistantAgent<C> {
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
           answer: answer,
+          usedPrivateEvidence: toolbox.usedPrivateEvidence,
           failure: failure,
           usage: usage,
           modelCalls: models,
@@ -264,9 +294,10 @@ class AssistantAgent<C> {
                 now: _clock(),
                 meetings: meetings,
                 personalMemory: personalMemory != null,
-                canSavePersonalMemory: personalMemory?.canSave ?? false,
+                canSavePersonalMemory: names.contains('agp_personal_save'),
+                canForgetPersonalMemory: names.contains('agp_personal_forget'),
                 userNotes: userNotes != null,
-                writeNotes: notesWriter != null,
+                writeNotes: names.contains('agp_note_add'),
                 activeRecording: activeRecording,
                 selectedMeeting: selectedMeeting,
               ),
@@ -296,6 +327,8 @@ class AssistantAgent<C> {
           ),
         );
 
+      final initialLength = messages.length;
+      Message? pendingBatch;
       var forced = false, wantFinal = false;
       while (true) {
         check();
@@ -319,7 +352,13 @@ class AssistantAgent<C> {
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
-        await run.checkpoint();
+        if (pendingBatch != null) {
+          toolbox.finishBatch(
+            shown: messages.any((m) => identical(m, pendingBatch)),
+          );
+          pendingBatch = null;
+        }
+        await run.checkpoint(requireCurrent: true);
         check();
         budget.reserveModel();
         models++;
@@ -335,7 +374,6 @@ class AssistantAgent<C> {
           controller.token,
         );
         usage.add(TurnUsage(models, response.usage));
-        check();
         // Genkit reports a failed model call on the response, not by throwing.
         switch (response.cause) {
           case final AgentFailure failure:
@@ -343,6 +381,7 @@ class AssistantAgent<C> {
           case final Object _:
             throw const AgentFailure('provider_failed');
         }
+        check();
         final message = response.message;
         if (message == null ||
             message.role != Role.model ||
@@ -387,12 +426,7 @@ class AssistantAgent<C> {
             );
           }
           final unknown = parsed.citations
-              .where(
-                (h) =>
-                    !toolbox.sources.containsKey(h) &&
-                    !toolbox.notes.containsKey(h) &&
-                    !toolbox.personal.containsKey(h),
-              )
+              .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
           if (unknown.isNotEmpty && !forced && errors < maxRecoverableErrors) {
             errors++;
@@ -435,6 +469,7 @@ class AssistantAgent<C> {
           1500,
           maxToolResultCharacters,
         );
+        final forgottenBefore = toolbox.forgotten.length;
         final results = <Part>[];
         for (final request in requests) {
           check();
@@ -498,7 +533,26 @@ class AssistantAgent<C> {
             ),
           );
         }
-        messages.add(Message(role: Role.tool, content: results));
+        if (toolbox.forgotten.length != forgottenBefore) {
+          // Tool arguments, model text and opaque provider continuations may
+          // echo a forgotten statement. Start the next call from the question.
+          messages.removeRange(initialLength, messages.length);
+          toolbox.finishBatch(shown: false);
+          messages.add(
+            Message(
+              role: Role.user,
+              content: [
+                TextPart(
+                  text:
+                      'Personal memory entries ${toolbox.forgotten.skip(forgottenBefore).join(', ')} were forgotten. Continue without them.',
+                ),
+              ],
+            ),
+          );
+        } else {
+          pendingBatch = Message(role: Role.tool, content: results);
+          messages.add(pendingBatch);
+        }
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
     } catch (error) {
@@ -542,28 +596,11 @@ class AssistantAgent<C> {
     return AssistantAnswer(
       text,
       status: status,
-      sources: [
-        ...report.current,
-        for (final r in report.superseded)
-          SourceRef(
-            sourceId: r.sourceId,
-            revision: r.revision,
-            historical: true,
-            startUtf16: r.startUtf16,
-            endUtf16: r.endUtf16,
-          ),
-      ],
       notes: [for (final h in handles) ?tools.notes[h]],
       personal: [for (final h in handles) ?tools.personal[h]],
-      limitations: [
-        ...limitations,
-        if (report.superseded.isNotEmpty)
-          '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
-      ],
-      presentation: report.superseded.isEmpty
-          ? _presentation(presentation, tools, handles.toSet())
-          : null,
-    );
+      limitations: limitations,
+      presentation: _presentation(presentation, tools, handles.toSet()),
+    ).withCheckedSources(report);
   }
 
   /// Builds the optional presentation only when every row cites a handle the
@@ -604,8 +641,11 @@ class AssistantAgent<C> {
           (kind != AnswerPresentationKind.table &&
               (value is! String || value.trim().isEmpty)) ||
           (kind == AnswerPresentationKind.chart &&
-              (!isChartNumber(value as String) ||
-                  !_quoteHasNumber(quote, value) ||
+              (!chartQuoteHasNumber(
+                    quote.trim(),
+                    value as String,
+                    passage: shown,
+                  ) ||
                   !_quoteHasWords(quote, metric as String))) ||
           (kind == AnswerPresentationKind.timeline &&
               !_quoteHasWords(quote, value as String))) {
@@ -736,36 +776,4 @@ bool _quoteHasWords(String quote, String phrase) {
   final have = words(quote).toSet();
   final need = words(phrase);
   return need.isNotEmpty && need.every(have.contains);
-}
-
-/// [value] appears in [quote] as a number; digit separators are ignored, so
-/// "1200" matches "1,200".
-bool _quoteHasNumber(String quote, String value) {
-  final target = double.tryParse(value.trim());
-  if (target == null) return false;
-  var i = 0;
-  while (i < quote.length) {
-    final c = quote.codeUnitAt(i);
-    if (c < 0x30 || c > 0x39) {
-      i++;
-      continue;
-    }
-    final digits = StringBuffer();
-    while (i < quote.length) {
-      final d = quote.codeUnitAt(i);
-      if (d >= 0x30 && d <= 0x39) {
-        digits.writeCharCode(d);
-      } else if ((d == 0x2C || d == 0x2E) &&
-          i + 1 < quote.length &&
-          quote.codeUnitAt(i + 1) >= 0x30 &&
-          quote.codeUnitAt(i + 1) <= 0x39) {
-        if (d == 0x2E) digits.write('.');
-      } else {
-        break;
-      }
-      i++;
-    }
-    if (double.tryParse(digits.toString()) == target) return true;
-  }
-  return false;
 }

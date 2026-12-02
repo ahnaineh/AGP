@@ -243,6 +243,13 @@ final class ChatContext {
   Future<void> ensureCurrent({bool Function()? isCancelled}) =>
       _assembler.ensureCurrent(this, isCancelled: isCancelled);
 
+  /// Desktop sends dialogue and continuation text from this context. Recheck
+  /// their dependencies and the journal owner at transport admission.
+  Future<void> ensureDialogueCurrent({bool Function()? isCancelled}) async {
+    await ensureReferencesEligible(isCancelled: isCancelled);
+    await _assembler._ensureChatCurrent(this, isCancelled);
+  }
+
   /// Re-check that every source behind the earlier answers in this context
   /// is still eligible. Unlike [ensureCurrent], unrelated archive changes do
   /// not fail it, and it does not touch the chat journal, so it is safe to
@@ -318,6 +325,8 @@ final class ChatContextAssembler {
     ChatCompaction? compaction,
     // Loading a valid prefix does not authorize a new summarizer dispatch.
     bool loadContinuation = false,
+    // The desktop consumes only dialogue, including its continuation.
+    bool dialogueOnly = false,
     Iterable<ContextSourceRef> freshEvidenceRefs = const [],
     bool Function()? isCancelled,
   }) async {
@@ -379,10 +388,12 @@ final class ChatContextAssembler {
       used += bytes;
     }
 
-    Future<void> checkEvidence() async {
+    Future<void> checkEvidence(List<ContextSourceRef> batchRefs) async {
       checkCancellation();
       if (evidenceVersion case final version?) {
-        if (await reader!.version() != version) {
+        if (await reader!.version() != version &&
+            (!dialogueOnly ||
+                !await _allEligible(batchRefs, reader.isEligible))) {
           throw const ChatContextException(ContextFailure.staleEvidence);
         }
       }
@@ -571,7 +582,7 @@ final class ChatContextAssembler {
           if (batch == null) break;
 
           Future<void> checkSnapshot() async {
-            await checkEvidence();
+            await checkEvidence(batch.refs);
             if (await store._contextHead(writer, branchId, runId) !=
                 snapshot.stamp.head) {
               throw const ChatContextException(ContextFailure.staleChat);
@@ -648,7 +659,11 @@ final class ChatContextAssembler {
       evidenceVersion: evidenceVersion,
       assembler: this,
     );
-    await ensureCurrent(context, isCancelled: isCancelled);
+    if (dialogueOnly) {
+      await context.ensureDialogueCurrent(isCancelled: isCancelled);
+    } else {
+      await ensureCurrent(context, isCancelled: isCancelled);
+    }
     return context;
   }
 
@@ -754,6 +769,13 @@ final class ChatContextAssembler {
     bool Function()? isCancelled,
   }) async {
     await ensureEvidenceCurrent(context, isCancelled: isCancelled);
+    await _ensureChatCurrent(context, isCancelled);
+  }
+
+  Future<void> _ensureChatCurrent(
+    ChatContext context,
+    bool Function()? isCancelled,
+  ) async {
     final current = await store._contextHead(
       context._stamp.writer,
       context.branchId,
