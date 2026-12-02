@@ -74,6 +74,54 @@ void main() {
     },
   );
 
+  test('saved captures count playable parts, missing parts and gaps, and skip deleted meetings', () async {
+    const kept = 'capture-1795000000000000-a1';
+    const deleted = 'capture-1795000000000001-b2';
+    final library = await MediaLibrary.open(libraryRoot: media);
+    addTearDown(library.close);
+    SegmentSpec spec(String session, String part, {int? gap}) => SegmentSpec(
+      sessionId: session,
+      trackId: 'microphone',
+      epochId: 'initial',
+      segmentId: part,
+      relativePath: '$session/$part.wav',
+      format: PcmFormat(sampleRate: _rate, channels: 1),
+      startFrame: 0,
+      maxFrames: 4,
+      gaps: [
+        if (gap != null) MediaGap(beforeFrame: gap, reason: 'fixture loss'),
+      ],
+    );
+    Future<void> write(SegmentSpec s) async {
+      final writer = await library.begin(s);
+      await writer.write(Uint8List(8));
+      await writer.finalize();
+    }
+
+    final track = spec(kept, 'part-1');
+    await library.beginTrack(track);
+    await write(track);
+    await write(spec(kept, 'part-2', gap: 2));
+    await write(spec(kept, 'part-3'));
+    await library.endTrack(track, interruption: 'deviceUnavailable');
+    await File('${media.path}/$kept/part-3.wav').delete();
+    await write(spec(deleted, 'part-1'));
+
+    final memory = MemoryStore.open(File('${root.path}/counts.sqlite'));
+    addTearDown(memory.close);
+    await memory.deleteMeeting(deleted);
+    final saved = await DesktopSavedRecordings(
+      memory: memory,
+      inspectMedia: library.reconcileCatalog,
+    ).recordings();
+    expect(saved.map((r) => r.id), [kept]);
+    // Two playable parts, one missing file, one segment gap + one track gap.
+    expect(
+      (saved.single.available, saved.single.unavailable, saved.single.gaps),
+      (2, 1, 2),
+    );
+  });
+
   test('a finalized source batch wakes synthesis once', () async {
     final desktop = await DesktopController.open(workspace);
     addTearDown(desktop.close);

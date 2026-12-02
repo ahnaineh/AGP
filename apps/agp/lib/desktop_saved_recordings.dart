@@ -46,9 +46,13 @@ final class DesktopSavedRecordings {
 
   static DateTime? _startedAt(String id) {
     final micros = _captureMicros(id);
-    return micros == null
-        ? null
-        : DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+    if (micros == null) return null;
+    try {
+      return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+    } on RangeError {
+      // A timestamp outside DateTime's range is not a capture we made.
+      return null;
+    }
   }
 
   static bool _available(RecoveryEntry e) =>

@@ -40,8 +40,11 @@ final class ChatDatabase extends GeneratedDatabase {
       await customStatement("INSERT INTO writer VALUES (1,0,'',?)", [storeId]);
       await customStatement('PRAGMA application_id = $applicationId');
     }),
-    onUpgrade: (_, from, to) async =>
-        throw StateError('No chat schema migration exists from $from to $to'),
+    onUpgrade: (_, from, to) async {
+      // A foreign file is reported as such, not as an old AGP version.
+      await _checkIdentity();
+      throw StateError('No chat schema migration exists from $from to $to');
+    },
     beforeOpen: (_) async {
       await _checkIdentity();
       await customStatement('PRAGMA foreign_keys = ON');

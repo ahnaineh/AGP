@@ -288,6 +288,16 @@ class ProviderProfiles {
             upstream: row['upstream'] as String?,
           );
           _checkRoute(role, route, loaded);
+          // assign() always lists a routed model on its connection.
+          final profile = loaded.firstWhere((p) => p.id == route.connectionId);
+          if (!profile.models.any(
+            (model) =>
+                model.id == route.model &&
+                model.upstream == route.upstream &&
+                model.capability.supports(role),
+          )) {
+            throw const FormatException();
+          }
           routes[role] = route;
         }
         for (final profile in loaded) {

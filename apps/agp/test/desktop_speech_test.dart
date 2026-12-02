@@ -355,6 +355,30 @@ Path(sys.argv[7]).write_text(json.dumps([
   );
 
   test(
+    'a saved profile carrying an old key slot is refused, not loaded',
+    () async {
+      await profiles.validateAndSave(
+        profile(SpeechProvider.deepgram),
+        'fixture-dg',
+      );
+      final file = File('${root.path}/transcription-profiles-v1.json');
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, Object?>;
+      ((data['profiles']! as List).single as Map)
+        ..['slot'] = 'transcription-${'ab' * 16}'
+        ..['remembered'] = true;
+      await file.writeAsString(jsonEncode(data));
+      final restart = DesktopSpeechProfiles(root, cloud: fixture.cloud);
+      try {
+        await restart.load();
+        expect(restart.loadError, isNotNull);
+      } finally {
+        restart.dispose();
+      }
+    },
+  );
+
+  test(
     'a session key is not saved and is required again after restart',
     () async {
       final dg = profile(SpeechProvider.deepgram);

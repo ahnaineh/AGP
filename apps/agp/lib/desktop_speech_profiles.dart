@@ -185,6 +185,11 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       if (data['version'] != 1) throw const FormatException();
       final profiles = <SpeechProvider, SpeechProfile>{};
       for (final raw in data['profiles'] as List) {
+        // Key slots from older settings point at keyring items this version
+        // no longer manages; refuse the file rather than orphan the key.
+        if ((raw as Map).containsKey('slot') || raw.containsKey('remembered')) {
+          throw const FormatException();
+        }
         final provider = SpeechProvider.values.byName(
           raw['provider'] as String,
         );
