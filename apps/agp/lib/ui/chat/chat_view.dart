@@ -1,0 +1,1476 @@
+import 'dart:async';
+
+import 'package:agp_agent/agp_agent.dart'
+    show AnswerPresentationRow, NoteCitation;
+import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../desktop_answer_surface.dart';
+import '../../desktop_capture.dart';
+import '../../desktop_capture_host.dart';
+import '../../desktop_controller.dart';
+import '../../desktop_evidence.dart';
+import '../../desktop_notes.dart';
+import '../../desktop_notes_actions.dart';
+import '../../desktop_personal_memory_dialog.dart' show showPersonalReplyEvidence;
+import '../../desktop_workspace.dart';
+import '../preferences/ui_preferences.dart';
+import '../theme/agp_theme_tokens.dart';
+import 'answer_blocks.dart';
+import 'chat_composer.dart';
+import 'evidence_inspector.dart';
+
+/// Callback to open the Notes dialog for a meeting or specific correction note.
+typedef OpenNotesCallback =
+    Future<void> Function({String? meetingId, String? noteId, String? title});
+
+/// Single continuous companion chat stream with composable rich answer blocks,
+/// elevated composer, and integrated desktop/narrow Evidence Inspector.
+class ChatView extends StatefulWidget {
+  const ChatView({
+    super.key,
+    required this.controller,
+    required this.questionController,
+    required this.questionFocus,
+    required this.onAct,
+    required this.onOpenConnections,
+    this.capture,
+    this.uiPreferences,
+    this.onOpenMeetings,
+    this.onOpenMeeting,
+    this.onOpenNotes,
+    this.onImportTranscript,
+    this.onEvidenceOpenChanged,
+    this.visualCanvasBuilder,
+  });
+
+  final DesktopController controller;
+  final TextEditingController questionController;
+  final FocusNode questionFocus;
+  final Future<void> Function(Future<void> Function()) onAct;
+  final VoidCallback onOpenConnections;
+  final DesktopCaptureHost? capture;
+
+  /// Optional explicit UI preferences override. When omitted, reads from
+  /// `controller.uiPreferences` if attached, else [UiPreferences.defaults].
+  final UiPreferences? uiPreferences;
+
+  /// Switches the shell to the Meetings library.
+  final VoidCallback? onOpenMeetings;
+
+  /// Jumps directly to a specific meeting (and optional cited source) in the
+  /// Meetings library.
+  final OpenEvidenceMeetingCallback? onOpenMeeting;
+
+  /// Opens the meeting notes dialog (used for correction note links).
+  final OpenNotesCallback? onOpenNotes;
+
+  /// Triggers the Import transcript dialog from the empty state.
+  final VoidCallback? onImportTranscript;
+
+  /// Notifies the host shell when the desktop Evidence Inspector opens/closes.
+  final ValueChanged<bool>? onEvidenceOpenChanged;
+
+  /// Optional custom renderer hook for [VisualCanvasBlock]s.
+  final VisualCanvasRenderer? visualCanvasBuilder;
+
+  @override
+  State<ChatView> createState() => ChatViewState();
+}
+
+class ChatViewState extends State<ChatView> {
+  static const _conversationPage = 40;
+
+  final _chatScroll = ScrollController();
+  final _bookmarksScroll = ScrollController();
+
+  bool _bookmarksOnly = false;
+  int _visibleTurnCount = _conversationPage;
+  Set<String>? _readingRunIds;
+  String? _scopedMeetingId;
+  _InspectorSession? _inspector;
+
+  DesktopController get c => widget.controller;
+
+  /// Whether the desktop Evidence Inspector side panel is currently open.
+  bool get hasOpenEvidence => _inspector != null;
+
+  /// Closes the desktop Evidence Inspector side panel if open.
+  void closeEvidence() {
+    if (_inspector == null) return;
+    setState(() => _inspector = null);
+    widget.onEvidenceOpenChanged?.call(false);
+  }
+
+  /// Moves keyboard focus into the chat composer input.
+  void focusComposer() {
+    widget.questionFocus.requestFocus();
+  }
+
+  /// Exits bookmarks mode and jumps to the latest message.
+  void resetToLatest() {
+    setState(() {
+      _bookmarksOnly = false;
+      _readingRunIds = null;
+    });
+    if (_chatScroll.hasClients) {
+      _chatScroll.jumpTo(0);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _chatScroll.addListener(_pageConversation);
+  }
+
+  @override
+  void dispose() {
+    _chatScroll.removeListener(_pageConversation);
+    _chatScroll.dispose();
+    _bookmarksScroll.dispose();
+    super.dispose();
+  }
+
+  /// Always reads `controller.turns` and `controller.timeline` directly so
+  /// direct fixture mutations in tests are observed immediately. Recording-log
+  /// [MeetingActivity] entries are excluded from the conversation stream.
+  List<SavedTurn> _conversationTurns() {
+    final timelineTurns = c.timeline.whereType<SavedTurn>().toList();
+    if (timelineTurns.length > c.turns.length) {
+      return timelineTurns;
+    }
+    return c.turns;
+  }
+
+  UiPreferences _effectivePreferences() =>
+      widget.uiPreferences ??
+      c.uiPreferences?.value ??
+      UiPreferences.defaults;
+
+  Meeting? _resolvedScopedMeeting() {
+    final id = _scopedMeetingId;
+    if (id == null) return null;
+    return c.meetings.where((m) => m.id == id).firstOrNull;
+  }
+
+  void _pageConversation() {
+    if (!mounted || _bookmarksOnly || !_chatScroll.hasClients) return;
+    final position = _chatScroll.position;
+    if (!position.hasContentDimensions) return;
+    final offset = position.pixels;
+    final turns = _conversationTurns();
+    if (offset > 64 && _readingRunIds == null) {
+      setState(() => _readingRunIds = turns.map((t) => t.runId).toSet());
+    } else if (offset <= 16 && _readingRunIds != null) {
+      setState(() => _readingRunIds = null);
+    }
+    if (position.maxScrollExtent - offset < 160 &&
+        _visibleTurnCount < turns.length) {
+      setState(() => _visibleTurnCount += _conversationPage);
+    }
+  }
+
+  void _setInspector(_InspectorSession? session) {
+    final wasOpen = _inspector != null;
+    final isOpen = session != null;
+    setState(() => _inspector = session);
+    if (wasOpen != isOpen) {
+      widget.onEvidenceOpenChanged?.call(isOpen);
+    }
+  }
+
+  void _send() {
+    final text = widget.questionController.text;
+    if (!c.canSend(text)) return;
+    widget.questionController.clear();
+    final wasOpen = _inspector != null;
+    setState(() {
+      _bookmarksOnly = false;
+      _readingRunIds = null;
+      _inspector = null;
+    });
+    if (wasOpen) widget.onEvidenceOpenChanged?.call(false);
+    if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
+    unawaited(
+      widget.onAct(
+        () => c.ask(text, activeRecordingId: widget.capture?.activeMeetingId),
+      ),
+    );
+  }
+
+  void _populatePrompt(String prompt) {
+    widget.questionController.text = prompt;
+    widget.questionController.selection = TextSelection.collapsed(
+      offset: prompt.length,
+    );
+    widget.questionFocus.requestFocus();
+  }
+
+  void _handleScopeMeetingChanged(Meeting? meeting) {
+    setState(() => _scopedMeetingId = meeting?.id);
+    if (meeting != null) {
+      unawaited(widget.onAct(() => c.selectMeeting(meeting)));
+    }
+  }
+
+  Future<void> _saveCitedNote(SavedTurn turn, String answer, SourceRef ref) =>
+      saveCitedAssistantNote(
+        notes: c.notes,
+        memory: c.memory,
+        runId: turn.runId,
+        answer: answer,
+        ref: ref,
+      );
+
+  Future<String> _reopenPresentationQuote(AnswerPresentationRow row) async {
+    final saved = await readSavedExcerpt(c.memory, row.source);
+    if (!saved.excerpt.text.contains(row.quote)) {
+      throw StateError('The selected statement is unavailable.');
+    }
+    return row.quote;
+  }
+
+  Future<void> _draftPresentationFollowUp(AnswerPresentationRow row) async {
+    final quote = await _reopenPresentationQuote(row);
+    if (!mounted) return;
+    if (widget.questionController.text.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Send or clear your draft first.')),
+      );
+      return;
+    }
+    widget.questionController.text =
+        'What does the meeting record say about this excerpt?\n\n“$quote”';
+    widget.questionController.selection = TextSelection.collapsed(
+      offset: widget.questionController.text.length,
+    );
+    widget.questionFocus.requestFocus();
+  }
+
+  String _presentationSourceLabel(AnswerPresentationRow row) =>
+      c.meetings
+          .where((meeting) => meeting.id == row.meetingId)
+          .firstOrNull
+          ?.title ??
+      row.source.sourceId;
+
+  Future<void> _openVerifiedSource({
+    required SavedTurn turn,
+    required SourceRef ref,
+    required List<SourceRef> allSources,
+    required List<NoteCitation> allNotes,
+    required bool desk,
+    int? activeIndex,
+  }) async {
+    final meetingText = turn.meetingNoteText;
+    final entry = await verifyTranscriptEvidence(
+      context,
+      controller: c,
+      ref: ref,
+      citationNumber: activeIndex == null ? null : activeIndex + 1,
+      onSaveNote: meetingText == null
+          ? null
+          : (targetRef) => _saveCitedNote(turn, meetingText, targetRef),
+    );
+    if (!mounted) return;
+    if (desk) {
+      _setInspector(
+        _InspectorSession(
+          turn: turn,
+          entry: entry,
+          sources: allSources,
+          noteCitations: allNotes,
+          activeIndex: activeIndex,
+        ),
+      );
+    } else {
+      await showEvidenceDialog(context, entry.toEvidencePreview());
+    }
+  }
+
+  Future<void> _openSourcesAction({
+    required SavedTurn turn,
+    required List<SourceRef> evidence,
+    required List<NoteCitation> notes,
+    required bool desk,
+  }) async {
+    // CRITICAL #5 contract: on viewports < 1100px, tapping 'Sources (N)' MUST
+    // open a BottomSheet (ListView + ListTile 'Excerpt N'/'Full transcript N',
+    // no raw sourceId), then AlertDialog with SelectableText + 'Close'.
+    if (!desk) {
+      final selected = await showReplySources(
+        context,
+        controller: c,
+        evidence: evidence,
+        notes: notes,
+      );
+      if (!mounted) return;
+      switch (selected) {
+        case SourceRef ref:
+          final index = evidence.indexOf(ref);
+          await _openVerifiedSource(
+            turn: turn,
+            ref: ref,
+            allSources: evidence,
+            allNotes: notes,
+            desk: false,
+            activeIndex: index >= 0 ? index : null,
+          );
+        case NoteCitation citation:
+          await showSavedNoteEvidence(context, c.notes, citation);
+      }
+      return;
+    }
+
+    // Wide desktop (>= 1100px): open the right-hand Evidence Inspector directly
+    // after re-verifying the first transcript source (failing closed on error).
+    if (evidence.isNotEmpty) {
+      await _openVerifiedSource(
+        turn: turn,
+        ref: evidence.first,
+        allSources: evidence,
+        allNotes: notes,
+        desk: true,
+        activeIndex: 0,
+      );
+    } else if (notes.isNotEmpty) {
+      await showSavedNoteEvidence(context, c.notes, notes.first);
+    }
+  }
+
+  Future<void> _openMeetingFromInspector(
+    String meetingId,
+    SourceRef? ref,
+  ) async {
+    await widget.onAct(() async {
+      final meeting = c.meetings.where((m) => m.id == meetingId).firstOrNull;
+      if (meeting != null) {
+        await c.selectMeeting(meeting);
+      }
+      if (ref != null) {
+        await c.inspectCitation(ref);
+      }
+      if (widget.onOpenMeeting case final open?) {
+        await open(meetingId, ref);
+      } else {
+        widget.onOpenMeetings?.call();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenables = <Listenable?>[
+      c,
+      c.uiPreferences,
+      widget.capture?.controls,
+    ];
+    return ListenableBuilder(
+      listenable: Listenable.merge(listenables),
+      builder: (context, _) {
+        final prefs = _effectivePreferences();
+        final allTurns = _conversationTurns();
+        final bookmarks = allTurns.where((t) => t.bookmarked).toList();
+        final reading = _readingRunIds;
+        final visible = reading == null
+            ? allTurns
+            : allTurns.where((t) => reading.contains(t.runId)).toList();
+
+        final items = _bookmarksOnly
+            ? bookmarks.reversed.toList()
+            : visible.reversed.take(_visibleTurnCount).toList();
+
+        return CallbackShortcuts(
+          bindings: {
+            if (_inspector != null)
+              const SingleActivator(LogicalKeyboardKey.escape): closeEvidence,
+          },
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final windowWidth = MediaQuery.sizeOf(context).width;
+              final desk =
+                  windowWidth >= kEvidenceInspectorDesktopWidth &&
+                  size.maxWidth >= 820;
+              final inspectorWidth = size.maxWidth >= 980 ? 360.0 : 340.0;
+              final session = _inspector;
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildStreamColumn(
+                      context,
+                      items: items,
+                      totalTurnCount: allTurns.length,
+                      bookmarkCount: bookmarks.length,
+                      desk: desk,
+                      prefs: prefs,
+                    ),
+                  ),
+                  if (desk && session != null)
+                    EvidenceInspectorPanel(
+                      width: inspectorWidth,
+                      entry: session.entry,
+                      sources: session.sources,
+                      noteCitations: session.noteCitations,
+                      activeSourceIndex: session.activeIndex,
+                      onClose: closeEvidence,
+                      onSelectSource: (index) {
+                        if (index < 0 || index >= session.sources.length) {
+                          return;
+                        }
+                        unawaited(
+                          widget.onAct(
+                            () => _openVerifiedSource(
+                              turn: session.turn,
+                              ref: session.sources[index],
+                              allSources: session.sources,
+                              allNotes: session.noteCitations,
+                              desk: true,
+                              activeIndex: index,
+                            ),
+                          ),
+                        );
+                      },
+                      onSelectNoteCitation: (citation) {
+                        unawaited(
+                          widget.onAct(
+                            () => showSavedNoteEvidence(
+                              context,
+                              c.notes,
+                              citation,
+                            ),
+                          ),
+                        );
+                      },
+                      onOpenInMeeting:
+                          widget.onOpenMeeting != null ||
+                              widget.onOpenMeetings != null
+                          ? _openMeetingFromInspector
+                          : null,
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStreamColumn(
+    BuildContext context, {
+    required List<SavedTurn> items,
+    required int totalTurnCount,
+    required int bookmarkCount,
+    required bool desk,
+    required UiPreferences prefs,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final horizontalPad = MediaQuery.sizeOf(context).width < 480 ? 14.0 : 24.0;
+    final hasMorePages = !_bookmarksOnly && totalTurnCount > _visibleTurnCount;
+
+    return ColoredBox(
+      color: tokens.canvas,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Minimal studio header bar
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: tokens.spaceMd,
+                    bottom: tokens.spaceSm,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _bookmarksOnly ? 'Saved answers' : 'Conversation',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (!_bookmarksOnly && _readingRunIds != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: _LatestPillButton(
+                            onPressed: () {
+                              if (_chatScroll.hasClients) {
+                                _chatScroll.jumpTo(0);
+                              }
+                              setState(() => _readingRunIds = null);
+                            },
+                          ),
+                        ),
+                      if (_inspector case final session? when !desk)
+                        IconButton(
+                          tooltip: 'Transcript evidence',
+                          onPressed: () => showEvidenceDialog(
+                            context,
+                            session.entry.toEvidencePreview(),
+                          ),
+                          icon: Icon(
+                            Icons.source_outlined,
+                            size: 17,
+                            color: tokens.accent,
+                          ),
+                        ),
+                      if (bookmarkCount > 0 || _bookmarksOnly)
+                        Semantics(
+                          selected: _bookmarksOnly,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: _bookmarksOnly
+                                  ? tokens.accent
+                                  : tokens.textSecondary,
+                              backgroundColor: _bookmarksOnly
+                                  ? tokens.accentSoft
+                                  : null,
+                            ),
+                            icon: Icon(
+                              _bookmarksOnly
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              size: 16,
+                            ),
+                            label: Text('Bookmarks ($bookmarkCount)'),
+                            onPressed: () {
+                              setState(() {
+                                _bookmarksOnly = !_bookmarksOnly;
+                                _inspector = null;
+                              });
+                              widget.onEvidenceOpenChanged?.call(false);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: tokens.borderSubtle),
+
+                // Main stream or welcome state
+                Expanded(
+                  child: _bookmarksOnly && items.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.bookmark_border_rounded,
+                                size: 28,
+                                color: tokens.textMuted,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'No bookmarked answers',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : items.isEmpty
+                      ? _EmptyChatWelcome(
+                          meetings: c.meetings,
+                          selectedMeeting: c.selectedMeeting,
+                          desk: desk,
+                          busy: c.busy,
+                          onSelectPrompt: _populatePrompt,
+                          onOpenMeetings: widget.onOpenMeetings,
+                          onImportTranscript: widget.onImportTranscript,
+                        )
+                      : Align(
+                          alignment: Alignment.topCenter,
+                          child: ListView.builder(
+                            key: PageStorageKey(
+                              _bookmarksOnly ? 'bookmarks' : 'conversation',
+                            ),
+                            controller: _bookmarksOnly
+                                ? _bookmarksScroll
+                                : _chatScroll,
+                            reverse: true,
+                            padding: EdgeInsets.only(
+                              top: tokens.spaceXl,
+                              bottom: tokens.spaceSm,
+                            ),
+                            findChildIndexCallback: (key) {
+                              final index = items.indexWhere(
+                                (turn) => ValueKey('turn/${turn.runId}') == key,
+                              );
+                              return index < 0 ? null : index;
+                            },
+                            itemCount: items.length + (hasMorePages ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index == items.length) {
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: tokens.spaceLg,
+                                  ),
+                                  child: Center(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () => setState(
+                                        () => _visibleTurnCount +=
+                                            _conversationPage,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.history_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Load earlier messages',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                              final turn = items[index];
+                              return KeyedSubtree(
+                                key: ValueKey('turn/${turn.runId}'),
+                                child: _buildTurn(context, turn, desk: desk),
+                              );
+                            },
+                          ),
+                        ),
+                ),
+
+                // Inline controller error banner
+                if (c.error case final error?)
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceSm),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceMd,
+                          vertical: tokens.spaceSm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.dangerSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.danger.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          error,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Live indicator when controller is busy before turn is created
+                if (c.busy && c.turns.every((turn) => turn.status.isTerminal))
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceSm),
+                    child: const _LiveTurnStatus(),
+                  ),
+
+                // Elevated studio composer
+                ChatComposer(
+                  controller: c,
+                  textController: widget.questionController,
+                  focusNode: widget.questionFocus,
+                  onSend: _send,
+                  onStop: c.cancel,
+                  onOpenConnections: widget.onOpenConnections,
+                  onAct: widget.onAct,
+                  sendWithEnter: prefs.sendWithEnter,
+                  meetings: c.meetings,
+                  scopedMeeting: _resolvedScopedMeeting(),
+                  onScopeMeetingChanged: _handleScopeMeetingChanged,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTurn(
+    BuildContext context,
+    SavedTurn turn, {
+    required bool desk,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final savedAnswer = turn.answer;
+    final evidence = [
+      for (final value in savedAnswer?['evidence'] as List? ?? const [])
+        SourceRef.fromJson(value as Map<String, dynamic>),
+    ];
+    final notes = turn.noteCitations;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spaceXl + 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // User message bubble (warm rounded surface)
+          Align(
+            alignment: Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 0.84,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: tokens.userBubble,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(18),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(5),
+                    ),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceLg,
+                    vertical: tokens.spaceMd,
+                  ),
+                  child: SelectableText(
+                    turn.question,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: tokens.userBubbleText,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          SizedBox(height: tokens.spaceLg),
+
+          // Assistant editorial response (no clunky outer box)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (savedAnswer case final answer?) ...[
+                AnswerBlocksView(
+                  blocks: parseAnswerBlocks(answer['text'] as String),
+                  citationCount: evidence.isEmpty ? null : evidence.length,
+                  citationLabel: (index) => index < evidence.length
+                      ? (evidence[index].startUtf16 == null
+                            ? 'Full transcript ${index + 1}'
+                            : 'Excerpt ${index + 1}')
+                      : null,
+                  onCitationTap: evidence.isEmpty
+                      ? null
+                      : (index) {
+                          if (index < 0 || index >= evidence.length) return;
+                          unawaited(
+                            widget.onAct(
+                              () => _openVerifiedSource(
+                                turn: turn,
+                                ref: evidence[index],
+                                allSources: evidence,
+                                allNotes: notes,
+                                desk: desk,
+                                activeIndex: index,
+                              ),
+                            ),
+                          );
+                        },
+                  visualCanvasBuilder: widget.visualCanvasBuilder,
+                ),
+                if (turn.limitations.isNotEmpty) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  for (final note in turn.limitations)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.info_outline_rounded,
+                              size: 14,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              note,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                if (turn.presentation case final presentation?) ...[
+                  SizedBox(height: tokens.spaceMd),
+                  DesktopAnswerSurface(
+                    key: ValueKey(turn.runId),
+                    presentation: presentation,
+                    sourceLabel: _presentationSourceLabel,
+                    onOpenSource: (row) => widget.onAct(
+                      () => _openVerifiedSource(
+                        turn: turn,
+                        ref: row.source,
+                        allSources: [row.source],
+                        allNotes: const [],
+                        desk: desk,
+                        activeIndex: 0,
+                      ),
+                    ),
+                    onCopy: (row) => widget.onAct(() async {
+                      final quote = await _reopenPresentationQuote(row);
+                      await Clipboard.setData(ClipboardData(text: quote));
+                    }),
+                    onFollowUp: (row) =>
+                        widget.onAct(() => _draftPresentationFollowUp(row)),
+                  ),
+                ],
+                if (turn.noteLinks.isNotEmpty) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  _buildCorrectionLinks(
+                    context,
+                    turn.noteLinks,
+                    showText:
+                        answer['localNoteAction'] != true ||
+                        answer['showNoteText'] == true,
+                  ),
+                ],
+                if (answer['localNoteAction'] != true) ...[
+                  if (widget.capture case final capture?)
+                    if (turn.meetingNoteText case final meetingText?)
+                      _buildMarkAnswerNow(capture, turn, meetingText),
+                ],
+              ] else ...[
+                _buildCorrectionLinks(
+                  context,
+                  c.notes.correctionsFromTurn(turn.runId),
+                  showText: false,
+                ),
+                if (turn.status.isTerminal)
+                  _TurnTerminalNotice(turn: turn)
+                else
+                  _LiveTurnStatus(
+                    cancelling: turn.status == RunStatus.cancelRequested,
+                  ),
+              ],
+
+              if (c.canRetry(turn.runId)) ...[
+                SizedBox(height: tokens.spaceSm),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: c.providerBusy || c.configuration == null
+                        ? null
+                        : () => widget.onAct(() => c.retry(turn.runId)),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('Try again'),
+                  ),
+                ),
+              ],
+
+              if (turn.status.isTerminal) ...[
+                SizedBox(height: tokens.spaceSm),
+                _buildReplyFooter(
+                  context,
+                  turn: turn,
+                  answer: savedAnswer,
+                  evidence: evidence,
+                  notes: notes,
+                  desk: desk,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCorrectionLinks(
+    BuildContext context,
+    List<NoteLink> links, {
+    required bool showText,
+  }) {
+    final items = links.map(c.notes.readNote).whereType<MeetingNote>().toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showText)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              'Your meeting corrections',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        for (final note in items) ...[
+          if (showText)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: SelectableText(
+                note.text,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+          TextButton.icon(
+            onPressed: widget.onOpenNotes == null
+                ? null
+                : () => widget.onOpenNotes!(
+                    meetingId: note.meetingId,
+                    noteId: note.id,
+                    title:
+                        c.meetings
+                            .where((item) => item.id == note.meetingId)
+                            .firstOrNull
+                            ?.title ??
+                        'Recording notes',
+                  ),
+            icon: const Icon(Icons.link_rounded, size: 16),
+            label: Text(
+              note.correctedAt != null ? 'Open correction note' : 'Open note',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildMarkAnswerNow(
+    DesktopCaptureHost capture,
+    SavedTurn turn,
+    String answer,
+  ) => ListenableBuilder(
+    listenable: capture.controls,
+    builder: (context, _) {
+      final meetingId = capture.activeMeetingId;
+      if (meetingId == null ||
+          capture.controls.state != DesktopCaptureState.recording) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () {
+              try {
+                markAssistantNoteNow(
+                  notes: c.notes,
+                  capture: capture,
+                  meetingId: meetingId,
+                  runId: turn.runId,
+                  answer: answer,
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Assistant answer saved at the recording mark.',
+                    ),
+                  ),
+                );
+              } catch (_) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Could not mark this answer. Check active audio and note length.',
+                    ),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+            label: const Text('Save answer at this recording moment'),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _buildReplyFooter(
+    BuildContext context, {
+    required SavedTurn turn,
+    required Map<String, dynamic>? answer,
+    required List<SourceRef> evidence,
+    required List<NoteCitation> notes,
+    required bool desk,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final text = answer?['text'] as String?;
+    final busy = c.providerBusy;
+    final sourceCount = evidence.length + notes.length;
+    final preferences = turn.personalEvidence;
+
+    return Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        IconButton(
+          tooltip: text == null ? 'Copy question' : 'Copy answer',
+          icon: const Icon(Icons.content_copy_rounded, size: 17),
+          color: tokens.textMuted,
+          visualDensity: VisualDensity.compact,
+          onPressed: () => widget.onAct(
+            () => Clipboard.setData(ClipboardData(text: text ?? turn.question)),
+          ),
+        ),
+        if (turn.status == RunStatus.succeeded)
+          IconButton(
+            tooltip: turn.bookmarked ? 'Remove bookmark' : 'Bookmark answer',
+            isSelected: turn.bookmarked,
+            icon: const Icon(Icons.bookmark_border_rounded, size: 18),
+            selectedIcon: const Icon(Icons.bookmark_rounded, size: 18),
+            color: turn.bookmarked ? tokens.accent : tokens.textMuted,
+            visualDensity: VisualDensity.compact,
+            onPressed: busy
+                ? null
+                : () => widget.onAct(
+                    () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
+                  ),
+          ),
+        if (sourceCount > 0)
+          TextButton.icon(
+            onPressed: () => widget.onAct(
+              () => _openSourcesAction(
+                turn: turn,
+                evidence: evidence,
+                notes: notes,
+                desk: desk,
+              ),
+            ),
+            icon: Icon(
+              Icons.source_outlined,
+              size: 15,
+              color: tokens.citationText,
+            ),
+            label: Text('Sources ($sourceCount)'),
+            style: TextButton.styleFrom(
+              foregroundColor: tokens.citationText,
+              backgroundColor: tokens.citationBg.withValues(alpha: 0.65),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              minimumSize: const Size(0, 32),
+            ),
+          ),
+        if (preferences.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => widget.onAct(
+              () => showPersonalReplyEvidence(
+                context,
+                c.personalMemory,
+                preferences,
+              ),
+            ),
+            icon: const Icon(Icons.person_outline_rounded, size: 15),
+            label: const Text('Preference evidence'),
+            style: TextButton.styleFrom(
+              foregroundColor: tokens.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              minimumSize: const Size(0, 32),
+            ),
+          ),
+        if (answer != null && answer['localNoteAction'] != true)
+          _ReplyModelButton(answer: answer),
+      ],
+    );
+  }
+}
+
+class _InspectorSession {
+  const _InspectorSession({
+    required this.turn,
+    required this.entry,
+    required this.sources,
+    required this.noteCitations,
+    required this.activeIndex,
+  });
+
+  final SavedTurn turn;
+  final VerifiedEvidenceEntry entry;
+  final List<SourceRef> sources;
+  final List<NoteCitation> noteCitations;
+  final int? activeIndex;
+}
+
+class _LatestPillButton extends StatelessWidget {
+  const _LatestPillButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return TextButton.icon(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: tokens.accent,
+        backgroundColor: tokens.accentSoft,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        minimumSize: const Size(0, 32),
+      ),
+      icon: const Icon(Icons.arrow_downward_rounded, size: 15),
+      label: const Text('Latest'),
+    );
+  }
+}
+
+class _TurnTerminalNotice extends StatelessWidget {
+  const _TurnTerminalNotice({required this.turn});
+
+  final SavedTurn turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final isFailed = turn.status == RunStatus.failed;
+    final message = switch (turn.status) {
+      RunStatus.failed => turn.failureDescription,
+      RunStatus.cancelled => 'Answer cancelled.',
+      _ => 'The answer was interrupted.',
+    };
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spaceMd,
+        vertical: tokens.spaceSm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: isFailed ? tokens.dangerSoft : tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(
+          color: isFailed
+              ? tokens.danger.withValues(alpha: 0.3)
+              : tokens.borderSubtle,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              isFailed
+                  ? Icons.error_outline_rounded
+                  : Icons.stop_circle_outlined,
+              size: 16,
+              color: isFailed ? tokens.danger : tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: isFailed ? tokens.danger : tokens.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyChatWelcome extends StatelessWidget {
+  const _EmptyChatWelcome({
+    required this.meetings,
+    required this.selectedMeeting,
+    required this.desk,
+    required this.busy,
+    required this.onSelectPrompt,
+    this.onOpenMeetings,
+    this.onImportTranscript,
+  });
+
+  final List<Meeting> meetings;
+  final Meeting? selectedMeeting;
+  final bool desk;
+  final bool busy;
+  final ValueChanged<String> onSelectPrompt;
+  final VoidCallback? onOpenMeetings;
+  final VoidCallback? onImportTranscript;
+
+  static const _starterPrompts = [
+    (
+      icon: Icons.fact_check_outlined,
+      label: 'Summarize decisions',
+      prompt: 'What key decisions were made in my recent meetings?',
+    ),
+    (
+      icon: Icons.task_alt_rounded,
+      label: 'Action items & owners',
+      prompt: 'List the open action items and who owns each follow-up.',
+    ),
+    (
+      icon: Icons.event_outlined,
+      label: 'Dates & deadlines',
+      prompt: 'What dates, milestones, or deadlines were mentioned?',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+
+    return Align(
+      alignment: const Alignment(0, -0.2),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: tokens.accentSoft,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+              ),
+              child: Icon(
+                Icons.graphic_eq_rounded,
+                size: 22,
+                color: tokens.accent,
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            Text(
+              'Ask your meetings',
+              style: theme.textTheme.headlineMedium?.copyWith(
+                color: tokens.textPrimary,
+              ),
+            ),
+            SizedBox(height: tokens.spaceXs + 2),
+            Text(
+              meetings.isEmpty
+                  ? 'Import a transcript to ask about decisions, owners, and follow-ups.'
+                  : 'Find a decision, a follow-up, or what someone said — always grounded in your transcripts.',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+            SizedBox(height: tokens.spaceLg),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final starter in _starterPrompts)
+                  Material(
+                    color: tokens.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      side: BorderSide(color: tokens.borderSubtle),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => onSelectPrompt(starter.prompt),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              starter.icon,
+                              size: 16,
+                              color: tokens.accent,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              starter.label,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (!desk && meetings.isNotEmpty && onOpenMeetings != null) ...[
+              SizedBox(height: tokens.spaceLg),
+              MeetingShortcut(
+                title: (selectedMeeting ?? meetings.first).title,
+                open: onOpenMeetings,
+              ),
+            ] else if (meetings.isEmpty && onImportTranscript != null) ...[
+              SizedBox(height: tokens.spaceLg),
+              MeetingShortcut(
+                title: 'Add your first transcript',
+                subtitle: 'Paste meeting text or open a file',
+                open: busy ? null : onImportTranscript,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveTurnStatus extends StatefulWidget {
+  const _LiveTurnStatus({this.cancelling = false});
+
+  final bool cancelling;
+
+  @override
+  State<_LiveTurnStatus> createState() => _LiveTurnStatusState();
+}
+
+class _LiveTurnStatusState extends State<_LiveTurnStatus> {
+  Timer? _timer;
+  int _step = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animate =
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
+    if (animate && _timer == null) {
+      _timer = Timer.periodic(const Duration(milliseconds: 480), (_) {
+        if (mounted) setState(() => _step = (_step + 1) % 3);
+      });
+    } else if (!animate) {
+      _timer?.cancel();
+      _timer = null;
+      _step = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final label = widget.cancelling ? 'Cancelling' : 'Preparing an answer';
+    final suffix = _timer == null ? '…' : '.' * (_step + 1);
+
+    return Semantics(
+      label: label,
+      liveRegion: true,
+      excludeSemantics: true,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.surfaceSubtle,
+            borderRadius: BorderRadius.circular(tokens.radiusXl),
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < 3; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 3),
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: (i == _step || _timer == null)
+                          ? tokens.accent
+                          : tokens.accent.withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 5),
+              Text(
+                '$label$suffix',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplyModelButton extends StatefulWidget {
+  const _ReplyModelButton({required this.answer});
+
+  final Map<String, dynamic> answer;
+
+  @override
+  State<_ReplyModelButton> createState() => _ReplyModelButtonState();
+}
+
+class _ReplyModelButtonState extends State<_ReplyModelButton> {
+  final _tooltip = GlobalKey<TooltipState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final answer = widget.answer;
+    final model = answer['model'] as String;
+
+    String? count(String key, String label) {
+      final value = answer[key];
+      if (value is! int) return null;
+      return '$value $label${value == 1 ? '' : 's'}';
+    }
+
+    return Tooltip(
+      key: _tooltip,
+      message: [
+        "${answer['provider']} / $model",
+        ?count('modelCalls', 'model call'),
+        ?count('toolCalls', 'tool call'),
+        ?count('encodingCalls', 'semantic search'),
+        ?count('recoveredErrors', 'recovered mistake'),
+      ].join('\n'),
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: TextButton(
+        onPressed: () => _tooltip.currentState?.ensureTooltipVisible(),
+        style: TextButton.styleFrom(
+          foregroundColor: tokens.textMuted,
+          textStyle: theme.textTheme.labelMedium,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          minimumSize: const Size(0, 32),
+        ),
+        child: Text(model, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    );
+  }
+}
