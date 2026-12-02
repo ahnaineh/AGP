@@ -247,51 +247,6 @@ final class ChatStore {
     });
   }
 
-  /// Protect turns created before contextual privacy was set at submission.
-  /// Run this during host recovery, before starting any new model work.
-  Future<void> withholdPriorSubmissions(
-    WriterToken writer, {
-    required String branchId,
-    required Iterable<String> submissionIds,
-  }) => _mutate(writer, () async {
-    checkedId(branchId);
-    final active = await _rows(
-      "SELECT 1 FROM runs WHERE branch_id=? AND status IN ('running','cancelRequested') LIMIT 1",
-      [branchId],
-    );
-    if (active.isNotEmpty) {
-      throw const ChatConflict(
-        'Cannot withhold old context while a run is active',
-      );
-    }
-    final changed = await _rows(
-      """
-UPDATE runs SET withhold_context=1
-WHERE branch_id=? AND deleted=0 AND withhold_context=0 AND submission_id IN (
-  SELECT value FROM json_each(?)
-) RETURNING id
-""",
-      [checkedId(branchId), jsonEncode(submissionIds.toList())],
-    );
-    if (changed.isNotEmpty) {
-      // A newly protected turn after the summary cursor was never an input.
-      await _write(
-        '''
-DELETE FROM chat_continuations WHERE branch_id=? AND EXISTS (
-  SELECT 1 FROM events e
-  WHERE e.branch_id=chat_continuations.branch_id AND e.type='userSubmitted'
-  AND e.sequence<=chat_continuations.through_sequence
-  AND json_extract(e.payload,'\$.runId') IN (SELECT value FROM json_each(?))
-)
-''',
-        [
-          branchId,
-          jsonEncode(changed.map((row) => row.read<String>('id')).toList()),
-        ],
-      );
-    }
-  });
-
   Future<RunRecord> run(String id) async {
     final row = await _one('SELECT * FROM runs WHERE id=?', [checkedId(id)]);
     return RunRecord(
@@ -474,40 +429,6 @@ LIMIT 1
     await _invalidateCoveredRun(current);
     await _status(writer, current, RunStatus.running, 'resumed');
     return true;
-  });
-
-  /// Preserve an explicit legacy checkpoint link after the checkpoint is removed.
-  Future<void> linkLegacyInvestigation(
-    WriterToken writer, {
-    required String branchId,
-    required String originRunId,
-    required String attemptRunId,
-  }) => _mutate(writer, () async {
-    if (originRunId == attemptRunId) return;
-    final rows = await _rows(
-      """SELECT r.id,r.request_text,e.sequence FROM runs r JOIN events e
-ON e.branch_id=r.branch_id AND e.type='userSubmitted'
-AND json_extract(e.payload,'\$.runId')=r.id
-WHERE r.branch_id=? AND r.id IN (?,?) AND r.deleted=0 ORDER BY e.sequence""",
-      [branchId, originRunId, attemptRunId],
-    );
-    if (rows.length != 2 ||
-        rows.first.read<String>('id') != originRunId ||
-        rows.first.read<String>('request_text') !=
-            rows.last.read<String>('request_text')) {
-      return;
-    }
-    final existing = await _rows(
-      """SELECT 1 FROM events WHERE branch_id=? AND type='legacyInvestigationLinked'
-AND json_extract(payload,'\$.attemptRunId')=?""",
-      [branchId, attemptRunId],
-    );
-    if (existing.isNotEmpty) return;
-    await _append(
-      writer,
-      branchId,
-      LegacyInvestigationLinked(originRunId, attemptRunId),
-    );
   });
 
   Future<void> appendText(WriterToken writer, String runId, String text) {

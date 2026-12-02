@@ -75,24 +75,6 @@ void main() {
       expect(first.history.map((turn) => turn.request.runId), ['r3', 'r4']);
       expect(first.continuation?.text, 'Remember Question 1.');
       await finish(6);
-      // Adopt a legacy source after startup. A summary that already saw it is unsafe.
-      await chat.withholdPriorSubmissions(
-        writer,
-        branchId: 'b',
-        submissionIds: ['s1'],
-      );
-      await start(7);
-      final latest = await assemble(7, (input) async {
-        expect(input.previous, isNull);
-        final data = jsonEncode(input.toJson());
-        for (final i in [1, 2, 5]) {
-          expect(data, isNot(contains('Question $i')));
-          expect(data, isNot(contains('Answer $i')));
-        }
-        expect(data, contains('Question 3'));
-        return 'Only public turns are summarized.';
-      });
-      expect(latest.history.map((turn) => turn.request.runId), ['r4', 'r6']);
       final visible = (await chat.replay(branchId: 'b'))
           .map((event) => event.data)
           .whereType<UserSubmitted>()

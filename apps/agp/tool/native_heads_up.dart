@@ -50,18 +50,14 @@ Future<void> main() async {
     cloud: speechFixture.cloud,
   );
   await speech.load();
-  await speech.validateAndSave(
-    (
-      provider: SpeechProvider.deepgram,
-      language: SpeechOption.bilingual,
-      model: 'nova-3',
-      python: '',
-      whisper: '',
-      diarizer: '',
-    ),
-    'fixture-dg',
-    remember: false,
-  );
+  await speech.validateAndSave((
+    provider: SpeechProvider.deepgram,
+    language: SpeechOption.bilingual,
+    model: 'nova-3',
+    python: '',
+    whisper: '',
+    diarizer: '',
+  ), 'fixture-dg');
   speech.setDispatch(SpeechDispatch.live);
   final detector = DesktopHeadsUp(
     controller.directory,

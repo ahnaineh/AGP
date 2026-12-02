@@ -706,7 +706,7 @@ final class ChatContextAssembler {
           turns.removeLast();
           break;
         }
-        // A legacy oversized turn must not block every subsequent batch.
+        // One oversized turn must not block every subsequent batch.
         // Retain its canonical identities and mark the excerpt explicitly.
         final runes = row.request.text.runes.toList();
         var retained = min(1200, runes.length);
@@ -1005,7 +1005,7 @@ ORDER BY e.sequence DESC LIMIT ?
     String runId,
     int maxBytes,
   ) async {
-    // Bound input even if a legacy writer streamed an arbitrarily long answer.
+    // Bound input even if a writer streamed an arbitrarily long answer.
     const maxChunks = 128;
     final chunks = await _rows(
       '''

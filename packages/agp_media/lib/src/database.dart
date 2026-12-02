@@ -11,9 +11,8 @@ class MediaDatabase extends _$MediaDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onUpgrade: (migrator, from, to) async {
-      if (from == 1) await migrator.createTable(trackRuns);
-    },
+    onUpgrade: (_, from, to) async =>
+        throw StateError('No media schema migration exists from $from to $to'),
     beforeOpen: (_) async {
       await customStatement('PRAGMA synchronous = FULL');
       await customStatement('PRAGMA busy_timeout = 5000');

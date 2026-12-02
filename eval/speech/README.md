@@ -6,8 +6,9 @@ from the admission guard; the user does not need to fill a reference worksheet.
 
 ## Current desktop local runner
 
-Normal desktop local transcription uses Faster Whisper and Community-1. The Dart
-CLI measurements below cover the separate, legacy Whisper.cpp adapter.
+Desktop local transcription uses Faster Whisper and Community-1. The Dart CLI
+measurements below cover the Whisper.cpp adapter in `packages/agp_transcription`,
+which the desktop app no longer uses.
 
 Run the current Python runner's deterministic controls from the repository root:
 

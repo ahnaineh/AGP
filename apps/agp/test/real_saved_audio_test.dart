@@ -106,7 +106,7 @@ void main() {
           whisper: config['whisper'] as String,
           diarizer: config['diarizer'] as String,
         );
-        await profiles.validateAndSave(profile, '', remember: false);
+        await profiles.validateAndSave(profile, '');
         await run.batch(id, profile);
         final sources = <SourceSnapshot>[];
         for (var offset = 0; ; offset += 100) {

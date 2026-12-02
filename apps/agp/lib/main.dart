@@ -32,12 +32,11 @@ import 'desktop_notes_dialog.dart';
 
 import 'desktop_personal_memory_dialog.dart' show showPersonalReplyEvidence;
 import 'desktop_provider_profiles.dart';
-import 'desktop_transcription_controller.dart';
+import 'desktop_saved_recordings.dart';
 import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
-import 'desktop_transcription_engines.dart';
 import 'meeting_account_dialog.dart';
 import 'transcript_limits.dart';
 
@@ -75,7 +74,6 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       cloud: speechCloud,
     );
     await speech.load();
-    await speech.migrateCredentials(controller);
     runApp(AgpApp(controller: controller, capture: capture, speech: speech));
   } catch (_) {
     runApp(
@@ -196,7 +194,7 @@ class _DesktopShellState extends State<DesktopShell>
 
   List<SourceSnapshot>? hits;
   Future<AppExitResponse>? _exitAttempt;
-  DesktopTranscriptionController? _transcription;
+  DesktopSavedRecordings? _recordings;
   DesktopSpeechRun? _speech;
   late final DesktopHeadsUp _headsUp;
   bool _headsUpReviewOpen = false;
@@ -234,13 +232,9 @@ class _DesktopShellState extends State<DesktopShell>
           unawaited(showNoteSuggestion(context, c.noteSuggestions, link));
         }
       };
-      _transcription = DesktopTranscriptionController(
+      _recordings = DesktopSavedRecordings(
         memory: c.memory,
-        mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,
-        engines: DesktopTranscriptionRegistry([whisperCppEngine()]),
-        runSourceBatch: c.withFinalizedSourceBatch,
-        onWindowSaved: c.recordSavedTranscriptWindow,
       );
       final profiles = widget.speech ?? DesktopSpeechProfiles(c.directory);
       profiles.bindConnections(c);
@@ -283,7 +277,6 @@ class _DesktopShellState extends State<DesktopShell>
         _exitAttempt = null;
         return AppExitResponse.cancel;
       }
-      await _transcription?.stopAndWait();
       await _speech?.wait();
       await _headsUp.drain();
       await capture.close();
@@ -308,7 +301,6 @@ class _DesktopShellState extends State<DesktopShell>
     widget.capture?.speech = null;
     _speech?.profiles.bindConnections(null);
     _speech?.dispose();
-    _transcription?.dispose();
     question.dispose();
     _questionFocus.dispose();
     search.dispose();
@@ -395,7 +387,7 @@ class _DesktopShellState extends State<DesktopShell>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([c, _speech, _transcription]),
+    listenable: Listenable.merge([c, _speech]),
     builder: (context, _) => Scaffold(
       body: SafeArea(
         child: CallbackShortcuts(
@@ -633,10 +625,9 @@ class _DesktopShellState extends State<DesktopShell>
     showSpeechBatch(
       context,
       _speech!,
-      _transcription!,
+      _recordings!,
       captureId: id,
       onSettings: _openConnections,
-      onLegacySaved: _openSavedTranscript,
     );
   }
 
@@ -645,7 +636,7 @@ class _DesktopShellState extends State<DesktopShell>
     final status = _recordingState(meeting.id);
     if (capture == null || status == null) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: Listenable.merge([capture.controls, _speech, _transcription]),
+      listenable: Listenable.merge([capture.controls, _speech]),
       builder: (context, _) {
         final active = capture.activeMeetingId != null;
         if (!active &&
@@ -696,7 +687,7 @@ class _DesktopShellState extends State<DesktopShell>
                   if (entries.isEmpty) {
                     return const Text('No saved audio is available.');
                   }
-                  final busy = _speech!.busy || _transcription!.isRunning;
+                  final busy = _speech!.busy;
                   return Wrap(
                     spacing: 8,
                     children: [
@@ -917,7 +908,7 @@ class _DesktopShellState extends State<DesktopShell>
                   workspace: c.directory,
                   inspectMedia: capture.inspectMedia,
                 ),
-                if (_transcription != null)
+                if (_recordings != null)
                   ListenableBuilder(
                     listenable: Listenable.merge([capture, capture.controls]),
                     builder: (context, _) => TextButton.icon(
@@ -1274,7 +1265,6 @@ class _DesktopShellState extends State<DesktopShell>
     final capture = widget.capture;
     if (capture != null && !capture.canConfigure) return;
     _speech?.stopMeeting(meeting.id);
-    _transcription?.stopMeeting(meeting.id);
     await act(() async {
       await c.deleteMeeting(
         meeting.id,
