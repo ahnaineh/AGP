@@ -854,7 +854,7 @@ void main() {
   );
 
   testWidgets(
-    'a corrected weekday deadline writes its edited time only after confirmation',
+    'an ambiguous deadline keeps its quote and writes manual times only after confirmation',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 880);
       tester.view.devicePixelRatio = 1;
@@ -937,13 +937,28 @@ void main() {
 
       await tap('Meeting heads-up');
       expect(find.textContaining('Full turn: “$text”'), findsOneWidget);
-      await _screenshot(tester, screenshot, '04-corrected-weekday-deadline');
-      await tap('Approve event');
-      expect(find.text('2026-12-04T12:00-08:00'), findsOneWidget);
-      final end = find.text('2026-12-04T12:15-08:00');
-      expect(end, findsOneWidget);
-      await _screenshot(tester, screenshot, '05-corrected-weekday-draft');
-      await tester.enterText(end, '2026-12-04T12:30-08:00');
+      await tap('Calendar draft');
+      expect(find.text('“$quote”').hitTestable(), findsOneWidget);
+      expect(find.text('Full turn: “$text”').hitTestable(), findsOneWidget);
+      final timeFields = {
+        'Start': '2026-12-04T12:00-08:00',
+        'End': '2026-12-04T12:30-08:00',
+        'Timezone': 'America/Los_Angeles',
+      };
+      for (final label in timeFields.keys) {
+        final field = find.widgetWithText(TextFormField, label);
+        final editor = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+      }
+      await _screenshot(tester, screenshot, '04-ambiguous-weekday-draft');
+      for (final entry in timeFields.entries) {
+        final field = find.widgetWithText(TextFormField, entry.key);
+        await tester.ensureVisible(field);
+        await tester.enterText(field, entry.value);
+      }
       fixture.expectedCalendarWrite = const {
         'start': {
           'dateTime': '2026-12-04T12:00:00-08:00',

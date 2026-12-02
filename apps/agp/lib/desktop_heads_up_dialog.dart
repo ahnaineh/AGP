@@ -103,7 +103,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
               for (final item in visible)
                 ExpansionTile(
                   key: ValueKey(item.id),
-                  initiallyExpanded: drafts[item.id]?.spokenDeadline != null,
+                  initiallyExpanded:
+                      drafts[item.id]?.hasWeekdayDeadline ?? false,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 4),
                   leading: const Icon(Icons.flag_outlined, size: 18),
                   title: Text(
@@ -113,7 +114,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   subtitle: Text(
                     [
                       if (drafts[item.id] case final draft?
-                          when draft.spokenDeadline != null)
+                          when draft.hasWeekdayDeadline &&
+                              draft.start.isNotEmpty)
                         _deadlineLabel(context, draft)
                       else
                         _kind(item.history.last.kind),
@@ -128,7 +130,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                       item.history.last,
                       showTitle: item.editedTitle != null,
                       showDeadlineContext:
-                          drafts[item.id]?.spokenDeadline != null,
+                          drafts[item.id]?.hasWeekdayDeadline ?? false,
                     ),
                     if (item.history.length > 1)
                       ExpansionTile(
@@ -192,7 +194,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                                 _calendar(item, drafts[item.id]!, zone),
                             icon: const Icon(Icons.event_outlined),
                             label: Text(
-                              drafts[item.id]?.spokenDeadline != null
+                              drafts[item.id]?.hasWeekdayDeadline == true &&
+                                      drafts[item.id]!.start.isNotEmpty
                                   ? 'Approve event'
                                   : 'Calendar draft',
                             ),
@@ -294,7 +297,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
           .firstOrNull;
       if (current == null ||
           current.dismissed ||
-          (prefill.spokenDeadline != null &&
+          (prefill.hasWeekdayDeadline &&
+              prefill.start.isNotEmpty &&
               widget.detector.deadlineTimezone != zone) ||
           current.history.length != item.history.length ||
           current.editedTitle != item.editedTitle) {
@@ -560,8 +564,14 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                     text!.trim().isEmpty ? 'Enter a title.' : null,
                 maxLength: 140,
               ),
+              if (_prefill.hasWeekdayDeadline && _prefill.start.isEmpty)
+                for (final source in widget.item.history.last.evidence) ...[
+                  SelectableText('“${source.quote}”'),
+                  if (source.quote != source.turn.text)
+                    SelectableText('Full turn: “${source.turn.text}”'),
+                ],
               _timeField('Start', _start, (value) => _start = value),
-              if (_prefill.spokenDeadline != null)
+              if (_prefill.hasWeekdayDeadline && _prefill.start.isNotEmpty)
                 const Text(
                   'Default duration: 15 minutes. You can edit the end time.',
                 ),

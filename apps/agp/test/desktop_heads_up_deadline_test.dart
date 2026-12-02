@@ -17,6 +17,7 @@ HeadsUpItem _deadlineItem(
   DateTime? recordedAt,
   String epoch = 'initial',
   int offset = 0,
+  List<String> additionalTurns = const [],
 }) {
   final micros =
       (recordedAt ?? DateTime.utc(2026, 11, 30, 12)).microsecondsSinceEpoch;
@@ -31,19 +32,20 @@ HeadsUpItem _deadlineItem(
         kind: HeadsUpKind.action,
         title: 'Submit the project',
         evidence: [
-          (
-            quote: quote ?? text,
-            turn: (
-              meetingId: meeting,
-              track: 'microphone',
-              epoch: epoch,
-              connection: 1,
-              speaker: 'Speaker 2',
-              startMs: offset,
-              endMs: offset + 2000,
-              text: text,
+          for (final (index, turnText) in [text, ...additionalTurns].indexed)
+            (
+              quote: index == 0 ? quote ?? text : turnText,
+              turn: (
+                meetingId: meeting,
+                track: 'microphone',
+                epoch: epoch,
+                connection: 1,
+                speaker: 'Speaker 2',
+                startMs: offset + index * 2000,
+                endMs: offset + (index + 1) * 2000,
+                text: turnText,
+              ),
             ),
-          ),
         ],
       ),
     ],
@@ -51,6 +53,86 @@ HeadsUpItem _deadlineItem(
 }
 
 void main() {
+  void expectManualTime(HeadsUpItem item) {
+    final fields = headsUpCalendarFields(item, deadlineTimezone: 'Asia/Beirut');
+    expect((fields.start, fields.end, fields.timezone), ('', '', ''));
+  }
+
+  for (final text in [
+    'Submit the report next week on Friday at 5 PM.',
+    'Submit the report the week after on Friday at 5 PM.',
+    'In the following sprint, submit the report on Friday at 5 PM.',
+    'Submit the report this Friday at 5 PM.',
+    'Submit the report next Friday at 5 PM.',
+    'Submit the report on Friday at 5 PM. Pacific time.',
+    'All times are Pacific time. Submit the report on Friday at 5 PM.',
+    'Submit the report on Wednesday at 5 PM. The invoice is actually due on Friday at noon.',
+  ]) {
+    test(
+      'requires manual time for "$text"',
+      () => expectManualTime(_deadlineItem(text)),
+    );
+  }
+
+  test('a correction in a second cited turn blocks weekday prefill', () {
+    expectManualTime(
+      _deadlineItem(
+        'Submit the report on Friday at 5 PM.',
+        additionalTurns: ['Correction, make that 6 PM.'],
+      ),
+    );
+  });
+
+  test('standalone timezone mentions in any cited turn block prefill', () {
+    for (final qualifier in [
+      'Pacific',
+      'PT',
+      'PST',
+      'GMT',
+      'UTC',
+      'CET',
+      'C.E.T.',
+      'beirut time',
+      'their time',
+      'Europe/Paris',
+    ]) {
+      const text = 'Submit the report on Friday at 5 PM.';
+      expectManualTime(_deadlineItem('$text $qualifier.', quote: text));
+      expectManualTime(_deadlineItem(text, additionalTurns: ['$qualifier.']));
+    }
+  });
+
+  test(
+    'a single supported deadline and a neutral cited turn still prefill',
+    () {
+      final fields = headsUpCalendarFields(
+        _deadlineItem(
+          'Submit on Friday at 5 PM UTC.',
+          additionalTurns: ['That works for me.'],
+        ),
+        deadlineTimezone: 'Asia/Beirut',
+      );
+      expect(fields.start, '2026-12-04T17:00+00:00');
+      expect(fields.end, '2026-12-04T17:15+00:00');
+      expect(fields.timezone, 'UTC');
+    },
+  );
+
+  test(
+    'multiple expressions require manual input even when the times match',
+    () {
+      const text = 'Submit on Friday at 5 PM.';
+      expectManualTime(_deadlineItem(text, additionalTurns: [text]));
+      expectManualTime(_deadlineItem('$text Submit at 5 PM.', quote: text));
+      expectManualTime(
+        _deadlineItem(
+          text,
+          additionalTurns: ['From 2030-12-02T14:00Z to 2030-12-02T14:15Z.'],
+        ),
+      );
+    },
+  );
+
   test('a clipped citation uses the spoken time zone', () {
     const quote = 'Submit on Wednesday at 5 PM';
     final fields = headsUpCalendarFields(
@@ -75,30 +157,33 @@ void main() {
     },
   );
 
-  test('a later correction in the cited turn supersedes the clipped date', () {
+  test('a later correction in the cited turn keeps the date blank', () {
     const quote = 'Submit on Wednesday at 5 PM.';
-    final fields = headsUpCalendarFields(
+    expectManualTime(
       _deadlineItem(
         '$quote Correction, make that Friday at noon.',
         quote: quote,
       ),
-      deadlineTimezone: 'Asia/Beirut',
     );
-    expect(fields.start, '2026-12-04T12:00+02:00');
-    expect(fields.end, '2026-12-04T12:15+02:00');
   });
 
-  test('a correction retains the spoken zone unless it replaces it', () {
-    const quote = 'Submit on Wednesday at 5 PM';
-    const turn = '$quote Pacific time. Correction, make that Friday at noon';
-    final inherited = headsUpCalendarFields(
-      _deadlineItem('$turn.', quote: quote),
-    );
-    expect(inherited.start, '2026-12-04T12:00-08:00');
-    final replaced = headsUpCalendarFields(
-      _deadlineItem('$turn UTC.', quote: quote),
-    );
-    expect(replaced.start, '2026-12-04T12:00+00:00');
+  test('correction cues block prefill even with a single supported time', () {
+    const timing = 'Submit on Friday at noon Pacific time.';
+    for (final marker in [
+      'Correction',
+      'Actually',
+      'Make that',
+      'Instead',
+      'No, wait',
+      'Change it to',
+      'Plutôt',
+      'En fait',
+      'عفواً',
+      'يعني',
+    ]) {
+      expectManualTime(_deadlineItem('$marker, $timing', quote: timing));
+      expectManualTime(_deadlineItem(timing, additionalTurns: ['$marker.']));
+    }
   });
 
   test(

@@ -22,7 +22,7 @@ final class DesktopSavedRecordings {
     final recordings = <SavedCapture>[];
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
-      final startedAt = _startedAt(session);
+      final startedAt = captureStartedAt(session);
       if (startedAt == null || await memory.isMeetingDeleted(session)) continue;
       final entries = catalog.segments.where(
         (e) => e.spec.sessionId == session,
@@ -44,19 +44,19 @@ final class DesktopSavedRecordings {
     return recordings..sort((a, b) => b.startedAt.compareTo(a.startedAt));
   }
 
-  static DateTime? _startedAt(String id) {
-    final micros = _captureMicros(id);
-    if (micros == null) return null;
-    try {
-      return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
-    } on RangeError {
-      // A timestamp outside DateTime's range is not a capture we made.
-      return null;
-    }
-  }
-
   static bool _available(RecoveryEntry e) =>
       e.isPlayable && (e.frames ?? 0) > 0 && e.sha256 != null;
+}
+
+DateTime? captureStartedAt(String id) {
+  final micros = _captureMicros(id);
+  if (micros == null) return null;
+  try {
+    return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+  } on RangeError {
+    // A timestamp outside DateTime's range is not a capture we made.
+    return null;
+  }
 }
 
 bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
