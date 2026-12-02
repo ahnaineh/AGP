@@ -1,13 +1,13 @@
 # Multilingual retrieval benchmark
 
-On the held-out Cedar test, E5 alone retrieved complete evidence in the top 10 for **28/66** questions, against **21/66** for BM25 and **23/66** for the shipped hybrid. Arabic normalization moved one extra Arabic query into the top five and left top-ten recall unchanged. This run measured retrieval locally without network access or API keys. Live answer accuracy and abstention remain open.
+On the held-out Cedar test, E5 alone retrieved complete evidence in the top 10 for **28/66** questions, against **20/66** for BM25 and **24/66** for the shipped hybrid. Arabic normalization moved one extra Arabic query into the top five and left top-ten recall unchanged. This run measured retrieval locally without network access or API keys. Live answer accuracy and abstention remain open.
 
 ## What the comparison shows
 
 - **E5 adds useful retrieval signal.** E5 alone had the highest Cedar Recall@5 and Recall@10, especially for code-switched evidence (12/17 at ten versus 8/17 for BM25). The gain for fully cross-lingual questions was one question (2/30 versus 1/30) and the reciprocal rank was lower. Reliable cross-lingual retrieval remains open.
-- **Shipped fusion showed a smaller gain on Cedar.** Hybrid added two top-ten hits overall versus BM25, while reducing MRR@10 by 0.0135. BM25 led the Cedar English-query slice at both depths. E5 led the Arabic- and French-query slices at ten and tied hybrid for Arabic queries at five. Within monolingual evidence, E5 led English and Arabic Recall@10, and hybrid led French Recall@10. These slices overlap.
+- **Shipped fusion showed a smaller gain on Cedar.** Hybrid added four top-ten hits overall versus BM25. Its MRR@10 was very close to BM25 (0.1781 versus 0.1784), while E5 alone led at 0.1906. BM25 led the Cedar English-query slice at both depths. E5 led the Arabic- and French-query slices at ten and tied hybrid for Arabic queries at five. Within monolingual evidence, E5 led English and Arabic Recall@10, and hybrid led French Recall@10. These slices overlap.
 - **The English baseline supports keeping E5 available.** On Larkspur, E5 alone had the highest Recall@10 (35/66), and hybrid had the highest MRR@10 (0.2591). E5 and hybrid tied for Recall@5 (26/66). The Cedar and Larkspur corpora differ in length, topic, and question mix, so the comparison within each corpus carries the evidence.
-- **The spelling comparator needs more evidence before adoption on retrieval grounds.** Normalized BM25 improved Arabic-query Recall@5 from 5/23 to 6/23. Both BM25 conditions scored 7/23 at ten, and normalization reduced Arabic-query MRR@10 from 0.2054 to 0.1638. Across Larkspur, the two BM25 variants had identical per-question ranks. The experiment applies all of PR #73's normalization and light stemming together, so it leaves their individual effects unresolved.
+- **The spelling comparator needs more evidence before adoption on retrieval grounds.** Normalized BM25 improved Arabic-query Recall@5 from 4/23 to 5/23. Both scored 6/23 at ten, and normalization reduced Arabic-query MRR@10 from 0.1649 to 0.1420. At ten, normalization gained one hit on the monolingual Arabic-evidence slice and lost one on the code-switched slice. Across Larkspur, the two BM25 variants had identical per-question ranks. The experiment applies all of PR #73's normalization and light stemming together, so it leaves their individual effects unresolved.
 
 ## Method
 
@@ -15,7 +15,7 @@ Each condition searched the same original source revisions, with a 100-candidate
 
 Standard BM25 uses the PR #68 index and query. The Arabic variant ports PR #73 at `f9e64b0` and transforms the disposable FTS bodies and query tokens using the same normalization and Light10 stemmer. The retrieval chunks and source text stay original. E5 uses the app's pinned quantized multilingual E5 small bundle and native CPU encoder. E5-only disables the lexical branch. Hybrid uses standard BM25 and the app's reciprocal rank fusion. A model-guided search process, expanded source reads, and final answers are outside this run.
 
-Linux x64, Dart 3.13.5, system SQLite 3.46.1. The app encoder completed all 145 planned embedding spans on Cedar (12 sources) and all 872 on Larkspur (22 sources). All four conditions ran offline inside a network namespace. This is one authored corpus per setting with small held-out slices. The Cedar fixture and retrieval conditions were frozen before scoring.
+Linux x64, Dart 3.13.5, system SQLite 3.46.1. The app encoder completed all 145 planned embedding spans on Cedar (12 sources) and all 872 on Larkspur (22 sources). All four conditions ran offline inside a network namespace. This is one authored corpus per setting with small held-out slices. The test questions, gold labels, and ranking were frozen for both Cedar runs. The reported run includes the final spelling-coverage edit recorded in the [label review](../../benchmarks/cedar/review/label_review.md).
 
 ## Cedar
 
@@ -25,10 +25,10 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 
 | Condition | n | Recall@5 | Recall@10 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 66 | 28.8% (19/66) | 31.8% (21/66) | 0.1926 |
-| BM25 + Arabic normalization | 66 | 30.3% (20/66) | 31.8% (21/66) | 0.1780 |
-| E5 only | 66 | 36.4% (24/66) | 42.4% (28/66) | 0.1913 |
-| Shipped hybrid | 66 | 31.8% (21/66) | 34.8% (23/66) | 0.1791 |
+| BM25 | 66 | 27.3% (18/66) | 30.3% (20/66) | 0.1784 |
+| BM25 + Arabic normalization | 66 | 28.8% (19/66) | 30.3% (20/66) | 0.1705 |
+| E5 only | 66 | 36.4% (24/66) | 42.4% (28/66) | 0.1906 |
+| Shipped hybrid | 66 | 31.8% (21/66) | 36.4% (24/66) | 0.1781 |
 
 ### English queries
 
@@ -43,10 +43,10 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 
 | Condition | n | Recall@5 | Recall@10 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 23 | 21.7% (5/23) | 30.4% (7/23) | 0.2054 |
-| BM25 + Arabic normalization | 23 | 26.1% (6/23) | 30.4% (7/23) | 0.1638 |
-| E5 only | 23 | 34.8% (8/23) | 47.8% (11/23) | 0.2124 |
-| Shipped hybrid | 23 | 34.8% (8/23) | 34.8% (8/23) | 0.1935 |
+| BM25 | 23 | 17.4% (4/23) | 26.1% (6/23) | 0.1649 |
+| BM25 + Arabic normalization | 23 | 21.7% (5/23) | 26.1% (6/23) | 0.1420 |
+| E5 only | 23 | 34.8% (8/23) | 47.8% (11/23) | 0.2102 |
+| Shipped hybrid | 23 | 34.8% (8/23) | 34.8% (8/23) | 0.1862 |
 
 ### French queries
 
@@ -55,7 +55,7 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 | BM25 | 20 | 20.0% (4/20) | 20.0% (4/20) | 0.1250 |
 | BM25 + Arabic normalization | 20 | 20.0% (4/20) | 20.0% (4/20) | 0.1250 |
 | E5 only | 20 | 45.0% (9/20) | 45.0% (9/20) | 0.1733 |
-| Shipped hybrid | 20 | 20.0% (4/20) | 30.0% (6/20) | 0.1477 |
+| Shipped hybrid | 20 | 20.0% (4/20) | 35.0% (7/20) | 0.1527 |
 
 ### English evidence
 
@@ -70,9 +70,9 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 
 | Condition | n | Recall@5 | Recall@10 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 15 | 20.0% (3/15) | 26.7% (4/15) | 0.2067 |
+| BM25 | 15 | 20.0% (3/15) | 20.0% (3/15) | 0.2000 |
 | BM25 + Arabic normalization | 15 | 26.7% (4/15) | 26.7% (4/15) | 0.1778 |
-| E5 only | 15 | 26.7% (4/15) | 33.3% (5/15) | 0.1717 |
+| E5 only | 15 | 26.7% (4/15) | 33.3% (5/15) | 0.1729 |
 | Shipped hybrid | 15 | 26.7% (4/15) | 26.7% (4/15) | 0.1800 |
 
 ### French evidence
@@ -88,9 +88,9 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 
 | Condition | n | Recall@5 | Recall@10 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 16 | 68.8% (11/16) | 75.0% (12/16) | 0.5083 |
+| BM25 | 16 | 68.8% (11/16) | 68.8% (11/16) | 0.5021 |
 | BM25 + Arabic normalization | 16 | 75.0% (12/16) | 75.0% (12/16) | 0.4812 |
-| E5 only | 16 | 81.2% (13/16) | 87.5% (14/16) | 0.4964 |
+| E5 only | 16 | 81.2% (13/16) | 87.5% (14/16) | 0.4975 |
 | Shipped hybrid | 16 | 75.0% (12/16) | 81.2% (13/16) | 0.4934 |
 
 ### Cross-lingual
@@ -106,10 +106,10 @@ See the [corpus and slice definitions](../../benchmarks/cedar/SPEC.md). Query la
 
 | Condition | n | Recall@5 | Recall@10 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: |
-| BM25 | 17 | 41.2% (7/17) | 47.1% (8/17) | 0.2397 |
-| BM25 + Arabic normalization | 17 | 41.2% (7/17) | 47.1% (8/17) | 0.2088 |
-| E5 only | 17 | 52.9% (9/17) | 70.6% (12/17) | 0.2522 |
-| Shipped hybrid | 17 | 47.1% (8/17) | 52.9% (9/17) | 0.2162 |
+| BM25 | 17 | 35.3% (6/17) | 47.1% (8/17) | 0.1907 |
+| BM25 + Arabic normalization | 17 | 35.3% (6/17) | 41.2% (7/17) | 0.1794 |
+| E5 only | 17 | 52.9% (9/17) | 70.6% (12/17) | 0.2483 |
+| Shipped hybrid | 17 | 47.1% (8/17) | 58.8% (10/17) | 0.2123 |
 
 ## Larkspur English baseline
 
@@ -136,6 +136,6 @@ unshare -Urn dart run tool/eval_multilingual.dart ../../eval/benchmarks/larkspur
 
 Hashes are SHA-256. The benchmark hash covers the sorted transcript files and the question file.
 
-- Cedar `952d480cd2d32dfa4b66f07181f8171d5094868f553a9b401595bfdbaf27528e`
+- Cedar `4cc5fcc2f709196f7c05a100010504cf88978e33a85d5bb7adf690c6a3dbe692`
 - Larkspur `357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d`
 - E5 profile `02ad1253c77baacaf42d4cf67da6f0238647a766ffcef2b828c811d3f7206061`
