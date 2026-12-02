@@ -267,7 +267,45 @@ void main() {
         expect(next, greaterThanOrEqualTo(prev));
         prev = next;
       }
-      expect(chunkingVersion, 'unified-turn-v3');
+      expect(chunkingVersion, 'unified-turn-v4');
+    });
+
+    test('caps must fit one scalar; tiny caps never read past the text', () {
+      for (final text in ['😀', 'a😀', '😀a😀', 'ab\n\ncd']) {
+        expect(
+          () => chunkSource(text, maxChars: 2, maxEstimatedTokens: 9),
+          throwsArgumentError,
+        );
+        expect(
+          () => chunkSource(text, maxChars: 1, maxEstimatedTokens: 99),
+          throwsArgumentError,
+        );
+        final chunks = chunkSource(text, maxChars: 2, maxEstimatedTokens: 10);
+        expect(chunks, isNotEmpty);
+        var covered = 0;
+        for (final c in chunks) {
+          expect(c.endChar - c.startChar, lessThanOrEqualTo(2));
+          // No lone surrogate: the chunk never splits a scalar.
+          expect(c.text.runes.any((r) => r >= 0xd800 && r <= 0xdfff), isFalse);
+          covered += c.text.replaceAll(RegExp(r'\s'), '').length;
+        }
+        expect(covered, text.replaceAll(RegExp(r'\s'), '').length);
+      }
+    });
+
+    test('a paragraph break right after the cursor does not win a split', () {
+      final prose = List.filled(
+        110,
+        'The rollout plan covers staging and alerts.',
+      ).join(' ');
+      final text = 'Sofia: Hi.\n\n$prose\nKarim: Thanks.\nSofia: Bye.';
+      final chunks = chunkSource(text);
+      expect(chunks.first.text, startsWith('Sofia: Hi.\n\nThe rollout'));
+      expect(chunks.first.text.length, greaterThan(maxChunkChars ~/ 2));
+      expect(chunks.first.text, endsWith('alerts.'));
+      // A paragraph cut that keeps at least half of the span still wins.
+      final late = '${'word ' * 150}end.\n\n${'more text. ' * 200}';
+      expect(chunkSource(late).first.text, endsWith('end.'));
     });
 
     test('words splits on punctuation and keeps non-ASCII letters', () {

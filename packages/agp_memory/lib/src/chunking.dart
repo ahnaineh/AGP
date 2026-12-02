@@ -40,7 +40,7 @@ class SourceChunk {
 
 /// Identity of the unified chunking algorithm; part of any index built on
 /// chunks. Bumping this invalidates stale embedding profiles.
-const chunkingVersion = 'unified-turn-v3';
+const chunkingVersion = 'unified-turn-v4';
 
 /// Hard input limit of `intfloat/multilingual-e5-small` (SentencePiece
 /// Unigram), including `<s>`, `</s>`, and the `"passage: "` prefix.
@@ -437,6 +437,7 @@ int _findMaxFittingEnd(
 }
 
 bool _isParagraphBreak(String content, int i, int end) {
+  if (i >= end) return false;
   var next = i;
   if (content.codeUnitAt(next) == 0x0D) {
     if (next + 1 >= end || content.codeUnitAt(next + 1) != 0x0A) return false;
@@ -517,7 +518,7 @@ List<(int, int)> _splitLong(
       maxEstimatedTokens,
     );
     int? paragraphCut, sentenceCut, spaceCut;
-    for (var i = maxEnd; i > cursor; i--) {
+    for (var i = math.min(maxEnd, end); i > cursor; i--) {
       if (paragraphCut == null && _isParagraphBreak(content, i, end)) {
         paragraphCut = i;
         break;
@@ -530,6 +531,13 @@ List<(int, int)> _splitLong(
           _isAnyWhitespace(content.codeUnitAt(i))) {
         spaceCut = i;
       }
+    }
+    // A paragraph break just after the cursor would leave a tiny fragment;
+    // take it only when it keeps at least half of the fitting span.
+    if (paragraphCut != null &&
+        (sentenceCut != null || spaceCut != null) &&
+        (paragraphCut - cursor) * 2 < maxEnd - cursor) {
+      paragraphCut = null;
     }
     var cut = paragraphCut ?? sentenceCut ?? spaceCut ?? maxEnd;
     final piece = _trimBounds(content, cursor, cut);
@@ -557,7 +565,9 @@ List<SourceChunk> chunkSource(
   int maxChars = maxChunkChars,
   int maxEstimatedTokens = maxChunkEstimatedTokens,
 }) {
-  if (maxChars < 2 || maxEstimatedTokens <= e5PrefixTokenOverhead) {
+  // Every cap must fit any single Unicode scalar: at most two UTF-16 units and
+  // two estimated tokens beyond the prefix overhead.
+  if (maxChars < 2 || maxEstimatedTokens < e5PrefixTokenOverhead + 2) {
     throw ArgumentError('Invalid chunk cap');
   }
   final turns = _turns(content, parseSpeakers: speakerLabel == null);

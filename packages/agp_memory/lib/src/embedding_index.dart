@@ -168,10 +168,12 @@ extension EmbeddingIndexStore on MemoryStore {
         : embeddingCoverage(active.single.read<String>('generation_id'));
   });
 
+  /// The generation's encoding profile. A profile this build cannot read
+  /// (an outdated chunking algorithm or format) is reported as an
+  /// unavailable index; such generations are cancelled when the store opens.
   Future<EmbeddingProfile> embeddingProfileForGeneration(String id) async =>
-      EmbeddingProfile.fromJson(
-        _decode((await _generation(id)).read<String>('payload')),
-      );
+      _readProfile((await _generation(id)).read<String>('payload')) ??
+      _fail('index_unavailable', 'Generation profile is outdated');
 
   Future<QueryRow> _generation(String id) async {
     final rows = await _rows(
@@ -286,7 +288,23 @@ extension EmbeddingIndexStore on MemoryStore {
     String generationId,
   ) => _db.transaction(() async {
     final generation = await _generation(generationId);
-    if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
+    final profile = _readProfile(generation.read<String>('payload'));
+    if (profile == null) {
+      // Outdated profile: nothing it indexed is usable. Report it as such
+      // rather than failing, so hosts move on to a fresh generation.
+      return IndexCoverage(
+        generationId: generationId,
+        profileId: generation.read<String>('profile_id'),
+        state: generation.read<String>('state'),
+        frontier: generation.read<int>('frontier'),
+        observedSequence: await sequence,
+        eligible: (await _rows(
+          "SELECT count(*) AS n FROM source_heads WHERE state='active'",
+        )).single.read<int>('n'),
+        indexed: 0,
+      );
+    }
+    if (profile.chunking != null) {
       return _chunkCoverage(generationId, generation);
     }
     final counts = (await _rows(
@@ -335,4 +353,13 @@ extension EmbeddingIndexStore on MemoryStore {
     await _sql('DELETE FROM embedding_vectors WHERE generation_id=?', [id]);
     await _sql('DELETE FROM embedding_manifests WHERE generation_id=?', [id]);
   });
+}
+
+/// Null when [payload] is not a profile this build understands.
+EmbeddingProfile? _readProfile(String payload) {
+  try {
+    return EmbeddingProfile.fromJson(_decode(payload));
+  } on Object {
+    return null;
+  }
 }

@@ -8,6 +8,10 @@ part 'database.g.dart';
 class MemoryDatabase extends _$MemoryDatabase {
   MemoryDatabase(super.executor);
 
+  /// Brings derived indexes up to date before the first query; set by the
+  /// owning store.
+  Future<void> Function()? maintainDerivedIndexes;
+
   @override
   int get schemaVersion => 1;
 
@@ -27,6 +31,10 @@ class MemoryDatabase extends _$MemoryDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA busy_timeout = 5000');
+      // Archives created before derived-index versioning lack this table;
+      // its missing row then triggers a full rebuild.
+      await createMigrator().createTable(derivedIndexes);
+      await maintainDerivedIndexes?.call();
     },
   );
 
@@ -59,5 +67,12 @@ class MemoryDatabase extends _$MemoryDatabase {
         );
       }
     }
+  }
+
+  /// Recreates the embedding chunk table in the current layout. Only valid
+  /// while it holds no rows that must be kept (its manifests were cleared).
+  Future<void> recreateEmbeddingChunks() async {
+    await customStatement('DROP TABLE IF EXISTS embedding_chunks');
+    await createMigrator().createTable(embeddingChunks);
   }
 }

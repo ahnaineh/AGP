@@ -108,17 +108,21 @@ CREATE TABLE embedding_manifests (
   PRIMARY KEY(generation_id,source_id)
 );
 CREATE INDEX embedding_manifests_by_source ON embedding_manifests(source_id);
+-- One row per encoded span. `ordinal` is the retrieval chunk id
+-- (`source_chunks.chunk_index`); a chunk the encoder cannot take whole is
+-- stored as several contained sub-spans numbered by `part`.
 CREATE TABLE embedding_chunks (
   generation_id TEXT NOT NULL,
   source_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  part INTEGER NOT NULL CHECK(part >= 0),
   start_utf16 INTEGER NOT NULL CHECK(start_utf16 >= 0),
   end_utf16 INTEGER NOT NULL CHECK(end_utf16 >= start_utf16),
   text_hash TEXT NOT NULL,
   prepared_hash TEXT NOT NULL,
   token_count INTEGER NOT NULL CHECK(token_count > 0),
   vector TEXT,
-  PRIMARY KEY(generation_id,source_id,ordinal),
+  PRIMARY KEY(generation_id,source_id,ordinal,part),
   FOREIGN KEY(generation_id,source_id) REFERENCES embedding_manifests(generation_id,source_id) ON DELETE CASCADE
 );
 
@@ -178,3 +182,11 @@ CREATE VIRTUAL TABLE chunk_fts USING fts5(
   chunk_index UNINDEXED,
   tokenize = 'porter unicode61 remove_diacritics 2'
 );
+
+-- Versions of the indexes derived from source text (retrieval chunks, their
+-- full-text index and embedding chunk layout). A mismatch on open rebuilds
+-- them from `source_versions`.
+CREATE TABLE derived_indexes (
+  name TEXT NOT NULL PRIMARY KEY,
+  version TEXT NOT NULL
+) AS DerivedIndexRow;

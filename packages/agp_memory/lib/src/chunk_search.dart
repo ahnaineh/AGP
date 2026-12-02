@@ -547,7 +547,9 @@ extension ChunkSearch on MemoryStore {
 
 extension SemanticChunkScores on MemoryStore {
   /// Cosine scores of the active embedding index against [query], joined
-  /// directly to search chunks by `(source_id, revision, chunk_index)`.
+  /// directly to search chunks by `(source_id, revision, chunk_index)` and
+  /// required to lie within that chunk's span. A chunk embedded as several
+  /// sub-spans scores as its best sub-span.
   /// Every embedded chunk of a current, active source is scored, so a filtered
   /// search (meeting, date, speaker) still finds its in-scope candidates; the
   /// search applies its filters before ranking. Null when no compatible index
@@ -580,6 +582,7 @@ extension SemanticChunkScores on MemoryStore {
       "JOIN source_chunks c "
       "ON c.source_id = h.id AND c.revision = h.revision "
       "AND c.chunk_index = e.ordinal "
+      "AND e.start_utf16 >= c.start_char AND e.end_utf16 <= c.end_char "
       "WHERE e.generation_id = ? AND e.vector IS NOT NULL AND h.state = 'active'",
       [generationId],
     );
@@ -593,8 +596,10 @@ extension SemanticChunkScores on MemoryStore {
         norm += values[i] * values[i];
       }
       if (norm == 0) continue;
-      scores[(row.read<String>('source_id'), row.read<int>('chunk_index'))] =
-          dot / (math.sqrt(norm) * qNorm);
+      final score = dot / (math.sqrt(norm) * qNorm);
+      final key = (row.read<String>('source_id'), row.read<int>('chunk_index'));
+      final best = scores[key];
+      if (best == null || score > best) scores[key] = score;
     }
     return scores;
   });

@@ -362,4 +362,282 @@ void main() {
       }
     },
   );
+
+  test(
+    'chunks over the real token limit embed as sub-spans and never block other sources',
+    () async {
+      final encoder = SyntheticChunkEncoder(
+        tokenCounter: SyntheticChunkEncoder.strictTokens,
+      );
+      final contents = {
+        'a-digits': List.filled(2400, '7').join(),
+        'b-ligatures': '${'ﷺ' * 300}!${'ﷺ' * 300}',
+        'c-plain': 'plain words about the launch',
+      };
+      for (final MapEntry(:key, :value) in contents.entries) {
+        await store.ingest(source(key, content: value));
+      }
+      var overflowing = 0;
+      for (final id in contents.keys) {
+        for (final c in await store.sourceChunks(id)) {
+          expect(estimateE5Tokens(c.text), lessThanOrEqualTo(e5MaxTokens));
+          if (SyntheticChunkEncoder.strictTokens(c.text) > e5MaxTokens) {
+            overflowing++;
+          }
+        }
+      }
+      expect(overflowing, greaterThanOrEqualTo(2));
+      var coverage = await buildEmbeddingBatch(store, 'g', encoder);
+      for (var i = 0; i < 20 && !coverage.complete; i++) {
+        coverage = await buildEmbeddingBatch(store, 'g', encoder);
+      }
+      expect(coverage.complete, isTrue);
+      await store.activateEmbeddingGeneration('g');
+      var split = 0;
+      for (final MapEntry(:key, :value) in contents.entries) {
+        final chunks = await store.sourceChunks(key);
+        final spans = await store.embeddingChunks('g', key);
+        for (final chunk in chunks) {
+          final parts = spans.where((s) => s.ordinal == chunk.index).toList();
+          expect(parts, isNotEmpty);
+          if (parts.length > 1) split++;
+          expect(parts.first.start, chunk.startChar);
+          expect(parts.last.end, chunk.endChar);
+          for (var p = 0; p < parts.length; p++) {
+            expect(parts[p].part, p);
+            expect(parts[p].tokenCount, lessThanOrEqualTo(e5MaxTokens));
+            expect(
+              SyntheticChunkEncoder.strictTokens(
+                value.substring(parts[p].start, parts[p].end),
+              ),
+              lessThanOrEqualTo(e5MaxTokens),
+            );
+            if (p > 0) {
+              expect(parts[p].start, greaterThanOrEqualTo(parts[p - 1].end));
+            }
+          }
+        }
+      }
+      expect(split, overflowing);
+      // A chunk scores as its best sub-span: only one sub-span holds '!'.
+      final scores = (await store.semanticChunkScores(
+        await encoder.encodeQuery('launch'),
+      ))!;
+      for (final id in contents.keys) {
+        for (final c in await store.sourceChunks(id)) {
+          expect(
+            scores[(id, c.index)],
+            closeTo(c.text.contains('!') ? 1.0 : 0.0, 1e-9),
+          );
+        }
+      }
+      expect(scores.values.where((v) => v == 1.0), hasLength(1));
+    },
+  );
+
+  group('derived indexes on open', () {
+    late Directory dir;
+    late File file;
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('agp-derived');
+      file = File('${dir.path}/db.sqlite');
+    });
+    tearDown(() => dir.delete(recursive: true));
+
+    // An archive written by the previous chunker: one 1,600-char chunk per
+    // revision, an embedding chunk table without sub-spans and an active
+    // generation whose profile names an algorithm this build no longer reads.
+    void makeLegacy(Database raw) {
+      raw.execute('DROP TABLE derived_indexes');
+      raw.execute('DELETE FROM chunk_fts');
+      raw.execute('DELETE FROM source_chunks');
+      final rows = raw.select(
+        'SELECT v.source_id,v.revision,v.content,h.state,h.revision AS head FROM source_versions v JOIN source_heads h ON h.id=v.source_id',
+      );
+      for (final row in rows) {
+        final content = row['content'] as String;
+        final body = content.substring(0, content.length.clamp(0, 1600));
+        raw.execute(
+          "INSERT INTO source_chunks VALUES (?,?,0,0,?,NULL,NULL,0,'',?)",
+          [row['source_id'], row['revision'], body.length, body],
+        );
+        if (row['state'] == 'active' && row['revision'] == row['head']) {
+          raw.execute(
+            "INSERT INTO chunk_fts(body,speakers,source_id,revision,chunk_index) VALUES (?,'',?,?,0)",
+            [body, row['source_id'], row['revision']],
+          );
+        }
+      }
+      raw.execute('DELETE FROM embedding_chunks');
+      raw.execute('DELETE FROM embedding_manifests');
+      raw.execute('DROP TABLE embedding_chunks');
+      raw.execute('''CREATE TABLE embedding_chunks (
+        generation_id TEXT NOT NULL, source_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,
+        end_utf16 INTEGER NOT NULL, text_hash TEXT NOT NULL,
+        prepared_hash TEXT NOT NULL, token_count INTEGER NOT NULL,
+        vector TEXT, PRIMARY KEY(generation_id,source_id,ordinal))''');
+      for (final row in raw.select(
+        'SELECT id,payload FROM embedding_profiles',
+      )) {
+        final payload = jsonDecode(row['payload'] as String) as Map;
+        payload['chunking'] = {
+          ...payload['chunking'] as Map,
+          'algorithm': 'scalar-pack-v1',
+          'max_utf16_units': 2048,
+        };
+        final legacy = jsonEncode(payload);
+        final id = EmbeddingIndexStore.inputHash(legacy);
+        raw.execute('INSERT INTO embedding_profiles VALUES (?,?)', [
+          id,
+          legacy,
+        ]);
+        raw.execute(
+          'UPDATE embedding_generations SET profile_id=? WHERE profile_id=?',
+          [id, row['id']],
+        );
+      }
+    }
+
+    Future<void> seed(MemoryStore disk, SyntheticChunkEncoder encoder) async {
+      await disk.ingest(source('active', content: _threeChunkTranscript()));
+      await disk.ingest(source('fixed', content: 'first draft'));
+      await disk.ingest(
+        source('fixed', revision: 2, content: _threeChunkTranscript()),
+      );
+      await disk.ingest(source('hidden', content: 'hidden launch notes'));
+      await disk.excludeSource('hidden', operationId: 'hide');
+      await buildEmbeddingBatch(disk, 'g', encoder);
+      await disk.activateEmbeddingGeneration('g');
+    }
+
+    test(
+      'an archive from an older chunker is rebuilt and its stale index retired',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        var disk = MemoryStore.open(file);
+        await seed(disk, encoder);
+        await disk.close();
+        final raw = sqlite3.open(file.path);
+        makeLegacy(raw);
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          // Coverage, search and profile reads report, never throw.
+          expect(await disk.activeEmbeddingCoverage(), isNull);
+          final stale = await disk.embeddingCoverage('g');
+          expect(stale.state, 'cancelled');
+          expect(stale.indexed, 0);
+          await expectLater(
+            disk.embeddingProfileForGeneration('g'),
+            fails('index_unavailable'),
+          );
+          expect(
+            await disk.semanticChunkScores(await encoder.encodeQuery('launch')),
+            isNull,
+          );
+          // Every retained revision is re-chunked; only current active ones
+          // are searchable.
+          for (final (id, revision, content) in [
+            ('active', 1, _threeChunkTranscript()),
+            ('fixed', 1, 'first draft'),
+            ('fixed', 2, _threeChunkTranscript()),
+            ('hidden', 1, 'hidden launch notes'),
+          ]) {
+            final stored = await disk.sourceChunks(id, revision: revision);
+            final expected = chunkSource(content);
+            expect(
+              stored.map((c) => (c.startChar, c.endChar, c.text)).toList(),
+              expected.map((c) => (c.startChar, c.endChar, c.text)).toList(),
+            );
+          }
+          expect(chunkSource(_threeChunkTranscript()), hasLength(3));
+          final hits = await disk.searchChunks(
+            ChunkSearchRequest(query: 'milestone', limit: 20),
+          );
+          expect(hits.passages.map((p) => p.ref.sourceId).toSet(), {
+            'active',
+            'fixed',
+          });
+          expect(hits.passages, hasLength(6));
+          // Maintenance builds a fresh generation on the new chunks.
+          var coverage = await buildEmbeddingBatch(disk, 'g2', encoder);
+          while (!coverage.complete) {
+            coverage = await buildEmbeddingBatch(disk, 'g2', encoder);
+          }
+          await disk.activateEmbeddingGeneration('g2');
+          expect((await disk.activeEmbeddingCoverage())!.generationId, 'g2');
+        } finally {
+          await disk.close();
+        }
+        // The rebuild is recorded once; a later open keeps the new index.
+        disk = MemoryStore.open(file);
+        try {
+          final active = (await disk.activeEmbeddingCoverage())!;
+          expect(active.generationId, 'g2');
+          expect(active.complete, isTrue);
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test(
+      'a chunker change keeps a current-profile generation and re-plans it',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        var disk = MemoryStore.open(file);
+        await seed(disk, encoder);
+        final before = await disk.sourceChunks('active');
+        await disk.close();
+        final raw = sqlite3.open(file.path);
+        raw.execute("UPDATE derived_indexes SET version='older-chunker'");
+        raw.execute(
+          "UPDATE source_chunks SET body='stale' WHERE source_id='active'",
+        );
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          final after = await disk.sourceChunks('active');
+          expect(after.map((c) => c.text), before.map((c) => c.text));
+          var coverage = (await disk.activeEmbeddingCoverage())!;
+          expect(coverage.generationId, 'g');
+          expect(coverage.plannedChunks, 0);
+          expect(coverage.complete, isFalse);
+          coverage = await buildEmbeddingBatch(disk, 'g', encoder);
+          expect(coverage.complete, isTrue);
+          expect(coverage.indexedChunks, 6);
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test('semantic scores ignore vectors outside their chunk span', () async {
+      final encoder = SyntheticChunkEncoder();
+      var disk = MemoryStore.open(file);
+      await seed(disk, encoder);
+      final chunks = await disk.sourceChunks('active');
+      await disk.close();
+      final raw = sqlite3.open(file.path);
+      // Ordinal 0's vector now claims the span of chunk 1.
+      raw.execute(
+        "UPDATE embedding_chunks SET start_utf16=?,end_utf16=? WHERE source_id='active' AND ordinal=0",
+        [chunks[1].startChar, chunks[1].endChar],
+      );
+      raw.close();
+      disk = MemoryStore.open(file);
+      try {
+        final scores = (await disk.semanticChunkScores(
+          await encoder.encodeQuery('launch'),
+        ))!;
+        expect(scores.containsKey(('active', 0)), isFalse);
+        expect(scores.containsKey(('active', 1)), isTrue);
+      } finally {
+        await disk.close();
+      }
+    });
+  });
 }

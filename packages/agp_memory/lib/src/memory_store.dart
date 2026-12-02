@@ -25,7 +25,9 @@ part 'synthesis_storage.dart';
 class MemoryStore {
   MemoryStore._(QueryExecutor executor, DateTime Function()? clock)
     : _db = MemoryDatabase(executor),
-      _clock = clock ?? DateTime.now;
+      _clock = clock ?? DateTime.now {
+    _db.maintainDerivedIndexes = _maintainDerivedIndexes;
+  }
 
   factory MemoryStore.inMemory({DateTime Function()? clock}) =>
       MemoryStore._(NativeDatabase.memory(), clock);
@@ -107,6 +109,59 @@ class MemoryStore {
     await _sql('UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1');
     return sequence;
   }
+
+  /// Runs once when the database opens. Retrieval chunks, their full-text
+  /// index and embedding plans are derived from source text: when they were
+  /// built by another chunker or layout they are rebuilt, not migrated.
+  /// Embedding generations whose profile this build cannot read are cancelled
+  /// so maintenance starts a fresh generation instead of failing.
+  Future<void> _maintainDerivedIndexes() => _write(() async {
+    final recorded = (await _rows(
+      "SELECT version FROM derived_indexes WHERE name='retrieval'",
+    )).singleOrNull?.read<String>('version');
+    if (recorded != _derivedIndexVersion) {
+      await _sql('DELETE FROM chunk_fts');
+      await _sql('DELETE FROM source_chunks');
+      for (final row in await _rows(
+        'SELECT v.source_id,v.revision,v.payload,h.state,h.revision AS head '
+        'FROM source_versions v JOIN source_heads h ON h.id=v.source_id '
+        'ORDER BY v.source_id,v.revision',
+      )) {
+        final revision = row.read<int>('revision');
+        await _db.writeChunks(
+          row.read<String>('source_id'),
+          revision,
+          ChunkSearch.chunksFor(
+            SourceInput.fromJson(_decode(row.read<String>('payload'))),
+          ),
+          indexed:
+              row.read<String>('state') == 'active' &&
+              row.read<int>('head') == revision,
+        );
+      }
+      // Plans and vectors over the old chunks are invalid. Generations stay;
+      // a current-profile generation catches up against the new chunks.
+      await _sql('DELETE FROM embedding_manifests');
+      await _db.recreateEmbeddingChunks();
+      await _sql('INSERT OR REPLACE INTO derived_indexes VALUES (?,?)', [
+        'retrieval',
+        _derivedIndexVersion,
+      ]);
+    }
+    for (final row in await _rows(
+      "SELECT g.id,p.payload FROM embedding_generations g JOIN embedding_profiles p ON p.id=g.profile_id WHERE g.state IN ('staging','active')",
+    )) {
+      if (_readProfile(row.read<String>('payload')) != null) continue;
+      final id = row.read<String>('id');
+      await _sql('DELETE FROM embedding_active WHERE generation_id=?', [id]);
+      await _sql(
+        "UPDATE embedding_generations SET state='cancelled' WHERE id=?",
+        [id],
+      );
+      await _sql('DELETE FROM embedding_vectors WHERE generation_id=?', [id]);
+      await _sql('DELETE FROM embedding_manifests WHERE generation_id=?', [id]);
+    }
+  });
 
   Never _fail(String code, String message) =>
       throw MemoryException(code: code, message: message);
@@ -1314,6 +1369,10 @@ ORDER BY v.page_id LIMIT ?
     );
   });
 }
+
+/// Changes whenever chunking or the embedding chunk layout changes, so stored
+/// derived indexes are rebuilt on open.
+const _derivedIndexVersion = '$chunkingVersion;embedding-parts-v1';
 
 Map<String, dynamic> _decode(String value) =>
     jsonDecode(value) as Map<String, dynamic>;

@@ -23,6 +23,19 @@ class SyntheticChunkEncoder implements ChunkEmbeddingEncoder {
            maxTokens: maxTokens,
          ),
        );
+
+  /// A stricter count than [estimateE5Tokens], like the real tokenizer on
+  /// inputs the estimate undercounts: every ASCII digit is its own token and
+  /// U+FDFA, which NFKC expands to 18 characters, costs 18 tokens.
+  static int strictTokens(String text) {
+    var digits = 0, ligatures = 0;
+    for (final c in text.codeUnits) {
+      if (c >= 0x30 && c <= 0x39) digits++;
+      if (c == 0xfdfa) ligatures++;
+    }
+    return estimateE5Tokens(text) + (digits + 1) ~/ 2 + 17 * ligatures;
+  }
+
   final int Function(String text) _tokenCounter;
   @override
   final EmbeddingProfile profile;

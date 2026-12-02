@@ -80,22 +80,38 @@ class PreparedEmbeddingInput {
   }
 }
 
-/// Half-open UTF-16 source offsets matching the source revision's canonical
-/// `source_chunks` row (`ordinal == chunk_index`). The manifest hash includes
-/// these fields and the generation's profile.
+/// One encoded span of the source revision's canonical `source_chunks` row
+/// `ordinal` (its `chunk_index`), as half-open UTF-16 source offsets. A chunk
+/// the encoder takes whole has one part spanning exactly the chunk; a chunk
+/// over the encoder's token limit is encoded as several ordered, disjoint
+/// sub-spans inside it (`part` 0, 1, ...). The manifest hash includes these
+/// fields and the generation's profile.
 class EmbeddingChunk {
   const EmbeddingChunk({
     required this.ordinal,
+    this.part = 0,
     required this.start,
     required this.end,
     required this.textHash,
     required this.preparedHash,
     required this.tokenCount,
   });
-  final int ordinal, start, end, tokenCount;
+  final int ordinal, part, start, end, tokenCount;
   final String textHash, preparedHash;
+
+  static EmbeddingChunk _fromRow(QueryRow row) => EmbeddingChunk(
+    ordinal: row.read<int>('ordinal'),
+    part: row.read<int>('part'),
+    start: row.read<int>('start_utf16'),
+    end: row.read<int>('end_utf16'),
+    textHash: row.read<String>('text_hash'),
+    preparedHash: row.read<String>('prepared_hash'),
+    tokenCount: row.read<int>('token_count'),
+  );
+
   Map<String, Object> toJson() => {
     'ordinal': ordinal,
+    'part': part,
     'start_utf16': start,
     'end_utf16': end,
     'text_hash': textHash,
@@ -135,24 +151,17 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     ];
   });
 
-  /// All planned embedding chunks for [sourceId] in [generationId], in chunk
-  /// id (`ordinal`) order.
+  /// All planned embedding spans for [sourceId] in [generationId], in chunk
+  /// id (`ordinal`) then `part` order.
   Future<List<EmbeddingChunk>> embeddingChunks(
     String generationId,
     String sourceId,
   ) async => [
     for (final row in await _rows(
-      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? ORDER BY ordinal',
+      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? ORDER BY ordinal,part',
       [generationId, sourceId],
     ))
-      EmbeddingChunk(
-        ordinal: row.read<int>('ordinal'),
-        start: row.read<int>('start_utf16'),
-        end: row.read<int>('end_utf16'),
-        textHash: row.read<String>('text_hash'),
-        preparedHash: row.read<String>('prepared_hash'),
-        tokenCount: row.read<int>('token_count'),
-      ),
+      EmbeddingChunk._fromRow(row),
   ];
 
   /// Candidate snapshots must be revalidated after every asynchronous host call.
@@ -220,19 +229,38 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       source.input.sourceId,
       revision: source.input.revision,
     );
-    if (expected.isEmpty || chunks.length != expected.length) {
+    // Every retrieval chunk in order, each as one exact span or as ordered,
+    // disjoint sub-spans that start and end with it.
+    var next = 0;
+    for (final sourceChunk in expected) {
+      final parts = <EmbeddingChunk>[];
+      while (next < chunks.length &&
+          chunks[next].ordinal == sourceChunk.index) {
+        parts.add(chunks[next++]);
+      }
+      if (parts.isEmpty ||
+          parts.first.start != sourceChunk.startChar ||
+          parts.last.end != sourceChunk.endChar) {
+        _fail(
+          'invalid_chunk_plan',
+          'Plan must match the source revision retrieval chunks',
+        );
+      }
+      for (var p = 0; p < parts.length; p++) {
+        if (parts[p].part != p ||
+            (p > 0 && parts[p].start < parts[p - 1].end)) {
+          _fail('invalid_chunk_plan', 'Sub-spans must be ordered and disjoint');
+        }
+      }
+    }
+    if (expected.isEmpty || next != chunks.length) {
       _fail(
         'invalid_chunk_plan',
         'Plan must match the source revision retrieval chunks',
       );
     }
-    for (var i = 0; i < chunks.length; i++) {
-      final chunk = chunks[i];
-      final sourceChunk = expected[i];
-      if (chunk.ordinal != sourceChunk.index ||
-          chunk.start != sourceChunk.startChar ||
-          chunk.end != sourceChunk.endChar ||
-          chunk.end > text.length ||
+    for (final chunk in chunks) {
+      if (chunk.end > text.length ||
           chunk.end <= chunk.start ||
           !isScalarBoundary(text, chunk.start) ||
           !isScalarBoundary(text, chunk.end) ||
@@ -279,16 +307,20 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       chunks.length,
     ]);
     for (final chunk in chunks) {
-      await _sql('INSERT INTO embedding_chunks VALUES (?,?,?,?,?,?,?,?,NULL)', [
-        id,
-        source.input.sourceId,
-        chunk.ordinal,
-        chunk.start,
-        chunk.end,
-        chunk.textHash,
-        chunk.preparedHash,
-        chunk.tokenCount,
-      ]);
+      await _sql(
+        'INSERT INTO embedding_chunks (generation_id,source_id,ordinal,part,start_utf16,end_utf16,text_hash,prepared_hash,token_count) VALUES (?,?,?,?,?,?,?,?,?)',
+        [
+          id,
+          source.input.sourceId,
+          chunk.ordinal,
+          chunk.part,
+          chunk.start,
+          chunk.end,
+          chunk.textHash,
+          chunk.preparedHash,
+          chunk.tokenCount,
+        ],
+      );
     }
   });
 
@@ -298,17 +330,10 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     int? limit,
   }) async => [
     for (final row in await _rows(
-      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal LIMIT ?',
+      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal,part LIMIT ?',
       [id, sourceId, limit ?? -1],
     ))
-      EmbeddingChunk(
-        ordinal: row.read<int>('ordinal'),
-        start: row.read<int>('start_utf16'),
-        end: row.read<int>('end_utf16'),
-        textHash: row.read<String>('text_hash'),
-        preparedHash: row.read<String>('prepared_hash'),
-        tokenCount: row.read<int>('token_count'),
-      ),
+      EmbeddingChunk._fromRow(row),
   ];
 
   /// Ack the exact prepared input consumed by the encoder. Truncation can never
@@ -328,11 +353,12 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     final generation = await _generation(id);
     _validateVector(generation, vector);
     final rows = await _rows(
-      'SELECT c.* FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id WHERE c.generation_id=? AND c.source_id=? AND c.ordinal=? AND m.source_revision=? AND m.content_hash=?',
+      'SELECT c.* FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id WHERE c.generation_id=? AND c.source_id=? AND c.ordinal=? AND c.part=? AND m.source_revision=? AND m.content_hash=?',
       [
         id,
         source.input.sourceId,
         chunk.ordinal,
+        chunk.part,
         source.input.revision,
         _verifiedEmbeddingInputs[source]!,
       ],
@@ -357,8 +383,8 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       return;
     }
     await _sql(
-      'UPDATE embedding_chunks SET vector=? WHERE generation_id=? AND source_id=? AND ordinal=?',
-      [encoded, id, source.input.sourceId, chunk.ordinal],
+      'UPDATE embedding_chunks SET vector=? WHERE generation_id=? AND source_id=? AND ordinal=? AND part=?',
+      [encoded, id, source.input.sourceId, chunk.ordinal, chunk.part],
     );
     if (generation.read<String>('state') == 'active') await _advance();
   });

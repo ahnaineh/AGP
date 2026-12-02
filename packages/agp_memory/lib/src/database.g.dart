@@ -5236,6 +5236,15 @@ class EmbeddingChunks extends Table
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL CHECK (ordinal >= 0)',
   );
+  static const VerificationMeta _partMeta = const VerificationMeta('part');
+  late final GeneratedColumn<int> part = GeneratedColumn<int>(
+    'part',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (part >= 0)',
+  );
   static const VerificationMeta _startUtf16Meta = const VerificationMeta(
     'startUtf16',
   );
@@ -5305,6 +5314,7 @@ class EmbeddingChunks extends Table
     generationId,
     sourceId,
     ordinal,
+    part,
     startUtf16,
     endUtf16,
     textHash,
@@ -5350,6 +5360,14 @@ class EmbeddingChunks extends Table
       );
     } else if (isInserting) {
       context.missing(_ordinalMeta);
+    }
+    if (data.containsKey('part')) {
+      context.handle(
+        _partMeta,
+        part.isAcceptableOrUnknown(data['part']!, _partMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_partMeta);
     }
     if (data.containsKey('start_utf16')) {
       context.handle(
@@ -5404,7 +5422,12 @@ class EmbeddingChunks extends Table
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {generationId, sourceId, ordinal};
+  Set<GeneratedColumn> get $primaryKey => {
+    generationId,
+    sourceId,
+    ordinal,
+    part,
+  };
   @override
   EmbeddingChunk map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -5420,6 +5443,10 @@ class EmbeddingChunks extends Table
       ordinal: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}ordinal'],
+      )!,
+      part: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}part'],
       )!,
       startUtf16: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -5455,7 +5482,7 @@ class EmbeddingChunks extends Table
 
   @override
   List<String> get customConstraints => const [
-    'PRIMARY KEY(generation_id, source_id, ordinal)',
+    'PRIMARY KEY(generation_id, source_id, ordinal, part)',
     'FOREIGN KEY(generation_id, source_id)REFERENCES embedding_manifests(generation_id, source_id)ON DELETE CASCADE',
   ];
   @override
@@ -5466,6 +5493,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
   final String generationId;
   final String sourceId;
   final int ordinal;
+  final int part;
   final int startUtf16;
   final int endUtf16;
   final String textHash;
@@ -5476,6 +5504,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
     required this.generationId,
     required this.sourceId,
     required this.ordinal,
+    required this.part,
     required this.startUtf16,
     required this.endUtf16,
     required this.textHash,
@@ -5489,6 +5518,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
     map['generation_id'] = Variable<String>(generationId);
     map['source_id'] = Variable<String>(sourceId);
     map['ordinal'] = Variable<int>(ordinal);
+    map['part'] = Variable<int>(part);
     map['start_utf16'] = Variable<int>(startUtf16);
     map['end_utf16'] = Variable<int>(endUtf16);
     map['text_hash'] = Variable<String>(textHash);
@@ -5505,6 +5535,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
       generationId: Value(generationId),
       sourceId: Value(sourceId),
       ordinal: Value(ordinal),
+      part: Value(part),
       startUtf16: Value(startUtf16),
       endUtf16: Value(endUtf16),
       textHash: Value(textHash),
@@ -5525,6 +5556,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
       generationId: serializer.fromJson<String>(json['generation_id']),
       sourceId: serializer.fromJson<String>(json['source_id']),
       ordinal: serializer.fromJson<int>(json['ordinal']),
+      part: serializer.fromJson<int>(json['part']),
       startUtf16: serializer.fromJson<int>(json['start_utf16']),
       endUtf16: serializer.fromJson<int>(json['end_utf16']),
       textHash: serializer.fromJson<String>(json['text_hash']),
@@ -5540,6 +5572,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
       'generation_id': serializer.toJson<String>(generationId),
       'source_id': serializer.toJson<String>(sourceId),
       'ordinal': serializer.toJson<int>(ordinal),
+      'part': serializer.toJson<int>(part),
       'start_utf16': serializer.toJson<int>(startUtf16),
       'end_utf16': serializer.toJson<int>(endUtf16),
       'text_hash': serializer.toJson<String>(textHash),
@@ -5553,6 +5586,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
     String? generationId,
     String? sourceId,
     int? ordinal,
+    int? part,
     int? startUtf16,
     int? endUtf16,
     String? textHash,
@@ -5563,6 +5597,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
     generationId: generationId ?? this.generationId,
     sourceId: sourceId ?? this.sourceId,
     ordinal: ordinal ?? this.ordinal,
+    part: part ?? this.part,
     startUtf16: startUtf16 ?? this.startUtf16,
     endUtf16: endUtf16 ?? this.endUtf16,
     textHash: textHash ?? this.textHash,
@@ -5577,6 +5612,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
           : this.generationId,
       sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
       ordinal: data.ordinal.present ? data.ordinal.value : this.ordinal,
+      part: data.part.present ? data.part.value : this.part,
       startUtf16: data.startUtf16.present
           ? data.startUtf16.value
           : this.startUtf16,
@@ -5598,6 +5634,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
           ..write('generationId: $generationId, ')
           ..write('sourceId: $sourceId, ')
           ..write('ordinal: $ordinal, ')
+          ..write('part: $part, ')
           ..write('startUtf16: $startUtf16, ')
           ..write('endUtf16: $endUtf16, ')
           ..write('textHash: $textHash, ')
@@ -5613,6 +5650,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
     generationId,
     sourceId,
     ordinal,
+    part,
     startUtf16,
     endUtf16,
     textHash,
@@ -5627,6 +5665,7 @@ class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
           other.generationId == this.generationId &&
           other.sourceId == this.sourceId &&
           other.ordinal == this.ordinal &&
+          other.part == this.part &&
           other.startUtf16 == this.startUtf16 &&
           other.endUtf16 == this.endUtf16 &&
           other.textHash == this.textHash &&
@@ -5639,6 +5678,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
   final Value<String> generationId;
   final Value<String> sourceId;
   final Value<int> ordinal;
+  final Value<int> part;
   final Value<int> startUtf16;
   final Value<int> endUtf16;
   final Value<String> textHash;
@@ -5650,6 +5690,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
     this.generationId = const Value.absent(),
     this.sourceId = const Value.absent(),
     this.ordinal = const Value.absent(),
+    this.part = const Value.absent(),
     this.startUtf16 = const Value.absent(),
     this.endUtf16 = const Value.absent(),
     this.textHash = const Value.absent(),
@@ -5662,6 +5703,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
     required String generationId,
     required String sourceId,
     required int ordinal,
+    required int part,
     required int startUtf16,
     required int endUtf16,
     required String textHash,
@@ -5672,6 +5714,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
   }) : generationId = Value(generationId),
        sourceId = Value(sourceId),
        ordinal = Value(ordinal),
+       part = Value(part),
        startUtf16 = Value(startUtf16),
        endUtf16 = Value(endUtf16),
        textHash = Value(textHash),
@@ -5681,6 +5724,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
     Expression<String>? generationId,
     Expression<String>? sourceId,
     Expression<int>? ordinal,
+    Expression<int>? part,
     Expression<int>? startUtf16,
     Expression<int>? endUtf16,
     Expression<String>? textHash,
@@ -5693,6 +5737,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
       if (generationId != null) 'generation_id': generationId,
       if (sourceId != null) 'source_id': sourceId,
       if (ordinal != null) 'ordinal': ordinal,
+      if (part != null) 'part': part,
       if (startUtf16 != null) 'start_utf16': startUtf16,
       if (endUtf16 != null) 'end_utf16': endUtf16,
       if (textHash != null) 'text_hash': textHash,
@@ -5707,6 +5752,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
     Value<String>? generationId,
     Value<String>? sourceId,
     Value<int>? ordinal,
+    Value<int>? part,
     Value<int>? startUtf16,
     Value<int>? endUtf16,
     Value<String>? textHash,
@@ -5719,6 +5765,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
       generationId: generationId ?? this.generationId,
       sourceId: sourceId ?? this.sourceId,
       ordinal: ordinal ?? this.ordinal,
+      part: part ?? this.part,
       startUtf16: startUtf16 ?? this.startUtf16,
       endUtf16: endUtf16 ?? this.endUtf16,
       textHash: textHash ?? this.textHash,
@@ -5740,6 +5787,9 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
     }
     if (ordinal.present) {
       map['ordinal'] = Variable<int>(ordinal.value);
+    }
+    if (part.present) {
+      map['part'] = Variable<int>(part.value);
     }
     if (startUtf16.present) {
       map['start_utf16'] = Variable<int>(startUtf16.value);
@@ -5771,6 +5821,7 @@ class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
           ..write('generationId: $generationId, ')
           ..write('sourceId: $sourceId, ')
           ..write('ordinal: $ordinal, ')
+          ..write('part: $part, ')
           ..write('startUtf16: $startUtf16, ')
           ..write('endUtf16: $endUtf16, ')
           ..write('textHash: $textHash, ')
@@ -8069,6 +8120,221 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
   }
 }
 
+class DerivedIndexes extends Table
+    with TableInfo<DerivedIndexes, DerivedIndexRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  DerivedIndexes(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  late final GeneratedColumn<String> version = GeneratedColumn<String>(
+    'version',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [name, version];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'derived_indexes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DerivedIndexRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_versionMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {name};
+  @override
+  DerivedIndexRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DerivedIndexRow(
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}version'],
+      )!,
+    );
+  }
+
+  @override
+  DerivedIndexes createAlias(String alias) {
+    return DerivedIndexes(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class DerivedIndexRow extends DataClass implements Insertable<DerivedIndexRow> {
+  final String name;
+  final String version;
+  const DerivedIndexRow({required this.name, required this.version});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['name'] = Variable<String>(name);
+    map['version'] = Variable<String>(version);
+    return map;
+  }
+
+  DerivedIndexesCompanion toCompanion(bool nullToAbsent) {
+    return DerivedIndexesCompanion(name: Value(name), version: Value(version));
+  }
+
+  factory DerivedIndexRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DerivedIndexRow(
+      name: serializer.fromJson<String>(json['name']),
+      version: serializer.fromJson<String>(json['version']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'name': serializer.toJson<String>(name),
+      'version': serializer.toJson<String>(version),
+    };
+  }
+
+  DerivedIndexRow copyWith({String? name, String? version}) => DerivedIndexRow(
+    name: name ?? this.name,
+    version: version ?? this.version,
+  );
+  DerivedIndexRow copyWithCompanion(DerivedIndexesCompanion data) {
+    return DerivedIndexRow(
+      name: data.name.present ? data.name.value : this.name,
+      version: data.version.present ? data.version.value : this.version,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexRow(')
+          ..write('name: $name, ')
+          ..write('version: $version')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(name, version);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DerivedIndexRow &&
+          other.name == this.name &&
+          other.version == this.version);
+}
+
+class DerivedIndexesCompanion extends UpdateCompanion<DerivedIndexRow> {
+  final Value<String> name;
+  final Value<String> version;
+  final Value<int> rowid;
+  const DerivedIndexesCompanion({
+    this.name = const Value.absent(),
+    this.version = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DerivedIndexesCompanion.insert({
+    required String name,
+    required String version,
+    this.rowid = const Value.absent(),
+  }) : name = Value(name),
+       version = Value(version);
+  static Insertable<DerivedIndexRow> custom({
+    Expression<String>? name,
+    Expression<String>? version,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (name != null) 'name': name,
+      if (version != null) 'version': version,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DerivedIndexesCompanion copyWith({
+    Value<String>? name,
+    Value<String>? version,
+    Value<int>? rowid,
+  }) {
+    return DerivedIndexesCompanion(
+      name: name ?? this.name,
+      version: version ?? this.version,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<String>(version.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexesCompanion(')
+          ..write('name: $name, ')
+          ..write('version: $version, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -8113,6 +8379,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
   late final SourceChunks sourceChunks = SourceChunks(this);
   late final ChunkFts chunkFts = ChunkFts(this);
+  late final DerivedIndexes derivedIndexes = DerivedIndexes(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8144,6 +8411,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     archiveIdentity,
     sourceChunks,
     chunkFts,
+    derivedIndexes,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -13710,6 +13978,7 @@ typedef $EmbeddingChunksCreateCompanionBuilder =
       required String generationId,
       required String sourceId,
       required int ordinal,
+      required int part,
       required int startUtf16,
       required int endUtf16,
       required String textHash,
@@ -13723,6 +13992,7 @@ typedef $EmbeddingChunksUpdateCompanionBuilder =
       Value<String> generationId,
       Value<String> sourceId,
       Value<int> ordinal,
+      Value<int> part,
       Value<int> startUtf16,
       Value<int> endUtf16,
       Value<String> textHash,
@@ -13753,6 +14023,11 @@ class $EmbeddingChunksFilterComposer
 
   ColumnFilters<int> get ordinal => $composableBuilder(
     column: $table.ordinal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get part => $composableBuilder(
+    column: $table.part,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13811,6 +14086,11 @@ class $EmbeddingChunksOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get part => $composableBuilder(
+    column: $table.part,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get startUtf16 => $composableBuilder(
     column: $table.startUtf16,
     builder: (column) => ColumnOrderings(column),
@@ -13861,6 +14141,9 @@ class $EmbeddingChunksAnnotationComposer
 
   GeneratedColumn<int> get ordinal =>
       $composableBuilder(column: $table.ordinal, builder: (column) => column);
+
+  GeneratedColumn<int> get part =>
+      $composableBuilder(column: $table.part, builder: (column) => column);
 
   GeneratedColumn<int> get startUtf16 => $composableBuilder(
     column: $table.startUtf16,
@@ -13921,6 +14204,7 @@ class $EmbeddingChunksTableManager
                 Value<String> generationId = const Value.absent(),
                 Value<String> sourceId = const Value.absent(),
                 Value<int> ordinal = const Value.absent(),
+                Value<int> part = const Value.absent(),
                 Value<int> startUtf16 = const Value.absent(),
                 Value<int> endUtf16 = const Value.absent(),
                 Value<String> textHash = const Value.absent(),
@@ -13932,6 +14216,7 @@ class $EmbeddingChunksTableManager
                 generationId: generationId,
                 sourceId: sourceId,
                 ordinal: ordinal,
+                part: part,
                 startUtf16: startUtf16,
                 endUtf16: endUtf16,
                 textHash: textHash,
@@ -13945,6 +14230,7 @@ class $EmbeddingChunksTableManager
                 required String generationId,
                 required String sourceId,
                 required int ordinal,
+                required int part,
                 required int startUtf16,
                 required int endUtf16,
                 required String textHash,
@@ -13956,6 +14242,7 @@ class $EmbeddingChunksTableManager
                 generationId: generationId,
                 sourceId: sourceId,
                 ordinal: ordinal,
+                part: part,
                 startUtf16: startUtf16,
                 endUtf16: endUtf16,
                 textHash: textHash,
@@ -15501,6 +15788,158 @@ typedef $ChunkFtsProcessedTableManager =
       ChunkFt,
       PrefetchHooks Function()
     >;
+typedef $DerivedIndexesCreateCompanionBuilder =
+    DerivedIndexesCompanion Function({
+      required String name,
+      required String version,
+      Value<int> rowid,
+    });
+typedef $DerivedIndexesUpdateCompanionBuilder =
+    DerivedIndexesCompanion Function({
+      Value<String> name,
+      Value<String> version,
+      Value<int> rowid,
+    });
+
+class $DerivedIndexesFilterComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $DerivedIndexesOrderingComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $DerivedIndexesAnnotationComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
+}
+
+class $DerivedIndexesTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          DerivedIndexes,
+          DerivedIndexRow,
+          $DerivedIndexesFilterComposer,
+          $DerivedIndexesOrderingComposer,
+          $DerivedIndexesAnnotationComposer,
+          $DerivedIndexesCreateCompanionBuilder,
+          $DerivedIndexesUpdateCompanionBuilder,
+          (
+            DerivedIndexRow,
+            BaseReferences<_$MemoryDatabase, DerivedIndexes, DerivedIndexRow>,
+          ),
+          DerivedIndexRow,
+          PrefetchHooks Function()
+        > {
+  $DerivedIndexesTableManager(_$MemoryDatabase db, DerivedIndexes table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $DerivedIndexesFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $DerivedIndexesOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $DerivedIndexesAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> name = const Value.absent(),
+                Value<String> version = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexesCompanion(
+                name: name,
+                version: version,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String name,
+                required String version,
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexesCompanion.insert(
+                name: name,
+                version: version,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<DerivedIndexes, DerivedIndexRow>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    DerivedIndexes,
+                    DerivedIndexRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $DerivedIndexesProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      DerivedIndexes,
+      DerivedIndexRow,
+      $DerivedIndexesFilterComposer,
+      $DerivedIndexesOrderingComposer,
+      $DerivedIndexesAnnotationComposer,
+      $DerivedIndexesCreateCompanionBuilder,
+      $DerivedIndexesUpdateCompanionBuilder,
+      (
+        DerivedIndexRow,
+        BaseReferences<_$MemoryDatabase, DerivedIndexes, DerivedIndexRow>,
+      ),
+      DerivedIndexRow,
+      PrefetchHooks Function()
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -15549,4 +15988,6 @@ class $MemoryDatabaseManager {
       $SourceChunksTableManager(_db, _db.sourceChunks);
   $ChunkFtsTableManager get chunkFts =>
       $ChunkFtsTableManager(_db, _db.chunkFts);
+  $DerivedIndexesTableManager get derivedIndexes =>
+      $DerivedIndexesTableManager(_db, _db.derivedIndexes);
 }

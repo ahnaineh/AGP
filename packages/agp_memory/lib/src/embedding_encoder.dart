@@ -145,8 +145,11 @@ class _PlanningBudget {
 
 /// Prepares embedding chunk plans directly from the unified retrieval [chunks]
 /// of [text], keeping exact chunk ids and UTF-16 offsets identical to BM25.
-/// Each chunk is prepared once by [encoder] and validated against the profile's
-/// token limit without truncation.
+/// Each chunk is prepared by [encoder] and checked against the profile's token
+/// limit without truncation. Chunking only estimates tokens, so a chunk the
+/// real tokenizer finds too long is planned as several sub-spans (split at
+/// whitespace, else at a Unicode scalar boundary, until each fits); search
+/// scores the chunk by its best sub-span.
 /// Admission/preparation/chunk bounds fail explicitly; no partial plan escapes.
 Future<List<EmbeddingChunk>> planEmbeddingChunks(
   String text,
@@ -205,31 +208,76 @@ Future<List<EmbeddingChunk>> _planEmbeddingChunks(
         message: 'Invalid retrieval chunk span or id',
       );
     }
-    budget.chunk();
-    budget.prepare();
-    await revalidate?.call();
-    final slice = text.substring(chunk.startChar, chunk.endChar);
-    final prepared = await encoder.prepareDocument(slice);
-    prepared.validate(config);
-    if (prepared.tokenCount > config.maxTokens) {
-      throw MemoryException(
-        code: 'input_too_large',
-        message: 'Retrieval chunk exceeds encoder token capacity',
+    var part = 0;
+    // Depth-first, left to right, so parts come out in text order.
+    final pending = <(int, int)>[(chunk.startChar, chunk.endChar)];
+    while (pending.isNotEmpty) {
+      final (start, end) = pending.removeLast();
+      budget.prepare();
+      await revalidate?.call();
+      final slice = text.substring(start, end);
+      final prepared = await encoder.prepareDocument(slice);
+      prepared.validate(config);
+      if (prepared.tokenCount > config.maxTokens) {
+        final halves = _splitSpan(text, start, end);
+        if (halves == null) {
+          throw MemoryException(
+            code: 'input_too_large',
+            message: 'A single character exceeds encoder token capacity',
+          );
+        }
+        pending
+          ..add(halves.$2)
+          ..add(halves.$1);
+        continue;
+      }
+      budget.chunk();
+      planned.add(
+        EmbeddingChunk(
+          ordinal: chunk.index,
+          part: part++,
+          start: start,
+          end: end,
+          textHash: EmbeddingIndexStore.inputHash(slice),
+          preparedHash: prepared.hash,
+          tokenCount: prepared.tokenCount,
+        ),
       );
     }
-    planned.add(
-      EmbeddingChunk(
-        ordinal: chunk.index,
-        start: chunk.startChar,
-        end: chunk.endChar,
-        textHash: EmbeddingIndexStore.inputHash(slice),
-        preparedHash: prepared.hash,
-        tokenCount: prepared.tokenCount,
-      ),
-    );
   }
   return List.unmodifiable(planned);
 }
+
+/// Splits the trimmed span [start, end) of [text] into two non-empty trimmed
+/// halves at the whitespace nearest its middle, else at the middle scalar
+/// boundary. Null when the span is a single Unicode scalar.
+((int, int), (int, int))? _splitSpan(String text, int start, int end) {
+  bool space(int i) => _isSplitSpace(text.codeUnitAt(i));
+  final middle = start + (end - start) ~/ 2;
+  // The span is trimmed, so whitespace strictly inside leaves text both sides.
+  for (var d = 0; d < end - start; d++) {
+    for (final i in [middle - d, middle + d]) {
+      if (i <= start || i >= end - 1 || !space(i)) continue;
+      var leftEnd = i, rightStart = i;
+      while (space(leftEnd - 1)) {
+        leftEnd--;
+      }
+      while (space(rightStart)) {
+        rightStart++;
+      }
+      return ((start, leftEnd), (rightStart, end));
+    }
+  }
+  var cut = middle;
+  if (!isScalarBoundary(text, cut)) cut++;
+  if (cut >= end) cut = start + 1;
+  if (!isScalarBoundary(text, cut)) cut++;
+  if (cut <= start || cut >= end) return null;
+  return ((start, cut), (cut, end));
+}
+
+bool _isSplitSpace(int c) =>
+    c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0B || c == 0x0C;
 
 Future<IndexCoverage> _buildChunkBatch(
   MemoryStore store,
