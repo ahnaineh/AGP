@@ -1,0 +1,20 @@
+﻿Started 2026-12-03T00:34:13.1769222+02:00 on LAPTOP-RGBTDON1
+Dart SDK version: 3.13.5 (stable) (Tue Sep 29 01:00:52 2026 -0700) on "windows_x64"
+git version 2.56.0.windows.1
+worktree HEAD: 1189d75ce6c9d2d5a4dd1dfe5baf4396f5abef9f
+agent-1 step1 (reparse) exit=0
+agent-1 step2 (rejudge replay) exit=0
+agent-2 step1 (reparse) exit=0
+agent-2 step2 (rejudge replay) exit=0
+agent-3 step1 (reparse) exit=0
+agent-3 step2 (rejudge replay) exit=0
+single-text-1 step1 (reparse) exit=0
+single-text-1 step2 (rejudge replay) exit=0
+single-text-2 step1 (reparse) exit=0
+single-text-2 step2 (rejudge replay) exit=0
+single-text-3 step1 (reparse) exit=0
+single-text-3 step2 (rejudge replay) exit=0
+agent-1 strict replay exit=0
+single-text-1 strict replay exit=0
+RESULT: Rebuilt reports match final/.
+Finished 2026-12-03T00:51:53.9962161+02:00
