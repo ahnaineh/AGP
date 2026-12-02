@@ -1,0 +1,30 @@
+id: l21
+title: Pre-Shipment Standup: Air vs Sea Freight Split
+started_at: 2025-12-12T09:30:00Z
+timezone: Europe/Lisbon
+---
+[00:00:05] Helena: Morning, everyone! Thanks for doing a quick nine-thirty huddle—MarAzul needs our final locked air-versus-sea manifest by eleven so Shenzhen Bao'an airport closes the air pallets before Saturday's flight.
+[00:00:18] Marta: Morning! Before we dive into pallets, quick very serious operational question for Monday's office tea break: who's bringing the bolo-rei? Because we can't survive pre-shipment week without at least one decent Christmas cake in the Marvila kitchen.
+[00:00:34] Rui: I've got it covered—I live five minutes from Confeitaria Nacional, so I'll grab one traditional bolo-rei and one bolo-rainha on my way in Monday morning before the candied-fruit haters riot.
+[00:00:47] Sofia: Thank you for remembering the bolo-rainha contingent, Rui. Okay, Helena—hit us with the bad news on Lisbon Airport cargo first, then the final unit split and invoice totals.
+[00:00:59] Helena: Right. So Lisbon Airport's cargo customs terminal is completely slammed right now ahead of Christmas—MarAzul's broker warned me yesterday evening that standard air-freight clearance queues are backed up forty-eight hours longer than normal.
+[00:01:16] Rui: Ugh—what does a forty-eight-hour airport backup do to our Monday, December fifteenth direct pre-order dispatch target?
+[00:01:24] Helena: It kills Monday the fifteenth, unfortunately. Instead of clearing customs over the weekend and handing parcels to couriers Monday, our air pallets won't get stamped out of airport cargo until Thursday the eighteenth. That shifts our first direct pre-order dispatch from Monday to next Friday.
+[00:01:44] Marta: Next Friday—so four days later than November's early estimate, still giving Iberian and core European couriers time before Christmas Eve?
+[00:01:54] Helena: Exactly—next Friday morning courier pickup gets Portuguese and Spanish boxes delivered Monday or Tuesday before Christmas Eve, and express EU hubs right on time too. Beatriz already kept the checkout wording safely at "mid-December," so we aren't breaking any promised day.
+[00:02:13] Rui: Smart—I'll tell Beatriz and Cláudia right after this standup so they hold the shipping-notification emails until Go/No-Go next Thursday afternoon. Okay, now the big number: how high did the air-freight batch end up growing from our original thousand-unit placeholder?
+[00:02:31] Helena: We are locking the final five-thousand-unit Wave One split at eighteen hundred units by air freight into Lisbon—1,800 air—and three thousand two hundred units by sea freight into Rotterdam.
+[00:02:47] Sofia: Eighteen hundred air and thirty-two hundred sea—walk us through the exact build-up of that eighteen hundred so I can lock the allocation sheet cleanly.
+[00:02:58] Helena: Sure. First, direct pre-orders kept surging past Tuesday's eleven-forty tally—Beatriz is capping the first-wave pre-Christmas direct cutoff right at one thousand three hundred and eighty units—1,380—so every direct backer through cutoff flies on the plane. Second, Cláudia's agreed two-and-a-half-percent Lisbon RMA warranty swap buffer takes one hundred and twenty-five units. And third, the remaining two hundred and ninety-five units cover NordHuset's forty tethered flagship store demos plus early priority retail and press units, because Lukas bumped NordHuset's opening PO to two thousand two hundred and asked for early flagship stock ahead of the boat.
+[00:03:45] Marta: Let's check the arithmetic: thirteen eighty plus one twenty-five is fifteen hundred and five, plus two ninety-five equals eighteen hundred on the nose. And the remaining three thousand two hundred on the ocean ship—still hitting Rotterdam on time for NordHuset's Wednesday, January seventh depot cutoff?
+[00:04:06] Helena: Yes—MarAzul confirmed our sea container vessel docks in Rotterdam on the first Sunday of January, January fourth, twenty twenty-six. With HS eighty-five eighteen twenty-two pre-cleared at zero percent EU import duty, express trucks roll out of Rotterdam port Monday morning to hit Hamburg and Stockholm by Wednesday the seventh, ahead of our Monday, January twelfth retail launch.
+[00:04:33] Sofia: Awesome. Now give me the exact locked MarAzul freight invoice numbers so I can wire the air booking and update Thursday's formal board appendix.
+[00:04:44] Helena: MarAzul held our contracted rate card straight across the board despite the December rush: eleven euros forty cents per unit—€11.40—for all eighteen hundred air-freight units, which totals twenty thousand five hundred and twenty euros—€20,520—for the air shipment. And the three thousand two hundred sea-freight units stay locked at two euros fifteen cents per unit—€2.15—on the ocean container.
+[00:05:15] Sofia: Eleven forty a unit times eighteen hundred... yep, twenty thousand five hundred and twenty euros total for air, and two fifteen a unit on the three thousand two hundred sea units. Good thing we pulled your formal MarAzul rate card today—I was way too optimistic waving my hand at nine euros in board prep Tuesday!
+[00:05:38] Helena: Haha, glad we're locking the real €11.40 rate before signing the wire. Sofia, do you approve cutting the €20,520 air-freight payment authorization to MarAzul before eleven o'clock so Shenzhen loads our pallets onto tomorrow's flight?
+[00:05:54] Sofia: Approved—send me the final invoice PDF right after we walk out of here and I'll release the wire before ten-thirty. Eighteen hundred air at eleven forty, thirty-two hundred sea at two fifteen.
+[00:06:08] Rui: And dispatching first direct pre-orders next Friday once Lisbon Airport customs stamps the release next Thursday. Everyone aligned?
+[00:06:17] Marta: Completely aligned. Line Three is cleared, pallets are inspected, let's fly them home.
+[00:06:24] Helena: Awesome—sending the locked manifest to MarAzul and Mei-Ling right now. And Rui, don't forget the bolo-rainha Monday morning!
+[00:06:34] Rui: Traditional bolo-rei and bolo-rainha, nine sharp Monday. Thanks, everyone!
+[00:06:40] Sofia: Thanks all, talk Monday!
