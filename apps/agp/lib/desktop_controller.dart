@@ -21,6 +21,8 @@ import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
 import 'transcript_limits.dart';
+import 'ui/preferences/ui_preferences_store.dart';
+import 'ui/preferences/ui_preferences_tool.dart';
 
 export 'desktop_provider_profiles.dart' show SessionProvider;
 
@@ -209,9 +211,18 @@ class DesktopController extends ChangeNotifier {
     this._providerProfiles,
     this.personalMemory,
     this.integrations,
+    this._uiPreferences,
   );
   final Directory directory;
   final DesktopIntegrations integrations;
+  UiPreferencesStore? _uiPreferences;
+  UiPreferencesStore? get uiPreferences => _uiPreferences;
+
+  /// Attaches or replaces the host UI preferences store exposed to the chat
+  /// companion tool. Owned and disposed by the caller.
+  void attachUiPreferences(UiPreferencesStore? store) {
+    _uiPreferences = store;
+  }
   final MemoryStore memory;
   final Future<DesktopEmbeddingWorker> Function(Directory)?
   _openEmbeddingWorker;
@@ -531,6 +542,7 @@ class DesktopController extends ChangeNotifier {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
     ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
+    UiPreferencesStore? uiPreferences,
   }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
@@ -567,6 +579,7 @@ class DesktopController extends ChangeNotifier {
       ProviderProfiles(directory, providerKeyring),
       personalMemory,
       integrations ?? DesktopIntegrations(directory),
+      uiPreferences,
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -1792,6 +1805,10 @@ class DesktopController extends ChangeNotifier {
                       note.revision,
             ),
             personalMemory: personal,
+            hostTools: [
+              if (_uiPreferences case final prefs?)
+                UiPreferencesTool(prefs).toHostTool(),
+            ],
             readOnly: retryRunId != null,
           ).answer(
             run: run,

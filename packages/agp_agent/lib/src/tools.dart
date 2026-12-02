@@ -108,15 +108,20 @@ Map<String, Object?> _schema(String name) => {
 
 final _registered = Expando<Set<String>>('agp_tools');
 
-void _register(Genkit ai, Iterable<String> names) {
+void _register(
+  Genkit ai,
+  Iterable<String> names, {
+  Map<String, HostTool> hostTools = const {},
+}) {
   final done = _registered[ai] ??= <String>{};
   for (final name in names) {
     if (!done.add(name)) continue;
+    final host = hostTools[name];
     ai.defineTool<Map<String, dynamic>, Object?>(
       name: name,
-      description: _descriptions[name]!,
+      description: host?.description ?? _descriptions[name]!,
       inputSchema: SchemanticType.from<Map<String, dynamic>>(
-        jsonSchema: _schema(name),
+        jsonSchema: host?.inputSchema ?? _schema(name),
         parse: (v) => Map<String, dynamic>.from(v as Map),
       ),
       // The host validates and dispatches tool calls itself.
@@ -200,6 +205,11 @@ class _Tools {
     return handle;
   }
 
+  Map<String, HostTool> get activeHostTools => {
+    for (final tool in agent.hostTools)
+      if (!agent.readOnly || !tool.mutatesHostState) tool.name: tool,
+  };
+
   List<String> get names => [
     'agp_search',
     'agp_list_meetings',
@@ -218,12 +228,20 @@ class _Tools {
         'agp_personal_forget',
       ],
     ],
+    ...activeHostTools.keys,
   ];
 
   Future<Object?> dispatch(String name, Object? raw) async {
     final a = raw is Map
         ? Map<String, dynamic>.from(raw)
         : throw _ToolError('invalid_arguments', 'Arguments must be an object.');
+    if (activeHostTools[name] case final hostTool?) {
+      try {
+        return await hostTool.call(a);
+      } on ArgumentError catch (e) {
+        throw _ToolError('invalid_arguments', '${e.message}');
+      }
+    }
     return switch (name) {
       'agp_search' => _search(a),
       'agp_list_meetings' => _meetings(a),
