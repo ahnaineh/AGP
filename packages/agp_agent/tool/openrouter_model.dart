@@ -32,6 +32,37 @@ class SpendLedger {
   };
 }
 
+/// One HTTP exchange with the chat completions endpoint. Throws
+/// [TimeoutException] when the request times out.
+typedef ChatTransport =
+    Future<({int status, String body})> Function(String requestBody);
+
+/// The live OpenRouter endpoint. The key is held in memory only.
+ChatTransport openRouterTransport(
+  String apiKey, {
+  http.Client? client,
+  Duration timeout = const Duration(seconds: 120),
+}) => (body) async {
+  final owned = client == null;
+  final c = client ?? http.Client();
+  try {
+    final response = await c
+        .post(
+          Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
+          headers: {
+            'authorization': 'Bearer $apiKey',
+            'content-type': 'application/json',
+            'x-title': 'agp-eval',
+          },
+          body: body,
+        )
+        .timeout(timeout);
+    return (status: response.statusCode, body: response.body);
+  } finally {
+    if (owned) c.close();
+  }
+};
+
 class OpenRouterFailure implements Exception {
   OpenRouterFailure(this.code, [this.detail]);
   final String code;
@@ -46,12 +77,11 @@ class OpenRouterFailure implements Exception {
 ModelRef<dynamic> defineOpenRouterModel(
   Genkit ai, {
   required String modelId,
-  required String apiKey,
+  required ChatTransport transport,
   required SpendLedger ledger,
   int maxOutputTokens = 4096,
-  Duration timeout = const Duration(seconds: 120),
   int retries = 2,
-  http.Client? client,
+  Duration Function(int attempt) backoff = _backoff,
 }) {
   return ai.defineModel(
     name: 'openrouter/$modelId',
@@ -80,9 +110,7 @@ ModelRef<dynamic> defineOpenRouterModel(
         'temperature': 0,
         'usage': {'include': true},
       });
-      final owned = client == null;
-      final http.Client c = client ?? http.Client();
-      try {
+      {
         for (var attempt = 0; ; attempt++) {
           // Checked before every paid attempt, retries included.
           if (ledger.spentUsd >= ledger.capUsd) {
@@ -92,37 +120,27 @@ ModelRef<dynamic> defineOpenRouterModel(
             );
           }
           ledger.requests++;
-          final http.Response response;
+          final ({int status, String body}) response;
           try {
-            response = await c
-                .post(
-                  Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
-                  headers: {
-                    'authorization': 'Bearer $apiKey',
-                    'content-type': 'application/json',
-                    'x-title': 'agp-eval',
-                  },
-                  body: body,
-                )
-                .timeout(timeout);
+            response = await transport(body);
           } on TimeoutException {
             ledger._record({'event': 'timeout', 'model': modelId});
             if (attempt < retries) continue;
             throw OpenRouterFailure('timeout');
           }
-          if (response.statusCode == 429 || response.statusCode >= 500) {
+          if (response.status == 429 || response.status >= 500) {
             ledger._record({
-              'event': 'http_${response.statusCode}',
+              'event': 'http_${response.status}',
               'model': modelId,
             });
             if (attempt < retries) {
-              await Future<void>.delayed(Duration(seconds: 2 << attempt));
+              await Future<void>.delayed(backoff(attempt));
               continue;
             }
           }
-          if (response.statusCode != 200) {
+          if (response.status != 200) {
             throw OpenRouterFailure(
-              'http_${response.statusCode}',
+              'http_${response.status}',
               response.body.length > 300
                   ? response.body.substring(0, 300)
                   : response.body,
@@ -197,12 +215,12 @@ ModelRef<dynamic> defineOpenRouterModel(
             ),
           );
         }
-      } finally {
-        if (owned) c.close();
       }
     },
   );
 }
+
+Duration _backoff(int attempt) => Duration(seconds: 2 << attempt);
 
 List<Map<String, Object?>> _messages(List<Message> messages) {
   final out = <Map<String, Object?>>[];

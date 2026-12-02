@@ -4,6 +4,18 @@
 //     --benchmark ../../eval/benchmarks/qamar-pilot --split all \
 //     --model anthropic/claude-haiku-5.5 --spend-cap 1 --output out.json
 //
+// Every run also writes OUT.cassette.jsonl.gz (each model exchange, for
+// replay) and OUT.traces.jsonl.gz (each question's full trajectory). Replay a
+// recorded run offline, with no key, and check it reproduces exactly:
+//
+//   dart run tool/eval_answers.dart --benchmark ... --split all \
+//     --replay out.json.cassette.jsonl.gz --output replay.json
+//
+// --system single-retrieval runs the simpler design: one host search with
+// the question, one model call, same citation checks. --max-model-calls and
+// --max-tool-calls vary the per-question budget. --now pins the date the
+// assistant sees, so recordings replay on any day.
+//
 // The agent gets the same budget the app uses (RequestBudget defaults).
 // With --e5 DIR (the installed embedding-models directory) the benchmark is
 // indexed with the native E5 model and search fuses its scores, as the app
@@ -21,6 +33,7 @@ import 'package:agp_memory_embeddings/agp_memory_embeddings.dart';
 import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
 
+import 'cassette.dart';
 import 'openrouter_model.dart';
 
 Future<void> main(List<String> args) async {
@@ -32,19 +45,38 @@ Future<void> main(List<String> args) async {
     ..addOption('judge-model', defaultsTo: 'anthropic/claude-sonnet-5.5')
     ..addOption('spend-cap', defaultsTo: '1')
     ..addOption('only')
-    ..addOption('e5');
+    ..addOption('e5')
+    ..addOption(
+      'system',
+      allowed: ['agent', 'single-retrieval'],
+      defaultsTo: 'agent',
+    )
+    ..addOption('max-model-calls', defaultsTo: '24')
+    ..addOption('max-tool-calls', defaultsTo: '120')
+    ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
+    ..addOption('replay');
   final o = parser.parse(args);
+  final replay = o.option('replay') == null
+      ? null
+      : readCassette(File(o.option('replay')!));
   final key = Platform.environment['OPENROUTER_API_KEY'];
-  if (key == null || key.trim().isEmpty) {
-    stderr.writeln('Set OPENROUTER_API_KEY.');
+  if (replay == null && (key == null || key.trim().isEmpty)) {
+    stderr.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
     exit(78);
   }
+  final live = replay == null ? openRouterTransport(key!) : null;
+  final system = o.option('system')!;
+  final now = DateTime.parse(o.option('now')!).toUtc();
+  final maxModelCalls = int.parse(o.option('max-model-calls')!);
+  final maxToolCalls = int.parse(o.option('max-tool-calls')!);
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     stderr.writeln('Refusing to overwrite ${out.path}');
     exit(73);
   }
   out.parent.createSync(recursive: true);
+  final files = RunFiles(out.path);
+  final divergences = <String>[];
   final ledger = SpendLedger(
     capUsd: double.parse(o.option('spend-cap')!),
     journalPath: '${out.path}.journal.jsonl',
@@ -76,20 +108,37 @@ Future<void> main(List<String> args) async {
       if (!splits.contains(q.split)) continue;
       if (only != null && !only.contains(q.id)) continue;
       final watch = Stopwatch()..start();
+      final tape = replay == null
+          ? QuestionTape.record(q.id, live!)
+          : QuestionTape.replay(q.id, replay[q.id] ?? const []);
+      final backoff = replay == null ? null : (int _) => Duration.zero;
+      ModelRef<dynamic> openRouter(Genkit ai, String id) => backoff == null
+          ? defineOpenRouterModel(
+              ai,
+              modelId: id,
+              transport: tape.transport,
+              ledger: ledger,
+            )
+          : defineOpenRouterModel(
+              ai,
+              modelId: id,
+              transport: tape.transport,
+              ledger: ledger,
+              backoff: backoff,
+            );
       final ai = Genkit(isDevEnv: false, promptDir: null);
       AssistantOutcome? outcome;
+      AnswerRun? run;
       String? crash;
       try {
-        final model = defineOpenRouterModel(
-          ai,
-          modelId: modelId,
-          apiKey: key,
-          ledger: ledger,
-        );
+        final model = openRouter(ai, modelId);
+        run = await AnswerRun.start(store, runId: 'eval-${q.id}');
         outcome =
             await AssistantAgent(
               ai: ai,
               model: model,
+              clock: () => now,
+              singleRetrieval: system == 'single-retrieval',
               capabilities: ModelCapabilities(
                 modelName: model.name,
                 locality: ModelLocality.remote,
@@ -98,9 +147,12 @@ Future<void> main(List<String> args) async {
               ),
               semanticScores: semantic,
             ).answer(
-              run: await AnswerRun.start(store, runId: 'eval-${q.id}'),
+              run: run,
               question: q.query,
-              budget: RequestBudget(),
+              budget: RequestBudget(
+                maxModelCalls: maxModelCalls,
+                maxToolCalls: maxToolCalls,
+              ),
               // The E5 encoder runs on this machine.
               allowedLocalities: {
                 ModelLocality.remote,
@@ -125,12 +177,7 @@ Future<void> main(List<String> args) async {
         try {
           judgement = await _judge(
             judge,
-            defineOpenRouterModel(
-              judge,
-              modelId: judgeId,
-              apiKey: key,
-              ledger: ledger,
-            ),
+            openRouter(judge, judgeId),
             q,
             answer.text,
             cited,
@@ -171,8 +218,39 @@ Future<void> main(List<String> args) async {
         'encoding_calls': outcome?.encodingCalls,
         'recovered_errors': outcome?.recoveredErrors,
         'elapsed_ms': watch.elapsedMilliseconds,
+        'model_latency_ms': tape.exchanges
+            .where((e) => _isModel(e, modelId))
+            .fold<int>(0, (sum, e) => sum + e.latencyMs),
+        'cost_usd': tape.exchanges.fold<double>(0, (sum, e) => sum + _cost(e)),
       };
+      String? divergence;
+      try {
+        tape.checkComplete();
+      } on ReplayDivergence catch (e) {
+        divergence = '$e';
+      }
+      if (divergence != null) {
+        divergences.add(divergence);
+        row['replay_divergence'] = divergence;
+      }
       rows.add(row);
+      files.add(tape, {
+        'id': q.id,
+        'split': q.split,
+        'category': q.category,
+        'query': q.query,
+        'system': system,
+        'outcome': outcome?.toMetadata(),
+        'failure': row['failure'],
+        'run_trace': run?.trace,
+        'answer': answer?.text,
+        'answer_status': row['answer_status'],
+        'citations': row['citations'],
+        'cited_text': cited,
+        'judgement': judgement,
+        'score': row['score'],
+        ...tape.trace(),
+      });
       stdout.writeln(
         '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
         ' \$${ledger.spentUsd.toStringAsFixed(3)}  ${q.query}',
@@ -205,15 +283,40 @@ Future<void> main(List<String> args) async {
       'grounded_citation_rate': g.isEmpty
           ? null
           : g.where((r) => r['grounded_citations'] == true).length / g.length,
+      // Model time from the recorded exchanges (replays report the original).
+      'model_latency_ms_p50': _percentile(rs, 'model_latency_ms', 0.5),
+      'model_latency_ms_p95': _percentile(rs, 'model_latency_ms', 0.95),
+      'cost_usd': _sum(rs, 'cost_usd'),
+      // Every attempt's cost, failed and partial ones included.
+      'cost_usd_per_correct': count('correct') == 0
+          ? null
+          : _sum(rs, 'cost_usd') / count('correct'),
     };
   }
 
+  files.write();
   final report = {
     'benchmark': benchmark.id,
     'benchmark_hash': benchmark.hash,
     'system':
-        'assistant-agent/openrouter/$modelId${semantic == null ? '' : '+e5'}',
+        '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}',
     'judge_model': judgeId,
+    'config': {
+      'system': system,
+      'model': modelId,
+      'judge_model': judgeId,
+      'e5': semantic != null,
+      'max_model_calls': maxModelCalls,
+      'max_tool_calls': maxToolCalls,
+      'now': now.toIso8601String(),
+      'replay_of': ?o.option('replay'),
+    },
+    if (replay != null)
+      'replay': {
+        'questions': rows.length,
+        'diverged': divergences.length,
+        'divergences': divergences,
+      },
     'splits': splits.toList(),
     'summary': summary(rows),
     'by_category': {
@@ -230,6 +333,24 @@ Future<void> main(List<String> args) async {
     ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
   exit(0);
+}
+
+double _sum(List<Map<String, Object?>> rs, String key) =>
+    rs.fold<double>(0, (sum, r) => sum + ((r[key] as num?) ?? 0));
+
+int? _percentile(List<Map<String, Object?>> rs, String key, double p) {
+  final values = [for (final r in rs) ?(r[key] as int?)]..sort();
+  if (values.isEmpty) return null;
+  return values[((values.length - 1) * p).round()];
+}
+
+bool _isModel(Exchange e, String modelId) =>
+    e.request != null && e.request!.contains('"model":${jsonEncode(modelId)}');
+
+double _cost(Exchange e) {
+  if (e.status != 200 || e.body == null) return 0;
+  final usage = (jsonDecode(e.body!) as Map)['usage'] as Map?;
+  return (usage?['cost'] as num?)?.toDouble() ?? 0;
 }
 
 Future<Map<String, Object?>> _judge(

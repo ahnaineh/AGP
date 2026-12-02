@@ -187,6 +187,7 @@ class AssistantAgent<C> {
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
+    this.singleRetrieval = false,
   }) : _clock = clock ?? DateTime.now;
   final Genkit ai;
   final ModelRef<C> model;
@@ -200,6 +201,13 @@ class AssistantAgent<C> {
   final bool readOnly;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
+
+  /// Retrieve once, answer once: the host runs one search with the question
+  /// and the model answers from those passages without tools. Same search,
+  /// prompt, answer format and citation checks as the agent loop; only the
+  /// model's own search decisions are removed. Used as the simpler-design
+  /// baseline, and for models that cannot call tools.
+  final bool singleRetrieval;
 
   Future<AssistantOutcome> answer({
     required AnswerRun run,
@@ -274,7 +282,7 @@ class AssistantAgent<C> {
 
     try {
       check();
-      if (!capabilities.toolCalling ||
+      if ((!capabilities.toolCalling && !singleRetrieval) ||
           capabilities.modelName != model.name ||
           !permitted.contains(capabilities.locality)) {
         throw const AgentFailure('provider_policy');
@@ -330,6 +338,48 @@ class AssistantAgent<C> {
       final initialLength = messages.length;
       Message? pendingBatch;
       var forced = false, wantFinal = false;
+      if (singleRetrieval) {
+        const query = 'retrieval-1';
+        final input = {'query': question.trim(), 'limit': 15};
+        budget.reserveTool();
+        tools++;
+        final output = await toolbox.dispatch('agp_search', input);
+        messages.add(
+          Message(
+            role: Role.model,
+            content: [
+              ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: 'agp_search',
+                  ref: query,
+                  input: input,
+                ),
+              ),
+            ],
+          ),
+        );
+        pendingBatch = Message(
+          role: Role.tool,
+          content: [
+            ToolResponsePart(
+              toolResponse: ToolResponse(
+                name: 'agp_search',
+                ref: query,
+                output: output,
+              ),
+            ),
+          ],
+        );
+        messages
+          ..add(pendingBatch)
+          ..add(
+            Message(
+              role: Role.user,
+              content: [TextPart(text: singleRetrievalNotice)],
+            ),
+          );
+        forced = true;
+      }
       while (true) {
         check();
         if (size() > limit * 0.85) _compact(messages);
@@ -395,7 +445,7 @@ class AssistantAgent<C> {
           final parsed = parseFinalAnswer(text);
           final truncated = response.finishReason == FinishReason.length;
           if (parsed == null || truncated) {
-            if (!forced && errors < maxRecoverableErrors) {
+            if ((!forced || singleRetrieval) && errors < maxRecoverableErrors) {
               errors++;
               messages.add(
                 Message(
@@ -428,7 +478,9 @@ class AssistantAgent<C> {
           final unknown = parsed.citations
               .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
-          if (unknown.isNotEmpty && !forced && errors < maxRecoverableErrors) {
+          if (unknown.isNotEmpty &&
+              (!forced || singleRetrieval) &&
+              errors < maxRecoverableErrors) {
             errors++;
             messages.add(
               Message(
@@ -456,7 +508,7 @@ class AssistantAgent<C> {
               [
                 if (unknown.isNotEmpty)
                   'Removed ${unknown.length} citation(s) to evidence the assistant was not shown.',
-                if (forced)
+                if (forced && !singleRetrieval)
                   'The investigation was cut short by budget or context limits.',
               ],
             ),

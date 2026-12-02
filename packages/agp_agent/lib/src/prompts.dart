@@ -87,6 +87,11 @@ Personal memory holds what the user has told you about themselves (preferences, 
 - ${canSave ? 'When the user clearly states a lasting preference or fact about themselves, save it with agp_personal_save (one short statement, with a topic when it applies only to one project or topic). If it updates something saved earlier, pass replaces with that entry\'s id. Do not save things said about other people, meeting content, or one-off requests.' : 'Saving new personal memory is turned off; do not try to save.'}${canForget ? '\n- If the user asks you to forget something, find it and use agp_personal_forget.' : ''}
 - If a preference depends on a project or topic and you cannot tell which one the user means, ask a short clarifying question instead of guessing.''';
 
+const singleRetrievalNotice =
+    'These are the search results for the question. You cannot search or '
+    'read further. Answer from them now, using status "partial" or '
+    '"not_found" when they are not enough, and reply with only the JSON object.';
+
 const finalTurnNotice =
     'Stop investigating: the budget for this request is nearly used up. '
     'Answer with what you have found, using status "partial" if it is incomplete, '

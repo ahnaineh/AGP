@@ -196,6 +196,33 @@ void main() {
     expect(system, contains('m1 | 2026-10-05 | Kickoff'));
   });
 
+  test('single retrieval answers from one host search without tools', () async {
+    final requests = <ModelRequest>[];
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (r) {
+          requests.add(r);
+          final outputs = toolOutputs(r);
+          expect(outputs, hasLength(1));
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(outputs.single)],
+          );
+        },
+        name: 'm${n++}',
+        singleRetrieval: true,
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(requests, hasLength(1));
+    expect(requests.single.tools ?? const [], isEmpty);
+    expect(outcome.modelCalls, 1);
+    expect(outcome.toolCalls, 2); // the meeting index and the one search
+    expect(outcome.answer!.sources, hasLength(1));
+    expect(outcome.answer!.limitations, isEmpty);
+  });
+
   test('tool mistakes come back as errors the model can fix', () async {
     final outcome = await ask(
       agent((r) {
