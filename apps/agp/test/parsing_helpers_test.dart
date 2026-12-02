@@ -27,6 +27,7 @@ HeadsUpCalendarFields _extract(String text, {String? quote}) =>
         (
           kind: HeadsUpKind.agreed,
           title: 'Calendar entry',
+          action: null,
           evidence: [
             (
               turn: (

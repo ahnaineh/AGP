@@ -854,7 +854,7 @@ void main() {
   );
 
   testWidgets(
-    'an ambiguous deadline keeps its quote and writes manual times only after confirmation',
+    'a structured deadline prefills the draft and writes only after confirmation',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 880);
       tester.view.devicePixelRatio = 1;
@@ -877,6 +877,15 @@ void main() {
           script: [...headsUpScript.take(3), (text: text, speaker: 2)],
           titles: const {3: title},
           quotes: const {3: quote},
+          // The model resolves the zone and the correction itself.
+          args: const {
+            3: {
+              'title': title,
+              'start': '2026-12-04T12:00',
+              'time_zone': 'America/Los_Angeles',
+              'duration_minutes': null,
+            },
+          },
         ),
       );
       addTearDown(model.close);
@@ -890,7 +899,7 @@ void main() {
         await _connect(host, IntegrationProvider.calendar);
         host.grant(_calWrite);
         detector.setEnabled(true);
-        detector.setDeadlineTimezone('Asia/Beirut');
+        detector.setTimeZone('Asia/Beirut');
         detector.acceptFinalizedTurns([
           (
             meetingId: meeting,
@@ -937,28 +946,34 @@ void main() {
 
       await tap('Meeting heads-up');
       expect(find.textContaining('Full turn: “$text”'), findsOneWidget);
-      await tap('Calendar draft');
-      expect(find.text('“$quote”').hitTestable(), findsOneWidget);
-      expect(find.text('Full turn: “$text”').hitTestable(), findsOneWidget);
-      final timeFields = {
+      expect(
+        find.text(
+          'Calendar event · 2026-12-04 12:00 · 15 min · America/Los_Angeles',
+        ),
+        findsOneWidget,
+      );
+      await tap('Approve event');
+      final prefilled = {
         'Start': '2026-12-04T12:00-08:00',
-        'End': '2026-12-04T12:30-08:00',
+        'End': '2026-12-04T12:15-08:00',
         'Timezone': 'America/Los_Angeles',
       };
-      for (final label in timeFields.keys) {
-        final field = find.widgetWithText(TextFormField, label);
+      for (final entry in prefilled.entries) {
+        final field = find.widgetWithText(TextFormField, entry.key);
         final editor = find.descendant(
           of: field,
           matching: find.byType(EditableText),
         );
-        expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+        expect(
+          tester.widget<EditableText>(editor).controller.text,
+          entry.value,
+        );
       }
-      await _screenshot(tester, screenshot, '04-ambiguous-weekday-draft');
-      for (final entry in timeFields.entries) {
-        final field = find.widgetWithText(TextFormField, entry.key);
-        await tester.ensureVisible(field);
-        await tester.enterText(field, entry.value);
-      }
+      await _screenshot(tester, screenshot, '04-structured-deadline-draft');
+      // The draft stays editable before anything is written.
+      final end = find.widgetWithText(TextFormField, 'End');
+      await tester.ensureVisible(end);
+      await tester.enterText(end, '2026-12-04T12:30-08:00');
       fixture.expectedCalendarWrite = const {
         'start': {
           'dateTime': '2026-12-04T12:00:00-08:00',

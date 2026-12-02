@@ -1,16 +1,14 @@
-// Saved meetings can outlive the date window of the 10-year dataset.
-import 'package:timezone/data/latest.dart' as tzdata;
-import 'package:timezone/timezone.dart' as tz;
-
 import 'desktop_heads_up.dart';
-import 'desktop_saved_recordings.dart' show captureStartedAt;
+import 'desktop_heads_up_actions.dart';
 
+/// [event] is set when the model chose a structured calendar_event; its date
+/// and times then come from the validated arguments, never from the quote.
 typedef HeadsUpCalendarFields = ({
   String start,
   String end,
   String timezone,
   List<String> attendees,
-  bool hasWeekdayDeadline,
+  ({String title, String date})? event,
 });
 
 const _months = [
@@ -481,239 +479,12 @@ Iterable<String> _splitAddresses(String clause) sync* {
   yield clause.substring(start);
 }
 
-const _weekdays = [
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-  'sunday',
-];
-final _weekdayAt = RegExp(
-  r'\b(' + _weekdays.join('|') + r')\s+at\b',
-  caseSensitive: false,
-);
-final _weekdayDeadline = RegExp(
-  r'\b(?:by|on)\s+(' +
-      _weekdays.join('|') +
-      r')\s+at\s+(noon|midnight|\d{1,2}(?::[0-5]\d)?\s*[ap]m)\b',
-  caseSensitive: false,
-);
-// Remaining temporal language is a reason to ask for manual input. Only the
-// weekday, clock and directly attached zone are interpreted.
-final _otherDeadlineContext = RegExp(
-  r'\p{Nd}|[A-Za-z_]+/[A-Za-z0-9_+-]+|(?<![\p{L}\p{M}])(?:'
-  '${[..._weekdays, ..._months].join('|')}'
-  r'|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec'
-  r'|weeks?|months?|years?|days?|hours?|minutes?|next|coming|following'
-  r'|today|tomorrow|yesterday|am|pm|noon|midnight|morning|afternoon|evening|night'
-  r'|times?|time\s*zones?|zones?|pacific|mountain|central|eastern|western|atlantic|zulu'
-  r'|corrections?|actually|make\s+that|instead|no[\s,–—-]+wait|change\s+it\s+to|i\s+mean'
-  r'|plut[oô]t|en\s+fait|rectification|je\s+veux\s+dire'
-  r'|عفوا|يعني|أقصد|اقصد|تصحيح|بتوقيت|توقيت|الساعة)(?![\p{L}\p{M}])',
-  caseSensitive: false,
-  unicode: true,
-);
-final _arabicDiacritics = RegExp(r'[\u064b-\u065f]');
-final _possibleZoneAbbreviation = RegExp(r'\b(?:[a-z]\.){2,6}|\b[a-z]{2,6}\b');
-final _uncertainDeadline = RegExp(
-  r'\b(?:hypothetical|assuming|might|could|may|should|pencil|proposed|suggest|unless)\b',
-  caseSensitive: false,
-);
-final _zoneClauseEnd = RegExp(r'[.!?;,\r\n]');
-final _zoneLeadIn = RegExp(r'^in\s+');
-final _zoneWhitespace = RegExp(r'\s+');
-const _spokenZones = {
-  'utc': 'UTC',
-  'gmt': 'Etc/GMT',
-  'pacific time': 'America/Los_Angeles',
-  'mountain time': 'America/Denver',
-  'central time': 'America/Chicago',
-  'eastern time': 'America/New_York',
-};
-final _loadTimezones = (() {
-  tzdata.initializeTimeZones();
-  return tz.timeZoneDatabase;
-})();
-final _zoneAbbreviations = {
-  'pt',
-  'mt',
-  'ct',
-  'et',
-  for (final location in _loadTimezones.locations.values)
-    for (final zone in location.zones)
-      if (zone.abbreviation.length >= 3) zone.abbreviation.toLowerCase(),
-};
-
-bool validDeadlineTimezone(String name) =>
-    name == 'UTC' ||
-    (validHeadsUpTimezone(name) && _loadTimezones.locations.containsKey(name));
-
-typedef _SpokenDeadline = ({int weekday, int hour, int minute, String zone});
-
-bool _hasOtherDeadlineContext(String text) {
-  if (_otherDeadlineContext.hasMatch(text.replaceAll(_arabicDiacritics, ''))) {
-    return true;
-  }
-  return _possibleZoneAbbreviation
-      .allMatches(text.toLowerCase())
-      .any((word) => _zoneAbbreviations.contains(word[0]!.replaceAll('.', '')));
-}
-
-_SpokenDeadline? _readWeekdayDeadline(
-  String text,
-  RegExpMatch match,
-  String fallbackZone,
-) {
-  final clockText = _foldAsciiCase(match[2]!);
-  final parsed = switch (clockText) {
-    'noon' => (hour: 12, minute: 0),
-    'midnight' => (hour: 0, minute: 0),
-    _ => _deadlineHourAndMinute(clockText),
-  };
-  if (parsed == null) return null;
-  var zoneStart = _skipWhitespace(text, match.end);
-  if (text.startsWith(',', zoneStart)) {
-    zoneStart = _skipWhitespace(text, zoneStart + 1);
-  }
-  final clauseEnd = text.indexOf(_zoneClauseEnd, zoneStart);
-  final zoneEnd = clauseEnd < 0 ? text.length : clauseEnd;
-  final qualifier = text.substring(zoneStart, zoneEnd).trim();
-  final foldedQualifier = _foldAsciiCase(qualifier);
-  final zoneName = qualifier
-      .substring(_zoneLeadIn.matchAsPrefix(foldedQualifier)?.end ?? 0)
-      .replaceAll(_zoneWhitespace, ' ');
-  final zone = qualifier.isEmpty
-      ? fallbackZone
-      : _spokenZones[_foldAsciiCase(zoneName)] ?? zoneName;
-  if (!validDeadlineTimezone(zone) ||
-      _hasOtherDeadlineContext(text.substring(0, match.start)) ||
-      _hasOtherDeadlineContext(text.substring(zoneEnd))) {
-    return null;
-  }
-  return (
-    weekday: _weekdays.indexOf(_foldAsciiCase(match[1]!)) + 1,
-    hour: parsed.hour,
-    minute: parsed.minute,
-    zone: zone,
-  );
-}
-
-({int hour, int minute})? _deadlineHourAndMinute(String text) {
-  final clock = _spokenClockAt(text, 0)?.clock;
-  if (clock == null) return null;
-  return (
-    hour: int.parse(clock.substring(0, 2)),
-    minute: int.parse(clock.substring(3)),
-  );
-}
-
-_Schedule? _resolveWeekdayDeadline(
-  List<HeadsUpEvidence> evidence,
-  String fallbackZone,
-  DateTime? Function(FinalizedSpeechTurn)? turnWallTime,
-) {
-  _Schedule? schedule;
-  for (final source in evidence) {
-    final text = source.turn.text;
-    if (_hasUnsafeWording(text, _foldAsciiCase(text)) ||
-        _uncertainDeadline.hasMatch(text)) {
-      return null;
-    }
-    final match = _weekdayDeadline.firstMatch(text);
-    if (match == null) {
-      if (_hasOtherDeadlineContext(text)) return null;
-      continue;
-    }
-    if (schedule != null || !_weekdayAt.hasMatch(source.quote)) return null;
-    final deadline = _readWeekdayDeadline(text, match, fallbackZone);
-    if (deadline == null) return null;
-    final spokenAt =
-        turnWallTime?.call(source.turn) ?? _initialTurnWallTime(source.turn);
-    if (spokenAt == null) return null;
-    schedule = _scheduleForDeadline(deadline, spokenAt);
-    if (schedule == null) return null;
-  }
-  return schedule;
-}
-
-DateTime? _initialTurnWallTime(FinalizedSpeechTurn turn) {
-  if (turn.epoch != 'initial') return null;
-  return captureStartedAt(turn.meetingId)
-      ?.add(Duration(milliseconds: turn.startMs));
-}
-
-// A local clock can occur zero or two times across a clock change.
-tz.TZDateTime? _uniqueLocalTime(tz.Location zone, DateTime wall) {
-  final candidates = <tz.TZDateTime>{};
-  for (final day in [-1, 0, 1]) {
-    final offset = tz.TZDateTime.from(
-      wall.add(Duration(days: day)),
-      zone,
-    ).timeZoneOffset;
-    final local = tz.TZDateTime.from(wall.subtract(offset), zone);
-    if (local.year == wall.year &&
-        local.month == wall.month &&
-        local.day == wall.day &&
-        local.hour == wall.hour &&
-        local.minute == wall.minute) {
-      candidates.add(local);
-    }
-  }
-  return candidates.length == 1 ? candidates.single : null;
-}
-
-String _offsetTimestamp(tz.TZDateTime time) {
-  final minutes = time.timeZoneOffset.inMinutes;
-  final hh = (minutes.abs() ~/ 60).toString().padLeft(2, '0');
-  final mm = (minutes.abs() % 60).toString().padLeft(2, '0');
-  final sign = minutes < 0 ? '-' : '+';
-  return '${time.toIso8601String().substring(0, 16)}$sign$hh:$mm';
-}
-
-_Schedule? _scheduleForDeadline(_SpokenDeadline deadline, DateTime spokenAt) {
-  final zone = deadline.zone == 'UTC' ? tz.UTC : tz.getLocation(deadline.zone);
-  final local = tz.TZDateTime.from(spokenAt, zone);
-  final days = (deadline.weekday - local.weekday) % 7;
-  if (days == 0) return null;
-  final wall = DateTime.utc(
-    local.year,
-    local.month,
-    local.day + days,
-    deadline.hour,
-    deadline.minute,
-  );
-  const duration = Duration(minutes: 15);
-  final start = _uniqueLocalTime(zone, wall);
-  final end = _uniqueLocalTime(zone, wall.add(duration));
-  return start == null || end == null || end.difference(start) != duration
-      ? null
-      : (
-          start: _offsetTimestamp(start),
-          end: _offsetTimestamp(end),
-          timezone: deadline.zone,
-        );
-}
-
 /// Prefill only literal, unambiguous details from cited speech. Correction
 /// evidence may repeat an old quote for context, so prefer its new evidence.
-HeadsUpCalendarFields headsUpCalendarFields(
-  HeadsUpItem item, {
-  String deadlineTimezone = '',
-  DateTime? Function(FinalizedSpeechTurn)? turnWallTime,
-}) {
+HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
   final revision = item.history.last;
-  final hasWeekdayDeadline =
-      revision.kind != HeadsUpKind.proposal &&
-      revision.kind != HeadsUpKind.conflict &&
-      revision.evidence.any((source) => _weekdayAt.hasMatch(source.turn.text));
-  final deadline = hasWeekdayDeadline
-      ? _resolveWeekdayDeadline(
-          revision.evidence,
-          deadlineTimezone,
-          turnWallTime,
-        )
+  final action = revision.action?.name == calendarEventAction
+      ? revision.action
       : null;
   final previous = item.history
       .take(item.history.length - 1)
@@ -733,7 +504,7 @@ HeadsUpCalendarFields headsUpCalendarFields(
     final turn = source.turn.text;
     final folded = _foldAsciiCase(turn);
     if (_hasUnsafeWording(turn, folded)) continue;
-    if (!hasWeekdayDeadline) {
+    if (action == null) {
       schedules.addAll(_explicitSchedules(quote));
       schedules.addAll(_spokenSchedules(quote));
     }
@@ -754,11 +525,21 @@ HeadsUpCalendarFields headsUpCalendarFields(
       }
     }
   }
-  final schedule = hasWeekdayDeadline
-      ? deadline
-      : schedules.length == 1
-      ? schedules.single
-      : null;
+  final attendees = inviteLists.length == 1
+      ? inviteLists.values.single
+      : const <String>[];
+  if (action != null) {
+    final args = action.args;
+    final times = args == null ? null : calendarEventTimes(args);
+    return (
+      start: times?.start ?? '',
+      end: times?.end ?? '',
+      timezone: times?.timezone ?? '',
+      attendees: attendees,
+      event: (title: args?['title'] as String? ?? '', date: times?.date ?? ''),
+    );
+  }
+  final schedule = schedules.length == 1 ? schedules.single : null;
   final start = parseHeadsUpInstant(schedule?.start ?? '');
   final end = parseHeadsUpInstant(schedule?.end ?? '');
   final validRange = start != null && end != null && end.isAfter(start);
@@ -766,7 +547,7 @@ HeadsUpCalendarFields headsUpCalendarFields(
     start: validRange ? schedule!.start : '',
     end: validRange ? schedule!.end : '',
     timezone: validRange ? schedule!.timezone : '',
-    attendees: inviteLists.length == 1 ? inviteLists.values.single : const [],
-    hasWeekdayDeadline: hasWeekdayDeadline,
+    attendees: attendees,
+    event: null,
   );
 }
