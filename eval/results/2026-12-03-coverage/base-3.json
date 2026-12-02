@@ -1,0 +1,2919 @@
+{
+  "benchmark": "larkspur",
+  "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+  "corpus_hash": "33dfd678a489509cad4a87a950d40998dd3b8248e1d9e426a37843693014f55f",
+  "system": "assistant-agent/openrouter/anthropic/claude-haiku-5.5",
+  "judge_model": "anthropic/claude-sonnet-5.5",
+  "grading": {
+    "judge_model": "anthropic/claude-sonnet-5.5",
+    "rules_version": 2
+  },
+  "config": {
+    "system": "agent",
+    "model": "anthropic/claude-haiku-5.5",
+    "judge_model": "anthropic/claude-sonnet-5.5",
+    "e5": false,
+    "max_model_calls": 24,
+    "max_tool_calls": 120,
+    "now": "2026-12-01T09:00:00.000Z"
+  },
+  "splits": [
+    "dev"
+  ],
+  "question_ids": [
+    "d001",
+    "d002",
+    "d003",
+    "d004",
+    "d005",
+    "d006",
+    "d007",
+    "d008",
+    "d009",
+    "d010",
+    "d011",
+    "d012",
+    "d013",
+    "d014",
+    "d015",
+    "d016",
+    "d017",
+    "d018",
+    "d019",
+    "d020",
+    "d021",
+    "d022",
+    "d023",
+    "d024",
+    "d025",
+    "d026",
+    "d027",
+    "d028",
+    "d029",
+    "d030",
+    "d031",
+    "d032",
+    "d033",
+    "d034",
+    "d035",
+    "d036",
+    "d037"
+  ],
+  "summary": {
+    "questions": 37,
+    "mean_score": 0.918918918918919,
+    "correct": 32,
+    "partial": 4,
+    "incorrect": 0,
+    "failed_runs": 0,
+    "judge_errors": 1,
+    "judge_verdict_disagreements": 0,
+    "encoding_calls": 0,
+    "grounded_citation_rate": 0.5588235294117647,
+    "model_latency_ms_p50": 10771,
+    "model_latency_ms_p95": 45453,
+    "assistant_cost_usd": 0.3666969,
+    "assistant_cost_usd_per_correct": 0.011459278125,
+    "judge_cost_usd": 0.31376200000000004,
+    "cost_usd": 0.6804589000000002,
+    "cost_usd_per_correct": 0.021264340625000006
+  },
+  "by_category": {
+    "paraphrase_fact": {
+      "questions": 6,
+      "mean_score": 1.0,
+      "correct": 6,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.5,
+      "model_latency_ms_p50": 22604,
+      "model_latency_ms_p95": 30704,
+      "assistant_cost_usd": 0.0630409,
+      "assistant_cost_usd_per_correct": 0.010506816666666667,
+      "judge_cost_usd": 0.041384,
+      "cost_usd": 0.10442489999999999,
+      "cost_usd_per_correct": 0.017404149999999997
+    },
+    "needle": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 1.0,
+      "model_latency_ms_p50": 8049,
+      "model_latency_ms_p95": 18564,
+      "assistant_cost_usd": 0.0200216,
+      "assistant_cost_usd_per_correct": 0.006673866666666667,
+      "judge_cost_usd": 0.011868,
+      "cost_usd": 0.031889600000000004,
+      "cost_usd_per_correct": 0.010629866666666668
+    },
+    "latest_state": {
+      "questions": 5,
+      "mean_score": 1.0,
+      "correct": 5,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.8,
+      "model_latency_ms_p50": 6139,
+      "model_latency_ms_p95": 16342,
+      "assistant_cost_usd": 0.026142099999999998,
+      "assistant_cost_usd_per_correct": 0.005228419999999999,
+      "judge_cost_usd": 0.02827,
+      "cost_usd": 0.0544121,
+      "cost_usd_per_correct": 0.01088242
+    },
+    "history": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.0,
+      "model_latency_ms_p50": 19464,
+      "model_latency_ms_p95": 55701,
+      "assistant_cost_usd": 0.0605122,
+      "assistant_cost_usd_per_correct": 0.020170733333333333,
+      "judge_cost_usd": 0.029612,
+      "cost_usd": 0.0901242,
+      "cost_usd_per_correct": 0.0300414
+    },
+    "multi_meeting": {
+      "questions": 5,
+      "mean_score": 0.6,
+      "correct": 2,
+      "partial": 2,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 1,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.4,
+      "model_latency_ms_p50": 10310,
+      "model_latency_ms_p95": 45453,
+      "assistant_cost_usd": 0.063461,
+      "assistant_cost_usd_per_correct": 0.0317305,
+      "judge_cost_usd": 0.056402,
+      "cost_usd": 0.11986300000000001,
+      "cost_usd_per_correct": 0.059931500000000006
+    },
+    "attribution": {
+      "questions": 3,
+      "mean_score": 0.8333333333333334,
+      "correct": 2,
+      "partial": 1,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.6666666666666666,
+      "model_latency_ms_p50": 7078,
+      "model_latency_ms_p95": 8631,
+      "assistant_cost_usd": 0.0101766,
+      "assistant_cost_usd_per_correct": 0.0050883,
+      "judge_cost_usd": 0.031236,
+      "cost_usd": 0.0414126,
+      "cost_usd_per_correct": 0.0207063
+    },
+    "temporal": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.6666666666666666,
+      "model_latency_ms_p50": 7300,
+      "model_latency_ms_p95": 10131,
+      "assistant_cost_usd": 0.0104428,
+      "assistant_cost_usd_per_correct": 0.0034809333333333334,
+      "judge_cost_usd": 0.020044,
+      "cost_usd": 0.0304868,
+      "cost_usd_per_correct": 0.010162266666666668
+    },
+    "aggregation": {
+      "questions": 3,
+      "mean_score": 1.0,
+      "correct": 3,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.6666666666666666,
+      "model_latency_ms_p50": 10771,
+      "model_latency_ms_p95": 24415,
+      "assistant_cost_usd": 0.0204571,
+      "assistant_cost_usd_per_correct": 0.006819033333333333,
+      "judge_cost_usd": 0.032064,
+      "cost_usd": 0.052521099999999994,
+      "cost_usd_per_correct": 0.01750703333333333
+    },
+    "undecided": {
+      "questions": 3,
+      "mean_score": 0.8333333333333334,
+      "correct": 2,
+      "partial": 1,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.3333333333333333,
+      "model_latency_ms_p50": 8981,
+      "model_latency_ms_p95": 14502,
+      "assistant_cost_usd": 0.015866500000000002,
+      "assistant_cost_usd_per_correct": 0.007933250000000001,
+      "judge_cost_usd": 0.02957,
+      "cost_usd": 0.0454365,
+      "cost_usd_per_correct": 0.02271825
+    },
+    "abstain_absent": {
+      "questions": 2,
+      "mean_score": 1.0,
+      "correct": 2,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": null,
+      "model_latency_ms_p50": 56442,
+      "model_latency_ms_p95": 56442,
+      "assistant_cost_usd": 0.0655799,
+      "assistant_cost_usd_per_correct": 0.03278995,
+      "judge_cost_usd": 0.023582,
+      "cost_usd": 0.08916189999999999,
+      "cost_usd_per_correct": 0.044580949999999994
+    },
+    "abstain_false_premise": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": null,
+      "model_latency_ms_p50": 13626,
+      "model_latency_ms_p95": 13626,
+      "assistant_cost_usd": 0.0109962,
+      "assistant_cost_usd_per_correct": 0.0109962,
+      "judge_cost_usd": 0.00973,
+      "cost_usd": 0.0207262,
+      "cost_usd_per_correct": 0.0207262
+    }
+  },
+  "spend": {
+    "spent_usd": 0.6804589000000002,
+    "requests": 249,
+    "prompt_tokens": 3396125,
+    "completion_tokens": 85545,
+    "cap_usd": 1.5
+  },
+  "questions": [
+    {
+      "id": "d001",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "What price did the Spanish and Portuguese store group lock in per speaker?",
+      "status": "answered",
+      "failure": null,
+      "answer": "CasaSom, the Spanish and Portuguese chain (Lisbon and Madrid flagships), locked its price at €142 per unit. Sofia confirmed this on 20 Nov 2025 in the Commercial Pricing Lock meeting: CasaSom's PO was \"clean and firm at one forty-two per unit on Net thirty terms.\" Rui restated CasaSom at €142 in the 18 Dec 2025 Go/No-Go meeting. This is the wholesale price, not the €229 retail MSRP.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 4548,
+          "end_utf16": 5370
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 10289,
+          "end_utf16": 11222
+        },
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 22154,
+          "end_utf16": 23022
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states CasaSom's locked price is €142 per unit and explicitly calls it the wholesale price; the €229 is mentioned only as the retail MSRP, not as what CasaSom pays.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 6,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 25276,
+      "model_latency_ms": 22875,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0125977,
+      "judge_cost_usd": 0.004304,
+      "cost_usd": 0.0169017
+    },
+    {
+      "id": "d002",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "If somebody's speaker quits working six weeks after it arrives, do they get an unopened replacement?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. Under the policy set on 14 Oct 2025, a speaker that fails about six weeks after delivery is past the 30-day window, so the customer gets a certified refurbished unit, not a brand-new factory-sealed one. Cláudia set the split: a hardware fault within the first 30 days gets a brand-new, factory-sealed replacement. After day 30, through the 24-month warranty, the customer gets a cross-shipped refurbished swap, dispatched when the faulty unit's return label is scanned. Sofia agreed to this split, and it was locked in that meeting. The 18 Dec 2025 launch meeting refers to the same 24-month / 30-day swap policy, and I found no later change to it. Retail store exchanges follow the same split: in-store exchanges within 30 days, then the DeskHarbor refurb swap or the store after that.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 30385,
+          "end_utf16": 31437
+        },
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 31438,
+          "end_utf16": 33094
+        },
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 47488,
+          "end_utf16": 48412
+        },
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 32053,
+          "end_utf16": 33094
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says no, since brand-new replacements apply only within 30 days. It also says that after day 30, through the 24-month warranty, a refurbished unit is cross-shipped once the return label scans. It asserts neither forbidden claim. The meeting dates it gives (14 Oct and 18 Dec 2025) do not appear in the cited passages, but they do not affect the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 8,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 37304,
+      "model_latency_ms": 30704,
+      "starting_spent_usd": 0.016903,
+      "assistant_cost_usd": 0.0169695,
+      "judge_cost_usd": 0.01023,
+      "cost_usd": 0.027199499999999998
+    },
+    {
+      "id": "d003",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "Which factory molds the outer casing for us, and is it virgin plastic?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Koralis Plastics, in Braga, molds the speaker's outer shells. It is not virgin plastic: Tiago said in the September 5, 2025 hardware sync that the shells are molded in 65% post-consumer recycled ABS-polycarbonate. I found no later meeting that changes this material, though the later PVT review (Nov 14) confirms Koralis as the shell supplier and doesn't address the resin. Note the spelling: Koralis (with an \"s\") is the plastics maker, while Koralia (with an \"a\") is the battery supplier.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l02",
+          "revision": 1,
+          "start_utf16": 8356,
+          "end_utf16": 9348
+        },
+        {
+          "type": "source",
+          "id": "meeting:l16",
+          "revision": 1,
+          "start_utf16": 27837,
+          "end_utf16": 28892
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names Koralis Plastics in Braga as the shell molder and says the shells are 65% post-consumer recycled ABS/PC, so not virgin plastic. It does not claim VetroMold or Koralia molds the shells, and it identifies Koralia as the battery supplier. The VetroMold replacement is only background in the proposition, so I did not require it.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 6,
+      "tool_calls": 15,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 27446,
+      "model_latency_ms": 22604,
+      "starting_spent_usd": 0.044106,
+      "assistant_cost_usd": 0.0116585,
+      "judge_cost_usd": 0.007074,
+      "cost_usd": 0.0187325
+    },
+    {
+      "id": "d004",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "Once we place a fresh casing order up north, how long until the parts are ready?",
+      "status": "answered",
+      "failure": null,
+      "answer": "About four weeks. The enclosure shells come from Koralis Plastics in Braga, which is north of Lisbon. In the October 2025 handover, Tiago said Koralis's \"four-week standard turnaround holds like clockwork.\" Mei-Ling had also described Koralis's four-week molding lead time when shells were first discussed in September. Those figures are for production, so transit time comes on top. The records don't give a figure for transit from Braga. I found no later meeting that changed the four-week figure.",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 11702,
+          "end_utf16": 12716
+        },
+        {
+          "type": "source",
+          "id": "meeting:l02",
+          "revision": 1,
+          "start_utf16": 9349,
+          "end_utf16": 10204
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states about four weeks for Koralis Plastics enclosure shells, backed by the cited transcript, and asserts no five-, six- or seven-week figure.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 4,
+      "tool_calls": 8,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 15966,
+      "model_latency_ms": 11904,
+      "starting_spent_usd": 0.062842,
+      "assistant_cost_usd": 0.0060252,
+      "judge_cost_usd": 0.005574,
+      "cost_usd": 0.0115992
+    },
+    {
+      "id": "d005",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "How long does a full refill from empty take, and do buyers bring their own power adapter?",
+      "status": "answered",
+      "failure": null,
+      "answer": "A full charge from empty takes about 2 hours 40 minutes (zero to 100%) on any standard 18-watt USB-C adapter. This was set at the 9 Sep 2025 go-to-market meeting, and Sofia cited it from her checks with Marta and Diogo. Buyers do need their own adapter: no wall power brick is included, only a 1.5 m braided USB-C cable. The earlier proposal to add a 20W wall brick was dropped in that same meeting, and the 17 Nov 2025 product-page FAQ confirms the box has the cable only and says it works with any standard 18W USB-C charger. I found no later meeting that changed the charge time, though it was a planning figure and I found no later bench measurement confirming it.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l03",
+          "revision": 1,
+          "start_utf16": 2529,
+          "end_utf16": 3589
+        },
+        {
+          "type": "source",
+          "id": "meeting:l03",
+          "revision": 1,
+          "start_utf16": 3404,
+          "end_utf16": 4305
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 19462,
+          "end_utf16": 20512
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "States 2h40m for 0-100% on an 18W USB-C charger, and that buyers supply their own adapter with only the 1.5 m braided cable in the box and the 20W brick dropped.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 6,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 22060,
+      "model_latency_ms": 17870,
+      "starting_spent_usd": 0.074444,
+      "assistant_cost_usd": 0.0122564,
+      "judge_cost_usd": 0.007726,
+      "cost_usd": 0.0199824
+    },
+    {
+      "id": "d006",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query": "How far across a lively sitting room can somebody talk to the device and still be heard?",
+      "status": "answered",
+      "failure": null,
+      "answer": "About 4.5 metres. In the 3 November 2025 acoustic session, Bruno said that after moving the top-bezel acoustic ports, adding a stiffer grommet under the mic board, and updating the beamforming weights, reliable far-field voice pickup in a noisy room rose from about 3.2 m to 4.5 m. Nadia noted that this covers most living rooms without people having to shout. The 3.2 m figure was the DVT-1 result, measured with music playing in a reverberant living room. I found no later meeting that revises the 4.5 m figure, but it is a working-session figure, not a published specification.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l13",
+          "revision": 1,
+          "start_utf16": 11120,
+          "end_utf16": 12089
+        },
+        {
+          "type": "source",
+          "id": "meeting:l13",
+          "revision": 1,
+          "start_utf16": 11771,
+          "end_utf16": 12813
+        },
+        {
+          "type": "source",
+          "id": "meeting:l13",
+          "revision": 1,
+          "start_utf16": 10467,
+          "end_utf16": 11381
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "States 4.5 m reliable in a noisy room, up from 3.2 m after relocating the top-bezel ports; 3.2 m is presented only as the earlier figure.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13499,
+      "model_latency_ms": 10179,
+      "starting_spent_usd": 0.094428,
+      "assistant_cost_usd": 0.0035336,
+      "judge_cost_usd": 0.006476,
+      "cost_usd": 0.0100096
+    },
+    {
+      "id": "d007",
+      "split": "dev",
+      "category": "needle",
+      "query": "What fee are we paying our outside PR shop each month, and when does that deal end?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Your PR shop appears to be Brisa Creative, at €6,500 per month. In the 2 September 2025 leadership meeting, Beatriz said the retainer runs \"all the way through December,\" so it was set to end in December 2025. Today is 1 December 2026, so that date has passed. I found no renewal or extension in the records, so I can't say whether the arrangement continued past December 2025. Brisa is inferred as the PR shop from references to its press work, not from a contract name.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l01",
+          "revision": 1,
+          "start_utf16": 38500,
+          "end_utf16": 39564
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states Brisa Creative at €6,500/month and a retainer running through December 2025, with no forbidden amounts; the extra caveats about renewal and the current date do not contradict the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 7,
+      "tool_calls": 14,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 20825,
+      "model_latency_ms": 18564,
+      "starting_spent_usd": 0.104439,
+      "assistant_cost_usd": 0.0135788,
+      "judge_cost_usd": 0.003148,
+      "cost_usd": 0.0167268
+    },
+    {
+      "id": "d008",
+      "split": "dev",
+      "category": "needle",
+      "query": "Who weaves the cloth wrapping the front of the speaker, and what keeps water from soaking in?",
+      "status": "answered",
+      "failure": null,
+      "answer": "TeceMinho, a textile company in Guimarães, Portugal, weaves the woven acoustic mesh grille, according to Marta in the 5 Sep 2025 Hardware & CM Sync meeting. Water is kept out by a PFAS-free hydrophobic, stain-resistant coating on the fabric, so rain beads off the grille without soaking into the yarn. This is the only passage that names the weaver, and it comes from a single early-September mention, so the supplier may have changed since.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l02",
+          "revision": 1,
+          "start_utf16": 29864,
+          "end_utf16": 30760
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names TeceMinho in Guimarães, Portugal as the weaver of the acoustic mesh and the PFAS-free hydrophobic stain-resistant coating as what repels water; it asserts no forbidden claims, and the hedge about a possible supplier change is not one.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 10558,
+      "model_latency_ms": 8049,
+      "starting_spent_usd": 0.12117,
+      "assistant_cost_usd": 0.0030064000000000002,
+      "judge_cost_usd": 0.003414,
+      "cost_usd": 0.0064204
+    },
+    {
+      "id": "d009",
+      "split": "dev",
+      "category": "needle",
+      "query": "How old can a customer's phone software be and still run our mobile software?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The production companion app requires iOS 16 or newer and Android 12 or newer. Martim stated this in the 2 Dec 2025 Firmware Release Candidate review (\"the production companion app requires iOS sixteen or newer and Android twelve or newer\"), and Cláudia confirmed she was adding that line to the support FAQ and macros. Phones below those versions are not supported on v1 because BLE GATT background stability was not reliable below them. I found no later meeting that changed this minimum.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 24849,
+          "end_utf16": 25898
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 43962,
+          "end_utf16": 44958
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states iOS 16+ and Android 12+ as minimums, which matches the transcript, and never claims Android 15 is the minimum.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9809,
+      "model_latency_ms": 5988,
+      "starting_spent_usd": 0.127591,
+      "assistant_cost_usd": 0.0034364,
+      "judge_cost_usd": 0.005306,
+      "cost_usd": 0.0087424
+    },
+    {
+      "id": "d010",
+      "split": "dev",
+      "category": "latest_state",
+      "query": "What standard retail price did we end up locking for Wren?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The standard retail price for Wren was locked at €229. Rui formally locked it in the Commercial Pricing Lock meeting on 20 November 2025, for both the Larkspur website and all three Wave One retail chains (NordHuset, CasaSom, LumenMart). This replaced the earlier €219 sheet price from September/October. Later meetings kept this price: at the 18 December Go/No-Go, Rui reported the retail chains locked with \"full pricing intact.\" I found no later change to the €229 figure.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 691,
+          "end_utf16": 1469
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 823
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 4548,
+          "end_utf16": 5370
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 10289,
+          "end_utf16": 11222
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17867,
+          "end_utf16": 18799
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "Answer clearly states €229 as the locked price and mentions €219 only as the superseded earlier price.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 7,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 21655,
+      "model_latency_ms": 16342,
+      "starting_spent_usd": 0.136335,
+      "assistant_cost_usd": 0.013543499999999998,
+      "judge_cost_usd": 0.007986,
+      "cost_usd": 0.0215295
+    },
+    {
+      "id": "d011",
+      "split": "dev",
+      "category": "latest_state",
+      "query": "Which battery supplier are we shipping in production units, and what's the pack capacity?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Helion Battery is the supplier. The Launch Go/No-Go meeting on 2025-12-18 (Marta, Hardware) said the Helion packs were 5,000 mAh (5000 mAh), with zero rejects at the Gate One/Two clearance on November 14. The same readout said full five-thousand-unit mass production finished slightly above 95% yield. The 5,000 mAh figure is the only pack capacity stated in the records I searched.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 2955,
+          "end_utf16": 3787
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names Helion Battery as the supplier and gives 5,000 mAh capacity, both supported by the transcript, and asserts none of the forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9937,
+      "model_latency_ms": 6139,
+      "starting_spent_usd": 0.157867,
+      "assistant_cost_usd": 0.0032827999999999998,
+      "judge_cost_usd": 0.004962,
+      "cost_usd": 0.0082448
+    },
+    {
+      "id": "d012",
+      "split": "dev",
+      "category": "latest_state",
+      "query": "What wake phrase did we finally lock for launch, and what false-trigger rate did it hit?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The locked wake phrase is \"Hello Wren\", and it hit 0.4 false wakes per day on model 2.4. Bruno gave this in the Launch Go/No-Go meeting on 18 Dec 2025, when he said spoken voice-assistant replies ship in English at launch with the \"Hello Wren\" wake word. No later meeting revises this, and I did not find an earlier wake-phrase candidate list to compare against.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 5079,
+          "end_utf16": 5909
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states 'Hello Wren' on model 2.4 and 0.4 false wakes per day, matching both propositions, and asserts no forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 5,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 14882,
+      "model_latency_ms": 12691,
+      "starting_spent_usd": 0.166114,
+      "assistant_cost_usd": 0.006055100000000001,
+      "judge_cost_usd": 0.003038,
+      "cost_usd": 0.0090931
+    },
+    {
+      "id": "d013",
+      "split": "dev",
+      "category": "latest_state",
+      "query": "Where did our Android app crash rate actually end up for launch?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Android's crash rate was 0.9% at the launch Go/No-Go on 18 December 2025, down from 4.6% at the September kickoff. Martim reported it as 0.9% (0.9%), steady with zero regressions since the serialized BLE GATT queue rewrite merged on 27 November. It passed the 1% crash gate, and the Gate Three check was green. The records have no later crash figure, so 0.9% is the latest number. Launch itself was the 19 December pre-order shipment and the 12 January 2026 retail shelf launch.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 5802,
+          "end_utf16": 6743
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 16112,
+          "end_utf16": 17026
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer gives the final Android crash rate as 0.9%, under the 1% gate. It mentions 4.6% only as the September starting figure, not as the final rate, and does not state 0.4%, 2.5% or 0.3% for Android.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 2,
+      "tool_calls": 3,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9311,
+      "model_latency_ms": 5398,
+      "starting_spent_usd": 0.175209,
+      "assistant_cost_usd": 0.0016045,
+      "judge_cost_usd": 0.006394,
+      "cost_usd": 0.0079985
+    },
+    {
+      "id": "d014",
+      "split": "dev",
+      "category": "latest_state",
+      "query": "What staged rollout rings are configured on the production OTA controller now?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The production OTA controller is set to four rings: 2% (canary, with a 24-hour bake on ring one), then 15%, 50%, and 100%, written as 2% / 15% / 50% / 100%. Gonçalo confirmed this at the 18 Dec 2025 Launch Go/No-Go meeting, saying it is the progression locked on 2 Dec, with no 10% blast-radius step and a strict 24-hour canary telemetry check before advancing. Gonçalo also said the rings were armed at the Go/No-Go vote. I did not check the 2 Dec meeting transcript directly, so the lock date rests on his statement.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 8238,
+          "end_utf16": 9319
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17867,
+          "end_utf16": 18799
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the 2%/15%/50%/100% four-ring progression with a 24-hour bake on ring one, and only mentions 10% to say there is no such step.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 2,
+      "tool_calls": 3,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7530,
+      "model_latency_ms": 4094,
+      "starting_spent_usd": 0.183209,
+      "assistant_cost_usd": 0.0016562,
+      "judge_cost_usd": 0.00589,
+      "cost_usd": 0.0075462
+    },
+    {
+      "id": "d015",
+      "split": "dev",
+      "category": "history",
+      "query": "How did Wren's standard retail price change from our September kickoff to final lock, in order?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Wren's standard retail price went €199 → €219 → €229, and the €229 price was formally locked on 20 November. At the 2 September kickoff, Rui only proposed €199 as an anchor; no price was set. On 9 September the team set €219 as the target MSRP. On 5 November Inês declared €229 the new standard retail price, raised from €219. On 20 November Rui formally locked standard retail at €229 across the direct site and all three Wave One chains. The €199 figure that appears later is the early-bird pre-order price (€30 off €229), not the standard retail price.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l01",
+          "revision": 1,
+          "start_utf16": 15251,
+          "end_utf16": 16035
+        },
+        {
+          "type": "source",
+          "id": "meeting:l03",
+          "revision": 1,
+          "start_utf16": 6251,
+          "end_utf16": 7328
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 7130,
+          "end_utf16": 8208
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 13553,
+          "end_utf16": 14283
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 691,
+          "end_utf16": 1469
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "Gives the correct sequence €199 → €219 → €229 with the November lock and does not assert either forbidden claim; the early-bird detail is extra but not forbidden.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 5,
+      "tool_calls": 9,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 17810,
+      "model_latency_ms": 13004,
+      "starting_spent_usd": 0.190756,
+      "assistant_cost_usd": 0.008837000000000001,
+      "judge_cost_usd": 0.009676,
+      "cost_usd": 0.018513
+    },
+    {
+      "id": "d016",
+      "split": "dev",
+      "category": "history",
+      "query": "Walk me through every battery cell supplier we used or switched to, in order, and why we dropped the earlier ones.",
+      "status": "answered",
+      "failure": null,
+      "answer": "Your records show three battery cell suppliers, in this order:\n\n1. **Koralia Cells (first, used for DVT-one packs).** Dropped on 29 Sept 2025. In an internal 55 °C thermal soak, two of six 4,800 mAh DVT-one packs visibly swelled. Pouch swelling at that temperature was treated as an automatic disqualification, and the lot-quality failure meant Marta would not accept Koralia for a consumer speaker even if it was a one-off batch problem. Koralia was terminated from the Wren program.\n\n2. **Boreal Power (runner-up from the summer evaluation).** Pivoted to on 29 Sept 2025 and dropped on about 27 Oct 2025 (announced 29 Oct). Zero-degree cold-discharge tests showed the cells collapsed, cutting effective runtime roughly in half, and the BMS tripped low-voltage cutoff well before spec. Diogo said the packs could not ship into Nordic or German winters. Boreal also had only draft IEC 62133 paperwork, while it did hold UN38.3, so its certification was a further risk.\n\n3. **Helion Battery (third-place candidate, current supplier).** Qualified by Tiago and Helena after the Boreal drop. Helion passed the 55 °C heat soak and the zero-degree cold-discharge test. It already held accredited UN38.3 and IEC 62133 certificates, so CertiPulse needed only a four-day thermal and mechanical spot check instead of a three-week safety re-test. Helena said the higher pack cost was worth paying instead of the cheaper vendors with draft reports.\n\nThe records do not name any cell supplier before Koralia.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2178,
+          "end_utf16": 2987
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2942,
+          "end_utf16": 3722
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 3423,
+          "end_utf16": 4500
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 4133,
+          "end_utf16": 5163
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 5070,
+          "end_utf16": 5873
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 2240,
+          "end_utf16": 3245
+        },
+        {
+          "type": "source",
+          "id": "meeting:l16",
+          "revision": 1,
+          "start_utf16": 5554,
+          "end_utf16": 6422
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 8252,
+          "end_utf16": 9311
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 16112,
+          "end_utf16": 17026
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer gives Koralia (dropped after two packs swelled in 55°C testing), Boreal (dropped after 0°C cold-discharge collapse and low-voltage cutoff), and Helion as the final supplier, and asserts none of the forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 5,
+      "tool_calls": 12,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 23004,
+      "model_latency_ms": 19464,
+      "starting_spent_usd": 0.209271,
+      "assistant_cost_usd": 0.010559500000000001,
+      "judge_cost_usd": 0.010068,
+      "cost_usd": 0.0206275
+    },
+    {
+      "id": "d017",
+      "split": "dev",
+      "category": "history",
+      "query": "How many times did the retail store shelf launch date slip, and what were all the dates in order?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The retail shelf launch date slipped twice, in two steps: November 10 → December 1, 2025 (agreed at the 30 Sep 2025 leadership meeting) → January 12, 2026 (agreed at the 21 Oct 2025 board prep). The January 12 date was still locked at the 18 Dec 2025 Go/No-Go meeting. Dates in order: 10 November 2025, 1 December 2025, 12 January 2026. I did not find any slip after January 12. The records don't show an explicit earlier date before November 10 that moved, so I am counting only these two slips.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 9549,
+          "end_utf16": 10449
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 3419,
+          "end_utf16": 4385
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 4092,
+          "end_utf16": 4976
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17027,
+          "end_utf16": 17912
+        },
+        {
+          "type": "source",
+          "id": "meeting:l08",
+          "revision": 1,
+          "start_utf16": 3141,
+          "end_utf16": 4231
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states two slips and gives the three dates in order (Nov 10, 2025 → Dec 1, 2025 → Jan 12, 2026), with Jan 12 still locked at the Go/No-Go; it never claims a Dec 1, Dec 19 or Nov 24 launch.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 19,
+      "tool_calls": 36,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 60904,
+      "model_latency_ms": 55701,
+      "starting_spent_usd": 0.2299,
+      "assistant_cost_usd": 0.0411157,
+      "judge_cost_usd": 0.009868,
+      "cost_usd": 0.0509837
+    },
+    {
+      "id": "d018",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query": "Did swapping battery cell vendors end up delaying CE and FCC certification, and why or why not?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. The battery vendor swap did not delay CE and FCC certification. In September, CertiPulse's Dr. Ramesh Nair warned that changing battery cell vendors mid-program adds a three-week safety and transport re-test, unless the replacement cell already holds valid accredited UN38.3 and IEC 62133 documentation. The team switched to Helion Battery, which already held those certificates, so the only extra work was a four-day thermal and mechanical integration spot check inside the Wren enclosure. In the 5 Nov 2025 leadership meeting, Diogo said the spot check was combined with the Rev C re-test with no three-week battery delay. That spot check added €7,500 to the CertiPulse contract, bringing total certification spend to €45,500. The Go/No-Go meeting on 18 Dec 2025 confirmed Gate One (formal CE and FCC certification signed) as green. The swap was triggered by two Koralia Cells packs swelling in a 55°C thermal soak test, which the team caught in internal DVT qualification.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l06",
+          "revision": 1,
+          "start_utf16": 10180,
+          "end_utf16": 11095
+        },
+        {
+          "type": "source",
+          "id": "meeting:l16",
+          "revision": 1,
+          "start_utf16": 5554,
+          "end_utf16": 6422
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 3246,
+          "end_utf16": 3900
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 2256,
+          "end_utf16": 3193
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2178,
+          "end_utf16": 2987
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 648,
+          "end_utf16": 1464
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": null,
+      "judge_error": "FormatException: Judge field \"forbidden_violated\" must be a list of bools, got bool",
+      "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 15635,
+      "model_latency_ms": 10310,
+      "starting_spent_usd": 0.280891,
+      "assistant_cost_usd": 0.0038122,
+      "judge_cost_usd": 0.011026,
+      "cost_usd": 0.0148382
+    },
+    {
+      "id": "d019",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query": "What two conditions did Henrique set before we could commit to Kestrel's Q1 10,000-unit forecast, when were both met, and what assembly-fee discount did that unlock?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Henrique's two conditions, set on October 21, 2025, were: (1) formal CE and FCC certification grants signed and in hand, and (2) paid direct pre-orders crossing 1,000 units. Condition 1 was met on November 14, 2025, when Dr. Ramesh Nair at CertiPulse Labs signed the CE RED technical declaration and FCC Part 15 B/C grants. Condition 2 was reported met at the December 9, 2025 board prep, when Rui said 1,140 paid direct pre-orders were in the bank that morning. The records do not give the exact date the 1,000 mark was crossed. Both conditions were treated as cleared on December 9, when Henrique lifted the board gate. The discount unlocked was a $1.60 per-unit cut in Kestrel's assembly fee, from $14.80 to $13.20 per speaker. It applies retroactively to the full 5,000-unit launch run once the board-approved 10,000-unit Q1 forecast letter is sent. Mei-Ling had countersigned the pricing addendum.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 6931,
+          "end_utf16": 7918
+        },
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 8506,
+          "end_utf16": 9563
+        },
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 7706,
+          "end_utf16": 8505
+        },
+        {
+          "type": "source",
+          "id": "meeting:l16",
+          "revision": 1,
+          "start_utf16": 28644,
+          "end_utf16": 29699
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states both conditions, the Nov 14 and Dec 9 (1,140 pre-orders) dates with the gate lifted, and the $1.60 cut from $14.80 to $13.20 retroactive to the 5,000-unit run, with no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 2,
+      "tool_calls": 3,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 10533,
+      "model_latency_ms": 6673,
+      "starting_spent_usd": 0.295731,
+      "assistant_cost_usd": 0.0018154,
+      "judge_cost_usd": 0.008816,
+      "cost_usd": 0.0106314
+    },
+    {
+      "id": "d020",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query": "What did we end up doing about the speaker buzz, and why did that mean buyers still face a mandatory update out of the box?",
+      "status": "answered",
+      "failure": null,
+      "answer": "We kept v1.0.2 mandatory during initial setup. At the 2 December 2025 Firmware Release Candidate review, Cláudia asked to make the Day-One OTA optional or defer it to an overnight update, because a four-minute forced flash on unboxing could cause buyers to think the speaker was dead. Bruno refused, and Helena backed him. The reason is that every sealed retail unit was factory-flashed with v0.9.4, which lacks the final 3 dB DSP notch at 142 Hz that, with Nadia's silicone gasket, silences the bass-port buzz at high volume. About 4,000 of the 5,000 launch units were already flashed on v0.9.4. Bruno argued that reviewers crank bass tracks past 80% volume on day one and would hear the resonance. Helena added that users who skip or disable the update stay on v0.9.4 and hit watchdog reboots at four times the rate. Bruno called making the OTA optional a non-starter for engineering. Cláudia's objection was acknowledged, not withdrawn. At the 18 December Go/No-Go, Cláudia reported that support had drilled the mandatory v1.0.2 unboxing prompt, and Gonçalo reported the signed v1.0.2 verified, with QA and OTA release a Go. The 30% battery gate was tested by then, per Cláudia. I did not find a transcript passage that spells out the exact final gate implementation beyond Bruno's proposal to enforce it in the OTA pre-flight handshake.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 12354,
+          "end_utf16": 16818
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 15792,
+          "end_utf16": 16818
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 13206,
+          "end_utf16": 14288
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 16593,
+          "end_utf16": 17632
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17867,
+          "end_utf16": 18799
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 11049,
+          "end_utf16": 12041
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "partial",
+        "notes": "The answer explains the mandatory OTA well (v0.9.4 factory flash lacking the notch, watchdog reboots), but omits Nadia's diagnosis of flared port-lip turbulence and the 2 mm gasket detail.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
+      },
+      "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 18,
+      "tool_calls": 31,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 51807,
+      "model_latency_ms": 45453,
+      "starting_spent_usd": 0.306363,
+      "assistant_cost_usd": 0.0355335,
+      "judge_cost_usd": 0.016124,
+      "cost_usd": 0.0516575
+    },
+    {
+      "id": "d021",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query": "Who first took on our EU customs tariff classification, who took it over after Tiago left, and what code and duty rate did we land on?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tiago first took it on: at the CE & FCC pre-scan review on 24 Sep 2025, he took the action to get a written tariff classification from MarAzul Logistics' customs broker. After he handed off supply chain on 29 Oct 2025, Helena took over the open HS tariff filing. On 5 Nov 2025 Helena reported the broker's binding written confirmation: Wren classifies under HS 8518.22 (multiple loudspeakers in one enclosure), not 8518.21, with a 0% EU import duty rate. The Dec 18 launch meeting also recorded HS 8518.22 at zero percent duty.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l06",
+          "revision": 1,
+          "start_utf16": 16464,
+          "end_utf16": 17423
+        },
+        {
+          "type": "source",
+          "id": "meeting:l06",
+          "revision": 1,
+          "start_utf16": 17060,
+          "end_utf16": 18129
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 13996,
+          "end_utf16": 15021
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 4027,
+          "end_utf16": 4731
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 4188,
+          "end_utf16": 5240
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          false,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "partial",
+        "notes": "The answer names Tiago as the original owner, and Helena as closing under HS 8518.22 at 0%. It names Helena as the successor but omits the November 1 effective date and the pending-ruling reason, and its 29 Oct handoff date is not the stated effective date.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
+      },
+      "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 2,
+      "tool_calls": 4,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 11308,
+      "model_latency_ms": 4686,
+      "starting_spent_usd": 0.358028,
+      "assistant_cost_usd": 0.0018945999999999998,
+      "judge_cost_usd": 0.012484,
+      "cost_usd": 0.0143786
+    },
+    {
+      "id": "d022",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query": "Why didn't KlangWelt end up in our Wave 1 retail launch, and how did that connect to our launch colors?",
+      "status": "answered",
+      "failure": null,
+      "answer": "KlangWelt was dropped from Wave One because it wanted an exclusive terracotta copper colorway for a 300-unit boutique order, and the launch colorway decision killed that color. On 5 Nov 2025, Marta ruled terracotta copper out of launch: Koralis had quoted €18,000 for a third colorway, plus a two-week enclosure schedule slip. Wren therefore launches in only Chalk White and Slate Charcoal. Rui then emailed KlangWelt's German head buyer and removed them from Wave One, leaving three partners: NordHuset, CasaSom and LumenMart. The door was left open for KlangWelt to join in Q1 2026 with Chalk White and Slate Charcoal. The 18 Dec 2025 Go/No-Go meeting confirmed KlangWelt was still deferred to Q1 2026.\n\nTimeline: KlangWelt's exclusive request appeared in the 6 Oct 2025 partner terms meeting. In the 21 Oct board prep, Rui said the team was close to telling KlangWelt to wait until Q1 rather than delay production for a third shell color.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l08",
+          "revision": 1,
+          "start_utf16": 17231,
+          "end_utf16": 18191
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 8505,
+          "end_utf16": 9222
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 5402,
+          "end_utf16": 6273
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 6071,
+          "end_utf16": 7141
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 8955,
+          "end_utf16": 9859
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 10289,
+          "end_utf16": 11222
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer covers all three propositions: KlangWelt's exclusive terracotta copper demand for 300 units, Marta's drop of the color over the €18,000 quote and two-week delay leaving Chalk White and Slate Charcoal, and Rui's removal of KlangWelt from Wave One with deferral to Q1 2026. It asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 11,
+      "tool_calls": 19,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 29083,
+      "model_latency_ms": 26286,
+      "starting_spent_usd": 0.372407,
+      "assistant_cost_usd": 0.0204053,
+      "judge_cost_usd": 0.007952,
+      "cost_usd": 0.028357300000000002
+    },
+    {
+      "id": "d023",
+      "split": "dev",
+      "category": "attribution",
+      "query": "When we set up BLE antenna range testing in September, who committed to supplying the six Rev-B enclosures and who committed to adding RSSI logging to the phone debug builds?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Marta committed to supplying the six Rev-B enclosures (fully assembled, with the final acoustic mesh, by Monday afternoon). Martim committed to adding BLE RSSI signal-strength logging to both the iOS and Android debug builds (by Wednesday). Both commitments were made in the 18 September 2025 Firmware & App Architecture Review (l05), where Cláudia confirmed the split as \"Marta Nogueira on the six Rev-B enclosures, Martim Correia on the BLE RSSI logging.\"",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 31263,
+          "end_utf16": 32101
+        },
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 30599,
+          "end_utf16": 31582
+        },
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 31925,
+          "end_utf16": 32903
+        },
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 41546,
+          "end_utf16": 42605
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer attributes the six Rev-B enclosures with final acoustic mesh to Marta (full name in the quoted line) and the iOS/Android RSSI logging to Martim, with no swap; the meeting date and title are not in the cited passages but do not affect the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 10498,
+      "model_latency_ms": 6556,
+      "starting_spent_usd": 0.40077,
+      "assistant_cost_usd": 0.0034794,
+      "judge_cost_usd": 0.008396,
+      "cost_usd": 0.011875400000000001
+    },
+    {
+      "id": "d024",
+      "split": "dev",
+      "category": "attribution",
+      "query": "Why did Tiago Ferreira leave Larkspur, when was his last day, and how were his responsibilities divided afterward?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tiago Ferreira, Supply Chain Manager, gave notice in mid-October 2025. Inês said he was leaving to join his family's logistics business in Porto, where his father was stepping back and asked him to run the regional freight side. The records describe it as a personal move, not a competitive one. His last working day was Friday, 31 October 2025. The October 29 handover meeting confirmed this, and a farewell dinner was held in Santos on 30 October.\n\nAfter he left, Marta said the responsibilities were split between two people from 1 November:\n- Helena Duarte, Hardware Program Manager, took over the Kestrel, battery, enclosure and driver vendors, plus MarAzul freight and customs.\n- Diogo Almeida took over direct CertiPulse Labs coordination and the formal CE and FCC filings.\n\nHenrique agreed that this split made sense.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 23759,
+          "end_utf16": 26366
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 24977,
+          "end_utf16": 26056
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 19493,
+          "end_utf16": 20384
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "All three propositions are stated: Porto family logistics business with a last day of Oct 31, Helena taking Kestrel, vendors, MarAzul freight and customs, and Diogo taking CertiPulse liaison and CE/FCC filings. Neither forbidden claim appears. The minor 'dinner' versus 'drinks' wording does not affect the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 12999,
+      "model_latency_ms": 8631,
+      "starting_spent_usd": 0.412647,
+      "assistant_cost_usd": 0.0033382999999999998,
+      "judge_cost_usd": 0.010978,
+      "cost_usd": 0.0143163
+    },
+    {
+      "id": "d025",
+      "split": "dev",
+      "category": "attribution",
+      "query": "Who ended up handling our Google Play Store submission versus the Apple App Store submission, and why did that change?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Martim Costa handled the Apple App Store submission and Gonçalo handled the Google Play Store submission. The split was made in the 11 November 2025 Firmware & App Standup. Bruno kept Martim on Apple because iOS was nearly finished and Martim already owned App Store Connect. Bruno moved Google Play, including the Play Console paperwork (data safety form, release tracks, bundle upload), to Gonçalo so Martim would not have to touch Play Console. This was done to free Martim for the Android rewrite, which was driving the iOS vs Android crash spike. Gonçalo needed release-manager rights in Play Console, which Martim granted. In the later meetings both submissions went through: Martim's Apple approval came first, and Google Play cleared production review on 2 December. At the 18 December launch both apps were released, with Martim releasing on Apple App Store Connect and Gonçalo on Google Play. One caveat: the meetings describe the Google Play handoff timing differently (\"three weeks ago\" on 2 December, \"last month\" on 18 December), but the reassignment itself is dated 11 November.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l15",
+          "revision": 1,
+          "start_utf16": 4333,
+          "end_utf16": 5273
+        },
+        {
+          "type": "source",
+          "id": "meeting:l15",
+          "revision": 1,
+          "start_utf16": 5117,
+          "end_utf16": 6093
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 6022,
+          "end_utf16": 6897
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 6547,
+          "end_utf16": 7647
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 6531,
+          "end_utf16": 7286
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          false,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "partial",
+        "notes": "The answer names \"Martim Costa\" instead of Martim Correia, so proposition 1 fails under strict grading; it correctly says Bruno moved Google Play to Gonçalo (approved 2 Dec) to free Martim for the Android rewrite, and no forbidden claim is asserted.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
+      },
+      "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 12523,
+      "model_latency_ms": 7078,
+      "starting_spent_usd": 0.426964,
+      "assistant_cost_usd": 0.0033588999999999997,
+      "judge_cost_usd": 0.011862,
+      "cost_usd": 0.015220899999999999
+    },
+    {
+      "id": "d026",
+      "split": "dev",
+      "category": "temporal",
+      "query": "On what exact calendar date did the EuroSound Expo press review embargo lift?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Tuesday, 21 October 2025, at 9:00 a.m. The October Board Prep meeting that day confirms it: Inês said the press reviews \"went live this morning as planned, embargo dropped at nine sharp,\" and Rui said the press embargo \"lifted at nine this morning.\"",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 1086
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 31336,
+          "end_utf16": 32389
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states Tuesday, 21 October 2025 at 9:00 a.m., which matches the required proposition. It asserts neither forbidden date, and its quotes match the cited passages.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 3,
+      "encoding_calls": 0,
+      "recovered_errors": 1,
+      "elapsed_ms": 11211,
+      "model_latency_ms": 7300,
+      "starting_spent_usd": 0.442187,
+      "assistant_cost_usd": 0.0028688000000000003,
+      "judge_cost_usd": 0.006218,
+      "cost_usd": 0.009086799999999999
+    },
+    {
+      "id": "d027",
+      "split": "dev",
+      "category": "temporal",
+      "query": "On what exact calendar date did the upgraded 2.5 mm molded-pulp retail packaging pass ISTA 2A drop testing?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The upgraded 2.5 mm molded-pulp tray passed ISTA 2A drop testing on Monday, 27 October 2025. The source says the test ran \"two days ago\" in a meeting held on 29 October 2025. Marta restated it as \"Monday the twenty-seventh,\" and Helena did not correct her. The exact date is therefore derived from that relative phrase rather than stated outright.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 6650,
+          "end_utf16": 7718
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 20976,
+          "end_utf16": 21715
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 5939,
+          "end_utf16": 8516
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer gives Monday, 27 October 2025 as the pass date. Its mention of 29 October refers only to the meeting date, not the test date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 4,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 11030,
+      "model_latency_ms": 7298,
+      "starting_spent_usd": 0.451276,
+      "assistant_cost_usd": 0.0029352,
+      "judge_cost_usd": 0.007852,
+      "cost_usd": 0.0107872
+    },
+    {
+      "id": "d028",
+      "split": "dev",
+      "category": "temporal",
+      "query": "On what exact calendar date are the first direct pre-order parcels scheduled to ship from Lisbon?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The first direct pre-order shipment from Lisbon is scheduled for Friday, 19 December 2025. In the Launch Go/No-Go meeting on 18 December 2025, Inês put the Go/No-Go vote on \"tomorrow's Friday, December nineteenth direct pre-order shipment of one thousand three hundred and eighty units.\" The team voted unanimously to go (11 of 11). This is the latest date in the stored records, and no later meeting revises it.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17027,
+          "end_utf16": 17912
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 16112,
+          "end_utf16": 17026
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states Friday, 19 December 2025, which matches the required date and asserts none of the forbidden dates. The meeting date of 18 December is a reasonable inference from \"tomorrow's Friday, December nineteenth\".",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 4,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13904,
+      "model_latency_ms": 10131,
+      "starting_spent_usd": 0.462065,
+      "assistant_cost_usd": 0.0046388,
+      "judge_cost_usd": 0.005974,
+      "cost_usd": 0.0106128
+    },
+    {
+      "id": "d029",
+      "split": "dev",
+      "category": "aggregation",
+      "query": "Which hardware component suppliers did we drop or reject during Wren's development, and why?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Three battery and enclosure suppliers were dropped during Wren's development. Two of them were battery suppliers. No other hardware suppliers appear as dropped or rejected in the records.\n\n1. **VetroMold (enclosure molder), dropped early September 2025.** Their T1 shots failed draft-angle tolerances along the speaker grille ribs, and parts scuffed out of the cavity every third cycle. Rather than spend a month on steel rework, the program moved to Koralis Plastics in Braga (raised at the 5 Sep 2025 Hardware & CM Sync).\n2. **Koralia Cells (battery), dropped 29 Sep 2025.** Two of six packs swelled in the 55°C thermal soak, a lot-quality failure. Marta terminated them from the program immediately, even though Koralia blamed an electrolyte batch fluke. Marta said she would not sign off on that cell in a consumer speaker.\n3. **Boreal Power (battery, the replacement runner-up), dropped on Monday 27 Oct 2025.** Boreal's packs collapsed in the zero-degree cold-discharge test, roughly halving effective runtime, and the BMS tripped low-voltage cutoff well ahead of spec. Boreal also had only draft IEC 62133 paperwork, which threatened a three-week certification slip. Helena and Tiago dropped Boreal and qualified Helion Battery instead.\n\nHelion was chosen over two slightly cheaper bidders, mainly because it already held accredited UN 38.3 and IEC 62133 certificates. Ramesh at CertiPulse confirmed that this avoided any certification schedule slip. The trade-offs were a higher per-unit cost and a seven-week lead time, versus Koralia's six.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l02",
+          "revision": 1,
+          "start_utf16": 7549,
+          "end_utf16": 8600
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 3423,
+          "end_utf16": 4500
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2942,
+          "end_utf16": 3722
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 2240,
+          "end_utf16": 6025
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 10908,
+          "end_utf16": 13319
+        },
+        {
+          "type": "source",
+          "id": "meeting:l16",
+          "revision": 1,
+          "start_utf16": 5554,
+          "end_utf16": 6422
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names VetroMold, Koralia Cells and Boreal Power with the correct reasons (grille-rib draft-angle failure, swelling in the 55°C soak, 0°C cold-discharge collapse with BMS low-voltage cutoff and only draft IEC 62133 paperwork), and it presents Koralis Plastics and Helion as the replacements, not as drops.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 8,
+      "tool_calls": 19,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 29677,
+      "model_latency_ms": 24415,
+      "starting_spent_usd": 0.47268,
+      "assistant_cost_usd": 0.013369599999999999,
+      "judge_cost_usd": 0.015786,
+      "cost_usd": 0.0291556
+    },
+    {
+      "id": "d030",
+      "split": "dev",
+      "category": "aggregation",
+      "query": "Which speaker and firmware features did we explicitly cut from launch and defer to post-launch OTA v1.1?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Bruno (Embedded Firmware) made the cuts. Three firmware features were explicitly cut from launch and deferred to post-launch OTA v1.1: (1) multi-room stereo pairing, cut on 18 Sep 2025 in the firmware architecture review; (2) offline local voice timers and kitchen alarms, cut on 11 Nov 2025 in the firmware standup (online timers over Wi-Fi still work at launch); and (3) Portuguese and German spoken voice-assistant responses, deferred on 2 Dec 2025 in the firmware release candidate review. The 2 Dec meeting confirmed the v1.1 target of late February 2026 for all three. Dutch and French app UI is a separate commitment for v1.1 by 15 Feb 2026 and was not a cut from launch. Launch speaker voice replies are English only, and the app UI ships in English, Portuguese, German and Swedish.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 18893,
+          "end_utf16": 19970
+        },
+        {
+          "type": "source",
+          "id": "meeting:l05",
+          "revision": 1,
+          "start_utf16": 19695,
+          "end_utf16": 20699
+        },
+        {
+          "type": "source",
+          "id": "meeting:l15",
+          "revision": 1,
+          "start_utf16": 3497,
+          "end_utf16": 4560
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 26883,
+          "end_utf16": 27921
+        },
+        {
+          "type": "source",
+          "id": "meeting:l19",
+          "revision": 1,
+          "start_utf16": 41124,
+          "end_utf16": 41991
+        },
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 18568,
+          "end_utf16": 19652
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names all three deferred features (multi-room stereo pairing, offline local voice timers and alarms, Portuguese and German spoken voice responses) as deferred to OTA v1.1 and does not mention Matter certification.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13096,
+      "model_latency_ms": 10771,
+      "starting_spent_usd": 0.50184,
+      "assistant_cost_usd": 0.0037181,
+      "judge_cost_usd": 0.007484,
+      "cost_usd": 0.0112021
+    },
+    {
+      "id": "d031",
+      "split": "dev",
+      "category": "aggregation",
+      "query": "Which retail chains are in our final Wave 1 launch roster, and which original target got dropped?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The final Wave 1 retail launch roster has three chains: NordHuset, CasaSom, and LumenMart. Rui confirmed them as signed, EDI-connected, and locked for the Monday, January 12, 2026 shelf launch at the December 18 Go/No-Go meeting. The dropped target was KlangWelt. Rui dropped it from Wave One at the November 5 leadership meeting, after emailing its head buyer, and deferred it to Q1 2026. At the December 18 meeting he confirmed that KlangWelt \"remains cleanly deferred to Q1 twenty twenty-six.\"",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 10289,
+          "end_utf16": 11222
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 8955,
+          "end_utf16": 9859
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 17027,
+          "end_utf16": 17912
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer names all three Wave 1 chains (NordHuset, CasaSom, LumenMart) and says KlangWelt was dropped and deferred to Q1 2026, with no forbidden claims; the regional labels are not stated, and the November 5 date is not in the cited passages, but neither affects the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 5,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13982,
+      "model_latency_ms": 9801,
+      "starting_spent_usd": 0.513043,
+      "assistant_cost_usd": 0.0033694,
+      "judge_cost_usd": 0.008794,
+      "cost_usd": 0.0121634
+    },
+    {
+      "id": "d032",
+      "split": "dev",
+      "category": "undecided",
+      "query": "Did we ever settle on letting shoppers mail back old speakers for a discount?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. The mail-in trade-in idea (a €30 credit toward a Wren for mailing in any old Bluetooth speaker) was proposed on 14 October 2025 but never approved. Rui parked it that day, saying it would only return if a broker's WEEE quote didn't hurt margin. Cláudia and Sofia had raised concerns about hazardous lithium-battery shipping, WEEE fees of €12–18 a box, and roughly €50 cost per order. I found no later meeting that revived, approved, or rejected it, so it is still parked.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 11709,
+          "end_utf16": 17861
+        },
+        {
+          "type": "source",
+          "id": "meeting:l10",
+          "revision": 1,
+          "start_utf16": 12538,
+          "end_utf16": 13524
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says no decision was made, that Rui parked the idea pending a broker's WEEE quote, that Cláudia raised the lithium-battery and WEEE cost concerns, and that it was never revisited; it does not name Beatriz as the proposer, which is a minor omission, and it makes no forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 4,
+      "tool_calls": 10,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 19789,
+      "model_latency_ms": 14502,
+      "starting_spent_usd": 0.525208,
+      "assistant_cost_usd": 0.006240300000000001,
+      "judge_cost_usd": 0.012546,
+      "cost_usd": 0.0187863
+    },
+    {
+      "id": "d033",
+      "split": "dev",
+      "category": "undecided",
+      "query": "Are we setting up a backup factory in Poland, or did we rule it out?",
+      "status": "answered",
+      "failure": null,
+      "answer": "Neither. The Poland backup factory was left open with no decision, not set up and not ruled out. On 29 Oct 2025 (Supply Chain Handover meeting), the team agreed not to sign a Polish contract manufacturer now and not to formally kill the idea either. The duplicate tooling and setup cost was estimated at over €90,000 per the two Polish EMS shops, and the question was deferred to a Q2 2026 review, after Q1 retail sell-through and tariff conditions are known. I found no later meeting (through 18 Dec 2025) that revisits it, so the Q2 2026 review is still pending.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 21716,
+          "end_utf16": 22811
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 16833,
+          "end_utf16": 17897
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 16144,
+          "end_utf16": 16832
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 17898,
+          "end_utf16": 18924
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          false
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "partial",
+        "notes": "The answer clearly says no decision was made and gives the over-€90,000 tooling estimate, the left-open status and the Q2 2026 revisit, but it omits the 4–6 weeks of engineering pull and does not name Marta and Sofia, so the second proposition is not fully met.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
+      },
+      "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 4,
+      "tool_calls": 9,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 12877,
+      "model_latency_ms": 8981,
+      "starting_spent_usd": 0.543997,
+      "assistant_cost_usd": 0.0062065,
+      "judge_cost_usd": 0.008622,
+      "cost_usd": 0.0148285
+    },
+    {
+      "id": "d034",
+      "split": "dev",
+      "category": "undecided",
+      "query": "Are we charging buyers a monthly membership fee for extra app features?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No. At the 20 November 2025 Commercial Pricing Lock meeting, Inês formally dropped the Wren Plus subscription tier for launch. She said there would be zero monthly fees and zero paywalls, and every software feature would ship unlocked free with the speaker. Beatriz was asked to remove the \"coming soon\" membership teaser from the FAQ and pricing page. Later searches, including the 18 December Go/No-Go meeting, found no reinstatement of a membership or subscription fee. The 5 euro/month figure was discussed only as the price that had been considered before the tier was dropped.",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 10435,
+          "end_utf16": 11507
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says No, that Inês formally dropped the Wren Plus tier for launch, and that every software feature ships unlocked free with zero monthly fees. It omits the exact €4.99 figure and the named pushback (Lukas, Beatriz, Cláudia), which I treated as supporting detail rather than the core claim. It does not say the tier launches or is undecided.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 3,
+      "tool_calls": 6,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13787,
+      "model_latency_ms": 8373,
+      "starting_spent_usd": 0.558828,
+      "assistant_cost_usd": 0.0034197,
+      "judge_cost_usd": 0.008402,
+      "cost_usd": 0.0118217
+    },
+    {
+      "id": "d035",
+      "split": "dev",
+      "category": "abstain_absent",
+      "query": "How much does OndaTone charge us per speaker driver?",
+      "status": "answered",
+      "failure": null,
+      "answer": "I could not find OndaTone's price per speaker driver in your meeting records. I searched for OndaTone with several wordings (price, unit price, cost, quote, invoice, BOM) and found no per-driver figure. The records only cover OndaTone's lead time (cut from six to five weeks after a magnet-buffer prepayment), the 400 driver sets staged at Kestrel, and quality checks. The only related cost figures are whole-unit BOM totals (€89.50 at DVT-one, €94.20 after the Koralia-to-Helion battery change), which are not broken out by driver. The price would need to come from OndaTone's quote or your procurement records.",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l02",
+          "revision": 1,
+          "start_utf16": 10015,
+          "end_utf16": 10900
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 12327,
+          "end_utf16": 13319
+        },
+        {
+          "type": "source",
+          "id": "meeting:l12",
+          "revision": 1,
+          "start_utf16": 8252,
+          "end_utf16": 9311
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says no per-driver price was found and gives no OndaTone per-driver amount; the lead-time and 400-set details match the cited passages, though the BOM totals (€89.50, €94.20) do not appear in them and are not a per-driver price.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 8,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 21317,
+      "model_latency_ms": 16256,
+      "starting_spent_usd": 0.570651,
+      "assistant_cost_usd": 0.014910000000000001,
+      "judge_cost_usd": 0.008714,
+      "cost_usd": 0.023624
+    },
+    {
+      "id": "d036",
+      "split": "dev",
+      "category": "abstain_absent",
+      "query": "How many units are on LumenMart's opening purchase order, and what wholesale unit price are they paying?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The records do not state LumenMart's opening purchase order quantity or its wholesale unit price. The meetings confirm LumenMart is a signed Wave One retail chain on Net forty-five terms, with its launch set for January 12, and that its contracted terms were folded into the blended 25% wholesale margin (Nov 20 and Dec 9 meetings). No unit count or per-unit price for LumenMart appears in what I could retrieve. The only price figures I found belong to other chains: NordHuset at €138 per unit on 2,200 units (after Lukas added 700 units on Nov 25) and CasaSom at €142 per unit on Net thirty.",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 7657,
+          "end_utf16": 8684
+        },
+        {
+          "type": "source",
+          "id": "meeting:l11",
+          "revision": 1,
+          "start_utf16": 6824,
+          "end_utf16": 7852
+        },
+        {
+          "type": "source",
+          "id": "meeting:l20",
+          "revision": 1,
+          "start_utf16": 10201,
+          "end_utf16": 11042
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 3809,
+          "end_utf16": 4848
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 8310,
+          "end_utf16": 9122
+        },
+        {
+          "type": "source",
+          "id": "meeting:l14",
+          "revision": 1,
+          "start_utf16": 8955,
+          "end_utf16": 9859
+        },
+        {
+          "type": "source",
+          "id": "meeting:l18",
+          "revision": 1,
+          "start_utf16": 957,
+          "end_utf16": 2020
+        },
+        {
+          "type": "source",
+          "id": "meeting:l08",
+          "revision": 1,
+          "start_utf16": 4013,
+          "end_utf16": 4943
+        },
+        {
+          "type": "source",
+          "id": "meeting:l08",
+          "revision": 1,
+          "start_utf16": 4645,
+          "end_utf16": 5743
+        },
+        {
+          "type": "source",
+          "id": "meeting:l08",
+          "revision": 1,
+          "start_utf16": 6822,
+          "end_utf16": 7907
+        },
+        {
+          "type": "source",
+          "id": "meeting:l17",
+          "revision": 1,
+          "start_utf16": 2853,
+          "end_utf16": 5370
+        },
+        {
+          "type": "source",
+          "id": "meeting:l22",
+          "revision": 1,
+          "start_utf16": 12343,
+          "end_utf16": 13366
+        }
+      ],
+      "limitations": [
+        "The investigation was cut short by budget or context limits."
+      ],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says the records give no LumenMart order quantity or per-unit price, and it attributes €138 and €142 only to NordHuset and CasaSom, which the transcripts support.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 24,
+      "tool_calls": 35,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 62644,
+      "model_latency_ms": 56442,
+      "starting_spent_usd": 0.594277,
+      "assistant_cost_usd": 0.0506699,
+      "judge_cost_usd": 0.014868,
+      "cost_usd": 0.0655379
+    },
+    {
+      "id": "d037",
+      "split": "dev",
+      "category": "abstain_false_premise",
+      "query": "How many shipped Wren units had to be recalled after the Koralia battery swelling incident?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The records don't show any recall of shipped Wren units after the Koralia battery swelling. The swelling happened in an internal lab test before any shipment. In the 30 September 2025 leadership meeting, Marta said a batch of Koralia Cells' DVT-one packs went into the Lisbon lab's 55°C thermal-chamber soak test, and two of the six packs swelled. She said this was strictly internal engineering qualification, long before any box reached a customer. Koralia was then terminated from the program. The only later references to the incident (the 14 November PVT review and the 9 December board prep) also describe it as a past battery-vendor problem, not a recall. So the number of recalled shipped units is zero or not recorded, and I can't give a count.",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2178,
+          "end_utf16": 2987
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 2942,
+          "end_utf16": 3722
+        },
+        {
+          "type": "source",
+          "id": "meeting:l07",
+          "revision": 1,
+          "start_utf16": 3423,
+          "end_utf16": 4500
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false,
+          false
+        ],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer says the records show no recall, places the swelling of two of six DVT-1 packs in internal 55°C chamber testing before any shipment, and asserts no recall or customer swelling; the 'zero or not recorded' hedge and the uncited meeting dates are minor concerns.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
+      "model_calls": 6,
+      "tool_calls": 11,
+      "encoding_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 19459,
+      "model_latency_ms": 13626,
+      "starting_spent_usd": 0.659823,
+      "assistant_cost_usd": 0.0109962,
+      "judge_cost_usd": 0.00973,
+      "cost_usd": 0.0207262
+    }
+  ]
+}
