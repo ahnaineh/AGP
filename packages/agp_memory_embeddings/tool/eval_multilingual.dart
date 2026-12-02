@@ -8,11 +8,12 @@ import 'package:args/args.dart';
 import 'arabic_search.dart';
 import 'dev_translations.dart';
 
-/// Runs matched retrieval conditions on one frozen test split. Set
+/// Runs matched retrieval conditions on one frozen split. Set
 /// AGP_E5_TEST_INSTALL to the same local bundle root as the native tests.
 Future<void> main(List<String> args) async {
   final parser = ArgParser()
     ..addFlag('english-baseline', negatable: false)
+    ..addOption('split', allowed: ['dev', 'test'], defaultsTo: 'test')
     ..addOption(
       'dev-translations',
       help: 'Path to a cross-lingual dev translation JSON file',
@@ -42,6 +43,7 @@ Future<void> main(List<String> args) async {
   }
 
   final benchmark = await Benchmark.load(Directory(options.rest.single));
+  final splits = {options.option('split')!};
   final defaultLanguage = options.flag('english-baseline') ? 'en' : null;
   final translationPath = options.option('dev-translations');
   final translations = translationPath == null
@@ -59,6 +61,7 @@ Future<void> main(List<String> args) async {
         standard,
         adapter: lexicalAdapter,
         adapterId: 'bm25',
+        splits: splits,
         defaultLanguage: defaultLanguage,
       ),
     );
@@ -70,6 +73,7 @@ Future<void> main(List<String> args) async {
           normalized,
           adapter: normalizedArabicAdapter,
           adapterId: 'bm25-arabic',
+          splits: splits,
           defaultLanguage: defaultLanguage,
         ),
       );
@@ -115,6 +119,7 @@ Future<void> main(List<String> args) async {
             standard,
             adapter: (q, run, k) => e5Search(q, run, q.query, k),
             adapterId: 'e5',
+            splits: splits,
             defaultLanguage: defaultLanguage,
           ),
         );
@@ -124,6 +129,7 @@ Future<void> main(List<String> args) async {
             standard,
             adapter: semanticAdapter(scores),
             adapterId: 'hybrid',
+            splits: splits,
             defaultLanguage: defaultLanguage,
           ),
         );

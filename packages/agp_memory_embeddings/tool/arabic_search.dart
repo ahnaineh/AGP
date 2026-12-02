@@ -1,16 +1,7 @@
-/// Arabic-aware keyword search.
+/// Experimental Light10 condition for the multilingual retrieval benchmark.
 ///
-/// Meetings in Lebanon mix Arabic and English, and one Arabic word is often
-/// written in several ways: with or without short vowels, with different
-/// alef and hamza forms, with taa marbuta or haa at the end, and with an
-/// attached article such as "ال" (the) or "وال" (and the). Keyword search
-/// matches exact tokens, so the index and the query both store each Arabic
-/// word in one form. Latin text is left unchanged.
-///
-/// The normalization follows Lucene's ArabicNormalizer and the stemming
-/// follows the light10 stemmer, which outperformed root-based stemmers for
-/// Arabic retrieval in TREC evaluations (Larkey, Ballesteros and Connell,
-/// 2007).
+/// Uses the production spelling fold and adds Light10 stemming (Larkey,
+/// Ballesteros and Connell, 2007) for comparison.
 library;
 
 import 'package:agp_memory/agp_memory.dart';
@@ -35,28 +26,6 @@ bool _isArabic(int c) =>
 /// True when [text] has any Arabic character.
 bool hasArabic(String text) => text.codeUnits.any(_isArabic);
 
-/// [word] with Arabic short vowels and tatweel removed, and the alef, hamza,
-/// alef maqsura and taa marbuta forms written one way. Arabic-Indic digits
-/// become ASCII digits.
-String normalizeArabic(String word) {
-  final out = StringBuffer();
-  for (final c in word.codeUnits) {
-    // Short vowels, shadda, sukun, Quranic marks, superscript alef, tatweel.
-    if ((c >= 0x064B && c <= 0x065F) || c == 0x0670 || c == 0x0640) continue;
-    out.writeCharCode(switch (c) {
-      0x0622 || 0x0623 || 0x0625 || 0x0671 => 0x0627, // آ أ إ ٱ -> ا
-      0x0649 => 0x064A, // ى -> ي
-      0x0626 => 0x064A, // ئ -> ي
-      0x0624 => 0x0648, // ؤ -> و
-      0x0629 => 0x0647, // ة -> ه
-      >= 0x0660 && <= 0x0669 => c - 0x0660 + 0x30, // ٠-٩
-      >= 0x06F0 && <= 0x06F9 => c - 0x06F0 + 0x30, // ۰-۹
-      _ => c,
-    });
-  }
-  return out.toString();
-}
-
 /// The searchable form of one lower-cased [word]. Arabic words are
 /// normalized and light-stemmed as in light10: one prefix such as an article
 /// or "و" is removed, then common plural, dual, feminine and pronoun
@@ -64,7 +33,7 @@ String normalizeArabic(String word) {
 /// words of four letters or more. Other words are unchanged.
 String searchWord(String word) {
   if (!hasArabic(word)) return word;
-  var stem = normalizeArabic(word);
+  var stem = foldArabicForSearch(word);
   for (final prefix in _prefixes) {
     final minimum = prefix.length == 1 ? 4 : prefix.length + 2;
     if (stem.length >= minimum && stem.startsWith(prefix)) {
@@ -102,7 +71,15 @@ Future<MemoryStore> materializeArabicBenchmark(Benchmark benchmark) async {
       argumentCount: const AllowedArgumentCount(1),
       function: (args) => searchText(args.single as String),
     );
-    db.execute('UPDATE retrieval_fts SET body = benchmark_arabic_search(body)');
+    db.execute('''
+      UPDATE retrieval_fts AS f
+      SET body = (
+        SELECT benchmark_arabic_search(c.body)
+        FROM retrieval_chunks c
+        WHERE c.source_id = f.source_id AND c.revision = f.revision
+          AND c.chunk_index = f.chunk_index
+      )
+    ''');
     return store;
   } catch (_) {
     await store.close();

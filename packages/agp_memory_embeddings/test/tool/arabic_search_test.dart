@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 import '../../tool/arabic_search.dart';
 
 void main() {
-  test('normalizes both sides of BM25 and returns original text', () async {
+  test('evaluates Light10 and returns original text', () async {
     const source = 'سجل الإهتزاز محفوظ في خزانة السرو';
     final dir = await Directory.systemTemp.createTemp('arabic-search');
     addTearDown(() => dir.delete(recursive: true));
