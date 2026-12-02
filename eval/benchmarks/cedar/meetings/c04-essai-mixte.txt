@@ -1,0 +1,32 @@
+id: c04
+title: Essai de quai and handover
+started_at: 2026-08-04T08:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:07] Tala: يلا افتحوا الصوت من الكمبيوتر، the mobile join is feeding back. إذا عم تسمعيني يا Maëlle سكري التاني، متل كأنو حدا عم يغني تحت الدرج.
+[00:00:26] Maëlle: Voilà, j'avais le casque allumé et le haut-parleur aussi. Je suis devant la fenêtre الآن so the light on the plan looks a bit blue.
+[00:00:48] Rami: بدنا نخلص دورة الحمولة قبل ما ينزل صاحب الفرن يحكي معنا عن الموقف. I cleared an aisle but it's not a parking space people can put a cone in all week.
+[00:01:12] Dina: We started talking about humidity as if we need an alarm every minute. هلق إذا عم تمطر وفتحنا الباب لتفوت عربة رح تقطع النسبة شوي، وما رح نستدعي حدا من البيت على هيدا.
+[00:01:40] Tala: منبلش بأربع ساعات فوق الحد قبل ما يصير escalation au régisseur، مش من أول reading. If it drops in between we look at the trace, nobody has to guess from a blinking light.
+[00:02:07] Maëlle: D'accord, il faut laisser l'historique visible. عندي خطين بنفس اللون عالشاشة and the legend only shows up when I touch one line with the mouse.
+[00:02:32] Rami: The test run isn't the delivered object list. بلا أسماء عالأكياس حالياً، just do a letter and we can lay the labels out flat after. Last time one got wet and stuck to the floor.
+[00:02:56] Dina: يا جماعة، j'ai laissé la petite fiche derrière le pare-soleil du fourgon، مش بصندوق العدة. It was easier to read there than through the cloudy pocket on the trolley.
+[00:03:18] Tala: The sun visor? منيح. When you photocopy it don't copy the border, the size of the box matters because people have to put a small check in without hitting the next field.
+[00:03:45] Maëlle: J'ai apporté le rouleau gris mais il est mat d'un côté, من الجنب التاني بيلمع. If you write on the gloss it looks dry and then you can wipe the whole number off.
+[00:04:10] Rami: لحظة عم فرجي الحساس. The seal reader took seventeen seconds avant d'afficher le numéro، هيدي قراءة الباب مش قراءة المي. My first capture included the video player buffer.
+[00:04:36] Dina: The actual wet test will be different. نحنا عم نسجل قديش بيتأخر الجهاز بعد ما تحطو حد الدرفة، بس بدنا نعرف إذا في طريقة تقول للشخص انطر شوي.
+[00:05:08] Maëlle: Chez nous on écrit « lecture en cours », بس ما بعرف إذا عندكن نفس الرقم عالشاشة. Si on peut réduire le texte on gagne de la place pour le bouton.
+[00:05:34] Tala: 3am jarreb, yalla. إذا كبيّرت الخط بيختفي اسم المسار، I can still read it on the phone when it's in portrait but that's with the demo name.
+[00:05:59] Rami: بدّي نقطّع الكرتون قبل ما يروح خليل. If we tape it while it's still clean we can put the dolly against it and see where a real corner would hit.
+[00:06:22] Maëlle: Pas sur le paillasson. هونيك في طرف مطوي، I stepped on it after lunch and thought it was part of the tiles.
+[00:06:46] Dina: We need a voice on the Paris side who can stop the drill. سالومي بتعطي le feu vert pour reprendre après une alerte، even if it's her lunch break somebody speaks for her on the floor.
+[00:07:14] Tala: بدي نكتب الفكرة كاملة بالفورم. « Reprendre » c'est après vérification. Somebody hearing go while still in the corridor could think you mean start lifting again immediately.
+[00:07:39] Rami: الدفتر ما بيتحمّل المطر. People keep wiping it with the blue rag, fais attention au papier parce qu'il part par couches.
+[00:08:02] Maëlle: On évoque aussi un voyant sur le toit, بس ما حدا وافق على beacon. Sur le trottoir il pourrait passer pour un autre appel et on devra demander au voisin.
+[00:08:27] Dina: Let's leave it as an idea. أنا ضد شي بيومض عالشارع قبل ما نعرف بأي ساعة هون عم يولّع ضو المحل اللي حدنا. We need to actually stand there first.
+[00:08:53] Tala: لقيت السلك اللي فتشنا عليه، il était au fond du sac des câbles noirs. Someone rewrapped it with the thin side out and from above it looked like a shoelace.
+[00:09:16] Rami: OK, and the photo of the ramp? ما بدّي من فوق السلم، we need one at knee height so you can see the little gap before the toe of the ramp.
+[00:09:43] Maëlle: Je vais en faire une. Bougez le chiffon derrière, خليه مطرح تاني شوي. Quand je cadre plus serré la porte a l'air d'être toute neuve et je ne vois plus la butée.
+[00:10:17] Dina: Minute, si vous restez là, خلّونا نرجع القضبان عالحامل. Je veux pouvoir ouvrir la salle sans venir chercher quelqu'un avec une deuxième clé.
+[00:10:44] Tala: تمام. Don't push against the painted bit, après elle va laisser une trace et je ne veux pas courir derrière le pot de retouche pendant l'installation.
+[00:11:07] Rami: خلصنا؟ خلي لقطة وحدة من جوّا إذا ما بيمرق حدا. I can send the inside one to the shop so they see why the handle goes down and not across.

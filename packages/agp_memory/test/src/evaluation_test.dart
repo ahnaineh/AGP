@@ -73,6 +73,24 @@ void main() {
     expect(firstSatisfiedRank(['x', 'alpha', 'beta'], groups), 3);
     expect(firstSatisfiedRank(['Gamma!'], groups), 1);
     expect(firstSatisfiedRank(['alpha'], groups), isNull);
+    expect(
+      firstSatisfiedRank(
+        ['a b', 'c d'],
+        [
+          ['b c'],
+        ],
+      ),
+      isNull,
+    );
+    expect(
+      firstSatisfiedRank(
+        ['foxtrot'],
+        [
+          ['fox'],
+        ],
+      ),
+      isNull,
+    );
   });
 
   test('retrieval evaluation scores each question and summarizes', () async {
@@ -111,6 +129,58 @@ void main() {
     expect((report['summary'] as Map)['questions'], 2);
     await store.close();
   });
+
+  test(
+    'Arabic normalization is symmetric and preserves original text',
+    () async {
+      const source = 'سجل الإهتزاز محفوظ في خزانة السرو';
+      final dir = writeBenchmark(
+        {
+          'ar':
+              'started_at: 2026-10-05T07:00:00Z\n---\n'
+              '[00:00:07] ميرا: $source',
+        },
+        [
+          {
+            'id': 'q',
+            'query': 'اهتزاز',
+            'query_language': 'ar',
+            'evidence_languages': ['ar'],
+            'evidence': [
+              [source],
+            ],
+          },
+        ],
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final b = await Benchmark.load(dir);
+      final standard = await b.materialize();
+      addTearDown(standard.close);
+      final normalized = await b.materialize(normalizeArabicKeywords: true);
+      addTearDown(normalized.close);
+
+      final q = b.questions.single;
+      expect(q.retrievalSlices().toSet(), {
+        'query/ar',
+        'evidence/ar',
+        'same-language',
+      });
+      expect(
+        (await standard.searchChunks(
+          ChunkSearchRequest(query: q.query),
+        )).passages,
+        isEmpty,
+      );
+      final result = await normalized.searchChunks(
+        ChunkSearchRequest(
+          query: q.query,
+          keywordSearch: KeywordSearch.arabicNormalized,
+        ),
+      );
+      expect(result.passages.single.text, contains(source));
+      expect(result.passages.single.matchedBy, {'lexical'});
+    },
+  );
 
   test('the bundled benchmark is valid', () async {
     final b = await Benchmark.load(

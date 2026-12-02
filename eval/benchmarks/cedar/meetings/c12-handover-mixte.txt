@@ -1,0 +1,74 @@
+id: c12
+title: Passation de la régie et go du quai
+started_at: 2026-10-06T09:30:00Z
+timezone: Asia/Beirut
+---
+[00:00:04] Dina: الانذار من البناية التانية، I checked downstairs. Est-ce que vous avez le plan où la place devant la porte n'est plus dessinée en bleu?
+[00:00:23] Salomé: Oui, j'ai barré le bleu وخلّيت بس نقطة صغيرة لأن العامل عم يسأل مين بدو يدق عالباب لما توصل العقدة. Tu peux laisser le trait au crayon au bord.
+[00:00:45] Dana: Ah, for the delivery cards? أنا بعدني شايفة النسخة اللي عليها صورة السيارة. Could somebody share the attachment, pas une capture avec les commentaires?
+[00:01:09] Rami: J'arrive, yalla. في واحد عم يصلح الضوء حدي and I have to stand on the other side to see the screen. Dites-moi si le son continue.
+[00:01:32] Tala: Heard you. Before the cards، الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on passe plus deux heures. We have eyes on the floor earlier this time.
+[00:02:01] Dina: ما نقول ساعة ونص من وقت توصل العلبة. Repérez le premier point trop haut et vérifiez qu'il reste haut. If somebody opens the door to read a tag, that's just the one point.
+[00:02:27] Salomé: Je mettrai « dépassement continu » sur la petite fiche. بعدكن عم تبعتوا لقطتين للقاعة؟ I received a whole folder and had to open three files before I found the right one.
+[00:02:55] Dana: Changes on photos too. منضل ناخد top and latch by default، mais la vue de côté seule suffit pour les retours scellés. Because the closed cases come back with the condition record already attached.
+[00:03:25] Rami: Just sealed returns. إذا حدا فك العلبة أو الكرتونة فارطة منرجع للصورتين. Don't use the one-image shortcut on incoming loans, even on the morning when we're backed up.
+[00:03:51] Tala: If people need to tell which return it is، اعملوا العلامة من جهة المفصل. Le petit carré rouge sur le plan ne correspond pas à la ligne rouge sur les étiquettes, on a utilisé le même feutre.
+[00:04:17] Dina: Thanks. صورنا الدورة كلها من قفا العربة because I wanted to leave the white tag out. Next time mount the camera above the table so people can see where the receiver puts her hands.
+[00:04:43] Salomé: La fenêtre va se voir. If you leave the curtain folded all the way back, عم يبين محل انعكاس المصباح بنص الصورة. Clémence a un tissu mat dans un tiroir de l'accueil.
+[00:05:09] Dana: Speaking of that، la fiche d'urgence a un coin bleu، وهي تحت درج الخياطة، not in the contact binder. Look under the drawer itself, I stuck it there with removable tape.
+[00:05:33] Rami: منيح. Under the drawer means the binder can go back with the maps. I kept moving it because the label looks like somebody's initial instead of a number.
+[00:05:58] Tala: Vous avez reçu ma note sur le cache du capteur? بدنا نقصّ قد ميلين من زاويته تا ما يضرب بظهر الخزانه. If you see fresh scratches on the silver side we cut it too thin.
+[00:06:27] Dina: Back to the go check. Across from the clock، العلب المركونة ما تكون عالضو. That coloured tape makes them look like training cases from the office, but ordinary customers will never see that distinction.
+[00:06:51] Salomé: Oui. Il me faut que quelqu'un refasse la photo avec le vitrage fermé, لأنه بالليل العالم بتشوف الدرج قبل ما تشوف اللوحة. If there's a reflection I can move the lamp to the right.
+[00:07:16] Dana: We still haven't scheduled the joint register drill. خلونا نعمل آخر تمرين الخميس الصبح après le passage du menuisier. He says he can leave the doors on their stops before nine.
+[00:07:44] Rami: I'll borrow the old cart again. بدي حدن يبعتلي رسالة لما الخشب ينشف. People keep bringing the wheel over the cloth because that's where it fits in the pictures from the empty room.
+[00:08:11] Tala: Chat: khalas, 3am sakkir les onglets. إذا بدكن الصورة الجديدة موجودة بآخر رسالة فوق ملف الورشة، pas le fil sur le registre.
+[00:08:35] Dina: One late staffing point. دانا بتضل ترجع قرارات الأختام ببيروت، and Salomé gives the restart go-ahead in Paris. Two separate calls, prenez le téléphone du bon côté.
+[00:09:02] Salomé: C'est bon. Je vérifierai que le téléphone est dans le petit bureau et qu'on peut entendre la sonnerie dessous. إذا الهوا قوي منسكر الباب عادّة and I can't hear the handset from there.
+[00:09:28] Dana: That meeting note people quote says the reader was done in about a quarter of a minute. تحت وضو غير كان الرقم ١٧ للقراءة، and the damp trace was a different test. I wouldn't put both on one line of the board.
+[00:09:58] Tala: Right. Le technicien va nous poser la question sur les deux graphes. منخلي واحد لون سودا والتاني رمادي if the printer can keep them apart.
+[00:10:23] Rami: For the last slide، شطبنا فكرة نركّب ضو عالسقف، le voyant de rue est abandonné. There are too many lights in the window above it and it would have been visible from the neighbors' bedrooms.
+[00:10:50] Dina: OK, prenez la version de la fiche sans cette case. I don't want an empty box to sit there until somebody comes along and fills it with a big yes.
+[00:11:14] Salomé: J'ai une version avec des marges un peu plus grandes. لما بتطويها بالنص ما بيختفي اسم صاحب الدور، and you can print both sides without moving the caret all the way to the border.
+[00:11:40] Dana: Can we have that file open for one minute? في حدا عم يرد عالرسالة القديمة، and they're going to print from the chat history if I don't resend this right now.
+[00:12:06] Rami: Send the plain one, بلا الصورة اللي عاليمين. It was a sketch of the wooden table but somebody saw it as an arrow pointing away from the ramp.
+[00:12:33] Tala: Je dois partir à moins le quart. بوصل قبل ما تسكّر ورشة الورق، they said to bring my own wrapping if I want to take the small pattern upstairs on the bus.
+[00:13:00] Dina: Go ahead if both phones are back on their chargers. لا تعلقي المفتاح عالباب from outside or the next crew will have to tell everyone in the corridor which drawer it's for.
+[00:13:28] Salomé: Ne rangez pas les gants transparents avec ceux du nettoyage, على كيسن رقم غير. I can tell when they're held up to the light, less easy if you're rushing to open.
+[00:13:52] Dana: Okay. Keep the case open for tomorrow morning if you can. بس إذا في ريحة دهان بالنص سكّروا الممر كله، on fera le dernier contrôle de l'autre côté.
+[00:14:14] Salomé: Avant de partir, le bénévole m'a demandé un trajet sans l'escalier. مش نفس المشكلة تبع الساحة، he can see the entrance but once he is inside he has to reach the room before the second door starts closing.
+[00:14:39] Dina: Can we walk that with the new sign first? هاتوا معي اللوحة الحمرا بس ما تلزقوها. I tried leaving a sign by the hinge last week. As soon as the door opens the edge covers half of what you wrote.
+[00:15:02] Dana: Oui, si je suis assise je vois bien le bas، بس الشمس دغري بتضرب الخط اللي فوق. There are also two sets of feet for that sign and one wobbles in a way you can't feel if you're just putting it down against a wall.
+[00:15:32] Rami: The newer one is in the wrap with the string. من تحت مكتوب عليه للداخل بالقلم، ça reste la même couleur dehors. The rubber strip is right across it instead of being four little pieces you can peel off.
+[00:15:59] Salomé: Je vais y aller par l'autre côté. إذا ما بتشوفوني منيح خليها من دون فيديو، but listen for what happens as I pull the handle. I hear the scrape before the door passes my foot and that helps me tell which way it's opening.
+[00:16:27] Dina: I can't tell where you are now. في مهلة صغيرة قبل ما يفتح الضوء عالسقف. If somebody coming out switches that off at the same time you can be there with your fingers against what feels like the jamb but is the edge of the door.
+[00:16:58] Dana: We'll ask the caretaker to mark the place where the dark patch ends، مش عند النقطة البيضا، là où on commence à voir la porte. A stripe straight across would be better than another little sticker on the side.
+[00:17:29] Rami: What if you have a bag and you're walking behind someone? On ne voit pas la marque par terre. لازم منضل قادرين نشوف اللوحة من مطرح أبعد حتى لو في واحد واقف قدامنا.
+[00:18:00] Salomé: Essaie près de la traverse, مش عالجبص. It will get covered when they hang the temporary curtain for the rehearsal if it's too far to the right. Put the bottom a little higher but leave room for the door catch.
+[00:18:31] Dina: I'm going to leave a blank sign there for the exercise. لازم اللي عم يجرب ما يعرف إنو نحنا عم نفحص الطريق. If you tell him it's about a door he'll look at every door he passes and say he found it.
+[00:19:02] Dana: That's what happened when we asked a volunteer about the writing on the borrowed umbrella. He walked around holding it up to the light for us. Tout le monde est gentil quand tu lui demandes de chercher un problème.
+[00:19:34] Rami: Let them do the route with a folder. في سطرين بقلب الملف فيك تلزقهن على اللوحة، without giving them the picture which shows where they have to stop. If they end up walking back around the desk we'll know they missed the turn.
+[00:20:04] Salomé: Il faut pouvoir faire retour aussi. Si l'accueil leur donne un manteau à reprendre c'est très différent de sortir tout droit. منترك مجال واحد يستنى حد الباب بلا ما يحط الشنطة بين إجريه، otherwise the turn disappears.
+[00:20:38] Dina: The big bench is already out, I saw the mark in the dust. فينا نحط كرسي وقت التجربة، but we should pick one somebody can actually drag when the other doorway is blocked.
+[00:21:08] Dana: Je demanderai deux chaises à l'intérieur, pas des chaises de la terrasse. بيضل فيهن مي تحت القعدة حتى لو مسحت الضهر. And keep the felt pads on because this is the spot where the recorder can pick up everything.
+[00:21:39] Rami: I have a photo where I can see the turn all the way back. عاليمين بتشوفوا الخط المخفي تحت البلاط. When it rains that is the shallow side, please don't tape over it or all the water pools where you have to put the chair.
+[00:22:11] Salomé: Je vais remettre la photo dans le dossier du sol. ما بدي صورتين بنفس الاسم، the large one is from when the panel had no foot and changes the size of the place you have to stand.
+[00:22:44] Dina: Could you add the little reference line from the inside wall? إذا حدا طبعها عورقة صغيرة بيضل شايف إنو الصورة طالعة تقريباً عالعكس. Current diagram only makes sense with the door open all the way and the wall just outside the frame.
+[00:23:16] Dana: I have a bit of acetate with a rectangle we can hold over the printout. On peut essayer sans modifier le dessin. مش ضروري نفتح البرنامج ونصير نحرك القياسات قبل ما نتأكد مين رح يوقف مطرح مين.
+[00:23:46] Rami: Which one of you has the plain pencil? اللي جنبي عم يكسر أول ما اضغط عليه، I think someone put the two halves back together and I found the join. Use the spare from the window for the mark.
+[00:24:19] Salomé: Oui mais pas la gomme rouge, بتحك الورق وتزحط الترسيم. Si vous gommez l'ancienne version, comment est-ce que vous saurez que le papier était au bon endroit au premier essai?
+[00:24:51] Dina: Leave all the faint stuff until we finish. إذا الأشياء ما راكبة، منطلع بورقة نضيفة بعدين. I'll put the old sheet in a sleeve so the next crew realizes this is about a physical corner and isn't a correction to somebody's label.
+[00:25:22] Dana: D'accord, j'ai rendez-vous en bas. الملف معي وبردّو قبل الستة. Merci, don't turn off the power strip under the screen when you turn off the screen itself, they plugged a phone into the far end.
+[00:25:54] Dina: I still have two people on the line. خلينا نتخيل إنو حدا عم يقرا الورقة من الدرج، not sitting at a desk where the headings are at the right level. When he turns it over he covers the useful bit with his thumb.
+[00:26:20] Salomé: Oui, c'est la pliure qui fait ça. إذا طولنا الورقة شوي ما بترجع تفوت بالجراب. What about having the same edge mark on both faces so you find the long side without looking down?
+[00:26:52] Rami: Le bord doit rester plat. I watched somebody make a tab last week and then another person tried to pull the whole page out by the tab. صار في مثلث ناقص من راس الورقة، we can no longer tell which stack she put it in.
+[00:27:21] Dina: We could do one that's printed right to the edge, with the old stamp next to it as a witness mark. حطها تحت ورقة المتابعة، it needs the light from the hall to show up. Is the one that came with the paper this white or was it my screen?
+[00:27:53] Salomé: Ce n'est pas blanc, plus gris. ما رح يفرق عالتلفون بس على ورق رخيص اللون بيطلع متل الوسخ. Could you put one on a card by the desk and ask them to compare the edges with gloves on?
+[00:28:23] Rami: I'd rather ask them to look at it in motion. Ça se peut qu'on gagne en lisibilité mais qu'on perde le geste. If the page is a millimeter taller it can catch the clip and then you need both hands to put it back.
+[00:28:53] Dina: Right. خبّرني إذا القلم واقف بالكم، I dropped two while trying to walk through with the folder. We should hang a cord by the little table where people can set it down and still look in the direction they came from.
+[00:29:21] Salomé: Prends le second cordon, the first one ends in a metal loop and you can hear it through the door. عم جرّب ما نضيف صوت تاني حدا بيشبهه بصوت المفتاح. It takes a bit of effort to figure out what you're listening for if you walk in late.
+[00:29:48] Rami: Can you send me a photo from down the stairs and not the other side? إذا وقفت حد المراية ما بعرف شو قدامي وشو ورايي. There's a whole duplicate shelf in the drawing that got passed around last time because of that.
+[00:30:21] Dina: D'accord, mais attends que je remette la vitre. The pane is waiting on the towel since I wanted to check where the paper is actually caught. إذا منستعجل منرجع منركبها وهي عم تضغط عالحافة، then we'll see the same buckle in the morning.
+[00:30:51] Salomé: Laisse-la juste à côté pour l'instant. In Paris I can do the simple test with the old backing, and if it looks right I'll carry the page over later. حد الباب هونيك في فرشاية، don't wipe the back with it, it's got grit in the bristles.
+[00:31:23] Rami: I'll mark the loose backing so nobody uses that side as a cutting board. وصار فينا نترك الخشب ينشف من غير ما نغطيه دقيقتين. When you move the light put it back at the notch or the caretaker will think the screw has moved.
+[00:31:54] Dina: OK. La salle est libre maintenant, I can tell them the table is clear enough for the course. مين ناطر الشاحن خليه بالمكتب للصبح، there's another one on the shelf if you're going home with the camera.

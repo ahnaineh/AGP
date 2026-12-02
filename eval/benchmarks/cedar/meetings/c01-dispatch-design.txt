@@ -1,0 +1,41 @@
+id: c01
+title: Dispatch design
+started_at: 2026-07-14T07:00:00Z
+timezone: Asia/Beirut
+---
+[00:00:04] Dina: Can somebody wedge the door for a minute? The carpenter is taking his clamps down and I keep hearing a knock through the recorder. Or is that my chair?
+[00:00:17] Rami: Door. I put the little felt square back under your chair yesterday. Don't let the cleaner throw it out, it looks like a tea bag.
+[00:00:28] Tala: Paris has the public holiday today. They sent a picture of the empty street, not an answer about the lift, so let's assume we still have to carry a dummy load through the side corridor.
+[00:00:48] Dina: We can test that without borrowing anything. I want the run with no objects first so people learn the dolly return and where a label peels off. The paper sculptures never need to see this phase.
+[00:01:10] Joelle: Khalil wants an inventory sheet he can put on a clipboard. The one on my screen has four sheets with the same box names and a tab that is just a photo of the old storeroom.
+[00:01:34] Rami: Let me put the purchase in plain language. We're opening with two dozen reusable cases for the paper show. Padded inserts are separate and I would rather cut a few extra strips than have another shell made.
+[00:01:56] Tala: I heard twenty-four inserts. The shells can stay here overnight but the inserts shouldn't be up against the back wall. When the air conditioner kicks off that corner gets wet first.
+[00:02:18] Rami: Yes, twenty-four cases. Write the insert quantities in pencil for now. Every time we put a number in that column a fabricator assumes it's approval to order.
+[00:02:41] Dina: Until the fall roster changes, the van leaves on Tuesdays, once a week. That lets the print studio keep the courtyard on Mondays. They have the whole alley blocked when they bring the wide press out.
+[00:03:03] Joelle: Do we have to say van on the visitor signs? There's a possibility people will think we run a shuttle. On signs I try to use a noun the person has actually heard at the information desk.
+[00:03:20] Dina: Internal schedule only. I still haven't decided whether we want a map on the wall or a folded route card at the door. I'd like people to show me where they stop walking.
+[00:03:42] Tala: I'll get the two diagrams out of the slide deck so you can use them without a projector. Please leave room on the table for the foam bricks. We had them on top of the printer last time.
+[00:04:04] Joelle: The yellow envelopes got mixed with the brown ones because everyone assumed the big envelopes were more important. Move everything for the print courier into the wicker basket, then we're dealing with one pile.
+[00:04:25] Dina: I need someone to make the call when seals don't reconcile, and who does the next shift have to phone? If it goes to a group chat everyone thinks somebody else has picked it up.
+[00:04:42] Rami: I'll be the person who clears disputed seal numbers for the test runs. If I'm on the loading floor I can hear a call, so use the phone and not a silent mention in the chat.
+[00:05:04] Joelle: People keep calling the seal a sticker. I don't mind in the kitchen but we should say the right noun at handover. A replacement label doesn't mean a new seal.
+[00:05:22] Tala: There's another thing with the folding handles. Left-handed people end up with the blank side toward the camera when they close the case. They shouldn't have to stage the photo around that.
+[00:05:43] Rami: Leave the handle down and take it from the hinge side. If we're fiddling for half a minute to find a nice angle, the picture is costing us more than it tells us.
+[00:06:02] Dina: Did anyone put the temporary batteries in a drawer? I kept finding loose ones in the bowl with keys and bits of wire. It makes me nervous to see them next to metal snacks wrappers.
+[00:06:21] Tala: In a cardboard tray this morning. Oh, before I forget, the brass key opens locker twelve in the loading alcove. The spare tape is in there, unless Sami has gone through another roll doing lines on the floor.
+[00:06:45] Joelle: I'm taking tape to the design table, so I owe you a new roll. A couple of people now use it instead of binding their notebooks and somehow those are always the notebooks I have to scan.
+[00:07:08] Dina: For this first practice run I'm leaving enough time to get back before the children come out of school. If the crates still need to be weighed we can do it on the far end of the hallway.
+[00:07:29] Rami: Put the two dollies nose to wall. If you stack them, the lower one bends under the lip on the upper one and the wheel won't turn without a shove.
+[00:07:49] Joelle: Could we tie the wheels? There are ribbons from the spring workshop that were going to be thrown away. Or I'll just ask the shop for a velcro scrap if you want a quieter fix.
+[00:08:08] Tala: The wheel is supposed to lock when you fold the catch down. Try pulling the pedal toward you first. Nobody ever sees that because the diagram was drawn from below.
+[00:08:26] Dina: We haven't settled whether to paint the empties violet. That was a sketch to separate them in the photos. We could also use paper flags and peel them off later when we need boxes somewhere else.
+[00:08:51] Rami: I don't want to buy a paint for a mock-up. Test with a scrap of paper first and see whether it stays in a photo pulled from a phone where the windows blow out.
+[00:09:10] Joelle: Quick calendar thing so I can print tomorrow morning. The first empty run is next Tuesday, the twenty-first. Is that the note I should put up for people who don't read the tracker?
+[00:09:32] Dina: Yes. Give the team the courtyard meeting point. There are three doors described as back door and I'm tired of walking around the block in circles.
+[00:09:50] Joelle: I'm going to add a sketch of the drainpipe because you can see it from the ground. If you mark the canopy someone will pick the big one on the street.
+[00:10:13] Tala: There's a terrible glare if you stand there in the afternoon. If you want a photo today it would be better to take it now. I can take the sign down when I go out for air.
+[00:10:32] Rami: One mechanical thing before we lose the room. The rough hinge squeaks even without a load. That's a separate fix from the bumper that's catching as you push it through the door frame.
+[00:10:56] Dina: Leave them next to my desk after lunch. I want to borrow one hinge and try it on the MDF sheet with the old screws before we start ordering fasteners and making holes that are too large.
+[00:11:18] Joelle: Fine by me. I'll pull up the signage examples during lunch if the big room is free, otherwise I'll pin them next to the kettle and people can complain as they come in.
+[00:11:40] Tala: Just no pins through the fabric samples, please. The shop put them in a paper sleeve and they'll stretch if we hang them up all day without a board behind them.
+[00:12:02] Dina: We'll keep samples flat. Okay, leave the door as you found it and put the clamps on the front desk if the carpenter already left.

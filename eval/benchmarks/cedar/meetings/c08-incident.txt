@@ -1,0 +1,79 @@
+id: c08
+title: Revue de l'incident au quai
+started_at: 2026-09-01T08:15:00Z
+timezone: Asia/Beirut
+---
+[00:00:05] Dina: We have the room until noon, personne n'a besoin de parler plus fort que le ventilateur. ساعة ومنحتاج نوقف لأنو في حدا رح يمرق يشوف الحيط.
+[00:00:28] Dana: I printed the traces yesterday. بينوا مظبوط عالورق بس حدا حاطط ملفين بالدوّار غلط، le graphe du quai n'est pas celui de la salle.
+[00:00:55] Rami: خدو يلي في عليه دبوس مطرح الطرف. The other chart starts when we moved the thermometer and the labels catch up later. Pas besoin de projeter les deux images ensemble.
+[00:01:19] Tala: The rough part was getting the door shut, مش لما طلع السائق من الحوش. عندي تلات صور وواحدة منهن بفرجي مين بعده ماسك المقبض إذا منكبرها شوي.
+[00:01:50] Dina: I would like the timeline first. وقت وصلت أنا had the report already been marked read, or did somebody just acknowledge hearing the sound in the corridor?
+[00:02:19] Dana: « Vu » c'est juste la boîte ouverte. يعني في حدا فتح الصفحة بس ما حدا كبس عالسطر الأحمر. Please don't call that a sign-off, it sends the wrong message upstairs.
+[00:02:47] Rami: You can see where we moved the device to the handrail. إذا منرسم الخط من الورقة المنفصلة كأنو الجهاز كان عم يقيس بنفس الغرفة طول الوقت، وهيدا مش صحيح.
+[00:03:17] Tala: After yesterday's spike, مننزّل مهلة الرطوبة لساعتين before we call the floor lead. Quatre heures c'était pour l'essai à vide, an actual object sits too long under the canopy.
+[00:03:48] Dina: صح، two hours of staying high. We still want the real trace on the report, sinon tout le monde croit que la courbe est une série de points indépendants.
+[00:04:15] Dana: Can we add a tiny divider for when somebody moved the device? مش علامة على القياس بس سطر عمودي. If it looks like the movement caused a spike we want a way to check both photos.
+[00:04:43] Rami: عندي دفتر المرور عالحوش. Quand on prend une photo dans un chariot incliné, the numbers on the monitor reflect upside down. That's why I did one shot after we put it flat.
+[00:05:10] Tala: One more note before we lose it: مستشعر الإهتزاز كان بجيب قميصي، pas monté sur la caisse. Please label that graph as an operator reading if it goes on the board.
+[00:05:41] Dina: Good catch. خلينا نرجع للختم. In the first picture it looks like there are two wires, but it might just be the reflection from the gloss on the tag.
+[00:06:09] Dana: I was at the desk when the second crate came back. ختم الخزانه انقرأ ٧٠٤ sur la première fiche, mais c'était ٧٤٠ sur le métal. I crossed out the old line in ink.
+[00:06:36] Rami: منشيل الورقة؟ I mean the training copy, not the real slip. Somebody took a photo before you crossed it out and it still looks like the one we should file.
+[00:07:01] Dana: Laisse-la pour la formation, بس حط بقلم أحمر نسخة تمرين. If we take it away everyone will think only bad handwriting causes errors. This was a line in the form that encouraged you to read the wrong end of the number.
+[00:07:32] Tala: في لقطة بيبين فيها الختم عالطرفيّن. I'll put that in the practice sheet. We should crop out the owner's name and home number from the bottom before we print copies.
+[00:07:57] Dina: Yes. Et posez les copies sur la table près du montant, I don't want them on the windowsill where people eat lunch. إذا جفت الشمس عاللاصق ما بيرجع يلزق.
+[00:08:23] Rami: If you need the old acetate, مخبّا بنص دفتر الحسابات، sous l'élastique vert. Nobody goes in there because the cover has a ring mark from someone's bottle.
+[00:08:52] Dana: That's where it went. كنت مفكرته بظرف الملف الفرنسي. Someone gave me a plastic lid from the stationery drawer and wondered why I couldn't push a pin through.
+[00:09:13] Tala: Did anyone call Paris before the group had to go? لأنو كنت عم بسكر الخط مع سائق تاني، je ne pouvais pas parler aux deux. I don't want the next shift to think somebody else sent it.
+[00:09:39] Dina: وقت صار الالتباس طلبت من دانا وحدها approve the revised custody slip. Pas toute l'équipe sur le canal, ça laisse une trace que la prochaine équipe peut lire.
+[00:10:10] Dana: Yes, and I won't copy it into the weekly photo reel. The first page looks fine as a still image. In the full sheet you see which clip ended up attached to the wrong day.
+[00:10:37] Rami: الحكي عن إنذار بيصير عالجوال. Ça ne règle pas le cas où la personne travaille avec les deux mains, and no one has tested whether that phone survives a splash.
+[00:11:02] Tala: منقدر نعلّق إشارة عالباب، le panneau peut se retourner par le bas. The magnet came off in yesterday's test. I don't know if it's because we used a different surface or if the adhesive aged in the drawer.
+[00:11:29] Dina: Bref, the automatic text messages are still a proposal، ما وافقنا نبعث شي عالموبايلات الشخصية. I need the request in writing before I can tell the crew what it would cost them in sleep.
+[00:11:57] Dana: Thank you. A manual note and a missed call are enough for the drill. Si on utilise la liste de l'accueil, time-stamp the changes so we don't ring somebody while they're on leave.
+[00:12:22] Rami: فينا نجرب نقطة وحدة عالصورة وقت نكبّر الشاشة. It shows all the lines until I use the little hand and the baseline falls off the view.
+[00:12:47] Tala: Tu peux revenir en cliquant sur le titre, بس بدو يكون ظاهر كامل. You clicked the label on the axis which is for resetting the color, weirdly.
+[00:13:11] Dina: I'll ask the designer which control should go away. ما بدنا يزيد عدد الخيارات بكل مرة حدا مش عارف يرجع عالورقة الأولى. A safe button is one people actually see.
+[00:13:40] Dana: Before we go back out, there's a paper towel behind the folded bench that smells like vinegar. Someone tried to clean the feet and the floor looks like it sweated. Je peux le déplacer avant l'autre réunion.
+[00:14:07] Rami: خليه برّا إذا عم ينشف. Anybody going to the street should check whether the potted plant is still blocking the second step. Le livreur d'hier a pris le bac pour une poubelle.
+[00:14:34] Tala: رح أخده معي. Don't tell the gardener I pulled it by the leaves, the lower pot was stuck to the tile. There should be a little saucer if we look behind the curtain.
+[00:15:02] Dina: Back to the schedule for a second. La répétition du rapport corrigé est vendredi matin، بعد ما يوصل المفتاح البديل. That gives the next shift one real copy to practice with.
+[00:15:32] Dana: Friday works. Can we check with the cleaner first? ما بدي لاقي الطاولة بالممر وبس يشتغل النادي بعد الضهر حاجزينها لورشة تانية.
+[00:15:57] Rami: We can do it on the landing if it stays dry. Le panneau est déjà là, I just have to push the cart without clipping the little brass hook along the edge.
+[00:16:23] Tala: Put a piece of felt over the hook for the drill. We can see if the cart touches it without leaving a scratch that looks like the damage we are trying to reproduce.
+[00:16:48] Dina: OK. صار لازم فلّ قبل ما يفوت الكهربجي، laisser la porte entrouverte. If the chart goes upstairs today, attach the marked-up sheet with it so they see the correction.
+[00:17:10] Dana: Attends, before you close the call، بدنا نرجّع سيناريو آخر الدوام بلا أسماء. If we only walk through the arrival in daylight, the person doing the late shift will think the corridor is lit the same way and that the numbers are visible from the desk.
+[00:17:37] Tala: منسكر الضو الصغير ومنترك ضو الباب الكبير، ça donnera au moins une idée. We're not recreating the light outside, it was nearly dark out there and the wet wall was brighter than the display if you stood in the wrong place.
+[00:18:06] Rami: Put the practice case at the bend, pas sur les roues d'abord. بإيدك اليمين رح تسند الدرفة ومن هون ما فيك تمد الشمال لتشوف تحت الكرتونة. That's why everybody leaned down the wrong side.
+[00:18:29] Dana: Oui, and when I look down I see the metal flashing, مش الخانة نفسها. Can we move the demo label a little further up? It was between the two screws on the old drawing but the bottom screw in the new one is wider.
+[00:18:58] Tala: بدّي شوفها عالواقف الأول. Si tu déplaces l'étiquette pour voir la photo, the person holding the lid can no longer read it. And when she sets the lid down it rubs along the edge of the cover, we actually watched that happen during loading.
+[00:19:25] Rami: I have a strip that can go over the corner، خليها هي اللي تلمس الحيط. Avec le carton épais ça tient tout seul, but don't add glue until we've opened it a few times with a load inside.
+[00:19:54] Dana: Maintenant je vais refaire l'action qui a prêté à confusion. شايف علامة صغيرة عالشاشة متل عين. When I touch it the whole row expands, so I can see there is an attachment. It isn't a button saying I handled it. See how it looks when I walk away?
+[00:20:24] Tala: The row is grey. At first glance، كنت رح اتخطّاها واطلع عالسطر الجديد. Ça fait exactement le même effet que la sélection dans le menu de gauche. No surprise that someone who comes in the middle of a mess thinks it's dealt with.
+[00:20:51] Rami: And you can see my finger through the reflected door window. إذا شفتني ألمس الشاشة بقول أنا عم إقرأ. I didn't hear the short tone. Is it supposed to come from this box or is that the charger on the bench?
+[00:21:19] Dana: From the box normally. J'ai baissé le son parce que la réception d'à côté avait une présentation. ممكن نخلي الأشياء تبين بلا ما نطلب من حدا يسمع فرق بين صوتين كل مرة؟
+[00:21:46] Tala: Write a word next to it, pas une autre icône. Everybody uses that eye to mean a different thing depending on whether they are editing or sharing. إذا بدكن الكلمة طويلة خلّوها تظهر تحت الرقم، the number stays in its box and people can still scan the rows.
+[00:22:12] Rami: There are also two reports with the same number visible here. هيدي الحافة مغطية التاريخ. If you don't know there is a second column you assume somebody tried twice to make the same ticket and wipe one out.
+[00:22:37] Dana: C'est la bande qui tient le téléphone, not the mock-up. Could we do another pass without the mount? مبارح ما كان مربوط بهالشكل أصلاً. The holder had a flap that was loose but you could move it.
+[00:23:04] Tala: OK. Can I suggest timing the handover from when you actually have both feet inside? بنص الطريق لساتك عم تحكي مع السائق، you aren't looking at the screen, and if someone asks for a signature while you're still holding the door you'll say yes to anything.
+[00:23:35] Rami: Attends, je pose le carton une seconde. We're about to repeat that thing we did outside where the person on the inside assumes the one with the door is there to take the weight. ما بدي نعلم الناس إنو الهوى ما بيدفش الدرفة.
+[00:24:05] Dana: I can wedge it as I enter، متل لما منعبي أغراض بالليل. The wedge has a cord with a loop and I can find it by touch. I can't guarantee another crew will reach for it from their side. Let's put it back on the hook where you found it.
+[00:24:36] Tala: Le crochet à gauche? حد اللوحة ما في محل كفاية، the cord falls across the handle there. And the night person leaves the mop in that square of floor when she's waiting for everybody to go.
+[00:25:05] Rami: Keep it under the tray for now. بدنا نرجع نسألها وين بتحب تحط الممسحة. If we were designing this for us we'd just move the hook, that wouldn't work on the nights there is somebody else here with a different way of closing.
+[00:25:34] Dana: Good. Je voudrais faire passer le formulaire, pas les photos. I can tell whether people find the old line if I cover the top half of the paper the way it looks folded in the folder.
+[00:26:01] Tala: فوتي على أول نسخة قبل الصور. I don't want to compare that triangle in one version to a circle in another and decide everybody's fine when they can tell the difference. The training should reflect two marks that look genuinely close.
+[00:26:28] Rami: The trainee gets a fresh pencil? لأنه إذا بتعطيه تبعي الخط بيطلع متل شخطتين، even if he is careful. There is a stub in the tin on the high shelf, I can sharpen it while you find the room key.
+[00:26:56] Dana: Très bien. Under the demo slip put a note that the other page is a copy. بخاف إذا بقوا مربوطين في بعض حدا ياخد الدفتر ويحطّه بالملفات الصبح. We should be able to undo this whole exercise without asking which office has the original.
+[00:27:25] Tala: OK. I see the electrician in the yard. منشيل سلك آلة التسجيل الأول، il n'aura pas besoin de se pencher sous la table. Somebody should pick up the wheel chock and put it by the shutter again.
+[00:27:55] Dina: I'm back for a minute, صح لساتو في ضو بالشاشة؟ I'd like the last exercise to be somebody arriving after the door is shut. Je n'étais pas là quand vous avez refait le geste et je ne veux pas savoir ce que vous avez changé.
+[00:28:21] Dana: Wait in the corridor, there are two hooks with bags on them and I need to put the stand against the wall first. رح خبي الورقة التانية من عند الزاوية، otherwise you're going to see the order of the copies on the table before you even touch one.
+[00:28:46] Rami: Keep the bench as it is. If you move it for the little stand the whole room looks different to her. عم جرّب وقف من نفس مطرح العامل التاني لأني بدي شوف إذا عجد فينا نمد إيدنا سوا.
+[00:29:15] Tala: Voilà. There's a mark on the training crate and a bent corner on the empty one. أنا ما رح خبرك مين منهن لازم يتحرّك، you need to find what the other shift left you and tell us what's still pending.
+[00:29:47] Dina: Coming in now. Can you turn down the lights? ما عاد شايفة الورقة الصغيرة لما سكر الباب، I have to move it off the edge. Looks like somebody turned the handle toward me but there's a narrow sheet underneath the empty case.
+[00:30:13] Dana: Where did you expect to find that? Pour nous la table était vide au départ. We put this particular sheet on the table because it didn't fit the tray, maybe that's the first wrong move everybody keeps doing.
+[00:30:42] Dina: I thought you'd give me a folder I can move when I walk to the phone. بس إذا حدا مشغول عالباب، I don't want to carry the whole tray and leave the spot looking like there was never an object here.
+[00:31:09] Rami: I could make a stand for one sheet from the broken holder. Mais si la prochaine équipe ne comprend pas pourquoi une feuille est debout elle ne va pas la lire. We should try with the little folding clip and see what they touch first.
+[00:31:37] Tala: أول مرة رح نجرب مع كل شي مطرحه. Je noterai chaque déplacement, even if they only put a pen in a different place. In the earlier walk I missed half of what Dana moved because I was waiting to see whether she found the form.
+[00:32:04] Dana: Fair. Do we reset the line of cases after each person? أنا فيي رتب ورقة وحدة من دون ما يعرفوا، but I can't shift the press from one side to the other. It might be enough to ask them to start while the room feels half finished.
+[00:32:31] Dina: I like that. When you're replacing somebody who went to answer the front bell, it's never clean like the picture in the manual. خلو الكرتونة الفاضية مطرحها، next time let's see when they actually realize they need to look on the far side.
+[00:32:58] Rami: I'll jot it down, là sur le carton qui ne part pas chez le menuisier. If you find two lines with a circle around them leave both. One is how the table looks when you can get around and the other is how it looks when the bench is over it.
+[00:33:25] Tala: OK, remettre les choses en place avant que quelqu'un emprunte le câble. عم سكّر الصوت من هون، can you bring the dry rag out when you follow me? Don't take the one next to the bottle, that has paint on both sides.

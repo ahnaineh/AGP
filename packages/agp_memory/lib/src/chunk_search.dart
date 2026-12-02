@@ -137,8 +137,15 @@ const _stopwords = {
 /// FTS5 MATCH expression for [text]: an OR of its content words (BM25 then
 /// rewards passages matching more and rarer terms), or the whole text as a
 /// phrase when [exact]. Null when the text has no searchable word.
-String? ftsQuery(String text, {bool exact = false}) {
-  final tokens = words(text);
+String? ftsQuery(
+  String text, {
+  bool exact = false,
+  bool normalizeArabicKeywords = false,
+}) {
+  final original = words(text);
+  final tokens = normalizeArabicKeywords
+      ? original.map(searchWord).where((token) => token.isNotEmpty).toList()
+      : original;
   if (tokens.isEmpty) return null;
   if (exact) return '"${tokens.join(' ')}"';
   final content = tokens.where((t) => !_stopwords.contains(t)).toSet();
@@ -224,7 +231,14 @@ extension ChunkSearch on MemoryStore {
     }
 
     final lexical = <_ChunkKey, double>{};
-    final match = ftsQuery(r.query, exact: r.exact);
+    final match = r.keywordSearch == KeywordSearch.disabled
+        ? null
+        : ftsQuery(
+            r.query,
+            exact: r.exact,
+            normalizeArabicKeywords:
+                r.keywordSearch == KeywordSearch.arabicNormalized,
+          );
     // For newest/oldest, keep the newest/oldest matches rather than the most
     // relevant ones, so a later decision ranked low by BM25 is not dropped.
     final chronological = r.order != SearchOrder.relevance;

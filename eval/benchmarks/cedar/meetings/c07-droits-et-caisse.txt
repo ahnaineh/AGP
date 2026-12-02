@@ -1,0 +1,31 @@
+id: c07
+title: Droits des œuvres et enveloppes
+started_at: 2026-08-25T08:00:00Z
+timezone: Europe/Paris
+---
+[00:00:02] Clémence: Deux secondes, je débranche le grille-pain. La rallonge traverse l'entrée et le technicien vient chercher son escabeau. Il ne va pas voir le fil sous la chemise.
+[00:00:22] Maëlle: Laisse la chemise de ce côté, je n'ai pas fini de rapprocher les feuilles. Deux dossiers ont la même couverture, mais dans l'un les photos sont des maquettes et dans l'autre ce sont des œuvres prêtées.
+[00:00:52] Salomé: Avant les dossiers, sur le calendrier on repousse l'ouverture au trois octobre. La protection de l'escalier ne pourra pas être réceptionnée avant la semaine prévue au départ. On sait encore faire la présentation interne avec les plans.
+[00:01:17] Bastien: On garde le même ordre pour les répétitions ? J'ai fait venir une personne qui ne connaît pas le lieu, justement pour qu'elle me dise où elle hésite. Elle ne pourra pas revenir tous les samedis.
+[00:01:43] Salomé: Oui, gardons l'ordre, on revoit l'heure à part. J'aimerais aussi retirer les points rouges du dessin. Quelqu'un à la dernière lecture a pensé qu'ils marquaient les sorties.
+[00:02:05] Clémence: Je passe au premier formulaire. La publication des photos d'atelier demande deux signatures, celle de l'artiste et celle du photographe. Une confirmation orale du prêteur ne suffit pas de notre côté.
+[00:02:34] Maëlle: Et quand l'artiste est le photographe ? J'ai un cas où la personne apparaît deux fois avec un nom qui a un trait d'union dans le contrat et pas sur la fiche. Il faut qu'on puisse faire le lien.
+[00:03:02] Clémence: Tu peux inscrire les deux qualités de la même personne. On fera une relecture avant d'envoyer pour éviter des demandes en double.
+[00:03:23] Bastien: Je t'ai laissé un vieux tirage où c'est écrit au dos. Pour les pièces qui sont déjà dans des cadres, il faut faire attention à ne pas décoller le papier brun en essayant de vérifier.
+[00:03:51] Maëlle: Bien vu. Petit détail pour ceux qui prennent le relais, la clé du classeur est accrochée à la bobine bleue. Je l'avais laissée sur le bord, elle tombait chaque fois qu'on ouvrait la porte.
+[00:04:13] Salomé: Entre nous, il faudrait surtout décaler l'étagère. On est obligé de tirer les dossiers à l'horizontale, c'est comme ça qu'on ramasse ceux du dessous en même temps que celui qu'on veut.
+[00:04:39] Bastien: Je peux mettre des morceaux de carton entre les chemises. Dis-moi si elles sont classées par auteur ou par numéro, je ne voudrais pas mélanger les renseignements en rendant service.
+[00:05:02] Clémence: Par prêt. Une personne qui a apporté trois pièces n'a pas forcément signé la même autorisation à chaque fois. Je préfère qu'on lise l'étiquette plutôt que de prendre l'enveloppe qui ressemble.
+[00:05:28] Salomé: J'ai aussi le devis pour les guides : on réserve mille huit cents euros pour la médiation sur place. Le montant au stylo sur l'autre feuille n'est pas une deuxième somme. C'est mon estimation de transport quand je n'avais pas la réponse.
+[00:05:53] Maëlle: Et la réimpression des cartels reste sur le compte de l'atelier ? Je ne veux pas qu'on consomme une somme qu'on avait prévue pour des heures de présence si deux textes débordent d'une ligne.
+[00:06:15] Salomé: C'est bien un autre poste. Les guides pourront avoir un exemplaire papier simple à la réunion si on n'a pas eu le temps de refaire les panneaux de salle.
+[00:06:42] Bastien: À propos, le bord de la dernière épreuve coupe un petit élément, mais seulement si on la plaque au fond du cadre. Je peux essayer avec un cadre plus profond, il y en a un de côté dans la réserve.
+[00:07:06] Clémence: Ça nous éviterait de demander un agrandissement sans avoir prévenu l'artiste. Beaucoup de gens considèrent que ce n'est qu'une marge, mais elle a passé du temps à décider où le papier s'arrête.
+[00:07:32] Maëlle: J'ai entendu quelqu'un au vernissage suggérer une diffusion vidéo. La retransmission en direct reste en discussion, personne ne l'a autorisée. Il faudrait d'abord savoir qui pourrait rester hors champ.
+[00:08:02] Salomé: Faisons une liste des endroits d'où on voit le mur sans filmer l'accueil. Si ce sont tous des espaces où il faut un escabeau, on laisse la question dormir cette semaine.
+[00:08:31] Bastien: J'ai un rideau qui sépare deux de ces endroits. Il laisse passer la lumière par le bas mais on peut le tester quand on termine la répétition sans demander au public de jouer le jeu.
+[00:08:55] Clémence: D'accord. Ma seule échéance cette semaine : envoyez les formulaires papier jeudi avant la levée du soir. Le vendredi on aura la camionnette et je n'aurai plus de place pour les chemises ouvertes.
+[00:09:24] Maëlle: Le facteur ne monte plus, il faut les descendre. Je ferai un dernier aller quand je rendrai le badge du voisin. Je n'ai pas envie qu'il fasse le tour à la recherche d'un bâtiment qui porte encore l'ancien numéro.
+[00:09:51] Bastien: L'étiquette est au dos du tableau quand tu le retournes. Le bailleur l'a mise au feutre. On devrait retirer l'ancienne plaque quand on sera sûrs que la nouvelle tient malgré la pluie.
+[00:10:16] Salomé: On peut faire ça pendant une pause. De toute façon la table de gauche est à libérer avant ce soir, ils reprennent les moules et il leur faut un trajet dégagé.
+[00:10:40] Clémence: S'il reste des gants sans sachet remettez-les avec les échantillons et pas dans mon classeur. Il y en a un couvert de charbon qui m'a redessiné le bord d'une feuille.
