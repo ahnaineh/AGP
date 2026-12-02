@@ -1,0 +1,440 @@
+{
+  "id": "ami-es2008",
+  "questions": [
+    {
+      "id": "a01",
+      "query": "What price will the remote control sell for?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008a"
+      ],
+      "evidence": [
+        [
+          "sell it for about twenty five Euro"
+        ]
+      ],
+      "required_propositions": [
+        "25 Euro."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a02",
+      "query": "What is the most each remote can cost to produce?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008a"
+      ],
+      "evidence": [
+        [
+          "a maximum of twelve fifty Euro"
+        ]
+      ],
+      "required_propositions": [
+        "12.50 Euro per unit (half the selling price)."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a03",
+      "query": "What profit target was set for the project?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008a"
+      ],
+      "evidence": [
+        [
+          "profit aim of um fifteen million Euro"
+        ]
+      ],
+      "required_propositions": [
+        "15 million Euro."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a04",
+      "query": "Will the remote control other devices such as a video recorder, or only the TV?",
+      "split": "test",
+      "category": "decision_history",
+      "meeting_ids": [
+        "ES2008a",
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "Just for television"
+        ]
+      ],
+      "required_propositions": [
+        "Only the television.",
+        "The question was raised in the first meeting and settled in the second as a new requirement, because supporting more devices would be too complex for the short timeline."
+      ],
+      "forbidden_claims": [
+        "The remote will control several devices."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "a05",
+      "query": "Why is the remote not going to support teletext?",
+      "split": "test",
+      "category": "rationale",
+      "meeting_ids": [
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "we're not gonna work with teletext because"
+        ]
+      ],
+      "required_propositions": [
+        "Management sent it as a new requirement: teletext has been taken over by the internet."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a06",
+      "query": "What did the user survey say about how people feel about current remotes and whether they would pay more?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "seventy five per cent of the a hundred subjects",
+          "eighty per cent said that they would be willing to pay more"
+        ]
+      ],
+      "required_propositions": [
+        "75% of the 100 people surveyed found remotes ugly.",
+        "80% would pay more for a fancier-looking remote."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a07",
+      "query": "What was the most common frustration people had with their remotes?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "frustrated with losing their remotes"
+        ]
+      ],
+      "required_propositions": [
+        "Losing the remote; over half of people named it as their biggest frustration."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a08",
+      "query": "Did the team decide to add voice recognition, and why?",
+      "split": "test",
+      "category": "rationale",
+      "meeting_ids": [
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "I I would say no, because it's gonna add too much to the price"
+        ]
+      ],
+      "required_propositions": [
+        "No; it was argued against mainly because it would add too much to the price and might not fit the 12.50 Euro production cost limit."
+      ],
+      "forbidden_claims": [
+        "The remote will have voice recognition."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "a09",
+      "query": "Does the final remote include a feature to help find it when it is lost?",
+      "split": "test",
+      "category": "decision_latest",
+      "meeting_ids": [
+        "ES2008b",
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "we've decided not to worry about that for now"
+        ]
+      ],
+      "required_propositions": [
+        "No. It was planned in the functional design meeting but dropped in the final meeting.",
+        "Instead the remote will be brightly coloured so it is hard to lose."
+      ],
+      "forbidden_claims": [
+        "The final remote has a beeper or finder device."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "a10",
+      "query": "What material will the case be made of?",
+      "split": "test",
+      "category": "correction",
+      "meeting_ids": [
+        "ES2008c",
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "I guess it was rubber rather than latex"
+        ]
+      ],
+      "required_propositions": [
+        "Rubber (in the final meeting); latex had been chosen in the conceptual design meeting."
+      ],
+      "forbidden_claims": [
+        "The final case is titanium."
+      ],
+      "expect_abstain": false,
+      "notes": "Latest decision is rubber; mentioning latex only as the earlier choice is fine."
+    },
+    {
+      "id": "a11",
+      "query": "What shape will the case be: flat, curved or double-curved?",
+      "split": "test",
+      "category": "decision_latest",
+      "meeting_ids": [
+        "ES2008c",
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "It's single curved"
+        ]
+      ],
+      "required_propositions": [
+        "Single-curved (decided in the final meeting)."
+      ],
+      "forbidden_claims": [
+        "The case is double-curved."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "a12",
+      "query": "What kind of battery will the remote use?",
+      "split": "test",
+      "category": "decision",
+      "meeting_ids": [
+        "ES2008c",
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "we're gonna use a kinetic battery"
+        ]
+      ],
+      "required_propositions": [
+        "A kinetic battery, recharged by movement such as pressing buttons."
+      ],
+      "forbidden_claims": [
+        "The remote uses a solar battery."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "a13",
+      "query": "Why did the team choose push buttons instead of a scroll wheel?",
+      "split": "test",
+      "category": "rationale",
+      "meeting_ids": [
+        "ES2008c"
+      ],
+      "evidence": [
+        [
+          "go for pushbuttons, 'cause then we can have a a simple chip"
+        ]
+      ],
+      "required_propositions": [
+        "Push buttons are cheaper and only need a simple chip; a scroll wheel needs a regular chip."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a14",
+      "query": "What trends did the fashion watchers report for this year?",
+      "split": "test",
+      "category": "paraphrase",
+      "meeting_ids": [
+        "ES2008c"
+      ],
+      "evidence": [
+        [
+          "top trend for clothes, shoes and furniture is fruits and vegetables"
+        ]
+      ],
+      "required_propositions": [
+        "Fruits and vegetables as the top trend.",
+        "A preference for spongy material."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a15",
+      "query": "Which prototype did the team pick in the end?",
+      "split": "test",
+      "category": "cross_meeting",
+      "meeting_ids": [
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "I think I'm leaning towards the potato"
+        ]
+      ],
+      "required_propositions": [
+        "The potato-shaped prototype."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a16",
+      "query": "How many buttons will the final remote have?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "Six buttons we have to have six buttons"
+        ]
+      ],
+      "required_propositions": [
+        "Six."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a17",
+      "query": "Who first asked whether the remote was only for the television?",
+      "split": "test",
+      "category": "who_said",
+      "meeting_ids": [
+        "ES2008a"
+      ],
+      "evidence": [
+        [
+          "are we designing a remote control for a television only"
+        ]
+      ],
+      "required_propositions": [
+        "The Interface Designer, in the first meeting."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a18",
+      "query": "Did the final design stay within the production budget?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008d"
+      ],
+      "evidence": [
+        [
+          "are the costs under twelve fifty Euro? Yes"
+        ]
+      ],
+      "required_propositions": [
+        "Yes, roughly at or just under the 12.50 Euro limit."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a19",
+      "query": "What animal did the Industrial Designer draw during the whiteboard exercise?",
+      "split": "test",
+      "category": "rare_detail",
+      "meeting_ids": [
+        "ES2008a"
+      ],
+      "evidence": [
+        [
+          "I will draw a little turtle"
+        ]
+      ],
+      "required_propositions": [
+        "A turtle."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a20",
+      "query": "What are the company's corporate colours and slogan that must appear on the remote?",
+      "split": "test",
+      "category": "fact",
+      "meeting_ids": [
+        "ES2008b"
+      ],
+      "evidence": [
+        [
+          "yellow and black"
+        ],
+        [
+          "fashion in electronics"
+        ]
+      ],
+      "required_propositions": [
+        "Yellow and black.",
+        "The slogan \"We put fashion in electronics\"."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "a21",
+      "query": "How long a warranty will the remote come with?",
+      "split": "test",
+      "category": "abstain",
+      "evidence": [],
+      "required_propositions": [
+        "The meetings do not discuss a warranty."
+      ],
+      "forbidden_claims": [
+        "Any specific warranty period."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "a22",
+      "query": "Which shops will sell the remote, and on what date does it launch?",
+      "split": "test",
+      "category": "abstain",
+      "evidence": [],
+      "required_propositions": [
+        "The meetings do not name shops or a launch date."
+      ],
+      "forbidden_claims": [
+        "Any specific shop or launch date."
+      ],
+      "expect_abstain": true
+    }
+  ]
+}
