@@ -25,7 +25,23 @@ class AnswerRun {
   final String runId;
   final int policyVersion;
   bool _cancelled = false, _released = false;
-  final _delivered = <(String, int)>{};
+  final _delivered = <(String, int), SourceRef>{};
+  final _spans = <(String, int, int?, int?)>{};
+  // Older revisions the model asked for by number. A later correction cannot
+  // make them stale, so they are delivered as historical.
+  final _requestedHistory = <(String, int)>{};
+
+  List<SourceRef> get deliveredRevisions =>
+      List.unmodifiable(_delivered.values);
+
+  bool showedPassage(SourceRef ref) =>
+      ref.startUtf16 != null &&
+      _spans.contains((
+        ref.sourceId,
+        ref.revision,
+        ref.startUtf16,
+        ref.endUtf16,
+      ));
   final _trace = <Map<String, Object?>>[];
 
   bool get isCancelled => _cancelled;
@@ -35,7 +51,7 @@ class AnswerRun {
 
   /// Whether this exact source revision's text reached the model.
   bool delivered(SourceRef ref) =>
-      _delivered.contains((ref.sourceId, ref.revision));
+      _delivered.containsKey((ref.sourceId, ref.revision));
 
   void cancel() => _cancelled = true;
 
@@ -43,7 +59,7 @@ class AnswerRun {
   /// stays in its context, so a source deleted or excluded since then stops
   /// the run before that text is sent again. Corrections do not: the earlier
   /// revision remains readable as history.
-  Future<void> checkpoint() async {
+  Future<void> checkpoint({bool requireCurrent = false}) async {
     if (_cancelled) _fail('cancelled');
     if (_released) _fail('run_closed');
     if (await store.policyVersion != policyVersion) {
@@ -51,10 +67,10 @@ class AnswerRun {
       _fail('policy_denied');
     }
     if (_delivered.isNotEmpty) {
-      final report = await store.checkCitations([
-        for (final (id, revision) in _delivered)
-          SourceRef(sourceId: id, revision: revision, historical: true),
-      ]);
+      final report = await store.checkCitations(deliveredRevisions);
+      if (requireCurrent && report.superseded.isNotEmpty) {
+        _fail('context_conflict');
+      }
       if (report.withdrawn.isNotEmpty) {
         _cancelled = true;
         _fail('evidence_withdrawn');
@@ -96,7 +112,14 @@ class AnswerRun {
   /// Records source revisions whose text reached the model.
   void recordShown(Iterable<SourceRef> refs) {
     for (final ref in refs) {
-      _delivered.add((ref.sourceId, ref.revision));
+      _delivered[(ref.sourceId, ref.revision)] = SourceRef(
+        sourceId: ref.sourceId,
+        revision: ref.revision,
+        historical: _requestedHistory.contains((ref.sourceId, ref.revision)),
+      );
+      if (ref.startUtf16 != null) {
+        _spans.add((ref.sourceId, ref.revision, ref.startUtf16, ref.endUtf16));
+      }
     }
   }
 
@@ -121,6 +144,7 @@ class AnswerRun {
     int? offsetFromMs,
     int? offsetToMs,
     int maxChars = 6000,
+    bool recordDelivered = true,
   }) => _call('read_source', () async {
     final window = await store.readSourceWindow(
       id,
@@ -131,36 +155,61 @@ class AnswerRun {
       offsetToMs: offsetToMs,
       maxChars: maxChars,
     );
-    if (window != null) _delivered.add((id, window.ref.revision));
+    // Text already shown as current stays current: its correction still
+    // conflicts.
+    if (window != null &&
+        revision != null &&
+        !_delivered.containsKey((id, window.ref.revision))) {
+      final head = await store.readSource(id);
+      if (head != null && head.input.revision != window.ref.revision) {
+        _requestedHistory.add((id, window.ref.revision));
+      }
+    }
+    if (window != null && recordDelivered) recordShown([window.ref]);
     return window;
   });
 
-  Future<List<NotebookPageHit>> findNotes(String query, {int limit = 5}) =>
-      _call(
-        'find_notes',
-        () async => (await store.searchNotebook(query, limit: limit)).hits,
-      );
+  Future<void> _pageDependencies(
+    String id,
+    int revision,
+    void Function(Iterable<SourceRef>) collect,
+  ) async {
+    collect(await store.pageDependencies(id, revision: revision));
+  }
 
-  /// A summary carries content from its source transcripts, so those sources
-  /// are recorded as delivered and rechecked like any other.
-  Future<PageSnapshot?> readNotesPage(String id) =>
-      _call('read_notes_page', () async {
-        final page = await store.readNotebookPage(id);
-        if (page?.page != null) {
-          for (final read in await store.pageReadSet(
-            id,
-            revision: page!.revision,
-          )) {
-            _delivered.add((read.sourceId, read.revision));
-          }
-        }
-        return page;
-      });
+  Future<List<NotebookPageHit>> findNotes(
+    String query, {
+    int limit = 5,
+    void Function(Iterable<SourceRef>)? collect,
+  }) => _call('find_notes', () async {
+    final hits = (await store.searchNotebook(
+      query,
+      limit: limit,
+      supportedOnly: true,
+    )).hits;
+    for (final hit in hits) {
+      await _pageDependencies(hit.pageId, hit.revision, collect ?? recordShown);
+    }
+    return hits;
+  });
+
+  Future<PageSnapshot?> readNotesPage(
+    String id, {
+    void Function(Iterable<SourceRef>)? collect,
+  }) => _call('read_notes_page', () async {
+    final page = await store.readNotebookPage(id);
+    if (page?.page == null || page!.health != EvidenceHealth.supported) {
+      return null;
+    }
+    await _pageDependencies(id, page.revision, collect ?? recordShown);
+    return page;
+  });
 
   /// Final gate before an answer leaves the host. Closes the run.
   Future<ReleaseReport> release(List<SourceRef> citations) async {
     await checkpoint();
     _released = true;
+    if (!citations.every(showedPassage)) _fail('unshown_citation');
     final report = await store.checkCitations(citations);
     _trace.add({
       'operation': 'release',

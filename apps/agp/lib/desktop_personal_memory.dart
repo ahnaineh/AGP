@@ -1,6 +1,15 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart' show words;
 import 'package:sqlite3/sqlite3.dart';
+
+typedef PersonalEvidence = ({int id, String? fingerprint});
+
+String personalFingerprint(PersonalMemoryItem item) => sha256
+    .convert(utf8.encode(jsonEncode([item.statement, item.topic])))
+    .toString();
 
 enum PersonalMemoryStatus { current, replaced }
 
@@ -95,6 +104,20 @@ class DesktopPersonalMemory {
         edited INTEGER NOT NULL DEFAULT 0
       );
     ''');
+    _db.execute(
+      'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
+    );
+  }
+
+  bool hasWritesFromTurn(String runId) => _db.select(
+    'SELECT 1 FROM mutation_runs WHERE run_id=?',
+    [runId],
+  ).isNotEmpty;
+
+  void _recordWrite(String? runId) {
+    if (runId != null) {
+      _db.execute('INSERT OR IGNORE INTO mutation_runs VALUES (?)', [runId]);
+    }
   }
 
   T _transaction<T>(T Function() body) {
@@ -198,6 +221,7 @@ class DesktopPersonalMemory {
         [id, target],
       );
     }
+    _recordWrite(sourceRunId);
     _bump();
     return (saved: entry(id)!, replaced: target);
   });
@@ -250,15 +274,17 @@ class DesktopPersonalMemory {
   });
 
   /// Permanently deletes an entry. Returns false when it did not exist.
-  bool forget(int id) => _transaction(() {
-    final existed = entry(id) != null;
-    _db.execute(
-      'UPDATE memories SET replaced_by = NULL WHERE replaced_by = ?',
-      [id],
-    );
+  bool forget(int id, {String? sourceRunId}) => _transaction(() {
+    final removed = entry(id);
+    if (removed == null) return false;
+    _db.execute('UPDATE memories SET replaced_by = ? WHERE replaced_by = ?', [
+      removed.replacedBy,
+      id,
+    ]);
     _db.execute('DELETE FROM memories WHERE id = ?', [id]);
-    if (existed) _bump();
-    return existed;
+    _recordWrite(sourceRunId);
+    _bump();
+    return true;
   });
 
   void close() => _db.close();
@@ -273,7 +299,6 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   final bool canSave;
   final String? sourceRunId;
   final _delivered = <int, (String, String?, bool)>{};
-  final _forgottenHere = <int>{};
 
   PersonalMemoryItem _deliver(PersonalMemoryEntry e) {
     _delivered.putIfAbsent(e.id, () => (e.statement, e.topic, e.current));
@@ -292,7 +317,6 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   bool get deliveredUnchanged {
     for (final MapEntry(key: id, value: (statement, topic, current))
         in _delivered.entries) {
-      if (_forgottenHere.contains(id)) continue;
       final now = store.entry(id);
       if (now == null ||
           now.statement != statement ||
@@ -335,8 +359,8 @@ class PersonalMemoryTools implements PersonalMemoryStore {
     if (!deliveredUnchanged) {
       throw const AgentFailure('personal_memory_changed');
     }
-    final removed = store.forget(id);
-    if (removed) _forgottenHere.add(id);
+    final removed = store.forget(id, sourceRunId: sourceRunId);
+    if (removed) _delivered.remove(id);
     return removed;
   }
 }

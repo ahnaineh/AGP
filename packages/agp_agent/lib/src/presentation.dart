@@ -66,7 +66,7 @@ final class AnswerPresentation {
     if (kind != AnswerPresentationKind.table &&
             rows.any((r) => r.value == null || r.value!.trim().isEmpty) ||
         (kind == AnswerPresentationKind.chart &&
-            rows.any((r) => !isChartNumber(r.value!)))) {
+            rows.any((r) => !chartQuoteHasNumber(r.quote, r.value!)))) {
       return null;
     }
     return AnswerPresentation(kind, metric as String?, rows);
@@ -96,9 +96,44 @@ final class AnswerPresentationRow {
   };
 }
 
-/// A chart value the UI can draw: a plain finite, non-negative number
-/// such as "12" or "3.5" (no separators, units or words).
+/// A chart value the UI can draw: a plain finite number
+/// such as "-12" or "3.5" (no separators, units or words).
 bool isChartNumber(String value) {
   final n = double.tryParse(value.trim());
-  return n != null && n.isFinite && n >= 0;
+  return n != null && n.isFinite;
+}
+
+/// A complete number in the quoted evidence, including its sign. When the
+/// original passage is available, a quote cannot crop the sign or digits.
+bool chartQuoteHasNumber(String quote, String value, {String? passage}) {
+  final target = double.tryParse(value.trim());
+  if (target == null || !target.isFinite) return false;
+  final text = passage ?? quote;
+  bool digit(int i) =>
+      i < text.length &&
+      text.codeUnitAt(i) >= 0x30 &&
+      text.codeUnitAt(i) <= 0x39;
+  var i = 0;
+  while (i < text.length) {
+    final start = i;
+    final negative = text[i] == '-' || text[i] == '−';
+    if (negative) i++;
+    if (!digit(i) && !(i < text.length && text[i] == '.' && digit(i + 1))) {
+      if (!negative) i++;
+      continue;
+    }
+    final number = StringBuffer(negative ? '-' : '');
+    while (digit(i) ||
+        (i < text.length &&
+            (text[i] == ',' || text[i] == '.') &&
+            digit(i + 1))) {
+      if (text[i] != ',') number.write(text[i]);
+      i++;
+    }
+    if (double.tryParse(number.toString()) == target) {
+      final at = text.lastIndexOf(quote, start);
+      if (at >= 0 && at + quote.length >= i) return true;
+    }
+  }
+  return false;
 }

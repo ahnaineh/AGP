@@ -17,6 +17,7 @@ const _kickoff = '''
 
 class _Notes implements MeetingNotesWriter {
   final added = <(String, String, SourceAnchor?)>[];
+  final expected = <String>[];
   @override
   Future<UserNote> add({
     required String meetingId,
@@ -38,12 +39,15 @@ class _Notes implements MeetingNotesWriter {
     required String noteId,
     required String expectedRevision,
     required String text,
-  }) async => UserNote(
-    meetingId: meetingId,
-    noteId: noteId,
-    revision: 'r2',
-    text: text,
-  );
+  }) async {
+    expected.add(expectedRevision);
+    return UserNote(
+      meetingId: meetingId,
+      noteId: noteId,
+      revision: 'r2',
+      text: text,
+    );
+  }
 }
 
 class _Personal implements PersonalMemoryStore {
@@ -287,7 +291,6 @@ void main() {
               finalized: true,
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),
@@ -392,6 +395,51 @@ void main() {
     );
   });
 
+  test('compaction before first dispatch cannot authorize a passage', () async {
+    await store.ingest(
+      SourceInput(
+        eventId: 'long',
+        sourceId: 'long',
+        revision: 1,
+        kind: SourceKind.userMessage,
+        content: 'Shuttle schedule. ' * 140,
+        recordedAt: DateTime.utc(2031),
+        ingestedAt: DateTime.utc(2031),
+        finalized: true,
+      ),
+    );
+    var calls = 0;
+    List<Object?> outputs = [];
+    final model = agent((r) {
+      if (++calls == 1) {
+        return ModelResponse(
+          finishReason: FinishReason.stop,
+          message: Message(
+            role: Role.model,
+            content: [
+              for (var i = 0; i < 6; i++)
+                ToolRequestPart(
+                  toolRequest: ToolRequest(
+                    name: 'agp_search',
+                    ref: 'search$i',
+                    input: {'query': 'shuttle'},
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+      outputs = toolOutputs(r);
+      return answer('Result.', citations: ['S1']);
+    }, context: 13500);
+    final outcome = await ask(model, maxModelCalls: 2);
+    expect(calls, 2);
+    expect(outputs, hasLength(6));
+    expect(outputs, everyElement(contains('elided')));
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.sources, isEmpty);
+  });
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(
@@ -435,7 +483,6 @@ void main() {
               replaces: [SourceRef(sourceId: 'src-m1', revision: 1)],
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),
@@ -574,6 +621,152 @@ void main() {
       expect(outcome.notesWritten.single.noteId, 'n1');
     },
   );
+
+  test('writes can only target handles delivered before the batch', () async {
+    final personal = _Personal();
+    final entry = await personal.save(statement: 'Travel by train.');
+    final writer = _Notes();
+    final results = <Object?>[];
+    final outcome = await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            final calls = [
+              ('agp_user_notes', {'meeting_id': 'm1'}),
+              ('agp_note_revise', {'note': 'N1', 'text': 'Unseen revision'}),
+              ('agp_search', {'query': 'delivery fee'}),
+              (
+                'agp_note_add',
+                {'meeting_id': 'm1', 'text': 'Unseen citation', 'cite': 'S1'},
+              ),
+              ('agp_personal_search', {'query': 'travel'}),
+              (
+                'agp_personal_save',
+                {'replaces': entry.id, 'statement': 'Travel by bus.'},
+              ),
+              ('agp_personal_forget', {'id': entry.id}),
+            ];
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (final (i, call) in calls.indexed)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: call.$1,
+                        input: call.$2,
+                        ref: 'call-$i',
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          if (results.isEmpty) {
+            results.addAll(outputs);
+            return toolCall('agp_note_revise', {
+              'note': 'N1',
+              'text': 'Authorized revision',
+            });
+          }
+          return answer('Updated the note.');
+        },
+        notes: (_) async => [
+          const UserNote(
+            meetingId: 'm1',
+            noteId: 'note',
+            revision: 'r1',
+            text: 'Original note',
+          ),
+        ],
+        writer: writer,
+        personal: personal,
+      ),
+    );
+    expect(outcome.failure, isNull);
+    for (final i in [1, 3, 5, 6]) {
+      expect(results[i], containsPair('error', 'invalid_arguments'));
+    }
+    expect(outcome.notesWritten.single.text, 'Authorized revision');
+    expect(personal.items.single, same(entry));
+  });
+
+  test('revisions in one batch expect the revision the model saw', () async {
+    final writer = _Notes();
+    await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          if (outputs.length == 1) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (final (i, text) in ['First', 'Second'].indexed)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: 'agp_note_revise',
+                        input: {'note': 'N1', 'text': text},
+                        ref: 'revise-$i',
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          return answer('Done.');
+        },
+        notes: (_) async => [
+          const UserNote(
+            meetingId: 'm1',
+            noteId: 'note',
+            revision: 'r1',
+            text: 'Original note',
+          ),
+        ],
+        writer: writer,
+      ),
+    );
+    // The writer rejects a stale expected revision; the second call must not
+    // silently inherit the first call's unseen result.
+    expect(writer.expected, ['r1', 'r1']);
+  });
+
+  test('an elided result cannot authorize a guessed memory id', () async {
+    final personal = _Personal();
+    for (var i = 0; i < 40; i++) {
+      await personal.save(statement: 'Travel choice $i. ${'x' * 450}');
+    }
+    final observed = <Object?>[];
+    final outcome = await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            return toolCall('agp_personal_search', {'query': 'travel'});
+          }
+          if (outputs.length == 1) {
+            observed.add(outputs.single);
+            return toolCall('agp_personal_forget', {'id': 1});
+          }
+          observed.add(outputs.last);
+          return answer('No change.');
+        },
+        personal: personal,
+        context: 16000,
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(observed.first, contains('elided'));
+    expect(observed.last, containsPair('error', 'invalid_arguments'));
+    expect(personal.items, hasLength(40));
+  });
 
   test('a note found with agp_user_notes is revised by its handle', () async {
     final writer = _Notes();
@@ -883,7 +1076,8 @@ void main() {
         sourceId: 'tickets',
         revision: 1,
         kind: SourceKind.userMessage,
-        content: 'Open tickets on Monday: 12. Open tickets on Friday: 1,200.',
+        content:
+            'Open tickets on Monday: 12. Open tickets on Friday: 1,200. Change in open tickets: -12. Open tickets change: −12. Net: −12 open tickets.',
         recordedAt: DateTime.utc(2026, 11, 20),
         ingestedAt: DateTime.utc(2026, 11, 20),
         finalized: true,
@@ -893,6 +1087,7 @@ void main() {
       String a,
       String b, {
       String metric = 'open tickets',
+      String firstQuote = 'Open tickets on Monday: 12',
     }) async {
       final outcome = await ask(
         agent((r) {
@@ -911,11 +1106,7 @@ void main() {
                 'kind': 'chart',
                 'metric': metric,
                 'rows': [
-                  {
-                    'cite': cite,
-                    'quote': 'Open tickets on Monday: 12',
-                    'value': a,
-                  },
+                  {'cite': cite, 'quote': firstQuote, 'value': a},
                   {
                     'cite': cite,
                     'quote': 'Open tickets on Friday: 1,200',
@@ -937,6 +1128,23 @@ void main() {
     expect(await chart('twelve', '1200'), isNull);
     expect(await chart('1200', '1200'), isNull);
     expect(await chart('12', '1200', metric: 'closed bugs'), isNull);
+    for (final quote in [
+      'Change in open tickets: -12',
+      'Open tickets change: −12',
+    ]) {
+      expect(await chart('12', '1200', firstQuote: quote), isNull);
+      final signed = await chart('-12', '1200', firstQuote: quote);
+      expect(
+        AnswerPresentation.restore(signed!.toJson())!.rows.first.value,
+        '-12',
+      );
+    }
+    expect(await chart('-12', '1200'), isNull);
+    expect(await chart('12', '1200', firstQuote: '12 open tickets'), isNull);
+    final oldChart = kept.toJson();
+    ((oldChart['rows'] as List).first as Map)['quote'] =
+        'Change in open tickets: -12';
+    expect(AnswerPresentation.restore(oldChart), isNull);
     final stored = kept.toJson();
     ((stored['rows'] as List).first as Map)['value'] = 'NaN';
     expect(AnswerPresentation.restore(stored), isNull);

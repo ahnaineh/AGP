@@ -95,6 +95,18 @@ void main() {
     },
   );
 
+  test('a cancelled submission admits exactly one first attempt', () async {
+    await submit();
+    await store.cancel(writer, 'r1');
+    final resumed = await Future.wait([
+      for (var i = 0; i < 3; i++)
+        store.resumeReadOnlyRun(writer, 'r1', expectedAttempt: 0),
+    ]);
+    expect(resumed.where((admitted) => admitted), hasLength(1));
+    expect((await store.attempts('r1')).single.number, 1);
+    expect((await store.run('r1')).cancelRequested, isFalse);
+  });
+
   test(
     'resuming uses one new attempt and leaves the submission intact',
     () async {

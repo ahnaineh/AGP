@@ -502,37 +502,47 @@ extension ChunkSearch on MemoryStore {
   });
 
   /// Current state of cited references, for release decisions.
-  Future<ReleaseReport> checkCitations(List<SourceRef> refs) =>
-      _db.transaction(() async {
-        final current = <SourceRef>[],
-            superseded = <SourceRef>[],
-            withdrawn = <SourceRef>[];
-        for (final ref in refs) {
-          final heads = await _rows(
-            'SELECT revision,state FROM source_heads WHERE id = ?',
-            [ref.sourceId],
-          );
-          final exists = (await _rows(
-            'SELECT 1 FROM source_versions WHERE source_id=? AND revision=?',
-            [ref.sourceId, ref.revision],
-          )).isNotEmpty;
-          if (heads.isEmpty ||
-              heads.single.read<String>('state') != 'active' ||
-              !exists) {
-            withdrawn.add(ref);
-          } else if (!ref.historical &&
-              heads.single.read<int>('revision') != ref.revision) {
-            superseded.add(ref);
-          } else {
-            current.add(ref);
-          }
+  Future<ReleaseReport> checkCitations(
+    List<SourceRef> refs,
+  ) => _db.transaction(() async {
+    final current = <SourceRef>[],
+        superseded = <SourceRef>[],
+        withdrawn = <SourceRef>[];
+    for (final ref in refs) {
+      final heads = await _rows(
+        'SELECT revision,state FROM source_heads WHERE id = ?',
+        [ref.sourceId],
+      );
+      final versions = await _rows(
+        'SELECT ${ref.endUtf16 == null ? '1' : 'content'} FROM source_versions WHERE source_id=? AND revision=?',
+        [ref.sourceId, ref.revision],
+      );
+      if (versions.isNotEmpty && ref.endUtf16 != null) {
+        final end = ref.endUtf16!;
+        final content = versions.single.read<String>('content');
+        if (end > content.length ||
+            !_scalarBoundary(content, ref.startUtf16!) ||
+            !_scalarBoundary(content, end)) {
+          _fail('invalid_request', 'Citation span is outside the original');
         }
-        return ReleaseReport(
-          current: current,
-          superseded: superseded,
-          withdrawn: withdrawn,
-        );
-      });
+      }
+      if (heads.isEmpty ||
+          heads.single.read<String>('state') != 'active' ||
+          versions.isEmpty) {
+        withdrawn.add(ref);
+      } else if (!ref.historical &&
+          heads.single.read<int>('revision') != ref.revision) {
+        superseded.add(ref);
+      } else {
+        current.add(ref);
+      }
+    }
+    return ReleaseReport(
+      current: current,
+      superseded: superseded,
+      withdrawn: withdrawn,
+    );
+  });
 }
 
 extension SemanticChunkScores on MemoryStore {
@@ -617,18 +627,30 @@ extension SemanticChunkScores on MemoryStore {
 }
 
 extension CitationFence on MemoryStore {
-  /// Runs [publish] while holding the store's write lock, after checking that
-  /// no cited source has been excluded or deleted. A deletion therefore
-  /// either lands before the check (and the answer is withheld) or waits
-  /// until the answer is published.
+  /// Checks every dependency and classifies the final citations in the same
+  /// write transaction as the host's publication or evidence-derived write.
   Future<T> publishWithCitations<T>(
     List<SourceRef> citations,
-    Future<T> Function() publish,
-  ) => _write(() async {
-    final report = await checkCitations(citations);
-    if (report.withdrawn.isNotEmpty) {
-      _fail('evidence_withdrawn', 'A cited source was removed');
+    Future<T> Function(ReleaseReport report) publish, {
+    required List<SourceRef> delivered,
+    required int expectedPolicy,
+  }) => _write(() async {
+    if (await policyVersion != expectedPolicy) {
+      _fail('policy_denied', 'Processing policy changed');
     }
-    return publish();
+    final dependencies = await checkCitations(delivered);
+    final report = await checkCitations(citations);
+    if (dependencies.withdrawn.isNotEmpty || report.withdrawn.isNotEmpty) {
+      _fail('evidence_withdrawn', 'A delivered source was removed');
+    }
+    // An uncited correction cannot be explained by a historical citation.
+    if (dependencies.superseded.any(
+      (d) => !citations.any(
+        (c) => c.sourceId == d.sourceId && c.revision == d.revision,
+      ),
+    )) {
+      _fail('context_conflict', 'An uncited source was corrected');
+    }
+    return publish(report);
   });
 }

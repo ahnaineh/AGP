@@ -20,7 +20,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     SpeechCloud? cloud,
     ProviderKeyring? keyring,
   }) : cloud = cloud ?? SpeechCloud(),
-       _keyring = keyring ?? const LinuxProviderKeyring(),
+       _keyring = keyring ?? const DesktopProviderKeyring(),
        _file = File(p.join(workspace.path, 'transcription-profiles-v1.json'));
 
   final Directory workspace;

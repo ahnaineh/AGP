@@ -937,6 +937,14 @@ class _DesktopShellState extends State<DesktopShell>
             ],
           ),
         ),
+        if (widget.capture == null &&
+            Theme.of(context).platform == TargetPlatform.windows)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
+            child: Text(
+              'Recording is not available on Windows yet. Use Import text to add a transcript.',
+            ),
+          ),
         const Divider(height: 1),
         Expanded(
           child: LayoutBuilder(
@@ -1982,7 +1990,7 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   Widget? _personalSources(SavedTurn turn) {
-    final preferences = turn.personalEntryIds;
+    final preferences = turn.personalEvidence;
     if (preferences.isEmpty) return null;
     return TextButton.icon(
       onPressed: () => act(
@@ -2164,9 +2172,10 @@ class _DesktopShellState extends State<DesktopShell>
                             _markAnswerNow(capture, turn, meetingText),
                       ],
                     ] else ...[
-                      if (c.notes.correctionFromTurn(turn.runId)
-                          case final recovered?)
-                        _correctionLinks([recovered], showText: false),
+                      _correctionLinks(
+                        c.notes.correctionsFromTurn(turn.runId),
+                        showText: false,
+                      ),
                       if (turn.status.isTerminal)
                         Text(
                           switch (turn.status) {
