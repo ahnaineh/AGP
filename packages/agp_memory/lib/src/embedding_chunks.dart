@@ -11,42 +11,38 @@ const _completeChunkManifest = '''
      AND missing.source_id=m.source_id AND missing.vector IS NULL)
 ''';
 
-/// Versioned deterministic, non-overlapping scalar packing. Token counts cover
-/// the host's entire prepared document, including instructions/special tokens.
+/// Versioned identity for chunked embeddings built directly over the unified
+/// retrieval chunks (`chunkingVersion`). Token counts cover the host's entire
+/// prepared document, including instructions/special tokens.
 class ChunkingProfile {
   ChunkingProfile({
     required this.tokenizer,
     required this.inputFormat,
     required this.maxTokens,
-    this.maxUtf16Units = 2048,
   }) {
     if (tokenizer.trim().isEmpty ||
         inputFormat.trim().isEmpty ||
-        maxTokens < 1 ||
-        maxUtf16Units < 2 ||
-        maxUtf16Units > 65536) {
+        maxTokens < 1) {
       throw ArgumentError('Invalid chunk profile');
     }
   }
   factory ChunkingProfile.fromJson(Map<String, dynamic> json) {
-    if (json['algorithm'] != 'scalar-pack-v1' || json.length != 5) {
+    if (json['algorithm'] != chunkingVersion || json.length != 4) {
       throw FormatException('Unsupported chunk profile');
     }
     return ChunkingProfile(
       tokenizer: json['tokenizer'] as String,
       inputFormat: json['input_format'] as String,
       maxTokens: json['max_tokens'] as int,
-      maxUtf16Units: json['max_utf16_units'] as int,
     );
   }
   final String tokenizer, inputFormat;
-  final int maxTokens, maxUtf16Units;
+  final int maxTokens;
   Map<String, Object> toJson() => {
-    'algorithm': 'scalar-pack-v1',
+    'algorithm': chunkingVersion,
     'tokenizer': tokenizer,
     'input_format': inputFormat,
     'max_tokens': maxTokens,
-    'max_utf16_units': maxUtf16Units,
   };
 }
 
@@ -84,8 +80,9 @@ class PreparedEmbeddingInput {
   }
 }
 
-/// Half-open UTF-16 source offsets. No overlap or gaps; never split a surrogate
-/// pair. The manifest hash includes these fields and the generation's profile.
+/// Half-open UTF-16 source offsets matching the source revision's canonical
+/// `source_chunks` row (`ordinal == chunk_index`). The manifest hash includes
+/// these fields and the generation's profile.
 class EmbeddingChunk {
   const EmbeddingChunk({
     required this.ordinal,
@@ -107,32 +104,57 @@ class EmbeddingChunk {
   };
 }
 
-class MatchingChunk {
-  const MatchingChunk({
-    required this.ordinal,
-    required this.start,
-    required this.end,
-    required this.score,
-  });
-  final int ordinal, start, end;
-  final double score;
-  Map<String, Object> toJson() => {
-    'ordinal': ordinal,
-    'start_utf16': start,
-    'end_utf16': end,
-    'score': score,
-  };
-}
-
-bool _scalarBoundary(String text, int offset) =>
-    offset == 0 ||
-    offset == text.length ||
-    !(text.codeUnitAt(offset - 1) >= 0xd800 &&
-        text.codeUnitAt(offset - 1) <= 0xdbff &&
-        text.codeUnitAt(offset) >= 0xdc00 &&
-        text.codeUnitAt(offset) <= 0xdfff);
-
 extension ChunkEmbeddingIndexStore on MemoryStore {
+  /// Retrieval chunks persisted for one source revision (current revision when
+  /// [revision] is omitted), in `chunk_index` order.
+  Future<List<SourceChunk>> sourceChunks(
+    String sourceId, {
+    int? revision,
+  }) => _db.transaction(() async {
+    final rev =
+        revision ??
+        (await _rows('SELECT revision FROM source_heads WHERE id=?', [
+          sourceId,
+        ])).singleOrNull?.read<int>('revision');
+    if (rev == null) return const [];
+    return [
+      for (final row in await _rows(
+        'SELECT * FROM source_chunks WHERE source_id=? AND revision=? ORDER BY chunk_index',
+        [sourceId, rev],
+      ))
+        SourceChunk(
+          index: row.read<int>('chunk_index'),
+          startChar: row.read<int>('start_char'),
+          endChar: row.read<int>('end_char'),
+          text: row.read<String>('body'),
+          speakers: decodeSpeakers(row.read<String>('speakers')),
+          offsetStartMs: row.readNullable<int>('offset_start_ms'),
+          offsetEndMs: row.readNullable<int>('offset_end_ms'),
+          openEnd: row.read<int>('open_end') == 1,
+        ),
+    ];
+  });
+
+  /// All planned embedding chunks for [sourceId] in [generationId], in chunk
+  /// id (`ordinal`) order.
+  Future<List<EmbeddingChunk>> embeddingChunks(
+    String generationId,
+    String sourceId,
+  ) async => [
+    for (final row in await _rows(
+      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? ORDER BY ordinal',
+      [generationId, sourceId],
+    ))
+      EmbeddingChunk(
+        ordinal: row.read<int>('ordinal'),
+        start: row.read<int>('start_utf16'),
+        end: row.read<int>('end_utf16'),
+        textHash: row.read<String>('text_hash'),
+        preparedHash: row.read<String>('prepared_hash'),
+        tokenCount: row.read<int>('token_count'),
+      ),
+  ];
+
   /// Candidate snapshots must be revalidated after every asynchronous host call.
   Future<void> validateEmbeddingSource(
     String id,
@@ -194,16 +216,26 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     final config = profile.chunking;
     if (config == null) _fail('profile_mismatch', 'Not a chunk profile');
     final text = source.input.content;
-    var offset = 0;
+    final expected = await sourceChunks(
+      source.input.sourceId,
+      revision: source.input.revision,
+    );
+    if (expected.isEmpty || chunks.length != expected.length) {
+      _fail(
+        'invalid_chunk_plan',
+        'Plan must match the source revision retrieval chunks',
+      );
+    }
     for (var i = 0; i < chunks.length; i++) {
       final chunk = chunks[i];
-      if (chunk.ordinal != i ||
-          chunk.start != offset ||
+      final sourceChunk = expected[i];
+      if (chunk.ordinal != sourceChunk.index ||
+          chunk.start != sourceChunk.startChar ||
+          chunk.end != sourceChunk.endChar ||
           chunk.end > text.length ||
-          chunk.end < chunk.start ||
-          (chunk.end == chunk.start && text.isNotEmpty) ||
-          !_scalarBoundary(text, chunk.end) ||
-          chunk.end - chunk.start > config.maxUtf16Units ||
+          chunk.end <= chunk.start ||
+          !isScalarBoundary(text, chunk.start) ||
+          !isScalarBoundary(text, chunk.end) ||
           chunk.tokenCount < 1 ||
           chunk.tokenCount > config.maxTokens ||
           !_isSha256Hex(chunk.preparedHash) ||
@@ -216,12 +248,6 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
           'Invalid span, input identity or token bound',
         );
       }
-      offset = chunk.end;
-    }
-    if (chunks.isEmpty ||
-        offset != text.length ||
-        (text.isEmpty && chunks.length != 1)) {
-      _fail('invalid_chunk_plan', 'Plan must cover the entire source');
     }
     final hash = EmbeddingIndexStore.inputHash(
       jsonEncode([

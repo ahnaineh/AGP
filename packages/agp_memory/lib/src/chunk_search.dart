@@ -521,8 +521,8 @@ extension ChunkSearch on MemoryStore {
         final end = ref.endUtf16!;
         final content = versions.single.read<String>('content');
         if (end > content.length ||
-            !_scalarBoundary(content, ref.startUtf16!) ||
-            !_scalarBoundary(content, end)) {
+            !isScalarBoundary(content, ref.startUtf16!) ||
+            !isScalarBoundary(content, end)) {
           _fail('invalid_request', 'Citation span is outside the original');
         }
       }
@@ -546,12 +546,12 @@ extension ChunkSearch on MemoryStore {
 }
 
 extension SemanticChunkScores on MemoryStore {
-  /// Cosine scores of the active embedding index against [query], projected
-  /// onto search chunks by span overlap (each chunk keeps its best score).
-  /// Every chunk of a current, active source is scored, so a filtered search
-  /// (meeting, date, speaker) still finds its in-scope candidates; the search
-  /// applies its filters before ranking. Null when no compatible index is
-  /// active.
+  /// Cosine scores of the active embedding index against [query], joined
+  /// directly to search chunks by `(source_id, revision, chunk_index)`.
+  /// Every embedded chunk of a current, active source is scored, so a filtered
+  /// search (meeting, date, speaker) still finds its in-scope candidates; the
+  /// search applies its filters before ranking. Null when no compatible index
+  /// is active.
   Future<Map<(String, int), double>?> semanticChunkScores(
     ProfileVector query,
   ) => _db.transaction(() async {
@@ -559,9 +559,8 @@ extension SemanticChunkScores on MemoryStore {
       'SELECT generation_id FROM embedding_active WHERE id=1',
     );
     if (active.isEmpty) return null;
-    final generation = await _generation(
-      active.single.read<String>('generation_id'),
-    );
+    final generationId = active.single.read<String>('generation_id');
+    final generation = await _generation(generationId);
     if (generation.read<String>('profile_id') != query.profileId) return null;
     _validateVector(generation, query);
     final q = query.values;
@@ -570,15 +569,21 @@ extension SemanticChunkScores on MemoryStore {
       qNorm += x * x;
     }
     qNorm = math.sqrt(qNorm);
+    if (qNorm == 0) return const {};
     final rows = await _rows(
-      "SELECT e.source_id, e.start_utf16, e.end_utf16, e.vector, h.revision "
+      "SELECT c.source_id, c.chunk_index, e.vector "
       "FROM embedding_chunks e "
-      "JOIN embedding_manifests m ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
-      "JOIN source_heads h ON h.id = e.source_id AND h.revision = m.source_revision "
+      "JOIN embedding_manifests m "
+      "ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
+      "JOIN source_heads h "
+      "ON h.id = e.source_id AND h.revision = m.source_revision "
+      "JOIN source_chunks c "
+      "ON c.source_id = h.id AND c.revision = h.revision "
+      "AND c.chunk_index = e.ordinal "
       "WHERE e.generation_id = ? AND e.vector IS NOT NULL AND h.state = 'active'",
-      [active.single.read<String>('generation_id')],
+      [generationId],
     );
-    final spans = <(String, int, int, int, double)>[];
+    final scores = <(String, int), double>{};
     for (final row in rows) {
       final values = (jsonDecode(row.read<String>('vector')) as List)
           .cast<num>();
@@ -587,40 +592,9 @@ extension SemanticChunkScores on MemoryStore {
         dot += values[i] * q[i];
         norm += values[i] * values[i];
       }
-      if (norm == 0 || qNorm == 0) continue;
-      spans.add((
-        row.read<String>('source_id'),
-        row.read<int>('revision'),
-        row.read<int>('start_utf16'),
-        row.read<int>('end_utf16'),
-        dot / (math.sqrt(norm) * qNorm),
-      ));
-    }
-    // One pass over the chunk table instead of a query per span.
-    final bySource = <(String, int), List<(int, int, int)>>{};
-    for (final row in await _rows(
-      'SELECT c.source_id, c.revision, c.chunk_index, c.start_char, c.end_char '
-      'FROM source_chunks c JOIN source_heads h ON h.id = c.source_id '
-      "AND h.revision = c.revision WHERE h.state = 'active'",
-    )) {
-      (bySource[(row.read<String>('source_id'), row.read<int>('revision'))] ??=
-              [])
-          .add((
-            row.read<int>('chunk_index'),
-            row.read<int>('start_char'),
-            row.read<int>('end_char'),
-          ));
-    }
-    final scores = <(String, int), double>{};
-    for (final (sourceId, revision, start, end, score) in spans) {
-      for (final (index, chunkStart, chunkEnd)
-          in bySource[(sourceId, revision)] ?? const <(int, int, int)>[]) {
-        if (chunkStart >= end || chunkEnd <= start) continue;
-        final key = (sourceId, index);
-        if ((scores[key] ?? double.negativeInfinity) < score) {
-          scores[key] = score;
-        }
-      }
+      if (norm == 0) continue;
+      scores[(row.read<String>('source_id'), row.read<int>('chunk_index'))] =
+          dot / (math.sqrt(norm) * qNorm);
     }
     return scores;
   });

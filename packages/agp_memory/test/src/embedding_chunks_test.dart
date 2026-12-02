@@ -7,6 +7,15 @@ import 'package:test/test.dart';
 import '../../example/synthetic_chunk_encoder.dart';
 import 'embedding_index_test.dart' show source, profile, put, fails;
 
+String _threeChunkTranscript({bool markLast = false}) {
+  final paragraphs = [
+    for (var i = 0; i < 3; i++)
+      'Paragraph $i: ${List.filled(18, 'delivery planning milestone check.').join(' ')}'
+          '${markLast && i == 2 ? '!' : ''}',
+  ];
+  return paragraphs.join('\n\n');
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late MemoryStore store;
@@ -14,7 +23,7 @@ void main() {
   tearDown(() => store.close());
 
   test(
-    'v1 serialization/hash is frozen; v2 identity includes every chunk setting',
+    'v1 serialization/hash is frozen; v2 identity uses unified chunking version and rejects scalar-pack-v1',
     () {
       final p = profile();
       expect(
@@ -37,8 +46,12 @@ void main() {
         ),
       );
       final chunked = SyntheticChunkEncoder().profile;
+      expect(chunked.chunking!.toJson()['algorithm'], chunkingVersion);
       expect(EmbeddingProfile.fromJson(chunked.toJson()).id, chunked.id);
-      expect(SyntheticChunkEncoder(maxTokens: 7).profile.id, isNot(chunked.id));
+      expect(
+        SyntheticChunkEncoder(maxTokens: 256).profile.id,
+        isNot(chunked.id),
+      );
       expect(
         SyntheticChunkEncoder(format: 'changed').profile.id,
         isNot(chunked.id),
@@ -49,41 +62,56 @@ void main() {
         'tokenizer': 'changed',
       };
       expect(EmbeddingProfile.fromJson(changed).id, isNot(chunked.id));
-      changed['chunking'] = {
+      // Stale scalar-pack-v1 chunk profiles are rejected with no backward compat.
+      final legacy = chunked.toJson();
+      legacy['chunking'] = {
         ...chunked.chunking!.toJson(),
-        'max_utf16_units': 64,
+        'algorithm': 'scalar-pack-v1',
+        'max_utf16_units': 2048,
       };
-      expect(EmbeddingProfile.fromJson(changed).id, isNot(chunked.id));
+      expect(() => EmbeddingProfile.fromJson(legacy), throwsFormatException);
     },
   );
 
   test(
-    'full UTF16 coverage handles emoji, combining marks, Arabic and empty text',
+    'planEmbeddingChunks mirrors unified retrieval chunks on emoji, combining marks and Arabic',
     () async {
-      final encoder = SyntheticChunkEncoder(maxTokens: 4);
-      for (final text in ['', 'a😀b👩‍💻e\u0301 مرحبا\n尾', 'abcd', '😀😀😀']) {
-        final first = await planEmbeddingChunks(text, encoder);
-        final second = await planEmbeddingChunks(text, encoder);
+      final encoder = SyntheticChunkEncoder();
+      for (final text in [
+        'a😀b👩‍💻e\u0301 مرحبا\n尾',
+        'abcd',
+        '😀😀😀',
+        _threeChunkTranscript(),
+      ]) {
+        final retrieval = chunkSource(text);
+        final first = await planEmbeddingChunks(text, retrieval, encoder);
+        final second = await planEmbeddingChunks(text, retrieval, encoder);
         expect(
           jsonEncode(first.map((c) => c.toJson()).toList()),
           jsonEncode(second.map((c) => c.toJson()).toList()),
         );
-        var end = 0;
-        final pieces = <String>[];
-        for (final c in first) {
-          expect(c.start, end);
-          expect(c.tokenCount, lessThanOrEqualTo(4));
-          final piece = text.substring(c.start, c.end);
+        expect(first.length, retrieval.length);
+        for (var i = 0; i < retrieval.length; i++) {
+          expect(first[i].ordinal, retrieval[i].index);
+          expect(first[i].start, retrieval[i].startChar);
+          expect(first[i].end, retrieval[i].endChar);
+          expect(first[i].tokenCount, lessThanOrEqualTo(e5MaxTokens));
+          final piece = text.substring(first[i].start, first[i].end);
+          expect(piece, retrieval[i].text);
           expect(utf8.decode(utf8.encode(piece)), piece);
-          pieces.add(piece);
-          end = c.end;
         }
-        expect(end, text.length);
-        expect(pieces.join(), text);
       }
       await expectLater(
-        planEmbeddingChunks('a', SyntheticChunkEncoder(maxTokens: 2)),
+        planEmbeddingChunks(
+          'a',
+          chunkSource('a'),
+          SyntheticChunkEncoder(maxTokens: 2, tokenCounter: (_) => 3),
+        ),
         fails('input_too_large'),
+      );
+      await expectLater(
+        planEmbeddingChunks('', const [], encoder),
+        fails('invalid_chunk_plan'),
       );
     },
   );
@@ -91,8 +119,13 @@ void main() {
   test(
     'budgets expose partial/unplanned sources; activation needs all chunks',
     () async {
-      final encoder = SyntheticChunkEncoder();
-      await store.ingest(source('a', content: 'abcdefgh!'));
+      final multi = _threeChunkTranscript(markLast: true);
+      expect(chunkSource(multi), hasLength(3));
+      final encoder = SyntheticChunkEncoder(
+        maxTokens: 6,
+        tokenCounter: (_) => 6,
+      );
+      await store.ingest(source('a', content: multi));
       await store.ingest(source('b', content: 'abc'));
       var coverage = await buildEmbeddingBatch(
         store,
@@ -115,9 +148,9 @@ void main() {
       coverage = await buildEmbeddingBatch(store, 'g', encoder, tokenLimit: 5);
       expect(coverage.indexedChunks, 1); // next chunk costs six
       expect(encoder.calls, 1);
-      coverage = await buildEmbeddingBatch(store, 'g', encoder, tokenLimit: 9);
+      coverage = await buildEmbeddingBatch(store, 'g', encoder, tokenLimit: 12);
       expect(coverage.indexed, 1);
-      expect(encoder.dispatchedTokens, 15);
+      expect(encoder.dispatchedTokens, 18);
       coverage = await buildEmbeddingBatch(store, 'g', encoder);
       expect(coverage.complete, isTrue);
       await store.activateEmbeddingGeneration('g');
@@ -198,13 +231,18 @@ void main() {
   }
 
   test(
-    'invalid gap/surrogate/token plans and changed prepared identity are rejected',
+    'invalid span/id plans and changed prepared identity are rejected',
     () async {
       final encoder = SyntheticChunkEncoder();
       await store.ingest(source('s', content: 'a😀bcdef'));
       await store.createEmbeddingGeneration('g', encoder.profile);
       final snapshot = (await store.readSource('s'))!;
-      final plan = await planEmbeddingChunks(snapshot.input.content, encoder);
+      final retrieval = await store.sourceChunks('s');
+      final plan = await planEmbeddingChunks(
+        snapshot.input.content,
+        retrieval,
+        encoder,
+      );
       final c = plan.first;
       for (final end in [2, 999]) {
         await expectLater(
@@ -269,7 +307,7 @@ void main() {
     'preparation yielding after a completed chunk cannot dispatch stale text',
     () async {
       final encoder = SyntheticChunkEncoder();
-      await store.ingest(source('s', content: 'abcdefgh'));
+      await store.ingest(source('s', content: _threeChunkTranscript()));
       encoder.beforeEncode = (_) async {
         encoder.beforePrepare = (_) async {
           await store.ingest(source('s', revision: 2, content: 'corrected'));
@@ -292,7 +330,7 @@ void main() {
       var disk = MemoryStore.open(file);
       final encoder = SyntheticChunkEncoder();
       try {
-        await disk.ingest(source('s', content: 'abcdefghi'));
+        await disk.ingest(source('s', content: _threeChunkTranscript()));
         await buildEmbeddingBatch(disk, 'g', encoder, chunkLimit: 1);
         await disk.close();
         disk = MemoryStore.open(file);

@@ -1,6 +1,12 @@
-/// Splits source text into retrieval chunks: windows of consecutive speaker
-/// turns, small enough to rank and cite precisely and large enough to keep the
-/// local context a statement depends on ("that condition", "agreed").
+/// Splits source text ONCE into retrieval chunks used identically for both
+/// keyword (BM25) and semantic (E5) search.
+///
+/// Transcripts are cut at speaker-turn boundaries, packing consecutive turns
+/// up to a conservative cap that fits `intfloat/multilingual-e5-small` (512
+/// tokens including the `"passage: "` prefix and special tokens). Non-transcript
+/// text is split at paragraph boundaries with the same cap. Any single turn or
+/// paragraph exceeding the cap is split at paragraph (if multi-paragraph),
+/// sentence, whitespace, and finally Unicode scalar boundaries.
 ///
 /// Recognized line shapes, freely mixed:
 ///   [00:05:12] Sarah: text     00:05 Sarah: text     Sarah (05:12): text
@@ -8,6 +14,8 @@
 /// A label counts as a speaker only if it recurs or carries a timestamp, so
 /// prose such as "Agreed: Friday" or "Action item: ..." is not a person.
 library;
+
+import 'dart:math' as math;
 
 class SourceChunk {
   const SourceChunk({
@@ -30,10 +38,106 @@ class SourceChunk {
   final bool openEnd;
 }
 
-/// Identity of the chunking algorithm; part of any index built on chunks.
-const chunkingVersion = 'turn-window-v2';
+/// Identity of the unified chunking algorithm; part of any index built on
+/// chunks. Bumping this invalidates stale embedding profiles.
+const chunkingVersion = 'unified-turn-v3';
 
-const _targetChars = 900, _maxChars = 1600, _overlapTurnChars = 400;
+/// Hard input limit of `intfloat/multilingual-e5-small` (SentencePiece
+/// Unigram), including `<s>`, `</s>`, and the `"passage: "` prefix.
+const e5MaxTokens = 512;
+
+/// Conservative token overhead reserved for `<s>`, `</s>`, and `"passage: "`
+/// (actual E5 cost is 4–5 tokens).
+const e5PrefixTokenOverhead = 8;
+
+/// Conservative estimated-token cap per chunk, leaving a 72-token safety
+/// margin below [e5MaxTokens] for tokenizer quirks or NFKC expansion.
+const maxChunkEstimatedTokens = 440;
+
+/// Hard UTF-16 code unit cap per chunk. Keeps English transcript chunks around
+/// ~900–1,100 characters (~250–320 actual E5 tokens) while keeping passages
+/// focused for BM25 ranking and citations.
+const maxChunkChars = 1100;
+
+/// Maximum UTF-16 length of a trailing turn repeated at the start of the next
+/// chunk so a reply keeps the question/context it answers.
+const _overlapTurnChars = 400;
+
+/// True when [offset] does not fall between the two halves of a UTF-16
+/// surrogate pair in [text].
+bool isScalarBoundary(String text, int offset) =>
+    offset <= 0 ||
+    offset >= text.length ||
+    !(text.codeUnitAt(offset - 1) >= 0xd800 &&
+        text.codeUnitAt(offset - 1) <= 0xdbff &&
+        text.codeUnitAt(offset) >= 0xdc00 &&
+        text.codeUnitAt(offset) <= 0xdfff);
+
+/// Conservative estimate of the `intfloat/multilingual-e5-small` token count
+/// for `"passage: $text"` (including `<s>` and `</s>`).
+///
+/// Cost model per UTF-16 run/unit:
+/// - Fixed overhead: [e5PrefixTokenOverhead] (8 tokens).
+/// - Lowercase/Titlecase ASCII letter runs up to 12 chars: `ceil(len / 3)`.
+/// - Mixed-case, ALL-CAPS, or long (> 12 chars) ASCII letter runs:
+///   `ceil(len / 2)`.
+/// - ASCII digit runs: `ceil(len / 2)`.
+/// - Single ASCII space or tab after a non-whitespace char: 0 (merged by
+///   SentencePiece); newlines, carriage returns, and leading/repeated spaces:
+///   1 each.
+/// - Other ASCII characters (punctuation, symbols): 1 each.
+/// - Non-ASCII UTF-16 code units (Arabic, CJK, accented letters, surrogate
+///   pairs): 1 per code unit (2 per astral emoji).
+int estimateE5Tokens(String text) =>
+    _estimateTokensInRange(text, 0, text.length);
+
+int _estimateTokensInRange(String text, int start, int end) {
+  var tokens = e5PrefixTokenOverhead;
+  var i = start;
+  var afterNonSpace = false;
+  while (i < end) {
+    final c = text.codeUnitAt(i);
+    if (_isAsciiLetter(c)) {
+      final runStart = i;
+      var hasInternalUpper = false;
+      i++;
+      while (i < end && _isAsciiLetter(text.codeUnitAt(i))) {
+        if (_isAsciiUpper(text.codeUnitAt(i))) hasInternalUpper = true;
+        i++;
+      }
+      final len = i - runStart;
+      if (hasInternalUpper || len > 12) {
+        tokens += (len + 1) ~/ 2;
+      } else {
+        tokens += (len + 2) ~/ 3;
+      }
+      afterNonSpace = true;
+    } else if (_isDigit(c)) {
+      final runStart = i;
+      i++;
+      while (i < end && _isDigit(text.codeUnitAt(i))) {
+        i++;
+      }
+      tokens += (i - runStart + 1) ~/ 2;
+      afterNonSpace = true;
+    } else if (c == 0x20 || c == 0x09) {
+      if (!afterNonSpace) tokens++;
+      afterNonSpace = false;
+      i++;
+    } else {
+      tokens++;
+      afterNonSpace = c != 0x0A && c != 0x0D;
+      i++;
+    }
+  }
+  return tokens;
+}
+
+bool _isAsciiUpper(int c) => c >= 0x41 && c <= 0x5A;
+bool _isAsciiLetter(int c) =>
+    (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
+bool _isAnyWhitespace(int c) =>
+    c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0B || c == 0x0C;
 
 String encodeSpeakers(List<String> speakers) =>
     speakers.isEmpty ? '' : '|${speakers.join('|')}|';
@@ -272,53 +376,197 @@ List<_Turn> _turns(String content, {required bool parseSpeakers}) {
   return turns;
 }
 
-/// Sentence-boundary pieces of an oversized turn.
-List<(int, int)> _splitLong(String content, int start, int end) {
-  final pieces = <(int, int)>[];
-  var cursor = start;
-  while (end - cursor > _maxChars) {
-    int? cut;
-    for (var i = cursor + _targetChars ~/ 2; i < cursor + _maxChars - 1; i++) {
-      final c = content[i];
-      if ((c == '.' || c == '!' || c == '?' || c == '؟') &&
-          _isSpace(content.codeUnitAt(i + 1))) {
-        cut = i + 1;
+bool _fitsCap(
+  String content,
+  int start,
+  int end,
+  int maxChars,
+  int maxEstimatedTokens,
+) =>
+    end - start <= maxChars &&
+    _estimateTokensInRange(content, start, end) <= maxEstimatedTokens;
+
+(int, int)? _trimBounds(String content, int rawStart, int rawEnd) {
+  if (rawEnd <= rawStart) return null;
+  final slice = content.substring(rawStart, rawEnd);
+  final trimmed = slice.trim();
+  if (trimmed.isEmpty) return null;
+  final lead = slice.length - slice.trimLeft().length;
+  final start = rawStart + lead;
+  return (start, start + trimmed.length);
+}
+
+int _findMaxFittingEnd(
+  String content,
+  int start,
+  int end,
+  int maxChars,
+  int maxEstimatedTokens,
+) {
+  var hi = math.min(end, start + maxChars);
+  while (hi > start && !isScalarBoundary(content, hi)) {
+    hi--;
+  }
+  if (hi > start &&
+      _fitsCap(content, start, hi, maxChars, maxEstimatedTokens)) {
+    return hi;
+  }
+  var lo = start;
+  while (hi - lo > 1) {
+    var mid = lo + (hi - lo) ~/ 2;
+    if (!isScalarBoundary(content, mid)) {
+      if (mid + 1 < hi) {
+        mid++;
+      } else if (mid - 1 > lo) {
+        mid--;
+      } else {
         break;
       }
     }
-    // No sentence end: cut after the last space before the target, else at
-    // the target, never between the two halves of a surrogate pair.
-    if (cut == null) {
-      cut = cursor + _targetChars;
-      for (var i = cut; i > cursor + _targetChars ~/ 2; i--) {
-        if (_isSpace(content.codeUnitAt(i - 1))) {
-          cut = i;
-          break;
-        }
-      }
-      final unit = content.codeUnitAt(cut! - 1);
-      if (unit >= 0xd800 && unit <= 0xdbff) cut++;
+    if (_fitsCap(content, start, mid, maxChars, maxEstimatedTokens)) {
+      lo = mid;
+    } else {
+      hi = mid;
     }
-    pieces.add((cursor, cut));
+  }
+  if (lo == start) {
+    lo = start + 1;
+    if (lo < end && !isScalarBoundary(content, lo)) lo++;
+  }
+  return lo;
+}
+
+bool _isParagraphBreak(String content, int i, int end) {
+  var next = i;
+  if (content.codeUnitAt(next) == 0x0D) {
+    if (next + 1 >= end || content.codeUnitAt(next + 1) != 0x0A) return false;
+    next += 2;
+  } else if (content.codeUnitAt(next) == 0x0A) {
+    next++;
+  } else {
+    return false;
+  }
+  while (next < end) {
+    final c = content.codeUnitAt(next);
+    if (c == 0x0A) return true;
+    if (c == 0x20 || c == 0x09 || c == 0x0D) {
+      next++;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
+bool _isSentencePunct(int c) =>
+    c == 0x2E || c == 0x21 || c == 0x3F || c == 0x061F;
+
+bool _isClosingQuoteOrParen(int c) =>
+    c == 0x22 ||
+    c == 0x27 ||
+    c == 0x29 ||
+    c == 0x5D ||
+    c == 0x201D ||
+    c == 0x2019;
+
+bool _isCjkSentencePunct(int c) => c == 0x3002 || c == 0xFF01 || c == 0xFF1F;
+
+bool _isSentenceEnd(String content, int cursor, int i, int end) {
+  final prev = content.codeUnitAt(i - 1);
+  if (_isCjkSentencePunct(prev)) return true;
+  if (i >= end || !_isAnyWhitespace(content.codeUnitAt(i))) return false;
+  if (_isSentencePunct(prev)) return true;
+  if (_isClosingQuoteOrParen(prev) &&
+      i - 2 >= cursor &&
+      _isSentencePunct(content.codeUnitAt(i - 2))) {
+    return true;
+  }
+  return false;
+}
+
+/// Splits an oversized turn or paragraph into cap-bounded pieces: paragraph
+/// break (if multi-paragraph), then sentence boundary, then whitespace, then
+/// Unicode scalar boundary.
+List<(int, int)> _splitLong(
+  String content,
+  int start,
+  int end,
+  int maxChars,
+  int maxEstimatedTokens,
+) {
+  final pieces = <(int, int)>[];
+  var cursor = start;
+  while (cursor < end) {
+    while (cursor < end && _isAnyWhitespace(content.codeUnitAt(cursor))) {
+      cursor++;
+    }
+    if (cursor >= end) break;
+    final trimmedRemainder = _trimBounds(content, cursor, end);
+    if (trimmedRemainder == null) break;
+    cursor = trimmedRemainder.$1;
+    end = trimmedRemainder.$2;
+    if (_fitsCap(content, cursor, end, maxChars, maxEstimatedTokens)) {
+      pieces.add((cursor, end));
+      break;
+    }
+    final maxEnd = _findMaxFittingEnd(
+      content,
+      cursor,
+      end,
+      maxChars,
+      maxEstimatedTokens,
+    );
+    int? paragraphCut, sentenceCut, spaceCut;
+    for (var i = maxEnd; i > cursor; i--) {
+      if (paragraphCut == null && _isParagraphBreak(content, i, end)) {
+        paragraphCut = i;
+        break;
+      }
+      if (sentenceCut == null && _isSentenceEnd(content, cursor, i, end)) {
+        sentenceCut = i;
+      }
+      if (spaceCut == null &&
+          i < end &&
+          _isAnyWhitespace(content.codeUnitAt(i))) {
+        spaceCut = i;
+      }
+    }
+    var cut = paragraphCut ?? sentenceCut ?? spaceCut ?? maxEnd;
+    final piece = _trimBounds(content, cursor, cut);
+    if (piece != null) {
+      pieces.add(piece);
+    } else {
+      // Only whitespace before the chosen break; fall back to hard scalar cap.
+      cut = maxEnd;
+      final fallback = _trimBounds(content, cursor, cut);
+      if (fallback != null) pieces.add(fallback);
+    }
     cursor = cut;
   }
-  pieces.add((cursor, end));
   return pieces;
 }
 
-/// Chunks [content]. [speakerLabel] marks a single-speaker source (one
-/// diarized utterance); then inline labels are not parsed.
+/// Chunks [content] once for both BM25 and semantic indexing.
+/// [speakerLabel] marks a single-speaker source (one diarized utterance); then
+/// inline speaker labels are not parsed.
 List<SourceChunk> chunkSource(
   String content, {
   String? speakerLabel,
   int? baseOffsetMs,
   int? baseEndMs,
+  int maxChars = maxChunkChars,
+  int maxEstimatedTokens = maxChunkEstimatedTokens,
 }) {
+  if (maxChars < 2 || maxEstimatedTokens <= e5PrefixTokenOverhead) {
+    throw ArgumentError('Invalid chunk cap');
+  }
   final turns = _turns(content, parseSpeakers: speakerLabel == null);
   final chunks = <SourceChunk>[];
-  void add(int start, int end, List<_Turn> parts, int nextIndex) {
-    final text = content.substring(start, end).trim();
-    if (text.isEmpty) return;
+  void add(int rawStart, int rawEnd, List<_Turn> parts, int nextIndex) {
+    final bounds = _trimBounds(content, rawStart, rawEnd);
+    if (bounds == null) return;
+    final (start, end) = bounds;
+    final text = content.substring(start, end);
     final speakers = <String>[
       if (speakerLabel != null && speakerLabel.trim().isNotEmpty)
         speakerLabel.trim(),
@@ -363,25 +611,65 @@ List<SourceChunk> chunkSource(
 
   var i = 0;
   while (i < turns.length) {
-    var j = i, length = 0;
-    while (j < turns.length) {
-      final turnLength = turns[j].end - turns[j].start;
-      if (j > i && length + turnLength > _targetChars) break;
-      length += turnLength;
-      j++;
-      if (length >= _targetChars) break;
+    final first = turns[i];
+    final firstBounds = _trimBounds(content, first.start, first.end);
+    if (firstBounds == null) {
+      i++;
+      continue;
     }
-    final first = turns[i], last = turns[j - 1];
-    if (j - i == 1 && last.end - first.start > _maxChars) {
-      for (final (s, e) in _splitLong(content, first.start, first.end)) {
-        add(s, e, [first], j);
+    if (!_fitsCap(
+      content,
+      firstBounds.$1,
+      firstBounds.$2,
+      maxChars,
+      maxEstimatedTokens,
+    )) {
+      for (final (s, e) in _splitLong(
+        content,
+        firstBounds.$1,
+        firstBounds.$2,
+        maxChars,
+        maxEstimatedTokens,
+      )) {
+        add(s, e, [first], i + 1);
       }
-    } else {
-      add(first.start, last.end, turns.sublist(i, j), j);
+      i++;
+      continue;
     }
+    var j = i + 1;
+    while (j < turns.length) {
+      final candidate = _trimBounds(content, first.start, turns[j].end);
+      if (candidate == null ||
+          !_fitsCap(
+            content,
+            candidate.$1,
+            candidate.$2,
+            maxChars,
+            maxEstimatedTokens,
+          )) {
+        break;
+      }
+      j++;
+    }
+    final last = turns[j - 1];
+    add(first.start, last.end, turns.sublist(i, j), j);
     if (j >= turns.length) break;
-    // Overlap: repeat a short final turn so a reply keeps its question.
-    final carry = j - i > 1 && last.end - last.start <= _overlapTurnChars;
+    // Overlap: for speaker/timed transcripts, repeat a short final turn so a
+    // reply keeps its question, but only if it fits alongside the next turn
+    // without creating a duplicate.
+    final nextPair = _trimBounds(content, last.start, turns[j].end);
+    final carry =
+        j - i > 1 &&
+        (last.speaker != null || last.offsetMs != null) &&
+        last.end - last.start <= _overlapTurnChars &&
+        nextPair != null &&
+        _fitsCap(
+          content,
+          nextPair.$1,
+          nextPair.$2,
+          maxChars,
+          maxEstimatedTokens,
+        );
     i = carry ? j - 1 : j;
   }
   return chunks;

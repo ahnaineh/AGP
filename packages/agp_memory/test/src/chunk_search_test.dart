@@ -70,16 +70,38 @@ void main() {
       );
     });
 
-    test('long turns never split a surrogate pair', () {
+    test('empty and whitespace-only sources produce no chunks', () {
+      expect(chunkSource(''), isEmpty);
+      expect(chunkSource('   \n\t\r\n  '), isEmpty);
+    });
+
+    test('long turns never split a surrogate pair and keep exact offsets', () {
       final text = '${'a' * 899}😀${'b' * 800}';
       final chunks = chunkSource(text);
       expect(chunks.length, greaterThan(1));
       for (final c in chunks) {
+        expect(text.substring(c.startChar, c.endChar), c.text);
+        expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+        expect(
+          estimateE5Tokens(c.text),
+          lessThanOrEqualTo(maxChunkEstimatedTokens),
+        );
         for (final edge in [c.startChar, c.endChar]) {
           if (edge == 0 || edge == text.length) continue;
           final before = text.codeUnitAt(edge - 1);
           expect(before >= 0xd800 && before <= 0xdbff, isFalse);
         }
+      }
+      // Surrogate pair sitting directly on a tight custom cap boundary.
+      final tight = 'abcd😀efgh';
+      final tightChunks = chunkSource(
+        tight,
+        maxChars: 5,
+        maxEstimatedTokens: 64,
+      );
+      expect(tightChunks.map((c) => c.text).toList(), ['abcd', '😀efg', 'h']);
+      for (final c in tightChunks) {
+        expect(tight.substring(c.startChar, c.endChar), c.text);
       }
     });
 
@@ -115,8 +137,12 @@ void main() {
       final chunks = chunkSource(content);
       expect(chunks.length, greaterThan(5));
       for (final c in chunks) {
-        expect(c.text.length, lessThanOrEqualTo(1600));
-        expect(content.substring(c.startChar, c.endChar).trim(), c.text);
+        expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+        expect(
+          estimateE5Tokens(c.text),
+          lessThanOrEqualTo(maxChunkEstimatedTokens),
+        );
+        expect(content.substring(c.startChar, c.endChar), c.text);
       }
       for (var i = 1; i < chunks.length; i++) {
         expect(chunks[i].startChar, lessThan(chunks[i - 1].endChar));
@@ -126,11 +152,122 @@ void main() {
       }
     });
 
-    test('a giant paragraph is split at sentence boundaries', () {
-      final text = List.filled(120, 'One long sentence of prose.').join(' ');
-      final chunks = chunkSource(text);
-      expect(chunks.length, greaterThan(2));
-      expect(chunks.every((c) => c.text.length <= 1600), isTrue);
+    test('turn packing respects token cap on multilingual and emoji text', () {
+      final samples = [
+        // Dense Arabic text (1 estimated token per UTF-16 unit)
+        List.filled(120, 'مرحبا بالجميع في اجتماع الإطلاق').join(' '),
+        // Dense CJK text
+        List.filled(200, '会议纪要确认发布时间。').join(),
+        // Dense emoji text (surrogate pairs)
+        List.filled(300, '😀').join(),
+        // Timestamp-dense transcript
+        [
+          for (var i = 0; i < 80; i++)
+            '[00:${(i ~/ 60).toString().padLeft(2, '0')}:${(i % 60).toString().padLeft(2, '0')}] Sofia: Ok.',
+        ].join('\n'),
+      ];
+      for (final sample in samples) {
+        final chunks = chunkSource(sample);
+        expect(chunks.length, greaterThan(1));
+        for (final c in chunks) {
+          expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+          expect(
+            estimateE5Tokens(c.text),
+            lessThanOrEqualTo(maxChunkEstimatedTokens),
+          );
+          expect(estimateE5Tokens(c.text), lessThan(e5MaxTokens));
+          expect(sample.substring(c.startChar, c.endChar), c.text);
+        }
+      }
+    });
+
+    test('long single turn splits at sentence boundaries then whitespace', () {
+      final sentences = List.filled(
+        40,
+        'We confirmed the launch checklist and courier schedule.',
+      ).join(' ');
+      final turn = '[00:05:13] Sofia: $sentences';
+      final chunks = chunkSource(turn);
+      expect(chunks.length, greaterThan(1));
+      for (final c in chunks) {
+        expect(c.speakers, ['Sofia']);
+        expect(c.offsetStartMs, 313000);
+        expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+        expect(
+          estimateE5Tokens(c.text),
+          lessThanOrEqualTo(maxChunkEstimatedTokens),
+        );
+        expect(turn.substring(c.startChar, c.endChar), c.text);
+        expect(c.text.endsWith('.'), isTrue);
+      }
+
+      // Single turn without sentence punctuation splits at whitespace only.
+      final wordsOnly =
+          '[00:06:00] Sofia: ${List.filled(250, 'delivery').join(' ')}';
+      final wordChunks = chunkSource(wordsOnly);
+      expect(wordChunks.length, greaterThan(1));
+      for (final c in wordChunks) {
+        expect(wordsOnly.substring(c.startChar, c.endChar), c.text);
+        expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+        expect(
+          estimateE5Tokens(c.text),
+          lessThanOrEqualTo(maxChunkEstimatedTokens),
+        );
+        // Never cuts a word in half.
+        for (final w in c.text.split(' ').skip(2)) {
+          expect(w, 'delivery');
+        }
+      }
+    });
+
+    test(
+      'non-transcript prose splits at paragraph then sentence boundaries',
+      () {
+        final p1 = 'First paragraph about the courier budget and schedule.';
+        final p2 = 'Second paragraph covering pharmacy onboarding terms.';
+        final p3 = 'Third paragraph summarizing the QA signoff criteria.';
+        final doc = '$p1\n\n$p2\n\n$p3';
+        // Tight cap forces paragraph boundaries without cutting mid-paragraph.
+        final byParagraph = chunkSource(
+          doc,
+          maxChars: 120,
+          maxEstimatedTokens: 200,
+        );
+        expect(byParagraph.length, greaterThan(1));
+        for (final c in byParagraph) {
+          expect(c.speakers, isEmpty);
+          expect(doc.substring(c.startChar, c.endChar), c.text);
+        }
+        expect(byParagraph.first.text, '$p1\n\n$p2');
+        expect(byParagraph.last.text, p3);
+
+        // Giant single paragraph splits at sentence boundaries.
+        final text = List.filled(120, 'One long sentence of prose.').join(' ');
+        final chunks = chunkSource(text);
+        expect(chunks.length, greaterThan(2));
+        for (final c in chunks) {
+          expect(c.text.length, lessThanOrEqualTo(maxChunkChars));
+          expect(
+            estimateE5Tokens(c.text),
+            lessThanOrEqualTo(maxChunkEstimatedTokens),
+          );
+          expect(text.substring(c.startChar, c.endChar), c.text);
+          expect(c.text.endsWith('.'), isTrue);
+        }
+      },
+    );
+
+    test('estimateE5Tokens is conservative and monotone across scripts', () {
+      const sample =
+          '[00:05:13] Sofia: Launch QAMAR-OPS-9 😀 مرحبا 会议纪要!  \nNext.';
+      var prev = estimateE5Tokens('');
+      expect(prev, e5PrefixTokenOverhead);
+      for (var end = 1; end <= sample.length; end++) {
+        final next = estimateE5Tokens(sample.substring(0, end));
+        expect(next, greaterThanOrEqualTo(prev));
+        prev = next;
+      }
+      expect(chunkingVersion, 'unified-turn-v3');
     });
 
     test('words splits on punctuation and keeps non-ASCII letters', () {
@@ -440,7 +577,7 @@ void main() {
             _source('crowd-$i', 'rider schedule!', meetingId: 'crowd'),
           );
         }
-        final encoder = SyntheticChunkEncoder(maxTokens: 64);
+        final encoder = SyntheticChunkEncoder();
         while (!(await buildEmbeddingBatch(store, 'g', encoder)).complete) {}
         await store.activateEmbeddingGeneration('g');
         final scores = await store.semanticChunkScores(
@@ -458,6 +595,65 @@ void main() {
         );
         expect(scoped.passages, isNotEmpty);
         expect(scoped.passages.every((p) => p.meetingId == 'm4'), isTrue);
+      },
+    );
+
+    test(
+      'BM25 and embedding chunks are identical and join strictly by chunk id',
+      () async {
+        String two(int v) => v.toString().padLeft(2, '0');
+        final transcript = [
+          for (var i = 0; i < 45; i++)
+            '[00:${two(i ~/ 60)}:${two(i % 60)}] ${i.isEven ? 'Sofia' : 'Karim'}: '
+                'Turn number $i discusses ${i == 22 ? 'urgent launch!😀' : 'regular planning'} details.',
+        ].join('\n');
+        await store.ingest(
+          _source('long-meeting', transcript, meetingId: 'm1', day: 3),
+        );
+        final encoder = SyntheticChunkEncoder();
+        while (!(await buildEmbeddingBatch(store, 'g', encoder)).complete) {}
+        await store.activateEmbeddingGeneration('g');
+
+        final bm25Chunks = await store.sourceChunks('long-meeting');
+        final embChunks = await store.embeddingChunks('g', 'long-meeting');
+        expect(bm25Chunks.length, greaterThan(2));
+        expect(embChunks.length, bm25Chunks.length);
+        for (var i = 0; i < bm25Chunks.length; i++) {
+          expect(embChunks[i].ordinal, bm25Chunks[i].index);
+          expect(embChunks[i].start, bm25Chunks[i].startChar);
+          expect(embChunks[i].end, bm25Chunks[i].endChar);
+          expect(
+            transcript.substring(
+              bm25Chunks[i].startChar,
+              bm25Chunks[i].endChar,
+            ),
+            bm25Chunks[i].text,
+          );
+          expect(
+            embChunks[i].textHash,
+            EmbeddingIndexStore.inputHash(bm25Chunks[i].text),
+          );
+          final cited = await store.readCitedPassage(
+            SourceRef(
+              sourceId: 'long-meeting',
+              revision: 1,
+              startUtf16: bm25Chunks[i].startChar,
+              endUtf16: bm25Chunks[i].endChar,
+            ),
+          );
+          expect(cited?.text, bm25Chunks[i].text);
+        }
+
+        // Only chunks containing '!' get score 1.0; adjacent overlapping chunks
+        // that do not contain '!' must keep score 0.0 (proving join by chunk id,
+        // not span overlap).
+        final scores = (await store.semanticChunkScores(
+          await encoder.encodeQuery('launch'),
+        ))!;
+        for (final c in bm25Chunks) {
+          final expected = c.text.contains('!') ? 1.0 : 0.0;
+          expect(scores[('long-meeting', c.index)], closeTo(expected, 1e-9));
+        }
       },
     );
 

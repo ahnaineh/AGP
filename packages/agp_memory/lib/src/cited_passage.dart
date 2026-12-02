@@ -63,8 +63,8 @@ extension CitedPassage on MemoryStore {
     if (rows.isEmpty) return null;
     final content = rows.single.read<String>('content');
     if (end > content.length ||
-        !_scalarBoundary(content, start) ||
-        !_scalarBoundary(content, end)) {
+        !isScalarBoundary(content, start) ||
+        !isScalarBoundary(content, end)) {
       return null;
     }
     var from = start, to = end;
@@ -77,8 +77,8 @@ extension CitedPassage on MemoryStore {
       if (lineStart >= 0 && from - lineStart < 200) from = lineStart + 1;
       final lineEnd = content.indexOf('\n', to);
       if (lineEnd >= 0 && lineEnd - to < 200) to = lineEnd;
-      if (!_scalarBoundary(content, from)) from--;
-      if (!_scalarBoundary(content, to)) to++;
+      if (!isScalarBoundary(content, from)) from--;
+      if (!isScalarBoundary(content, to)) to++;
     }
     return SourcePassage(
       source: SourceRef(
@@ -142,7 +142,7 @@ extension CitedPassage on MemoryStore {
       if (cut < content.length) {
         final space = content.lastIndexOf(' ', cut);
         if (space > 360) cut = space;
-        if (!_scalarBoundary(content, cut)) cut--;
+        if (!isScalarBoundary(content, cut)) cut--;
       }
       passages.add(
         SourcePassage(
