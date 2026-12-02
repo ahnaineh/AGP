@@ -368,16 +368,16 @@ class LiveModelRegistration {
     }
     late final List<int> bytes;
     try {
-      bytes = utf8.encode(
-        jsonEncode(switch (provider) {
-          LiveProvider.openai => _openaiBody(request),
-          LiveProvider.gemini => _geminiBody(request),
-          LiveProvider.anthropic => _anthropicBody(request),
-          LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
-          LiveProvider.speechmatics || LiveProvider.deepgram =>
-            throw const AgentFailure('provider_configuration'),
-        }),
-      );
+      final body = switch (provider) {
+        LiveProvider.openai => _openaiBody(request),
+        LiveProvider.gemini => _geminiBody(request),
+        LiveProvider.anthropic => _anthropicBody(request),
+        LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
+        LiveProvider.speechmatics || LiveProvider.deepgram =>
+          throw const AgentFailure('provider_configuration'),
+      };
+      _rejectOpenRouterCredential(body);
+      bytes = utf8.encode(jsonEncode(body));
     } on AgentFailure {
       rethrow;
     } catch (_) {
@@ -582,6 +582,7 @@ class LiveModelRegistration {
           throw const AgentFailure('provider_configuration'),
       };
       if (result.message != null) {
+        _rejectOpenRouterCredential(result.message!.toJson());
         _issuedContinuations.add(_messageDigest(result.message!));
       }
       journal._append({
@@ -622,6 +623,36 @@ class LiveModelRegistration {
       timer?.cancel();
       unlink?.call();
       ownedClient?.close();
+    }
+  }
+
+  // Check request content and parsed output before they reach the wire or the
+  // caller. OpenRouter sees the bearer header and could echo it in a response.
+  static final _jsonEscape = RegExp(r'\\u([0-9a-fA-F]{4})');
+
+  void _rejectOpenRouterCredential(Object? payload) {
+    if (provider != LiveProvider.openrouter) return;
+
+    final key = _credential._value;
+    bool containsKey(String text) =>
+        text.contains(key) ||
+        (text.contains(r'\u') &&
+            text
+                .replaceAllMapped(_jsonEscape, (match) {
+                  return String.fromCharCode(int.parse(match[1]!, radix: 16));
+                })
+                .contains(key));
+
+    bool containsCredential(Object? value) => switch (value) {
+      String text => containsKey(text),
+      Map<Object?, Object?> map =>
+        map.keys.any(containsCredential) || map.values.any(containsCredential),
+      List<Object?> list => list.any(containsCredential),
+      _ => false,
+    };
+
+    if (containsCredential(payload)) {
+      throw const AgentFailure('provider_credential_in_content');
     }
   }
 

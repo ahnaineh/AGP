@@ -9,8 +9,9 @@
 | `agp_read_source` | Read an original window by source and optional revision, chunk, or time. |
 | `agp_find_summaries`, `agp_read_summary` | Find and read machine-written meeting summaries. |
 | `agp_user_notes` | Read user notes for a meeting when the host supplies a reader. |
-| `agp_note_add`, `agp_note_revise` | Use the host's meeting-note writer when supplied. |
-| `agp_personal_search`, `agp_personal_save`, `agp_personal_forget` | Use the host's personal-memory permissions when enabled. |
+| `agp_personal_search` | Read preferences when the user enables personal memory for the session. |
+
+Desktop Send and retry use these read-only tools. Library callers must explicitly pass `readOnly: false` and supply writers to expose note or personal-memory mutations. See the [threat model](../security/threat-model.md).
 
 The host issues S handles for original sources, N for user notes, and P for personal memory. The model uses these handles in the answer. For source spans, the ledger records what the model saw and release tests whether the cited revisions remain available. Optional [presentations](../subsystems/chat/answer-presentations.md) need verbatim quotes.
 

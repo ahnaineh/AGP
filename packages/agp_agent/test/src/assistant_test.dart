@@ -145,6 +145,7 @@ void main() {
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
+    readOnly: false,
   );
 
   Future<AssistantOutcome> ask(
@@ -195,7 +196,7 @@ void main() {
       contains('two dollars flat'),
     );
     expect(system, contains('2026-11-30'));
-    expect(system, contains('m1 | 2026-10-05 | Kickoff'));
+    expect(system, contains('"id":"m1","date":"2026-10-05","title":"Kickoff"'));
   });
 
   Map<String, Object?> hostResults(ModelRequest r) {

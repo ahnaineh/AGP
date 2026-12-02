@@ -196,7 +196,7 @@ class AssistantAgent<C> {
     this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
-    this.readOnly = false,
+    this.readOnly = true,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
@@ -505,7 +505,7 @@ class AssistantAgent<C> {
                 content: [
                   TextPart(
                     text:
-                        'You cited ${unknown.join(', ')}, which you were not given. '
+                        'Your reply included citation handles you were not given. '
                         'Cite only handles shown next to evidence (S…, N…, P…), or remove them. '
                         'Reply again with only the JSON object.',
                   ),

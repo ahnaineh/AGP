@@ -111,7 +111,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Remember what I tell you'),
+                title: const Text('Use saved preferences in chat'),
                 subtitle: Text(
                   connected
                       ? 'Permission resets when you reconnect or restart AGP.'
@@ -128,16 +128,12 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                 child: Text(
                   'Entries stay on this device. When you ask something that '
                   'depends on your preferences, the assistant can look them up '
-                  'and send the relevant entries to your chat provider. While '
-                  'this is on, it saves lasting preferences you state in chat.',
+                  'and send matching entries to your chat provider.',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
               const SizedBox(height: 18),
-              if (all.isEmpty)
-                const Text(
-                  'Nothing saved yet. Tell the assistant a lasting preference to get started.',
-                ),
+              if (all.isEmpty) const Text('Nothing saved yet.'),
               for (final topic in topics) ...[
                 Padding(
                   padding: const EdgeInsets.only(top: 8, bottom: 4),
