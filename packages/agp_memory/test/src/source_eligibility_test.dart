@@ -189,6 +189,55 @@ void main() {
       }
     },
   );
+
+  test(
+    'a transcript starting with a byte order mark is embedded, one source per batch',
+    () async {
+      final store = MemoryStore.inMemory();
+      try {
+        await store.ingest(
+          source('a', content: '\ufeffalpha launch window review'),
+        );
+        await store.ingest(source('b', content: 'beta delivery plan review'));
+        final encoder = _CountingEncoder(SyntheticChunkEncoder());
+        var coverage = await buildEmbeddingBatch(store, 'g', encoder, limit: 1);
+        expect(coverage.indexed, 1);
+        expect(encoder.encoded, 1);
+        coverage = await buildEmbeddingBatch(store, 'g', encoder, limit: 1);
+        expect(coverage.indexed, 2);
+        expect(coverage.complete, isTrue);
+        expect(encoder.encoded, 2);
+      } finally {
+        await store.close();
+      }
+    },
+  );
+
+  test(
+    'a source that becomes unavailable mid-batch does not stop later sources',
+    () async {
+      final store = MemoryStore.inMemory();
+      try {
+        await store.ingest(source('a', content: 'alpha launch window review'));
+        await store.ingest(source('b', content: 'beta delivery plan review'));
+        final encoder = _CountingEncoder(SyntheticChunkEncoder());
+        // Excluded while its first chunk is being prepared for the model.
+        encoder.onPrepare = (text) async {
+          if (text.startsWith('alpha')) {
+            encoder.onPrepare = null;
+            await store.excludeSource('a', operationId: 'hide');
+          }
+        };
+        final coverage = await buildEmbeddingBatch(store, 'g', encoder);
+        expect(encoder.encoded, 1, reason: 'only b reached the model');
+        expect(coverage.indexed, 1);
+        expect(coverage.eligible, 1);
+        expect(coverage.complete, isTrue);
+      } finally {
+        await store.close();
+      }
+    },
+  );
 }
 
 /// Runs [before] once, right before the first select whose SQL contains
@@ -210,5 +259,35 @@ final class _BeforeSelect extends QueryInterceptor {
       await hook();
     }
     return super.runSelect(executor, statement, args);
+  }
+}
+
+/// Counts model calls and can run [onPrepare] while a chunk is prepared.
+final class _CountingEncoder implements ChunkEmbeddingEncoder {
+  _CountingEncoder(this._inner);
+  final SyntheticChunkEncoder _inner;
+  int encoded = 0;
+  Future<void> Function(String text)? onPrepare;
+
+  @override
+  EmbeddingProfile get profile => _inner.profile;
+
+  @override
+  Future<ProfileVector> encodeDocument(String text) =>
+      _inner.encodeDocument(text);
+
+  @override
+  Future<ProfileVector> encodeQuery(String text) => _inner.encodeQuery(text);
+
+  @override
+  Future<PreparedEmbeddingInput> prepareDocument(String originalChunk) async {
+    await onPrepare?.call(originalChunk);
+    return _inner.prepareDocument(originalChunk);
+  }
+
+  @override
+  Future<ChunkEncoding> encodePreparedDocument(PreparedEmbeddingInput input) {
+    encoded++;
+    return _inner.encodePreparedDocument(input);
   }
 }

@@ -296,66 +296,72 @@ Future<IndexCoverage> _buildChunkBatch(
     if (remainingChunks == 0 || remainingTokens == 0) {
       return store.embeddingCoverage(generationId);
     }
-    Future<void> validate() =>
-        store.validateEmbeddingSource(generationId, source, policy);
-    await validate();
-    // Reuse the atomic persisted plan after restart. Reprepare only dispatched
-    // chunks and verify their exact input identity before inference.
-    if (!await store.hasEmbeddingManifest(generationId, source)) {
-      final chunks = await store.sourceChunks(
-        source.input.sourceId,
-        revision: source.input.revision,
-      );
-      final plan = await _planEmbeddingChunks(
-        source.input.content,
-        chunks,
-        encoder,
-        revalidate: validate,
-        maxSourceBytes: maxSourceBytes,
-        budget: planningBudget,
-      );
-      await store.planEmbeddingSource(
-        generationId,
-        source,
-        plan,
-        expectedPolicy: policy,
-      );
-    }
-    for (final chunk in await store.pendingEmbeddingChunks(
-      generationId,
-      source.input.sourceId,
-      limit: remainingChunks,
-    )) {
-      if (remainingChunks == 0 || chunk.tokenCount > remainingTokens) {
-        return store.embeddingCoverage(generationId);
-      }
+    // A source that stops being eligible (corrected, excluded, unreadable)
+    // is left for the next batch to reconcile; it never blocks later ones.
+    try {
+      Future<void> validate() =>
+          store.validateEmbeddingSource(generationId, source, policy);
       await validate();
-      final prepared = await encoder.prepareDocument(
-        source.input.content.substring(chunk.start, chunk.end),
-      );
-      prepared.validate(encoder.profile.chunking!);
-      if (prepared.hash != chunk.preparedHash ||
-          prepared.tokenCount != chunk.tokenCount) {
-        throw MemoryException(
-          code: 'profile_mismatch',
-          message: 'Prepared input changed since planning',
+      // Reuse the atomic persisted plan after restart. Reprepare only dispatched
+      // chunks and verify their exact input identity before inference.
+      if (!await store.hasEmbeddingManifest(generationId, source)) {
+        final chunks = await store.sourceChunks(
+          source.input.sourceId,
+          revision: source.input.revision,
+        );
+        final plan = await _planEmbeddingChunks(
+          source.input.content,
+          chunks,
+          encoder,
+          revalidate: validate,
+          maxSourceBytes: maxSourceBytes,
+          budget: planningBudget,
+        );
+        await store.planEmbeddingSource(
+          generationId,
+          source,
+          plan,
+          expectedPolicy: policy,
         );
       }
-      // Preparation can yield; check again immediately before model dispatch.
-      await validate();
-      final result = await encoder.encodePreparedDocument(prepared);
-      await store.putEmbeddingChunk(
+      for (final chunk in await store.pendingEmbeddingChunks(
         generationId,
-        source,
-        chunk,
-        result.vector,
-        preparedHash: result.preparedHash,
-        tokenCount: result.tokenCount,
-        truncated: result.truncated,
-        expectedPolicy: policy,
-      );
-      remainingChunks--;
-      remainingTokens -= chunk.tokenCount;
+        source.input.sourceId,
+        limit: remainingChunks,
+      )) {
+        if (remainingChunks == 0 || chunk.tokenCount > remainingTokens) {
+          return await store.embeddingCoverage(generationId);
+        }
+        await validate();
+        final prepared = await encoder.prepareDocument(
+          source.input.content.substring(chunk.start, chunk.end),
+        );
+        prepared.validate(encoder.profile.chunking!);
+        if (prepared.hash != chunk.preparedHash ||
+            prepared.tokenCount != chunk.tokenCount) {
+          throw MemoryException(
+            code: 'profile_mismatch',
+            message: 'Prepared input changed since planning',
+          );
+        }
+        // Preparation can yield; check again immediately before model dispatch.
+        await validate();
+        final result = await encoder.encodePreparedDocument(prepared);
+        await store.putEmbeddingChunk(
+          generationId,
+          source,
+          chunk,
+          result.vector,
+          preparedHash: result.preparedHash,
+          tokenCount: result.tokenCount,
+          truncated: result.truncated,
+          expectedPolicy: policy,
+        );
+        remainingChunks--;
+        remainingTokens -= chunk.tokenCount;
+      }
+    } on MemoryException catch (error) {
+      if (error.code != 'source_unavailable') rethrow;
     }
   }
   return store.embeddingCoverage(generationId);

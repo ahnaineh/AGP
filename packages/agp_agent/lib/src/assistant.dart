@@ -521,7 +521,8 @@ class AssistantAgent<C> {
           } on MemoryException catch (e) {
             if (e.code == 'policy_denied' ||
                 e.code == 'cancelled' ||
-                e.code == 'evidence_withdrawn') {
+                e.code == 'evidence_withdrawn' ||
+                e.code == 'evidence_unavailable') {
               rethrow;
             }
             errors++;

@@ -201,11 +201,13 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       _fail('source_unavailable', 'Chunk input is no longer eligible');
     }
     if (_verifiedEmbeddingInputs[source] == null) {
-      final original = (await _rows(
-        'SELECT content FROM source_versions WHERE source_id=? AND revision=?',
-        [source.input.sourceId, source.input.revision],
-      )).single.read<String>('content');
-      if (original != source.input.content) {
+      // The same byte-exact check as every read (a leading byte order mark
+      // survives only in the verified payload's text).
+      final original = (await _storedRevision(
+        source.input.sourceId,
+        revision: source.input.revision,
+      ))?.$2?.content;
+      if (original == null || original != source.input.content) {
         _fail('source_unavailable', 'Chunk input differs from original');
       }
       _verifiedEmbeddingInputs[source] = EmbeddingIndexStore.inputHash(

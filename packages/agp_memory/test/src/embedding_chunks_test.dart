@@ -221,16 +221,18 @@ void main() {
 
           if (phase == 'prepare') encoder.beforePrepare = (_) => mutate();
           if (phase == 'encode') encoder.beforeEncode = (_) => mutate();
-          await expectLater(
-            buildEmbeddingBatch(store, 'g', encoder),
-            fails(
-              mutation == 'policy'
-                  ? 'policy_denied'
-                  : mutation == 'cancel'
-                  ? 'index_unavailable'
-                  : 'source_unavailable',
-            ),
-          );
+          final batch = buildEmbeddingBatch(store, 'g', encoder);
+          if (mutation == 'policy' || mutation == 'cancel') {
+            await expectLater(
+              batch,
+              fails(
+                mutation == 'policy' ? 'policy_denied' : 'index_unavailable',
+              ),
+            );
+          } else {
+            // The changed source is skipped; it never fails the batch.
+            await batch;
+          }
           expect(encoder.calls, phase == 'prepare' ? 0 : 1);
           expect((await store.embeddingCoverage('g')).indexedChunks, 0);
         },
@@ -321,10 +323,8 @@ void main() {
           await store.ingest(source('s', revision: 2, content: 'corrected'));
         };
       };
-      await expectLater(
-        buildEmbeddingBatch(store, 'g', encoder),
-        fails('source_unavailable'),
-      );
+      // The corrected source is skipped without failing the batch.
+      await buildEmbeddingBatch(store, 'g', encoder);
       expect(encoder.calls, 1);
       expect((await store.embeddingCoverage('g')).plannedChunks, 0);
     },

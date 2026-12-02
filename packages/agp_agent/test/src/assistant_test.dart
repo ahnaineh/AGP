@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import '../../example/scripted_demo.dart';
@@ -459,6 +461,69 @@ void main() {
     // The deleted text is never sent to the model again.
     expect(outcome.modelCalls, 2);
   });
+
+  test('excluding a searched source stops the next model dispatch', () async {
+    var excluded = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!excluded) {
+          excluded = true;
+          store.excludeSource('src-m1', operationId: 'hide');
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, 'evidence_withdrawn');
+    expect(outcome.answer, isNull);
+    expect(outcome.modelCalls, 2);
+  });
+
+  test(
+    'a searched source that stops reading back stops the next model dispatch',
+    () async {
+      // A store over a raw handle, so the test can damage a stored payload.
+      final raw = sqlite3.openInMemory();
+      await store.close();
+      store = MemoryStore.withExecutor(
+        NativeDatabase.opened(raw, enableMigrations: false),
+      );
+      await store.ingest(
+        SourceInput(
+          eventId: 'e1',
+          sourceId: 'src-m1',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: _kickoff,
+          recordedAt: DateTime.utc(2026, 10, 5),
+          ingestedAt: DateTime.utc(2026, 10, 5),
+          finalized: true,
+        ),
+      );
+      var damaged = false;
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+          if (!damaged) {
+            damaged = true;
+            raw.execute(
+              "UPDATE source_versions SET payload='{broken' "
+              "WHERE source_id='src-m1'",
+            );
+            return toolCall('agp_list_meetings', {});
+          }
+          return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+        }),
+      );
+      expect(outcome.failure, 'evidence_unavailable');
+      expect(outcome.answer, isNull);
+      // The unreadable text is never sent to the model again.
+      expect(outcome.modelCalls, 2);
+    },
+  );
 
   test('a correction after reading makes the citation historical', () async {
     var corrected = false;

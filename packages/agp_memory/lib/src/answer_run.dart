@@ -57,7 +57,8 @@ class AnswerRun {
 
   /// Gate before sending context to a model. Text already shown to the model
   /// stays in its context, so a source deleted or excluded since then stops
-  /// the run before that text is sent again. Corrections do not: the earlier
+  /// the run before that text is sent again, as does one whose stored
+  /// revision no longer reads back. Corrections do not: the earlier
   /// revision remains readable as history.
   Future<void> checkpoint({bool requireCurrent = false}) async {
     if (_cancelled) _fail('cancelled');
@@ -74,6 +75,12 @@ class AnswerRun {
       if (report.withdrawn.isNotEmpty) {
         _cancelled = true;
         _fail('evidence_withdrawn');
+      }
+      // Delivered text that no longer reads back as its stored revision
+      // cannot be shown again either.
+      if (report.unavailable.isNotEmpty) {
+        _cancelled = true;
+        _fail('evidence_unavailable');
       }
     }
   }
