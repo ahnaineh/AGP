@@ -88,7 +88,7 @@ void main() {
         (trace['calls']! as List).single,
         containsPair('model', 'test/model'),
       );
-      expect((trace['last_request_messages']! as Map)['test/model'], [
+      expect((trace['last_request_messages']! as Map)['agent'], [
         {'role': 'user', 'content': 'hello'},
       ]);
     },
@@ -129,6 +129,55 @@ void main() {
       'after retry',
     );
     replay.checkComplete();
+  });
+
+  test('a network error is recorded and replayed as a failure', () async {
+    var calls = 0;
+    final record = QuestionTape.record('q1', (_) async {
+      if (calls++ == 0) throw const SocketException('connection reset');
+      return (status: 200, body: _completion('unused'));
+    });
+    // The first call fails; the model call fails with it.
+    expect(await _ask(record.transport, SpendLedger(capUsd: 1), 'q'), '');
+    expect(record.exchanges.single.status, isNull);
+    expect(record.exchanges.single.error, contains('SocketException'));
+    final replay = QuestionTape.replay('q1', record.exchanges);
+    expect(await _ask(replay.transport, SpendLedger(capUsd: 1), 'q'), '');
+    replay.checkComplete();
+    expect(replay.divergence, isNull);
+  });
+
+  test('a replay ignores the spend cap of the replaying run', () async {
+    final record = QuestionTape.record(
+      'q1',
+      (_) async => (status: 200, body: _completion('paid', cost: 5)),
+    );
+    await _ask(record.transport, SpendLedger(capUsd: 10), 'q');
+    await _ask(record.transport, SpendLedger(capUsd: 10), 'q');
+    final replay = QuestionTape.replay('q1', record.exchanges);
+    // eval_answers gives replays an effectively unlimited cap.
+    final ledger = SpendLedger(capUsd: 1e9);
+    await _ask(replay.transport, ledger, 'q');
+    await _ask(replay.transport, ledger, 'q');
+    replay.checkComplete();
+    expect(ledger.spentUsd, 10);
+  });
+
+  test('an unreadable 200 body is traced as raw text, not thrown', () {
+    final tape = QuestionTape.record('q1', (_) async => throw StateError(''))
+      ..exchanges.add(
+        Exchange(
+          sequence: 0,
+          hash: 'x',
+          role: 'agent',
+          status: 200,
+          body: 'not json',
+          latencyMs: 1,
+        ),
+      );
+    final call = (tape.trace()['calls']! as List).single as Map;
+    expect(call['response'], {'unparseable_body': 'not json'});
+    expect(exchangeCost(tape.exchanges.single), 0);
   });
 
   test('a replay that stops early is incomplete', () async {

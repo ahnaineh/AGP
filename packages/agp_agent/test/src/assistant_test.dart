@@ -196,6 +196,13 @@ void main() {
     expect(system, contains('m1 | 2026-10-05 | Kickoff'));
   });
 
+  Map<String, Object?> hostResults(ModelRequest r) {
+    final text = r.messages.last.text;
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    return jsonDecode(text.substring(start, end + 1)) as Map<String, Object?>;
+  }
+
   test('single retrieval answers from one host search without tools', () async {
     final requests = <ModelRequest>[];
     final outcome = await ask(
@@ -203,11 +210,11 @@ void main() {
         ai,
         (r) {
           requests.add(r);
-          final outputs = toolOutputs(r);
-          expect(outputs, hasLength(1));
+          // No tool messages: the passages arrive as plain text.
+          expect(toolOutputs(r), isEmpty);
           return answer(
             'Two dollars flat.',
-            citations: [firstCite(outputs.single)],
+            citations: [firstCite(hostResults(r))],
           );
         },
         name: 'm${n++}',
@@ -222,6 +229,30 @@ void main() {
     expect(outcome.answer!.sources, hasLength(1));
     expect(outcome.answer!.limitations, isEmpty);
   });
+
+  test(
+    'single retrieval with one model call keeps a malformed reply as partial',
+    () async {
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (_) => ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [TextPart(text: 'Two dollars flat, I think.')],
+            ),
+          ),
+          name: 'm${n++}',
+          singleRetrieval: true,
+        ),
+        maxModelCalls: 1,
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.answer!.status, AnswerStatus.partial);
+      expect(outcome.modelCalls, 1);
+    },
+  );
 
   test('tool mistakes come back as errors the model can fix', () async {
     final outcome = await ask(

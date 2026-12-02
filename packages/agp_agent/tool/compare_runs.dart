@@ -116,6 +116,14 @@ void main(List<String> args) {
     )
     ..writeln('|---|---|---|---|---|---|---|---|---|---|');
   for (final c in configs) {
+    if (ids(c).isEmpty) {
+      stderr.writeln(
+        '${c.label}: no question is in split "$split" and in every run of it.',
+      );
+      exit(65);
+    }
+  }
+  for (final c in configs) {
     final qs = ids(c);
     final perQuestion = [for (final id in qs) c.score(id)!];
     final runMeans = [
@@ -170,7 +178,14 @@ void main(List<String> args) {
 
   final baseline = o.option('baseline') == null
       ? null
-      : configs.firstWhere((c) => c.label == o.option('baseline'));
+      : configs.where((c) => c.label == o.option('baseline')).firstOrNull ??
+            (() {
+              stderr.writeln(
+                'Unknown --baseline ${o.option('baseline')}; labels: '
+                '${configs.map((c) => c.label).join(', ')}.',
+              );
+              exit(64);
+            })();
   if (baseline != null) {
     out
       ..writeln()
@@ -186,6 +201,10 @@ void main(List<String> args) {
       if (c == baseline) continue;
       final shared = ids(c).toSet().intersection(ids(baseline).toSet()).toList()
         ..sort();
+      if (shared.isEmpty) {
+        out.writeln('| ${c.label} | 0 | no shared questions | – |');
+        continue;
+      }
       final diffs = [
         for (final id in shared) c.score(id)! - baseline.score(id)!,
       ];

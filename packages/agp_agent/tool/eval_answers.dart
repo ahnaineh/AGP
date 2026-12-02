@@ -79,7 +79,8 @@ Future<void> main(List<String> args) async {
   final files = RunFiles(out.path);
   final divergences = <String>[];
   final ledger = SpendLedger(
-    capUsd: double.parse(o.option('spend-cap')!),
+    // A replay spends nothing; its recorded costs must not trip the cap.
+    capUsd: replay == null ? double.parse(o.option('spend-cap')!) : 1e9,
     journalPath: '${out.path}.journal.jsonl',
   );
   final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
@@ -113,17 +114,18 @@ Future<void> main(List<String> args) async {
           ? QuestionTape.record(q.id, live!)
           : QuestionTape.replay(q.id, replay[q.id] ?? const []);
       final backoff = replay == null ? null : (int _) => Duration.zero;
-      ModelRef<dynamic> openRouter(Genkit ai, String id) => backoff == null
+      ModelRef<dynamic> openRouter(Genkit ai, String id, String role) =>
+          backoff == null
           ? defineOpenRouterModel(
               ai,
               modelId: id,
-              transport: tape.transport,
+              transport: tape.transportFor(role),
               ledger: ledger,
             )
           : defineOpenRouterModel(
               ai,
               modelId: id,
-              transport: tape.transport,
+              transport: tape.transportFor(role),
               ledger: ledger,
               backoff: backoff,
             );
@@ -132,7 +134,7 @@ Future<void> main(List<String> args) async {
       AnswerRun? run;
       String? crash;
       try {
-        final model = openRouter(ai, modelId);
+        final model = openRouter(ai, modelId, 'agent');
         run = await AnswerRun.start(store, runId: 'eval-${q.id}');
         outcome =
             await AssistantAgent(
@@ -178,7 +180,7 @@ Future<void> main(List<String> args) async {
         try {
           judgement = await judgeAnswer(
             judge,
-            openRouter(judge, judgeId),
+            openRouter(judge, judgeId, 'judge'),
             q,
             answer.text,
             cited,
@@ -220,9 +222,12 @@ Future<void> main(List<String> args) async {
         'recovered_errors': outcome?.recoveredErrors,
         'elapsed_ms': watch.elapsedMilliseconds,
         'model_latency_ms': tape.exchanges
-            .where((e) => _isModel(e, modelId))
+            .where((e) => e.role == 'agent')
             .fold<int>(0, (sum, e) => sum + e.latencyMs),
-        'cost_usd': tape.exchanges.fold<double>(0, (sum, e) => sum + _cost(e)),
+        'cost_usd': tape.exchanges.fold<double>(
+          0,
+          (sum, e) => sum + exchangeCost(e),
+        ),
       };
       String? divergence;
       try {
@@ -258,11 +263,12 @@ Future<void> main(List<String> args) async {
       );
     }
   } finally {
+    // Paid exchanges are kept even if the run stops early.
+    files.write();
     await encoder?.dispose();
     await store.close();
   }
 
-  files.write();
   final report = {
     'benchmark': benchmark.id,
     'benchmark_hash': benchmark.hash,
@@ -301,13 +307,4 @@ Future<void> main(List<String> args) async {
     ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
   exit(0);
-}
-
-bool _isModel(Exchange e, String modelId) =>
-    e.request != null && e.request!.contains('"model":${jsonEncode(modelId)}');
-
-double _cost(Exchange e) {
-  if (e.status != 200 || e.body == null) return 0;
-  final usage = (jsonDecode(e.body!) as Map)['usage'] as Map?;
-  return (usage?['cost'] as num?)?.toDouble() ?? 0;
 }

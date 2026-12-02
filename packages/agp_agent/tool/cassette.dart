@@ -31,25 +31,34 @@ class Exchange {
   Exchange({
     required this.sequence,
     required this.hash,
+    required this.role,
     required this.status,
     required this.body,
     required this.latencyMs,
+    this.error,
     this.request,
   });
   factory Exchange.fromJson(Map<String, Object?> j) => Exchange(
     sequence: j['seq']! as int,
     hash: j['sha256']! as String,
+    role: j['role'] as String? ?? 'agent',
     status: j['status'] as int?,
     body: j['body'] as String?,
     latencyMs: j['latency_ms']! as int,
+    error: j['error'] as String?,
   );
   final int sequence;
   final String hash;
 
-  /// Null status means the request timed out.
+  /// Who sent the request: "agent" or "judge".
+  final String role;
+
+  /// Null status means the request failed before a response: [error] says how
+  /// ("timeout", or the exception's type and message).
   final int? status;
   final String? body;
   final int latencyMs;
+  final String? error;
 
   /// The request body, kept in memory for traces only.
   final String? request;
@@ -57,10 +66,20 @@ class Exchange {
   Map<String, Object?> toJson() => {
     'seq': sequence,
     'sha256': hash,
+    'role': role,
     'status': status,
     'body': body,
     'latency_ms': latencyMs,
+    'error': ?error,
   };
+}
+
+/// A transport failure replayed from a recording.
+class RecordedTransportError implements Exception {
+  RecordedTransportError(this.message);
+  final String message;
+  @override
+  String toString() => 'RecordedTransportError($message)';
 }
 
 /// Exchanges of one question; wraps a transport to record or replay them.
@@ -84,7 +103,11 @@ class QuestionTape {
   Never _diverge(int seq, String reason) =>
       throw divergence ??= ReplayDivergence(questionId, seq, reason);
 
-  ChatTransport get transport => (body) async {
+  /// The agent's transport.
+  ChatTransport get transport => transportFor('agent');
+
+  /// A transport whose exchanges are tagged with [role].
+  ChatTransport transportFor(String role) => (body) async {
     final seq = exchanges.length;
     final hash = requestHash(body);
     if (_replay case final recorded?) {
@@ -95,22 +118,42 @@ class QuestionTape {
         Exchange(
           sequence: seq,
           hash: hash,
+          role: role,
           status: e.status,
           body: e.body,
           latencyMs: e.latencyMs,
+          error: e.error,
           request: body,
         ),
       );
-      if (e.status == null) throw TimeoutException('recorded timeout');
+      if (e.status == null) {
+        if (e.error == null || e.error == 'timeout') {
+          throw TimeoutException('recorded timeout');
+        }
+        throw RecordedTransportError(e.error!);
+      }
       return (status: e.status!, body: e.body!);
     }
     final watch = Stopwatch()..start();
+    void fail(String error) => exchanges.add(
+      Exchange(
+        sequence: seq,
+        hash: hash,
+        role: role,
+        status: null,
+        body: null,
+        latencyMs: watch.elapsedMilliseconds,
+        error: error,
+        request: body,
+      ),
+    );
     try {
       final r = await _live!(body);
       exchanges.add(
         Exchange(
           sequence: seq,
           hash: hash,
+          role: role,
           status: r.status,
           body: r.body,
           latencyMs: watch.elapsedMilliseconds,
@@ -119,16 +162,12 @@ class QuestionTape {
       );
       return r;
     } on TimeoutException {
-      exchanges.add(
-        Exchange(
-          sequence: seq,
-          hash: hash,
-          status: null,
-          body: null,
-          latencyMs: watch.elapsedMilliseconds,
-          request: body,
-        ),
-      );
+      fail('timeout');
+      rethrow;
+    } catch (e) {
+      // Network failures are part of the run; record them so a replay fails
+      // the same request the same way.
+      fail('${e.runtimeType}: $e');
       rethrow;
     }
   };
@@ -145,38 +184,58 @@ class QuestionTape {
     }
   }
 
-  /// Model turns with latency and usage, plus each model's full last request.
+  /// Every call with role, latency and usage, plus each role's full last
+  /// request. Unparseable bodies are kept as raw text, never thrown.
   Map<String, Object?> trace() {
     final lastRequest = <String, Object?>{};
     final calls = <Map<String, Object?>>[];
     for (final e in exchanges) {
-      final req = e.request == null
-          ? null
-          : jsonDecode(e.request!) as Map<String, Object?>;
-      final model = req?['model'] as String?;
-      Map<String, Object?>? message, usage;
+      Map<String, Object?>? req;
+      try {
+        req = e.request == null
+            ? null
+            : jsonDecode(e.request!) as Map<String, Object?>;
+      } on Object {
+        req = null;
+      }
+      Object? message;
+      Map<String, Object?>? usage;
       if (e.status == 200 && e.body != null) {
-        final data = jsonDecode(e.body!) as Map<String, Object?>;
-        final choices = data['choices'] as List?;
-        if (choices != null && choices.isNotEmpty) {
-          message = Map<String, Object?>.from(
-            (choices.first as Map)['message'] as Map,
-          );
+        try {
+          final data = jsonDecode(e.body!) as Map<String, Object?>;
+          final choices = data['choices'] as List?;
+          if (choices != null && choices.isNotEmpty) {
+            message = (choices.first as Map)['message'];
+          }
+          usage = (data['usage'] as Map?)?.cast<String, Object?>();
+        } on Object {
+          message = {'unparseable_body': e.body};
         }
-        usage = (data['usage'] as Map?)?.cast<String, Object?>();
       }
       calls.add({
         'seq': e.sequence,
-        'model': model,
-        'status': e.status ?? 'timeout',
+        'role': e.role,
+        'model': req?['model'],
+        'status': e.status ?? e.error ?? 'failed',
         'latency_ms': e.latencyMs,
         'request_messages': (req?['messages'] as List?)?.length,
         'usage': usage,
         'response': message,
       });
-      if (model != null) lastRequest[model] = req?['messages'];
+      lastRequest[e.role] = req?['messages'];
     }
     return {'calls': calls, 'last_request_messages': lastRequest};
+  }
+}
+
+/// Provider-reported cost of one exchange; zero when absent or unreadable.
+double exchangeCost(Exchange e) {
+  if (e.status != 200 || e.body == null) return 0;
+  try {
+    final usage = (jsonDecode(e.body!) as Map)['usage'] as Map?;
+    return (usage?['cost'] as num?)?.toDouble() ?? 0;
+  } on Object {
+    return 0;
   }
 }
 

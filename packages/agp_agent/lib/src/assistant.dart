@@ -339,45 +339,25 @@ class AssistantAgent<C> {
       Message? pendingBatch;
       var forced = false, wantFinal = false;
       if (singleRetrieval) {
-        const query = 'retrieval-1';
-        final input = {'query': question.trim(), 'limit': 15};
+        // Plain text, not tool messages, so models without tool support can
+        // use this mode too.
         budget.reserveTool();
         tools++;
-        final output = await toolbox.dispatch('agp_search', input);
-        messages.add(
-          Message(
-            role: Role.model,
-            content: [
-              ToolRequestPart(
-                toolRequest: ToolRequest(
-                  name: 'agp_search',
-                  ref: query,
-                  input: input,
-                ),
-              ),
-            ],
-          ),
-        );
+        final output = await toolbox.dispatch('agp_search', {
+          'query': question.trim(),
+          'limit': 15,
+        });
         pendingBatch = Message(
-          role: Role.tool,
+          role: Role.user,
           content: [
-            ToolResponsePart(
-              toolResponse: ToolResponse(
-                name: 'agp_search',
-                ref: query,
-                output: output,
-              ),
+            TextPart(
+              text:
+                  'Search results for the question:\n${jsonEncode(output)}\n\n'
+                  '$singleRetrievalNotice',
             ),
           ],
         );
-        messages
-          ..add(pendingBatch)
-          ..add(
-            Message(
-              role: Role.user,
-              content: [TextPart(text: singleRetrievalNotice)],
-            ),
-          );
+        messages.add(pendingBatch);
         forced = true;
       }
       while (true) {
@@ -445,7 +425,9 @@ class AssistantAgent<C> {
           final parsed = parseFinalAnswer(text);
           final truncated = response.finishReason == FinishReason.length;
           if (parsed == null || truncated) {
-            if ((!forced || singleRetrieval) && errors < maxRecoverableErrors) {
+            if ((!forced ||
+                    (singleRetrieval && budget.remainingModelCalls > 0)) &&
+                errors < maxRecoverableErrors) {
               errors++;
               messages.add(
                 Message(
@@ -479,7 +461,8 @@ class AssistantAgent<C> {
               .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
           if (unknown.isNotEmpty &&
-              (!forced || singleRetrieval) &&
+              (!forced ||
+                  (singleRetrieval && budget.remainingModelCalls > 0)) &&
               errors < maxRecoverableErrors) {
             errors++;
             messages.add(

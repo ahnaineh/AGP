@@ -65,6 +65,8 @@ Future<void> main(List<String> args) async {
   final files = RunFiles(out.path);
   final rows = (report['questions']! as List).cast<Map<String, Object?>>();
   final only = o.option('only')!.split(',').map((s) => s.trim()).toSet();
+  final regraded = <String>[];
+  final errors = <String, String>{};
   for (final row in rows) {
     final id = row['id']! as String;
     if (!only.contains(id)) continue;
@@ -83,7 +85,7 @@ Future<void> main(List<String> args) async {
         defineOpenRouterModel(
           ai,
           modelId: judgeId,
-          transport: tape.transport,
+          transport: tape.transportFor('judge'),
           ledger: ledger,
         ),
         q,
@@ -103,9 +105,15 @@ Future<void> main(List<String> args) async {
           'partial' => 0.5,
           _ => 0.0,
         };
+      regraded.add(id);
       stdout.writeln(
         '$id ${before?['verdict']} -> ${judgement['verdict']}  \$${ledger.spentUsd.toStringAsFixed(3)}',
       );
+    } on Object catch (e) {
+      // Keep the previous judgement and go on, so judge calls already paid
+      // for are not lost.
+      errors[id] = '$e';
+      stdout.writeln('$id kept its previous verdict: $e');
     } finally {
       await ai.shutdown();
     }
@@ -113,10 +121,13 @@ Future<void> main(List<String> args) async {
   }
   files.write();
   report
-    ..['benchmark_hash'] = benchmark.hash
     ..['rejudged'] = {
       'from': reportPath,
-      'questions': only.toList()..sort(),
+      // Rows not listed in "questions" keep the original labels' grading.
+      'original_benchmark_hash': report['benchmark_hash'],
+      'benchmark_hash': benchmark.hash,
+      'questions': regraded..sort(),
+      if (errors.isNotEmpty) 'errors': errors,
       'judge_spend': ledger.toJson(),
     }
     ..['summary'] = summarizeRows(rows)

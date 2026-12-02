@@ -45,14 +45,21 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
     ..writeln();
   final calls = (t['calls'] as List? ?? const []).cast<Map<String, Object?>>();
   final requests = (t['last_request_messages'] as Map?) ?? const {};
-  final agentModel = calls.isEmpty ? null : calls.first['model'];
-  final conversation = ((requests[agentModel] as List?) ?? const [])
-      .cast<Map<String, Object?>>();
-  final agentCalls = calls.where((c) => c['model'] == agentModel).toList();
+  // Exchanges carry their role; older traces only had the model id.
+  final firstModel = calls.isEmpty ? null : calls.first['model'];
+  bool isAgent(Map<String, Object?> c) =>
+      c['role'] == null ? c['model'] == firstModel : c['role'] == 'agent';
+  final agentCalls = calls.where(isAgent).toList();
+  final conversation =
+      ((requests['agent'] ?? requests[firstModel]) as List? ?? const [])
+          .cast<Map<String, Object?>>();
 
-  out.writeln('## Model turns and tool calls');
-  out.writeln();
-  var turn = 0;
+  // The conversation as the model last saw it. In single-retrieval runs the
+  // first search is the host's, not a model decision.
+  out
+    ..writeln('## Conversation and tool calls')
+    ..writeln();
+  var hostSearch = t['system'] == 'single-retrieval';
   for (final m in conversation) {
     switch (m['role']) {
       case 'system':
@@ -62,12 +69,8 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
       case 'user':
         out.writeln('- **User:** ${cut(m['content'] as String? ?? '')}');
       case 'assistant':
-        turn++;
-        final c = turn <= agentCalls.length ? agentCalls[turn - 1] : null;
-        final meta = c == null
-            ? ''
-            : ' (${c['latency_ms']} ms, ${(c['usage'] as Map?)?['prompt_tokens']} prompt tokens)';
-        out.writeln('- **Model turn $turn$meta**');
+        out.writeln(hostSearch ? '- **Host search**' : '- **Model**');
+        hostSearch = false;
         if (m['content'] case final String text when text.trim().isNotEmpty) {
           out.writeln('  - says: ${cut(text)}');
         }
@@ -79,12 +82,19 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
         out.writeln('  - result: ${cut(m['content'] as String? ?? '')}');
     }
   }
-  if (agentCalls.length > turn) {
-    final last = agentCalls.last;
-    final response = (last['response'] as Map?) ?? const {};
+  if (agentCalls.isNotEmpty) {
+    final response = agentCalls.last['response'];
+    final content = response is Map ? response['content'] : response;
+    out.writeln('- **Final model reply:** ${cut('${content ?? '(none)'}')}');
+  }
+  out
+    ..writeln()
+    ..writeln('## Model calls')
+    ..writeln();
+  for (final c in calls) {
     out.writeln(
-      '- **Model turn ${turn + 1}, final** (${last['latency_ms']} ms): '
-      '${cut('${response['content'] ?? ''}')}',
+      '- #${c['seq']} ${c['role'] ?? c['model']}: ${c['status']}, '
+      '${c['latency_ms']} ms, ${(c['usage'] as Map?)?['prompt_tokens'] ?? '?'} prompt tokens',
     );
   }
   out
