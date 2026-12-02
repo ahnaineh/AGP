@@ -106,7 +106,19 @@ class AssistantAnswer {
       if (report.superseded.isNotEmpty)
         '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
     ],
-    presentation: report.superseded.isEmpty ? presentation : null,
+    // Every row quotes a cited span; a row whose span is no longer current
+    // (corrected, removed or unreadable) must not keep showing its quote.
+    presentation:
+        presentation != null &&
+            presentation!.rows.every(
+              (row) => report.current.any(
+                (ref) =>
+                    ref.sourceId == row.source.sourceId &&
+                    ref.revision == row.source.revision,
+              ),
+            )
+        ? presentation
+        : null,
   );
 
   /// Optional table, timeline or chart of cited evidence.
@@ -164,9 +176,10 @@ class AssistantOutcome {
   };
 }
 
-/// Scores of (source id, chunk index) for a query from a semantic index.
+/// Scores of `(source id, revision, chunk index)` for a query from a semantic
+/// index.
 typedef SemanticScores =
-    Future<Map<(String, int), double>?> Function(String query);
+    Future<Map<(String, int, int), double>?> Function(String query);
 typedef UserNotesReader = Future<List<UserNote>> Function(String meetingId);
 
 /// The meeting assistant: one tool-using loop over the user's meetings,
@@ -508,7 +521,8 @@ class AssistantAgent<C> {
           } on MemoryException catch (e) {
             if (e.code == 'policy_denied' ||
                 e.code == 'cancelled' ||
-                e.code == 'evidence_withdrawn') {
+                e.code == 'evidence_withdrawn' ||
+                e.code == 'evidence_unavailable') {
               rethrow;
             }
             errors++;
@@ -592,6 +606,13 @@ class AssistantAgent<C> {
     final report = await run.release(refs);
     if (report.withdrawn.isNotEmpty) {
       throw const AgentFailure('evidence_withdrawn');
+    }
+    // Unreadable revisions are left out of the sources, never released.
+    if (report.unavailable.isNotEmpty) {
+      limitations = [
+        ...limitations,
+        'A cited passage could not be read from the archive and was left out.',
+      ];
     }
     return AssistantAnswer(
       text,

@@ -267,7 +267,7 @@ class _Tools {
       throw _ToolError('invalid_arguments', 'limit must be 1..15.');
     }
     final exact = a['exact'] == true;
-    Map<(String, int), double>? vectorScores;
+    Map<(String, int, int), double>? vectorScores;
     String? note;
     final semantic = agent.semanticScores;
     if (query.isNotEmpty && !exact && semantic != null) {
