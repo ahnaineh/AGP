@@ -92,7 +92,7 @@ in the story file (see below) must make each instance traceable.
 
 ## Questions
 
-About 120 questions: 40 `dev`, 80 `test`. Each category split about 1:2
+110 questions: 37 `dev`, 73 `test`. Each category split about 1:2
 between dev and test.
 
 | Category | Count | What it tests |
