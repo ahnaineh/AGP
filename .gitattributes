@@ -3,7 +3,3 @@
 
 # Reports reference captured artifact digests; keep checkout bytes stable.
 /eval/speech/results/*.json text eol=lf
-
-# Archive fixtures embed source text with newlines in SQL literals; CRLF
-# conversion would change the stored text.
-/packages/agp_memory/test/fixtures/*.sql -text
