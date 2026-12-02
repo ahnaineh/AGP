@@ -14,16 +14,16 @@ class UiPreferencesTool {
 
   static const String toolDescription =
       'Inspect, update, or reset the user\'s local AGP desktop UI preferences '
-      '(theme_mode, light/dark theme palette, density, font_scale, sidebar_collapsed, '
-      'send_with_enter, custom_accent_hex). Use only when the user asks to view '
-      'or customize the app interface.';
+      '(theme_mode, light/dark theme palette, density, font_scale, contrast, '
+      'chat_width, sidebar_collapsed, send_with_enter, custom_accent_hex). '
+      'Use only when the user asks to view or customize the app interface.';
 
   static const String promptGuidance =
       'UI customization: when the user asks to change or check the app appearance '
       'or interaction settings (theme mode, light/dark palette, accent color, '
-      'density, font size, sidebar visibility, or Enter-to-send behavior), use '
-      'agp_ui_preferences and briefly confirm what changed. Only modify UI '
-      'preferences when the user explicitly asks you to.';
+      'contrast, chat width, density, font size, sidebar visibility, or '
+      'Enter-to-send behavior), use agp_ui_preferences and briefly confirm what '
+      'changed. Only modify UI preferences when the user explicitly asks you to.';
 
   static Map<String, Object?> get inputSchema => <String, Object?>{
     'type': 'object',
@@ -60,6 +60,15 @@ class UiPreferencesTool {
         'type': 'number',
         'minimum': UiPreferences.minFontScale,
         'maximum': UiPreferences.maxFontScale,
+      },
+      'contrast': <String, Object?>{
+        'type': 'number',
+        'minimum': UiPreferences.minContrast,
+        'maximum': UiPreferences.maxContrast,
+      },
+      'chat_width': <String, Object?>{
+        'type': 'string',
+        'enum': <String>['compact', 'comfortable', 'wide'],
       },
       'sidebar_collapsed': <String, Object?>{'type': 'boolean'},
       'send_with_enter': <String, Object?>{'type': 'boolean'},
@@ -106,10 +115,16 @@ class UiPreferencesTool {
     'available_themes': _availableThemes(),
     'theme_modes': const <String>['system', 'light', 'dark'],
     'densities': const <String>['compact', 'comfortable', 'spacious'],
+    'chat_widths': const <String>['compact', 'comfortable', 'wide'],
     'font_scale_range': const <String, double>{
       'min': UiPreferences.minFontScale,
       'max': UiPreferences.maxFontScale,
       'default': UiPreferences.defaultFontScale,
+    },
+    'contrast_range': const <String, double>{
+      'min': UiPreferences.minContrast,
+      'max': UiPreferences.maxContrast,
+      'default': UiPreferences.defaultContrast,
     },
   };
 
@@ -131,6 +146,8 @@ class UiPreferencesTool {
     String? darkThemeId;
     UiDensity? density;
     double? fontScale;
+    double? contrast;
+    AgpChatWidth? chatWidth;
     bool? sidebarCollapsed;
     bool? sendWithEnter;
     String? customAccentHex;
@@ -214,6 +231,37 @@ class UiPreferencesTool {
       provided.add('font_scale');
     }
 
+    if (input.containsKey('contrast')) {
+      final raw = input['contrast'];
+      if (raw is! num || raw.isNaN || raw.isInfinite) {
+        throw const FormatException(
+          'contrast must be a number between 0.85 and 1.25.',
+        );
+      }
+      final requested = raw.toDouble();
+      final clamped = UiPreferences.clampContrast(requested);
+      if (requested < UiPreferences.minContrast ||
+          requested > UiPreferences.maxContrast) {
+        notes.add(
+          'Clamped contrast from $requested to $clamped '
+          '(valid range ${UiPreferences.minContrast}..${UiPreferences.maxContrast}).',
+        );
+      }
+      contrast = clamped;
+      provided.add('contrast');
+    }
+
+    if (hasArg('chat_width', 'chatWidth')) {
+      final parsed = AgpChatWidth.tryParse(readArg('chat_width', 'chatWidth'));
+      if (parsed == null) {
+        throw const FormatException(
+          'chat_width must be one of: compact, comfortable, wide.',
+        );
+      }
+      chatWidth = parsed;
+      provided.add('chat_width');
+    }
+
     if (hasArg('sidebar_collapsed', 'sidebarCollapsed')) {
       final raw = readArg('sidebar_collapsed', 'sidebarCollapsed');
       if (raw is! bool) {
@@ -268,8 +316,9 @@ class UiPreferencesTool {
     if (provided.isEmpty) {
       throw const FormatException(
         'Provide at least one preference field to update: theme_mode, theme_id, '
-        'light_theme_id, dark_theme_id, density, font_scale, sidebar_collapsed, '
-        'send_with_enter, custom_accent_hex, or clear_custom_accent.',
+        'light_theme_id, dark_theme_id, density, font_scale, contrast, '
+        'chat_width, sidebar_collapsed, send_with_enter, custom_accent_hex, '
+        'or clear_custom_accent.',
       );
     }
 
@@ -279,6 +328,8 @@ class UiPreferencesTool {
       darkThemeId: darkThemeId,
       density: density,
       fontScale: fontScale,
+      contrast: contrast,
+      chatWidth: chatWidth,
       sidebarCollapsed: sidebarCollapsed,
       sendWithEnter: sendWithEnter,
       customAccentHex: customAccentHex,
@@ -291,6 +342,8 @@ class UiPreferencesTool {
       if (after.darkThemeId != before.darkThemeId) 'dark_theme_id',
       if (after.density != before.density) 'density',
       if (after.fontScale != before.fontScale) 'font_scale',
+      if (after.contrast != before.contrast) 'contrast',
+      if (after.chatWidth != before.chatWidth) 'chat_width',
       if (after.sidebarCollapsed != before.sidebarCollapsed)
         'sidebar_collapsed',
       if (after.sendWithEnter != before.sendWithEnter) 'send_with_enter',
@@ -340,6 +393,8 @@ class UiPreferencesTool {
           'dark_theme_id' => 'dark theme to ${prefs.darkPalette.name}',
           'density' => 'density to ${prefs.density.label.toLowerCase()}',
           'font_scale' => 'font scale to ${prefs.fontScale}',
+          'contrast' => 'contrast to ${(prefs.contrast * 100).round()}%',
+          'chat_width' => 'chat width to ${prefs.chatWidth.label.toLowerCase()}',
           'sidebar_collapsed' =>
             prefs.sidebarCollapsed ? 'sidebar to collapsed' : 'sidebar to expanded',
           'send_with_enter' =>
@@ -365,6 +420,8 @@ class UiPreferencesTool {
         'dark_theme_name': prefs.darkPalette.name,
         'density': prefs.density.name,
         'font_scale': prefs.fontScale,
+        'contrast': prefs.contrast,
+        'chat_width': prefs.chatWidth.name,
         'sidebar_collapsed': prefs.sidebarCollapsed,
         'send_with_enter': prefs.sendWithEnter,
         'custom_accent_hex': prefs.customAccentHex,

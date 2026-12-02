@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../preferences/ui_preferences.dart';
 import '../preferences/ui_preferences_store.dart';
@@ -18,24 +22,45 @@ const List<({String hex, String name})> agpAccentPresets =
       (hex: '#B43C38', name: 'Crimson'),
     ];
 
-/// Settings section for AGP's theme mode, independent light/dark palette
-/// pickers, layout density, font scaling, custom accent, and composer shortcut.
+/// Settings section for AGP's color scheme, dual-orb palette gallery, and
+/// unified interface controls (contrast, font scale, chat width, density,
+/// send shortcut, and custom accent).
 class AppearanceSettingsSection extends StatefulWidget {
   const AppearanceSettingsSection({super.key, required this.store});
 
   final UiPreferencesStore store;
 
-  static const ValueKey<String> lightPickerTabKey = ValueKey<String>(
-    'appearance-palette-tab-light',
+  static ValueKey<String> themeModeCardKey(ThemeMode mode) =>
+      ValueKey<String>('theme-mode-${mode.name}');
+  static ValueKey<String> themeCardKey(String id) =>
+      ValueKey<String>('palette-card-$id');
+  static ValueKey<String> lightOrbKey(String id) =>
+      ValueKey<String>('palette-orb-light-$id');
+  static ValueKey<String> darkOrbKey(String id) =>
+      ValueKey<String>('palette-orb-dark-$id');
+  static ValueKey<String> copyPaletteKey(String id) =>
+      ValueKey<String>('palette-copy-$id');
+
+  static const ValueKey<String> contrastSliderKey = ValueKey<String>(
+    'appearance-contrast-slider',
   );
-  static const ValueKey<String> darkPickerTabKey = ValueKey<String>(
-    'appearance-palette-tab-dark',
+  static const ValueKey<String> contrastBadgeKey = ValueKey<String>(
+    'appearance-contrast-badge',
   );
   static const ValueKey<String> fontScaleSliderKey = ValueKey<String>(
     'appearance-font-scale-slider',
   );
   static const ValueKey<String> fontScaleBadgeKey = ValueKey<String>(
     'appearance-font-scale-badge',
+  );
+  static const ValueKey<String> chatWidthDropdownKey = ValueKey<String>(
+    'appearance-chat-width-dropdown',
+  );
+  static const ValueKey<String> densityDropdownKey = ValueKey<String>(
+    'appearance-density-dropdown',
+  );
+  static const ValueKey<String> sendShortcutDropdownKey = ValueKey<String>(
+    'appearance-send-shortcut-dropdown',
   );
   static const ValueKey<String> clearAccentKey = ValueKey<String>(
     'appearance-accent-clear',
@@ -50,24 +75,49 @@ class AppearanceSettingsSection extends StatefulWidget {
 }
 
 class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
-  Brightness? _editingBrightness;
+  String? _copiedPaletteId;
+  Timer? _copiedResetTimer;
 
-  Brightness _resolvedEditingBrightness(
-    BuildContext context,
-    UiPreferences prefs,
-  ) {
-    if (_editingBrightness case final selected?) return selected;
-    final platform = Theme.of(context).brightness;
-    return prefs.resolveBrightness(platform);
+  @override
+  void dispose() {
+    _copiedResetTimer?.cancel();
+    super.dispose();
   }
 
-  void _selectThemeMode(ThemeMode mode) {
-    widget.store.setThemeMode(mode);
-    if (mode == ThemeMode.light) {
-      setState(() => _editingBrightness = Brightness.light);
-    } else if (mode == ThemeMode.dark) {
-      setState(() => _editingBrightness = Brightness.dark);
-    }
+  Future<void> _copyPaletteJson(AgpPalette palette) async {
+    final summary = const JsonEncoder.withIndent('  ').convert(<String, Object?>{
+      'id': palette.id,
+      'name': palette.name,
+      'light': <String, String>{
+        'canvas': AgpThemeTokens.colorToHex(palette.lightTokens.canvas),
+        'sidebar': AgpThemeTokens.colorToHex(
+          palette.lightTokens.sidebarSurface,
+        ),
+        'surface': AgpThemeTokens.colorToHex(palette.lightTokens.surface),
+        'accent': AgpThemeTokens.colorToHex(palette.lightTokens.accent),
+        'textPrimary': AgpThemeTokens.colorToHex(
+          palette.lightTokens.textPrimary,
+        ),
+      },
+      'dark': <String, String>{
+        'canvas': AgpThemeTokens.colorToHex(palette.darkTokens.canvas),
+        'sidebar': AgpThemeTokens.colorToHex(palette.darkTokens.sidebarSurface),
+        'surface': AgpThemeTokens.colorToHex(palette.darkTokens.surface),
+        'accent': AgpThemeTokens.colorToHex(palette.darkTokens.accent),
+        'textPrimary': AgpThemeTokens.colorToHex(
+          palette.darkTokens.textPrimary,
+        ),
+      },
+    });
+    await Clipboard.setData(ClipboardData(text: summary));
+    if (!mounted) return;
+    _copiedResetTimer?.cancel();
+    setState(() => _copiedPaletteId = palette.id);
+    _copiedResetTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted && _copiedPaletteId == palette.id) {
+        setState(() => _copiedPaletteId = null);
+      }
+    });
   }
 
   @override
@@ -77,363 +127,312 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
     return ValueListenableBuilder<UiPreferences>(
       valueListenable: widget.store,
       builder: (context, prefs, _) {
-        final editingBrightness = _resolvedEditingBrightness(context, prefs);
-        final activePaletteId = editingBrightness == Brightness.dark
-            ? prefs.darkThemeId
-            : prefs.lightThemeId;
         final isDefaults = prefs == UiPreferences.defaults;
+        final lightPreviewTokens = prefs.tokensFor(Brightness.light);
+        final darkPreviewTokens = prefs.tokensFor(Brightness.dark);
+        final contrastPercent = (prefs.contrast * 100).round();
         final fontPercent = (prefs.fontScale * 100).round();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header (leaves right breathing room for SettingsOverlayHost close button)
-            Padding(
-              padding: const EdgeInsets.only(right: 40),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Theme & appearance',
-                    style: theme.textTheme.titleLarge?.copyWith(
+            // 1. Color scheme (3 visual mini-window preview cards in a row)
+            Text(
+              'Color scheme',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final gap = constraints.maxWidth < 440 ? 8.0 : 14.0;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _ColorSchemePreviewCard(
+                        key: AppearanceSettingsSection.themeModeCardKey(
+                          ThemeMode.system,
+                        ),
+                        mode: ThemeMode.system,
+                        label: 'System',
+                        selected: prefs.themeMode == ThemeMode.system,
+                        lightTokens: lightPreviewTokens,
+                        darkTokens: darkPreviewTokens,
+                        onTap: () =>
+                            widget.store.setThemeMode(ThemeMode.system),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: _ColorSchemePreviewCard(
+                        key: AppearanceSettingsSection.themeModeCardKey(
+                          ThemeMode.light,
+                        ),
+                        mode: ThemeMode.light,
+                        label: 'Light',
+                        selected: prefs.themeMode == ThemeMode.light,
+                        lightTokens: lightPreviewTokens,
+                        darkTokens: darkPreviewTokens,
+                        onTap: () => widget.store.setThemeMode(ThemeMode.light),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: _ColorSchemePreviewCard(
+                        key: AppearanceSettingsSection.themeModeCardKey(
+                          ThemeMode.dark,
+                        ),
+                        mode: ThemeMode.dark,
+                        label: 'Dark',
+                        selected: prefs.themeMode == ThemeMode.dark,
+                        lightTokens: lightPreviewTokens,
+                        darkTokens: darkPreviewTokens,
+                        onTap: () => widget.store.setThemeMode(ThemeMode.dark),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            SizedBox(height: tokens.spaceXl + 4),
+
+            // 2. Themes (3-column dual-orb theme card grid)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Themes',
+                    style: theme.textTheme.titleMedium?.copyWith(
                       color: tokens.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  SizedBox(height: tokens.spaceXs),
-                  Text(
-                    'Choose palettes for light and dark mode, adjust spacing density, and personalize composer shortcuts.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceLg),
-
-            // 1. Theme Mode
-            _SettingsSectionCard(
-              title: 'Theme mode',
-              subtitle:
-                  'Follow your operating system or lock AGP to light or dark mode.',
-              child: _ThemeModeSegmentedControl(
-                selected: prefs.themeMode,
-                onChanged: _selectThemeMode,
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-
-            // 2. Curated Palette Gallery + Independent Light & Dark Pickers
-            _SettingsSectionCard(
-              title: 'Curated palettes',
-              subtitle:
-                  'Pick independent palettes for light mode and dark mode with live preview.',
-              trailing: _BrightnessTargetToggle(
-                editingBrightness: editingBrightness,
-                lightPaletteName: prefs.lightPalette.name,
-                darkPaletteName: prefs.darkPalette.name,
-                onChanged: (brightness) =>
-                    setState(() => _editingBrightness = brightness),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _ActiveThemePairSummary(
-                    prefs: prefs,
-                    editingBrightness: editingBrightness,
-                    onSelectBrightness: (brightness) =>
-                        setState(() => _editingBrightness = brightness),
-                    onSyncBoth: prefs.lightThemeId == prefs.darkThemeId
-                        ? null
-                        : () => widget.store.update(
-                            lightThemeId: activePaletteId,
-                            darkThemeId: activePaletteId,
-                          ),
-                  ),
-                  SizedBox(height: tokens.spaceMd),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 10.0;
-                      final twoColumns = constraints.maxWidth >= 460;
-                      final cardWidth = twoColumns
-                          ? (constraints.maxWidth - gap) / 2
-                          : constraints.maxWidth;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        children: [
-                          for (final palette in AgpPalettes.all)
-                            SizedBox(
-                              width: cardWidth,
-                              child: _PaletteCard(
-                                key: ValueKey<String>(
-                                  'palette-card-${palette.id}',
-                                ),
-                                palette: palette,
-                                previewBrightness: editingBrightness,
-                                isSelectedForTarget:
-                                    palette.id == activePaletteId,
-                                isLightSelected:
-                                    palette.id == prefs.lightThemeId,
-                                isDarkSelected: palette.id == prefs.darkThemeId,
-                                onTap: () {
-                                  if (editingBrightness == Brightness.dark) {
-                                    widget.store.setDarkTheme(palette.id);
-                                  } else {
-                                    widget.store.setLightTheme(palette.id);
-                                  }
-                                },
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-
-            // 3. Custom Accent
-            _SettingsSectionCard(
-              title: 'Custom accent',
-              subtitle:
-                  'Optionally override the active palette accent across buttons, highlights, and citations.',
-              trailing: TextButton(
-                key: AppearanceSettingsSection.clearAccentKey,
-                onPressed: prefs.customAccentHex == null
-                    ? null
-                    : () => widget.store.setCustomAccentHex(null),
-                child: const Text('Clear'),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final preset in agpAccentPresets)
-                        _AccentSwatchButton(
-                          key: ValueKey<String>('accent-swatch-${preset.hex}'),
-                          hex: preset.hex,
-                          label: preset.name,
-                          selected: prefs.customAccentHex == preset.hex,
-                          onTap: () =>
-                              widget.store.setCustomAccentHex(preset.hex),
-                        ),
-                    ],
-                  ),
-                  SizedBox(height: tokens.spaceSm),
-                  Text(
-                    prefs.customAccentHex == null
-                        ? 'Using ${prefs.paletteFor(editingBrightness).name} accent'
-                        : 'Custom accent active: ${prefs.customAccentHex}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-
-            // 4. Layout & Density
-            _SettingsSectionCard(
-              title: 'Layout & density',
-              subtitle:
-                  'Tune spacing and control padding to fit your workspace.',
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  const gap = 8.0;
-                  final horizontal = constraints.maxWidth >= 380;
-                  final itemWidth = horizontal
-                      ? (constraints.maxWidth - gap * 2) / 3
-                      : constraints.maxWidth;
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final density in UiDensity.values)
-                        SizedBox(
-                          width: itemWidth,
-                          child: _DensityOptionCard(
-                            key: ValueKey<String>('density-${density.name}'),
-                            density: density,
-                            selected: prefs.density == density,
-                            onTap: () => widget.store.setDensity(density),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-
-            // 5. Font Scale
-            _SettingsSectionCard(
-              title: 'Font scale',
-              subtitle:
-                  'Scale text comfortably from 85% to 125% across chat, transcripts, and notes.',
-              trailing: Container(
-                key: AppearanceSettingsSection.fontScaleBadgeKey,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
                 ),
-                decoration: BoxDecoration(
-                  color: tokens.accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: tokens.accent.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Text(
-                  '$fontPercent%',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: tokens.accent,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        '85%',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          key: AppearanceSettingsSection.fontScaleSliderKey,
-                          value: prefs.fontScale,
-                          min: UiPreferences.minFontScale,
-                          max: UiPreferences.maxFontScale,
-                          divisions: 8,
-                          label: '$fontPercent%',
-                          onChanged: (value) =>
-                              widget.store.setFontScale(value),
-                        ),
-                      ),
-                      Text(
-                        '125%',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: tokens.spaceXs),
-                  Container(
-                    padding: EdgeInsets.all(tokens.spaceMd),
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(tokens.radiusMd),
-                      border: Border.all(color: tokens.borderSubtle),
-                    ),
-                    child: Text(
-                      'Live preview: Action items and verified quotes scale smoothly at $fontPercent%.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 13.5 * prefs.fontScale,
-                        color: tokens.textPrimary,
-                        height: 1.45,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-
-            // 6. Composer Send Shortcut
-            _SettingsSectionCard(
-              title: 'Composer send shortcut',
-              subtitle: 'Choose how the Enter key behaves in the chat input.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _ShortcutOptionTile(
-                    key: const ValueKey<String>('shortcut-enter'),
-                    title: 'Enter sends / Shift+Enter newline',
-                    subtitle: 'Best for fast conversational follow-ups.',
-                    selected: prefs.sendWithEnter,
-                    onTap: () => widget.store.setSendWithEnter(true),
-                  ),
-                  SizedBox(height: tokens.spaceSm),
-                  _ShortcutOptionTile(
-                    key: const ValueKey<String>('shortcut-ctrl-enter'),
-                    title: 'Ctrl+Enter sends',
-                    subtitle: 'Press Enter for a newline without sending.',
-                    selected: !prefs.sendWithEnter,
-                    onTap: () => widget.store.setSendWithEnter(false),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceLg),
-
-            // Companion tip + Reset to defaults
-            Container(
-              padding: EdgeInsets.all(tokens.spaceMd),
-              decoration: BoxDecoration(
-                color: tokens.accentSoft.withValues(alpha: 0.48),
-                borderRadius: BorderRadius.circular(tokens.radiusMd),
-                border: Border.all(color: tokens.borderSubtle),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Icon(
-                      Icons.auto_awesome_outlined,
-                      size: 16,
-                      color: tokens.accent,
-                    ),
-                  ),
-                  SizedBox(width: tokens.spaceSm),
-                  Expanded(
-                    child: Text(
-                      'Tip: You can also ask AGP in Chat to switch themes, density, or shortcuts.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  isDefaults
-                      ? 'All appearance preferences are using defaults.'
-                      : 'Preferences save automatically to your local workspace.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textMuted,
-                  ),
-                ),
-                OutlinedButton.icon(
+                _CompactHeaderPillButton(
                   key: AppearanceSettingsSection.resetButtonKey,
+                  icon: Icons.restart_alt_rounded,
+                  label: 'Reset defaults',
                   onPressed: isDefaults
                       ? null
                       : () => widget.store.resetToDefaults(),
-                  icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                  label: const Text('Reset to defaults'),
                 ),
               ],
+            ),
+            SizedBox(height: tokens.spaceMd),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = 12.0;
+                final columns = constraints.maxWidth >= 720
+                    ? 3
+                    : constraints.maxWidth >= 460
+                    ? 2
+                    : 1;
+                final cardWidth =
+                    (constraints.maxWidth - gap * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final palette in AgpPalettes.all)
+                      SizedBox(
+                        width: cardWidth,
+                        child: _DualOrbThemeCard(
+                          key: AppearanceSettingsSection.themeCardKey(
+                            palette.id,
+                          ),
+                          palette: palette,
+                          isLightSelected: prefs.lightThemeId == palette.id,
+                          isDarkSelected: prefs.darkThemeId == palette.id,
+                          isCopied: _copiedPaletteId == palette.id,
+                          onSelectLight: () =>
+                              widget.store.setLightTheme(palette.id),
+                          onSelectDark: () =>
+                              widget.store.setDarkTheme(palette.id),
+                          onSelectBoth: () => widget.store.update(
+                            lightThemeId: palette.id,
+                            darkThemeId: palette.id,
+                          ),
+                          onCopy: () => unawaited(_copyPaletteJson(palette)),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            SizedBox(height: tokens.spaceXl + 4),
+
+            // 3. Interface (Single unified grouped card with hairline dividers)
+            Text(
+              'Interface',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.radiusLg),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radiusLg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Contrast
+                    _InterfaceSettingRow(
+                      title: 'Contrast',
+                      subtitle:
+                          'Adjust border definition and secondary text contrast.',
+                      control: _CompactSliderControl(
+                        badgeKey: AppearanceSettingsSection.contrastBadgeKey,
+                        sliderKey: AppearanceSettingsSection.contrastSliderKey,
+                        badgeLabel: '$contrastPercent%',
+                        value: prefs.contrast,
+                        min: UiPreferences.minContrast,
+                        max: UiPreferences.maxContrast,
+                        divisions: 8,
+                        onChanged: (value) => widget.store.setContrast(value),
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+
+                    // Font scale
+                    _InterfaceSettingRow(
+                      title: 'Font scale',
+                      subtitle:
+                          'Scale typography across chat, transcripts, and notes.',
+                      control: _CompactSliderControl(
+                        badgeKey: AppearanceSettingsSection.fontScaleBadgeKey,
+                        sliderKey: AppearanceSettingsSection.fontScaleSliderKey,
+                        badgeLabel: '$fontPercent%',
+                        value: prefs.fontScale,
+                        min: UiPreferences.minFontScale,
+                        max: UiPreferences.maxFontScale,
+                        divisions: 8,
+                        onChanged: (value) => widget.store.setFontScale(value),
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+
+                    // Chat width
+                    _InterfaceSettingRow(
+                      title: 'Chat width',
+                      subtitle:
+                          'Maximum reading column width for conversations.',
+                      control: _CompactSelectDropdown<AgpChatWidth>(
+                        dropdownKey:
+                            AppearanceSettingsSection.chatWidthDropdownKey,
+                        value: prefs.chatWidth,
+                        items: [
+                          for (final width in AgpChatWidth.values)
+                            DropdownMenuItem<AgpChatWidth>(
+                              key: ValueKey<String>('chat-width-${width.name}'),
+                              value: width,
+                              child: Text(
+                                '${width.label} (${width.maxWidth.round()}px)',
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            widget.store.setChatWidth(value);
+                          }
+                        },
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+
+                    // Density
+                    _InterfaceSettingRow(
+                      title: 'Density',
+                      subtitle:
+                          'Tune spacing and control padding across workspace panels.',
+                      control: _CompactSelectDropdown<UiDensity>(
+                        dropdownKey:
+                            AppearanceSettingsSection.densityDropdownKey,
+                        value: prefs.density,
+                        items: [
+                          for (final density in UiDensity.values)
+                            DropdownMenuItem<UiDensity>(
+                              key: ValueKey<String>('density-${density.name}'),
+                              value: density,
+                              child: Text(density.label),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            widget.store.setDensity(value);
+                          }
+                        },
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+
+                    // Send shortcut
+                    _InterfaceSettingRow(
+                      title: 'Send shortcut',
+                      subtitle:
+                          'Choose how the Enter key submits messages in chat.',
+                      control: _CompactSelectDropdown<bool>(
+                        dropdownKey:
+                            AppearanceSettingsSection.sendShortcutDropdownKey,
+                        value: prefs.sendWithEnter,
+                        items: const [
+                          DropdownMenuItem<bool>(
+                            key: ValueKey<String>('shortcut-enter'),
+                            value: true,
+                            child: Text('Enter to send'),
+                          ),
+                          DropdownMenuItem<bool>(
+                            key: ValueKey<String>('shortcut-ctrl-enter'),
+                            value: false,
+                            child: Text('Ctrl+Enter to send'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            widget.store.setSendWithEnter(value);
+                          }
+                        },
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+
+                    // Custom accent
+                    _InterfaceSettingRow(
+                      title: 'Custom accent',
+                      subtitle:
+                          'Override the active palette accent across controls and citations.',
+                      stackBreakpoint: 540,
+                      control: _InlineAccentSwatchStrip(
+                        selectedHex: prefs.customAccentHex,
+                        onSelect: (hex) => widget.store.setCustomAccentHex(hex),
+                        onClear: prefs.customAccentHex == null
+                            ? null
+                            : () => widget.store.setCustomAccentHex(null),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+
+            // Subtle muted footer tip
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                'Tip: You can also ask AGP in Chat to switch themes, contrast, chat width, or shortcuts.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
             ),
           ],
         );
@@ -442,600 +441,1066 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
   }
 }
 
-class _SettingsSectionCard extends StatelessWidget {
-  const _SettingsSectionCard({
-    required this.title,
-    required this.subtitle,
-    required this.child,
-    this.trailing,
-  });
-
-  final String title;
-  final String subtitle;
-  final Widget child;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Material(
-      color: tokens.surfaceElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.borderSubtle),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: tokens.cardPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ?trailing,
-              ],
-            ),
-            SizedBox(height: tokens.spaceMd),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeModeSegmentedControl extends StatelessWidget {
-  const _ThemeModeSegmentedControl({
+class _ColorSchemePreviewCard extends StatefulWidget {
+  const _ColorSchemePreviewCard({
+    super.key,
+    required this.mode,
+    required this.label,
     required this.selected,
-    required this.onChanged,
+    required this.lightTokens,
+    required this.darkTokens,
+    required this.onTap,
   });
 
-  final ThemeMode selected;
-  final ValueChanged<ThemeMode> onChanged;
+  final ThemeMode mode;
+  final String label;
+  final bool selected;
+  final AgpThemeTokens lightTokens;
+  final AgpThemeTokens darkTokens;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    const items = <(ThemeMode, String, IconData)>[
-      (ThemeMode.system, 'System', Icons.brightness_auto_outlined),
-      (ThemeMode.light, 'Light', Icons.light_mode_outlined),
-      (ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSubtle,
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        border: Border.all(color: tokens.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          for (final (mode, label, icon) in items)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: selected == mode,
-                child: Material(
-                  color: selected == mode
-                      ? tokens.surfaceElevated
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(tokens.radiusSm),
-                  child: InkWell(
-                    key: ValueKey<String>('theme-mode-${mode.name}'),
-                    borderRadius: BorderRadius.circular(tokens.radiusSm),
-                    onTap: () => onChanged(mode),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                        border: selected == mode
-                            ? Border.all(color: tokens.borderStrong)
-                            : Border.all(color: Colors.transparent),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 15,
-                            color: selected == mode
-                                ? tokens.accent
-                                : tokens.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: selected == mode
-                                    ? tokens.textPrimary
-                                    : tokens.textSecondary,
-                                fontWeight: selected == mode
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  State<_ColorSchemePreviewCard> createState() =>
+      _ColorSchemePreviewCardState();
 }
 
-class _BrightnessTargetToggle extends StatelessWidget {
-  const _BrightnessTargetToggle({
-    required this.editingBrightness,
-    required this.lightPaletteName,
-    required this.darkPaletteName,
-    required this.onChanged,
-  });
-
-  final Brightness editingBrightness;
-  final String lightPaletteName;
-  final String darkPaletteName;
-  final ValueChanged<Brightness> onChanged;
+class _ColorSchemePreviewCardState extends State<_ColorSchemePreviewCard> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
+    final outerRadius = BorderRadius.circular(tokens.radiusLg);
+    final innerRadius = BorderRadius.circular(tokens.radiusMd);
 
-    Widget tab({
-      required Key key,
-      required Brightness brightness,
-      required String label,
-      required IconData icon,
-    }) {
-      final active = editingBrightness == brightness;
-      return Semantics(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Semantics(
         button: true,
-        selected: active,
-        child: Material(
-          color: active ? tokens.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(tokens.radiusSm),
-          child: InkWell(
-            key: key,
-            borderRadius: BorderRadius.circular(tokens.radiusSm),
-            onTap: () => onChanged(brightness),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 14,
-                    color: active ? tokens.accent : tokens.textSecondary,
+        selected: widget.selected,
+        label: '${widget.label} color scheme',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(
+                  borderRadius: outerRadius,
+                  border: Border.all(
+                    color: widget.selected
+                        ? tokens.accent
+                        : _hovered
+                        ? tokens.borderStrong
+                        : tokens.borderSubtle,
+                    width: widget.selected ? 2.0 : 1.0,
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    label,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: active ? tokens.accent : tokens.textSecondary,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  boxShadow: widget.selected
+                      ? <BoxShadow>[
+                          BoxShadow(
+                            color: tokens.accent.withValues(alpha: 0.16),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : const <BoxShadow>[],
+                ),
+                child: ClipRRect(
+                  borderRadius: innerRadius,
+                  child: AspectRatio(
+                    aspectRatio: 16 / 10.5,
+                    child: CustomPaint(
+                      painter: _MiniAgpShellPainter(
+                        mode: widget.mode,
+                        lightTokens: widget.lightTokens,
+                        darkTokens: widget.darkTokens,
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSubtle,
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        border: Border.all(color: tokens.borderSubtle),
-      ),
-      child: Wrap(
-        spacing: 2,
-        runSpacing: 2,
-        children: [
-          tab(
-            key: AppearanceSettingsSection.lightPickerTabKey,
-            brightness: Brightness.light,
-            label: 'Light theme',
-            icon: Icons.light_mode_outlined,
-          ),
-          tab(
-            key: AppearanceSettingsSection.darkPickerTabKey,
-            brightness: Brightness.dark,
-            label: 'Dark theme',
-            icon: Icons.dark_mode_outlined,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActiveThemePairSummary extends StatelessWidget {
-  const _ActiveThemePairSummary({
-    required this.prefs,
-    required this.editingBrightness,
-    required this.onSelectBrightness,
-    required this.onSyncBoth,
-  });
-
-  final UiPreferences prefs;
-  final Brightness editingBrightness;
-  final ValueChanged<Brightness> onSelectBrightness;
-  final VoidCallback? onSyncBoth;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-
-    Widget chip({
-      required Brightness brightness,
-      required String modeLabel,
-      required AgpPalette palette,
-    }) {
-      final active = editingBrightness == brightness;
-      final swatches = palette.swatchColorsFor(brightness);
-      return InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () => onSelectBrightness(brightness),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: active ? tokens.surfaceSelected : tokens.surfaceSubtle,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: active ? tokens.accent : tokens.borderSubtle,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: swatches[0],
-                  shape: BoxShape.circle,
-                  border: Border.all(color: swatches[2], width: 2),
                 ),
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  '$modeLabel: ${palette.name}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  ),
+              const SizedBox(height: 8),
+              Text(
+                widget.label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: widget.selected
+                      ? tokens.textPrimary
+                      : tokens.textSecondary,
+                  fontWeight: widget.selected
+                      ? FontWeight.w700
+                      : FontWeight.w500,
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MiniAgpShellPainter extends CustomPainter {
+  const _MiniAgpShellPainter({
+    required this.mode,
+    required this.lightTokens,
+    required this.darkTokens,
+  });
+
+  final ThemeMode mode;
+  final AgpThemeTokens lightTokens;
+  final AgpThemeTokens darkTokens;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    switch (mode) {
+      case ThemeMode.light:
+        _paintShell(canvas, size, lightTokens, showInspector: false);
+      case ThemeMode.dark:
+        _paintShell(canvas, size, darkTokens, showInspector: true);
+      case ThemeMode.system:
+        final midX = size.width * 0.5;
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(0, 0, midX, size.height));
+        _paintShell(canvas, size, lightTokens, showInspector: false);
+        canvas.restore();
+
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(midX, 0, size.width - midX, size.height));
+        _paintShell(canvas, size, darkTokens, showInspector: true);
+        canvas.restore();
+
+        // Crisp center hairline separating Light and Dark halves.
+        final dividerPaint = Paint()
+          ..color = darkTokens.borderStrong.withValues(alpha: 0.75)
+          ..strokeWidth = 1.0;
+        canvas.drawLine(Offset(midX, 0), Offset(midX, size.height), dividerPaint);
+    }
+  }
+
+  void _paintShell(
+    Canvas canvas,
+    Size size,
+    AgpThemeTokens t, {
+    required bool showInspector,
+  }) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()..style = PaintingStyle.fill;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+
+    // Main canvas background
+    paint.color = t.canvas;
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), paint);
+
+    // Left sidebar rail
+    final sidebarW = w * 0.25;
+    paint.color = t.sidebarSurface;
+    canvas.drawRect(Rect.fromLTWH(0, 0, sidebarW, h), paint);
+
+    // Sidebar hairline border
+    stroke.color = t.borderSubtle;
+    canvas.drawLine(Offset(sidebarW, 0), Offset(sidebarW, h), stroke);
+
+    // Sidebar brand dot + title skeleton
+    final dotR = (h * 0.032).clamp(2.0, 3.5);
+    paint.color = t.accent;
+    canvas.drawCircle(Offset(sidebarW * 0.24, h * 0.14), dotR, paint);
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(sidebarW * 0.40, h * 0.125, sidebarW * 0.44, h * 0.032),
+      t.textPrimary.withValues(alpha: 0.55),
+    );
+
+    // Active sidebar nav pill
+    _drawRRect(
+      canvas,
+      Rect.fromLTWH(sidebarW * 0.12, h * 0.25, sidebarW * 0.76, h * 0.11),
+      Radius.circular(h * 0.03),
+      t.surfaceSelected,
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(sidebarW * 0.22, h * 0.292, sidebarW * 0.48, h * 0.028),
+      t.accent,
+    );
+
+    // Inactive sidebar nav lines
+    for (var i = 0; i < 3; i++) {
+      final y = h * (0.43 + i * 0.11);
+      final lineW = sidebarW * (i == 1 ? 0.46 : 0.60);
+      _drawPill(
+        canvas,
+        Rect.fromLTWH(sidebarW * 0.18, y, lineW, h * 0.028),
+        t.textMuted.withValues(alpha: 0.45),
       );
     }
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        chip(
-          brightness: Brightness.light,
-          modeLabel: 'Light',
-          palette: prefs.lightPalette,
+    // Content region (between sidebar and optional right inspector)
+    final inspectorW = showInspector ? w * 0.27 : 0.0;
+    final contentLeft = sidebarW;
+    final contentRight = w - inspectorW;
+    final contentW = contentRight - contentLeft;
+
+    // Top studio bar line
+    final headerH = h * 0.16;
+    stroke.color = t.borderSubtle;
+    canvas.drawLine(
+      Offset(contentLeft, headerH),
+      Offset(w, headerH),
+      stroke,
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(contentLeft + contentW * 0.09, h * 0.068, contentW * 0.34, h * 0.032),
+      t.textPrimary.withValues(alpha: 0.65),
+    );
+
+    // User message bubble (top-right inside chat stream)
+    final padX = contentW * 0.09;
+    final bubbleW = contentW * 0.48;
+    final bubbleRect = Rect.fromLTWH(
+      contentRight - padX - bubbleW,
+      h * 0.24,
+      bubbleW,
+      h * 0.14,
+    );
+    _drawRRect(
+      canvas,
+      bubbleRect,
+      Radius.circular(h * 0.05),
+      t.userBubble,
+      borderColor: t.borderSubtle,
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(
+        bubbleRect.left + bubbleW * 0.14,
+        bubbleRect.top + bubbleRect.height * 0.40,
+        bubbleW * 0.68,
+        h * 0.026,
+      ),
+      t.userBubbleText.withValues(alpha: 0.60),
+    );
+
+    // Assistant response skeletons (left-aligned editorial text + citation chip)
+    final replyLeft = contentLeft + padX;
+    final replyMaxW = contentW - padX * 2;
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(replyLeft, h * 0.45, replyMaxW * 0.86, h * 0.028),
+      t.textPrimary.withValues(alpha: 0.58),
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(replyLeft, h * 0.52, replyMaxW * 0.72, h * 0.026),
+      t.textSecondary.withValues(alpha: 0.50),
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(replyLeft, h * 0.59, replyMaxW * 0.42, h * 0.026),
+      t.textSecondary.withValues(alpha: 0.42),
+    );
+    // Tiny citation pill next to last line
+    _drawRRect(
+      canvas,
+      Rect.fromLTWH(
+        replyLeft + replyMaxW * 0.47,
+        h * 0.578,
+        replyMaxW * 0.20,
+        h * 0.052,
+      ),
+      Radius.circular(h * 0.026),
+      t.citationBg,
+      borderColor: t.citationBorder,
+    );
+
+    // Floating right evidence / inspector card (visible in Dark & right half of System)
+    if (showInspector) {
+      final cardMargin = w * 0.028;
+      final cardRect = Rect.fromLTWH(
+        contentRight + cardMargin * 0.4,
+        headerH + h * 0.07,
+        inspectorW - cardMargin * 1.3,
+        h - headerH - h * 0.14,
+      );
+      _drawRRect(
+        canvas,
+        cardRect,
+        Radius.circular(h * 0.045),
+        t.surfaceElevated,
+        borderColor: t.borderSubtle,
+      );
+
+      // Tiny semantic dots row inside floating inspector card
+      final dotY = cardRect.top + cardRect.height * 0.14;
+      final smallR = (h * 0.024).clamp(1.6, 2.8);
+      final dotColors = <Color>[t.success, t.info, t.warning];
+      for (var i = 0; i < dotColors.length; i++) {
+        paint.color = dotColors[i];
+        canvas.drawCircle(
+          Offset(cardRect.left + cardRect.width * (0.20 + i * 0.22), dotY),
+          smallR,
+          paint,
+        );
+      }
+
+      // Mini evidence lines
+      final lineLeft = cardRect.left + cardRect.width * 0.14;
+      final lineMaxW = cardRect.width * 0.72;
+      _drawPill(
+        canvas,
+        Rect.fromLTWH(
+          lineLeft,
+          cardRect.top + cardRect.height * 0.32,
+          lineMaxW,
+          h * 0.025,
         ),
-        chip(
-          brightness: Brightness.dark,
-          modeLabel: 'Dark',
-          palette: prefs.darkPalette,
+        t.textPrimary.withValues(alpha: 0.52),
+      );
+      _drawPill(
+        canvas,
+        Rect.fromLTWH(
+          lineLeft,
+          cardRect.top + cardRect.height * 0.45,
+          lineMaxW * 0.80,
+          h * 0.024,
         ),
-        if (onSyncBoth != null)
-          TextButton(
-            onPressed: onSyncBoth,
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        t.textSecondary.withValues(alpha: 0.44),
+      );
+      _drawPill(
+        canvas,
+        Rect.fromLTWH(
+          lineLeft,
+          cardRect.top + cardRect.height * 0.58,
+          lineMaxW * 0.62,
+          h * 0.024,
+        ),
+        t.textMuted.withValues(alpha: 0.44),
+      );
+      // Accent highlight bar at bottom of inspector card
+      _drawRRect(
+        canvas,
+        Rect.fromLTWH(
+          lineLeft,
+          cardRect.bottom - cardRect.height * 0.22,
+          lineMaxW * 0.54,
+          h * 0.06,
+        ),
+        Radius.circular(h * 0.025),
+        t.accentSoft,
+        borderColor: t.accent.withValues(alpha: 0.45),
+      );
+    }
+
+    // Bottom elevated composer bar + accent send dot
+    final composerRect = Rect.fromLTWH(
+      contentLeft + padX * 0.85,
+      h * 0.75,
+      contentW - padX * 1.7,
+      h * 0.16,
+    );
+    _drawRRect(
+      canvas,
+      composerRect,
+      Radius.circular(h * 0.055),
+      t.surfaceElevated,
+      borderColor: t.borderSubtle,
+    );
+    _drawPill(
+      canvas,
+      Rect.fromLTWH(
+        composerRect.left + composerRect.width * 0.09,
+        composerRect.center.dy - h * 0.013,
+        composerRect.width * 0.52,
+        h * 0.026,
+      ),
+      t.textMuted.withValues(alpha: 0.42),
+    );
+    final sendR = (composerRect.height * 0.30).clamp(2.5, 5.0);
+    paint.color = t.accent;
+    canvas.drawCircle(
+      Offset(
+        composerRect.right - sendR - composerRect.height * 0.24,
+        composerRect.center.dy,
+      ),
+      sendR,
+      paint,
+    );
+  }
+
+  void _drawPill(Canvas canvas, Rect rect, Color color) {
+    final radius = Radius.circular(rect.height / 2);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
+  }
+
+  void _drawRRect(
+    Canvas canvas,
+    Rect rect,
+    Radius radius,
+    Color fill, {
+    Color? borderColor,
+  }) {
+    final rrect = RRect.fromRectAndRadius(rect, radius);
+    final fillPaint = Paint()
+      ..color = fill
+      ..style = PaintingStyle.fill;
+    canvas.drawRRect(rrect, fillPaint);
+    if (borderColor != null) {
+      final strokePaint = Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8;
+      canvas.drawRRect(rrect, strokePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniAgpShellPainter oldDelegate) =>
+      mode != oldDelegate.mode ||
+      lightTokens != oldDelegate.lightTokens ||
+      darkTokens != oldDelegate.darkTokens;
+}
+
+class _CompactHeaderPillButton extends StatelessWidget {
+  const _CompactHeaderPillButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final enabled = onPressed != null;
+
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(
+        icon,
+        size: 14,
+        color: enabled ? tokens.textSecondary : tokens.textMuted,
+      ),
+      label: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: enabled ? tokens.textPrimary : tokens.textMuted,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: tokens.surface,
+        side: BorderSide(color: tokens.borderSubtle),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+}
+
+class _DualOrbThemeCard extends StatefulWidget {
+  const _DualOrbThemeCard({
+    super.key,
+    required this.palette,
+    required this.isLightSelected,
+    required this.isDarkSelected,
+    required this.isCopied,
+    required this.onSelectLight,
+    required this.onSelectDark,
+    required this.onSelectBoth,
+    required this.onCopy,
+  });
+
+  final AgpPalette palette;
+  final bool isLightSelected;
+  final bool isDarkSelected;
+  final bool isCopied;
+  final VoidCallback onSelectLight;
+  final VoidCallback onSelectDark;
+  final VoidCallback onSelectBoth;
+  final VoidCallback onCopy;
+
+  @override
+  State<_DualOrbThemeCard> createState() => _DualOrbThemeCardState();
+}
+
+class _DualOrbThemeCardState extends State<_DualOrbThemeCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final anySelected = widget.isLightSelected || widget.isDarkSelected;
+    final radius = BorderRadius.circular(tokens.radiusLg);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Tooltip(
+        message: 'Use for both light and dark',
+        waitDuration: const Duration(milliseconds: 550),
+        child: Semantics(
+          button: true,
+          selected: anySelected,
+          label: '${widget.palette.name} theme',
+          child: Material(
+            color: tokens.surface,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              hoverColor: tokens.surfaceHover.withValues(alpha: 0.45),
+              onTap: widget.onSelectBoth,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding: const EdgeInsets.fromLTRB(14, 18, 12, 12),
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: _hovered || anySelected
+                        ? tokens.borderStrong
+                        : tokens.borderSubtle,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Dual tactile gradient orbs centered with a generous center gap
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _PaletteGradientOrb(
+                          key: AppearanceSettingsSection.lightOrbKey(
+                            widget.palette.id,
+                          ),
+                          colors: <Color>[
+                            widget.palette.lightTokens.canvas,
+                            widget.palette.lightTokens.surface,
+                            widget.palette.lightTokens.accent,
+                          ],
+                          rimColor: widget.palette.lightTokens.borderStrong
+                              .withValues(alpha: 0.65),
+                          isDarkOrb: false,
+                          selected: widget.isLightSelected,
+                          badgeIcon: Icons.light_mode_rounded,
+                          tooltip: 'Use ${widget.palette.name} for light mode',
+                          semanticLabel:
+                              '${widget.palette.name} light theme orb',
+                          onTap: widget.onSelectLight,
+                        ),
+                        const SizedBox(width: 18),
+                        _PaletteGradientOrb(
+                          key: AppearanceSettingsSection.darkOrbKey(
+                            widget.palette.id,
+                          ),
+                          colors: <Color>[
+                            widget.palette.darkTokens.canvas,
+                            widget.palette.darkTokens.surfaceElevated,
+                            widget.palette.darkTokens.accent,
+                          ],
+                          rimColor: Colors.white.withValues(alpha: 0.16),
+                          isDarkOrb: true,
+                          selected: widget.isDarkSelected,
+                          badgeIcon: Icons.dark_mode_rounded,
+                          tooltip: 'Use ${widget.palette.name} for dark mode',
+                          semanticLabel:
+                              '${widget.palette.name} dark theme orb',
+                          onTap: widget.onSelectDark,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Bottom row: palette name + copy JSON button
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.palette.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: tokens.textPrimary,
+                              fontWeight: anySelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: widget.isCopied
+                              ? 'Copied palette JSON'
+                              : 'Copy theme palette',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              key: AppearanceSettingsSection.copyPaletteKey(
+                                widget.palette.id,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusSm,
+                              ),
+                              hoverColor: tokens.surfaceHover,
+                              onTap: widget.onCopy,
+                              child: SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: Icon(
+                                  widget.isCopied
+                                      ? Icons.check_rounded
+                                      : Icons.copy_rounded,
+                                  size: 14,
+                                  color: widget.isCopied
+                                      ? tokens.success
+                                      : tokens.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
-            child: const Text('Use for both'),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaletteGradientOrb extends StatefulWidget {
+  const _PaletteGradientOrb({
+    super.key,
+    required this.colors,
+    required this.rimColor,
+    required this.isDarkOrb,
+    required this.selected,
+    required this.badgeIcon,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final List<Color> colors;
+  final Color rimColor;
+  final bool isDarkOrb;
+  final bool selected;
+  final IconData badgeIcon;
+  final String tooltip;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  State<_PaletteGradientOrb> createState() => _PaletteGradientOrbState();
+}
+
+class _PaletteGradientOrbState extends State<_PaletteGradientOrb> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 350),
+        child: Semantics(
+          button: true,
+          selected: widget.selected,
+          label: widget.semanticLabel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 54,
+                    height: 54,
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: widget.selected
+                            ? tokens.accent
+                            : _hovered
+                            ? tokens.borderStrong
+                            : Colors.transparent,
+                        width: widget.selected ? 2.0 : 1.5,
+                      ),
+                    ),
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 140),
+                      scale: _hovered ? 1.04 : 1.0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: widget.colors,
+                            stops: const <double>[0.0, 0.48, 1.0],
+                          ),
+                          border: Border.all(
+                            color: widget.rimColor,
+                            width: 1.0,
+                          ),
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: tokens.isDark ? 0.36 : 0.11,
+                              ),
+                              blurRadius: 7,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              center: const Alignment(-0.35, -0.35),
+                              radius: 0.72,
+                              colors: <Color>[
+                                Colors.white.withValues(
+                                  alpha: widget.isDarkOrb ? 0.16 : 0.42,
+                                ),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.selected)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 19,
+                        height: 19,
+                        decoration: BoxDecoration(
+                          color: tokens.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: tokens.surface,
+                            width: 1.8,
+                          ),
+                        ),
+                        child: Icon(
+                          widget.badgeIcon,
+                          size: 11,
+                          color: tokens.accentForeground,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InterfaceSettingRow extends StatelessWidget {
+  const _InterfaceSettingRow({
+    required this.title,
+    required this.subtitle,
+    required this.control,
+    this.stackBreakpoint = 460,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget control;
+  final double stackBreakpoint;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final vPad = (13.0 * tokens.densityScale).clamp(10.0, 16.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < stackBreakpoint;
+        final labelBlock = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: stacked ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
+        );
+
+        if (stacked) {
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: vPad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                labelBlock,
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerLeft, child: control),
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: vPad),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: labelBlock),
+              const SizedBox(width: 16),
+              control,
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CompactSliderControl extends StatelessWidget {
+  const _CompactSliderControl({
+    required this.badgeKey,
+    required this.sliderKey,
+    required this.badgeLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+  });
+
+  final Key badgeKey;
+  final Key sliderKey;
+  final String badgeLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          key: badgeKey,
+          constraints: const BoxConstraints(minWidth: 46),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: tokens.surfaceSubtle,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Text(
+            badgeLabel,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 152,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: tokens.accent,
+              inactiveTrackColor: tokens.surfaceSubtle,
+              thumbColor: tokens.accent,
+              overlayColor: tokens.accent.withValues(alpha: 0.14),
+              trackHeight: 3.0,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 13.0),
+              tickMarkShape: SliderTickMarkShape.noTickMark,
+            ),
+            child: Slider(
+              key: sliderKey,
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: badgeLabel,
+              onChanged: onChanged,
+            ),
+          ),
+        ),
       ],
     );
   }
 }
 
-class _PaletteCard extends StatelessWidget {
-  const _PaletteCard({
-    super.key,
-    required this.palette,
-    required this.previewBrightness,
-    required this.isSelectedForTarget,
-    required this.isLightSelected,
-    required this.isDarkSelected,
-    required this.onTap,
+class _CompactSelectDropdown<T> extends StatelessWidget {
+  const _CompactSelectDropdown({
+    required this.dropdownKey,
+    required this.value,
+    required this.items,
+    required this.onChanged,
   });
 
-  final AgpPalette palette;
-  final Brightness previewBrightness;
-  final bool isSelectedForTarget;
-  final bool isLightSelected;
-  final bool isDarkSelected;
-  final VoidCallback onTap;
+  final Key dropdownKey;
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final previewTokens = palette.tokensFor(previewBrightness);
-    final swatches = palette.swatchColorsFor(previewBrightness);
 
-    return Semantics(
-      button: true,
-      selected: isSelectedForTarget,
-      label: '${palette.name} palette',
-      child: Material(
-        color: isSelectedForTarget ? tokens.surfaceSelected : tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        child: InkWell(
+    return Container(
+      constraints: const BoxConstraints(minHeight: 34),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          key: dropdownKey,
+          value: value,
+          isDense: true,
+          dropdownColor: tokens.surfaceElevated,
           borderRadius: BorderRadius.circular(tokens.radiusMd),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(tokens.radiusMd),
-              border: Border.all(
-                color: isSelectedForTarget
-                    ? tokens.accent
-                    : tokens.borderSubtle,
-                width: isSelectedForTarget ? 1.5 : 1,
-              ),
+          icon: Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Icon(
+              Icons.unfold_more_rounded,
+              size: 15,
+              color: tokens.textSecondary,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Mini UI preview bar showing canvas, sidebar, accent, and ink
-                Container(
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: previewTokens.canvas,
-                    borderRadius: BorderRadius.circular(tokens.radiusSm),
-                    border: Border.all(color: previewTokens.borderSubtle),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 28,
-                        color: previewTokens.sidebarSurface,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 8,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              height: 3,
-                              decoration: BoxDecoration(
-                                color: previewTokens.accent,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            Container(
-                              height: 3,
-                              decoration: BoxDecoration(
-                                color: previewTokens.textMuted.withValues(
-                                  alpha: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            Container(
-                              height: 3,
-                              decoration: BoxDecoration(
-                                color: previewTokens.textMuted.withValues(
-                                  alpha: 0.35,
-                                ),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: previewTokens.borderSubtle,
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      height: 4,
-                                      width: 46,
-                                      decoration: BoxDecoration(
-                                        color: previewTokens.textPrimary,
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Container(
-                                      height: 3,
-                                      width: 68,
-                                      decoration: BoxDecoration(
-                                        color: previewTokens.textSecondary
-                                            .withValues(alpha: 0.65),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  for (final color in swatches.skip(2))
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      margin: const EdgeInsets.only(left: 4),
-                                      decoration: BoxDecoration(
-                                        color: color,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: previewTokens.borderSubtle,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        palette.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (isSelectedForTarget)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
-                        color: tokens.accent,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  palette.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textSecondary,
-                    height: 1.35,
-                  ),
-                ),
-                if (isLightSelected || isDarkSelected) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (isLightSelected)
-                        const _ModeMiniPill(label: 'Light mode'),
-                      if (isDarkSelected)
-                        const _ModeMiniPill(label: 'Dark mode'),
-                    ],
-                  ),
-                ],
-              ],
+          ),
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: tokens.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+          items: items,
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineAccentSwatchStrip extends StatelessWidget {
+  const _InlineAccentSwatchStrip({
+    required this.selectedHex,
+    required this.onSelect,
+    required this.onClear,
+  });
+
+  final String? selectedHex;
+  final ValueChanged<String> onSelect;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+
+    return Wrap(
+      spacing: 7,
+      runSpacing: 7,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final preset in agpAccentPresets)
+          _AccentDotButton(
+            key: ValueKey<String>('accent-swatch-${preset.hex}'),
+            hex: preset.hex,
+            label: preset.name,
+            selected: selectedHex == preset.hex,
+            onTap: () => onSelect(preset.hex),
+          ),
+        TextButton(
+          key: AppearanceSettingsSection.clearAccentKey,
+          onPressed: onClear,
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: const Size(0, 26),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: onClear != null
+                ? tokens.textSecondary
+                : tokens.textMuted,
+          ),
+          child: Text(
+            'Clear',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: onClear != null ? tokens.textSecondary : tokens.textMuted,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _ModeMiniPill extends StatelessWidget {
-  const _ModeMiniPill({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: tokens.accentSoft,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: tokens.accent,
-          fontWeight: FontWeight.w700,
-          fontSize: 10.5,
-        ),
-      ),
-    );
-  }
-}
-
-class _AccentSwatchButton extends StatelessWidget {
-  const _AccentSwatchButton({
+class _AccentDotButton extends StatelessWidget {
+  const _AccentDotButton({
     super.key,
     required this.hex,
     required this.label,
@@ -1062,182 +1527,23 @@ class _AccentSwatchButton extends StatelessWidget {
         label: '$label accent color',
         child: InkResponse(
           onTap: onTap,
-          radius: 20,
+          radius: 15,
           child: Container(
-            width: 30,
-            height: 30,
+            width: 24,
+            height: 24,
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
                 color: selected ? tokens.textPrimary : tokens.borderSubtle,
-                width: selected ? 2 : 1,
+                width: selected ? 1.8 : 1.0,
               ),
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               child: selected
-                  ? Icon(Icons.check_rounded, size: 14, color: checkColor)
+                  ? Icon(Icons.check_rounded, size: 12, color: checkColor)
                   : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DensityOptionCard extends StatelessWidget {
-  const _DensityOptionCard({
-    super.key,
-    required this.density,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final UiDensity density;
-  final bool selected;
-  final VoidCallback onTap;
-
-  String get _hint => switch (density) {
-    UiDensity.compact => 'Tighter spacing',
-    UiDensity.comfortable => 'Balanced default',
-    UiDensity.spacious => 'Airy reading room',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected ? tokens.surfaceSelected : tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(tokens.radiusMd),
-              border: Border.all(
-                color: selected ? tokens.accent : tokens.borderSubtle,
-                width: selected ? 1.5 : 1,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        density.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (selected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 15,
-                        color: tokens.accent,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _hint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShortcutOptionTile extends StatelessWidget {
-  const _ShortcutOptionTile({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected ? tokens.surfaceSelected : tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(tokens.radiusMd),
-              border: Border.all(
-                color: selected ? tokens.accent : tokens.borderSubtle,
-                width: selected ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 18,
-                  color: selected ? tokens.accent : tokens.textMuted,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ),
           ),
         ),

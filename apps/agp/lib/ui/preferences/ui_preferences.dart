@@ -26,6 +26,29 @@ enum UiDensity {
   }
 }
 
+/// Preferred maximum message column width for AGP's conversation stream.
+enum AgpChatWidth {
+  compact('Compact', 680.0),
+  comfortable('Comfortable', 780.0),
+  wide('Wide', 960.0);
+
+  const AgpChatWidth(this.label, this.maxWidth);
+
+  final String label;
+  final double maxWidth;
+
+  static AgpChatWidth? tryParse(Object? raw) {
+    if (raw is AgpChatWidth) return raw;
+    if (raw is! String) return null;
+    return switch (raw.trim().toLowerCase()) {
+      'compact' => AgpChatWidth.compact,
+      'comfortable' => AgpChatWidth.comfortable,
+      'wide' => AgpChatWidth.wide,
+      _ => null,
+    };
+  }
+}
+
 /// Immutable, validated snapshot of user UI preferences persisted locally.
 @immutable
 class UiPreferences {
@@ -35,19 +58,23 @@ class UiPreferences {
     this.darkThemeId = AgpPalettes.defaultId,
     this.density = UiDensity.comfortable,
     this.fontScale = defaultFontScale,
+    this.contrast = defaultContrast,
+    this.chatWidth = AgpChatWidth.comfortable,
     this.sidebarCollapsed = false,
     this.sendWithEnter = true,
     this.customAccentHex,
   });
 
   /// Creates a [UiPreferences] instance while validating and clamping every
-  /// field so invalid palette IDs, font scales, or hex strings are never stored.
+  /// field so invalid palette IDs, font scales, contrast, or hex strings are never stored.
   factory UiPreferences.validated({
     ThemeMode themeMode = ThemeMode.system,
     String? lightThemeId,
     String? darkThemeId,
     UiDensity density = UiDensity.comfortable,
     double fontScale = defaultFontScale,
+    double contrast = defaultContrast,
+    AgpChatWidth chatWidth = AgpChatWidth.comfortable,
     bool sidebarCollapsed = false,
     bool sendWithEnter = true,
     String? customAccentHex,
@@ -57,6 +84,8 @@ class UiPreferences {
     darkThemeId: normalizeThemeId(darkThemeId),
     density: density,
     fontScale: clampFontScale(fontScale),
+    contrast: clampContrast(contrast),
+    chatWidth: chatWidth,
     sidebarCollapsed: sidebarCollapsed,
     sendWithEnter: sendWithEnter,
     customAccentHex: normalizeAccentHex(customAccentHex),
@@ -69,6 +98,10 @@ class UiPreferences {
     final map = Map<Object?, Object?>.from(raw);
     final rawScale = map['fontScale'];
     final parsedScale = rawScale is num ? rawScale.toDouble() : defaultFontScale;
+    final rawContrast = map['contrast'];
+    final parsedContrast = rawContrast is num
+        ? rawContrast.toDouble()
+        : defaultContrast;
     return UiPreferences.validated(
       themeMode: tryParseThemeMode(map['themeMode']) ?? defaults.themeMode,
       lightThemeId: map['lightThemeId'] is String
@@ -79,6 +112,8 @@ class UiPreferences {
           : defaults.darkThemeId,
       density: UiDensity.tryParse(map['density']) ?? defaults.density,
       fontScale: parsedScale,
+      contrast: parsedContrast,
+      chatWidth: AgpChatWidth.tryParse(map['chatWidth']) ?? defaults.chatWidth,
       sidebarCollapsed: map['sidebarCollapsed'] is bool
           ? map['sidebarCollapsed'] as bool
           : defaults.sidebarCollapsed,
@@ -95,6 +130,9 @@ class UiPreferences {
   static const double minFontScale = 0.85;
   static const double maxFontScale = 1.25;
   static const double defaultFontScale = 1.0;
+  static const double minContrast = 0.85;
+  static const double maxContrast = 1.25;
+  static const double defaultContrast = 1.0;
 
   static const UiPreferences defaults = UiPreferences();
 
@@ -103,6 +141,8 @@ class UiPreferences {
   final String darkThemeId;
   final UiDensity density;
   final double fontScale;
+  final double contrast;
+  final AgpChatWidth chatWidth;
   final bool sidebarCollapsed;
 
   /// When `true`, Enter submits chat input and Shift+Enter inserts a newline.
@@ -137,6 +177,12 @@ class UiPreferences {
     return double.parse(clamped.toStringAsFixed(2));
   }
 
+  static double clampContrast(double value) {
+    if (value.isNaN || value.isInfinite) return defaultContrast;
+    final clamped = value.clamp(minContrast, maxContrast).toDouble();
+    return double.parse(clamped.toStringAsFixed(2));
+  }
+
   static bool isValidAccentHex(String? raw) =>
       AgpThemeTokens.normalizeHexColor(raw) != null;
 
@@ -160,13 +206,14 @@ class UiPreferences {
       brightness == Brightness.dark ? darkPalette : lightPalette;
 
   /// Resolves the complete [AgpThemeTokens] for [brightness], including density,
-  /// font scale, and any validated [customAccentHex].
+  /// font scale, contrast, and any validated [customAccentHex].
   AgpThemeTokens tokensFor(Brightness brightness) => paletteFor(brightness)
       .tokensFor(
         brightness,
         customAccent: customAccentColor,
         densityScale: density.scale,
         fontScale: fontScale,
+        contrast: contrast,
       );
 
   /// Builds a complete Material 3 [ThemeData] for [brightness].
@@ -174,6 +221,7 @@ class UiPreferences {
     tokens: tokensFor(brightness),
     densityScale: density.scale,
     fontScale: fontScale,
+    contrast: contrast,
   );
 
   /// Builds the tray / GTK companion window palette payload for [brightness].
@@ -186,6 +234,8 @@ class UiPreferences {
     String? darkThemeId,
     UiDensity? density,
     double? fontScale,
+    double? contrast,
+    AgpChatWidth? chatWidth,
     bool? sidebarCollapsed,
     bool? sendWithEnter,
     String? customAccentHex,
@@ -196,6 +246,8 @@ class UiPreferences {
     darkThemeId: darkThemeId ?? this.darkThemeId,
     density: density ?? this.density,
     fontScale: fontScale ?? this.fontScale,
+    contrast: contrast ?? this.contrast,
+    chatWidth: chatWidth ?? this.chatWidth,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     sendWithEnter: sendWithEnter ?? this.sendWithEnter,
     customAccentHex: clearCustomAccent
@@ -210,6 +262,8 @@ class UiPreferences {
     'darkThemeId': darkThemeId,
     'density': density.name,
     'fontScale': fontScale,
+    'contrast': contrast,
+    'chatWidth': chatWidth.name,
     'sidebarCollapsed': sidebarCollapsed,
     'sendWithEnter': sendWithEnter,
     'customAccentHex': customAccentHex,
@@ -224,6 +278,8 @@ class UiPreferences {
           darkThemeId == other.darkThemeId &&
           density == other.density &&
           fontScale == other.fontScale &&
+          contrast == other.contrast &&
+          chatWidth == other.chatWidth &&
           sidebarCollapsed == other.sidebarCollapsed &&
           sendWithEnter == other.sendWithEnter &&
           customAccentHex == other.customAccentHex;
@@ -235,6 +291,8 @@ class UiPreferences {
     darkThemeId,
     density,
     fontScale,
+    contrast,
+    chatWidth,
     sidebarCollapsed,
     sendWithEnter,
     customAccentHex,
@@ -245,6 +303,7 @@ class UiPreferences {
       'UiPreferences(themeMode: ${themeModeName(themeMode)}, '
       'lightThemeId: $lightThemeId, darkThemeId: $darkThemeId, '
       'density: ${density.name}, fontScale: $fontScale, '
+      'contrast: $contrast, chatWidth: ${chatWidth.name}, '
       'sidebarCollapsed: $sidebarCollapsed, sendWithEnter: $sendWithEnter, '
       'customAccentHex: $customAccentHex)';
 }

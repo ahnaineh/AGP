@@ -22,6 +22,8 @@ class UiPreferencesStore extends ChangeNotifier
         darkThemeId: initial.darkThemeId,
         density: initial.density,
         fontScale: initial.fontScale,
+        contrast: initial.contrast,
+        chatWidth: initial.chatWidth,
         sidebarCollapsed: initial.sidebarCollapsed,
         sendWithEnter: initial.sendWithEnter,
         customAccentHex: initial.customAccentHex,
@@ -107,6 +109,8 @@ class UiPreferencesStore extends ChangeNotifier
     String? darkThemeId,
     UiDensity? density,
     double? fontScale,
+    double? contrast,
+    AgpChatWidth? chatWidth,
     bool? sidebarCollapsed,
     bool? sendWithEnter,
     String? customAccentHex,
@@ -118,6 +122,8 @@ class UiPreferencesStore extends ChangeNotifier
       darkThemeId: darkThemeId,
       density: density,
       fontScale: fontScale,
+      contrast: contrast,
+      chatWidth: chatWidth,
       sidebarCollapsed: sidebarCollapsed,
       sendWithEnter: sendWithEnter,
       customAccentHex: customAccentHex,
@@ -134,6 +140,8 @@ class UiPreferencesStore extends ChangeNotifier
       darkThemeId: next.darkThemeId,
       density: next.density,
       fontScale: next.fontScale,
+      contrast: next.contrast,
+      chatWidth: next.chatWidth,
       sidebarCollapsed: next.sidebarCollapsed,
       sendWithEnter: next.sendWithEnter,
       customAccentHex: next.customAccentHex,
@@ -157,6 +165,9 @@ class UiPreferencesStore extends ChangeNotifier
   Future<void> setDarkTheme(String themeId) => update(darkThemeId: themeId);
   Future<void> setDensity(UiDensity density) => update(density: density);
   Future<void> setFontScale(double scale) => update(fontScale: scale);
+  Future<void> setContrast(double contrast) => update(contrast: contrast);
+  Future<void> setChatWidth(AgpChatWidth chatWidth) =>
+      update(chatWidth: chatWidth);
   Future<void> setSidebarCollapsed(bool collapsed) =>
       update(sidebarCollapsed: collapsed);
   Future<void> toggleSidebar() =>

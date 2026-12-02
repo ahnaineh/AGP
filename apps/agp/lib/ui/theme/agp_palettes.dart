@@ -33,12 +33,13 @@ class AgpPalette {
   }
 
   /// Resolves the palette's [AgpThemeTokens] for [brightness], optionally
-  /// applying a custom accent color and layout scaling.
+  /// applying a custom accent color, layout scaling, and contrast adjustment.
   AgpThemeTokens tokensFor(
     Brightness brightness, {
     Color? customAccent,
     double densityScale = 1.0,
     double fontScale = 1.0,
+    double contrast = 1.0,
   }) {
     var tokens = brightness == Brightness.dark ? darkTokens : lightTokens;
     if (customAccent != null) {
@@ -47,6 +48,7 @@ class AgpPalette {
     return tokens.withLayout(
       densityScale: densityScale,
       fontScale: fontScale,
+      contrast: contrast,
     );
   }
 

@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_settings_form.dart';
 import 'package:agp/desktop_settings_page.dart';
+import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp/ui/settings/appearance_settings_section.dart';
@@ -11,6 +13,7 @@ import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -254,12 +257,30 @@ void main() {
   );
 
   testWidgets(
-    'Appearance section supports all 7 palettes, independent light/dark pickers, density, font scale, accent, shortcut, and reset',
+    'Appearance section supports color scheme previews, 3-column dual-orb theme cards, copy JSON, interface controls, and reset',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
+
+      String? copiedClipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            copiedClipboard = args['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
 
       await tester.pumpWidget(
         buildApp(
@@ -277,66 +298,172 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // All 7 curated palettes are shown, starting with Warm Editorial and Studio Neutral.
+      // Breadcrumb header shows Settings / Appearance.
+      expect(find.byKey(DesktopSettingsPage.breadcrumbKey), findsOneWidget);
+      expect(find.text('Color scheme'), findsOneWidget);
+      expect(find.text('Themes'), findsOneWidget);
+      expect(find.text('Interface'), findsOneWidget);
+
+      // All 7 curated palettes are shown in a 3-column desktop grid.
       for (final palette in AgpPalettes.all) {
         expect(
-          find.byKey(ValueKey<String>('palette-card-${palette.id}')),
+          find.byKey(AppearanceSettingsSection.themeCardKey(palette.id)),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(AppearanceSettingsSection.lightOrbKey(palette.id)),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(AppearanceSettingsSection.darkOrbKey(palette.id)),
           findsOneWidget,
         );
         expect(find.text(palette.name), findsOneWidget);
       }
       final warmPos = tester.getTopLeft(
-        find.byKey(const ValueKey<String>('palette-card-warm_editorial')),
+        find.byKey(AppearanceSettingsSection.themeCardKey('warm_editorial')),
       );
       final studioPos = tester.getTopLeft(
-        find.byKey(const ValueKey<String>('palette-card-studio_neutral')),
+        find.byKey(AppearanceSettingsSection.themeCardKey('studio_neutral')),
       );
-      final obsidianPos = tester.getTopLeft(
-        find.byKey(const ValueKey<String>('palette-card-obsidian_rose')),
+      final paperPos = tester.getTopLeft(
+        find.byKey(AppearanceSettingsSection.themeCardKey('paper_ink')),
       );
-      expect(warmPos.dy, lessThanOrEqualTo(studioPos.dy));
-      expect(studioPos.dy, lessThan(obsidianPos.dy));
+      final nordicPos = tester.getTopLeft(
+        find.byKey(AppearanceSettingsSection.themeCardKey('nordic_sand')),
+      );
+      // 3-column layout: first 3 cards share row 1; 4th card starts row 2.
+      expect(warmPos.dy, closeTo(studioPos.dy, 0.5));
+      expect(studioPos.dy, closeTo(paperPos.dy, 0.5));
+      expect(paperPos.dy, lessThan(nordicPos.dy));
 
-      // Theme mode segmented control: System -> Dark -> Light.
+      // Color scheme visual cards: System -> Dark -> Light.
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
       expect(preferences.preferences.themeMode, ThemeMode.dark);
 
-      // Pick dark palette independently (Midnight Slate).
-      final midnightCard = find.byKey(
-        const ValueKey<String>('palette-card-midnight_slate'),
+      // Click Dark orb independently (Midnight Slate) without changing Light theme.
+      final midnightDarkOrb = find.byKey(
+        AppearanceSettingsSection.darkOrbKey('midnight_slate'),
       );
-      await tester.ensureVisible(midnightCard);
-      await tester.tap(midnightCard);
+      await tester.ensureVisible(midnightDarkOrb);
+      await tester.tap(midnightDarkOrb);
       await tester.pumpAndSettle();
       expect(preferences.preferences.darkThemeId, 'midnight_slate');
       expect(preferences.preferences.lightThemeId, 'warm_editorial');
 
-      // Switch palette picker tab to Light theme without changing Dark theme.
-      final lightTab = find.byKey(AppearanceSettingsSection.lightPickerTabKey);
-      await tester.ensureVisible(lightTab);
-      await tester.tap(lightTab);
-      await tester.pumpAndSettle();
-
-      final studioCard = find.byKey(
-        const ValueKey<String>('palette-card-studio_neutral'),
+      // Click Light orb independently (Studio Neutral) without changing Dark theme.
+      final studioLightOrb = find.byKey(
+        AppearanceSettingsSection.lightOrbKey('studio_neutral'),
       );
-      await tester.ensureVisible(studioCard);
-      await tester.tap(studioCard);
+      await tester.ensureVisible(studioLightOrb);
+      await tester.tap(studioLightOrb);
       await tester.pumpAndSettle();
       expect(preferences.preferences.lightThemeId, 'studio_neutral');
       expect(preferences.preferences.darkThemeId, 'midnight_slate');
 
       // Switch to Light mode and confirm live ThemeData updated to Studio Neutral light.
-      final lightModeBtn = find.text('Light');
-      await tester.ensureVisible(lightModeBtn);
-      await tester.tap(lightModeBtn);
+      final lightModeCard = find.text('Light');
+      await tester.ensureVisible(lightModeCard);
+      await tester.tap(lightModeCard);
       await tester.pumpAndSettle();
       expect(preferences.preferences.themeMode, ThemeMode.light);
       final liveTokens = AgpThemeTokens.of(
-        tester.element(find.text('Theme & appearance')),
+        tester.element(find.text('Color scheme')),
       );
       expect(liveTokens.canvas, AgpPalettes.studioNeutral.lightTokens.canvas);
+
+      // Clicking a theme card body sets BOTH light and dark themes.
+      final forestCard = find.byKey(
+        AppearanceSettingsSection.themeCardKey('forest_sage'),
+      );
+      await tester.ensureVisible(forestCard);
+      await tester.tap(forestCard);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.lightThemeId, 'forest_sage');
+      expect(preferences.preferences.darkThemeId, 'forest_sage');
+
+      // Copy theme palette button copies structured JSON to clipboard.
+      final copyForest = find.byKey(
+        AppearanceSettingsSection.copyPaletteKey('forest_sage'),
+      );
+      await tester.ensureVisible(copyForest);
+      await tester.tap(copyForest);
+      await tester.pump();
+      expect(copiedClipboard, isNotNull);
+      final decodedCopy = jsonDecode(copiedClipboard!) as Map<String, dynamic>;
+      expect(decodedCopy['id'], 'forest_sage');
+      expect(decodedCopy['name'], 'Forest Sage');
+      expect((decodedCopy['light'] as Map)['accent'], '#2F6B48');
+
+      // Contrast slider + live badge.
+      final contrastSlider = find.byKey(
+        AppearanceSettingsSection.contrastSliderKey,
+      );
+      await tester.ensureVisible(contrastSlider);
+      tester.widget<Slider>(contrastSlider).onChanged!(1.20);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.contrast, 1.2);
+      expect(
+        find.descendant(
+          of: find.byKey(AppearanceSettingsSection.contrastBadgeKey),
+          matching: find.text('120%'),
+        ),
+        findsOneWidget,
+      );
+
+      // Font scale slider + live badge.
+      final slider = find.byKey(AppearanceSettingsSection.fontScaleSliderKey);
+      await tester.ensureVisible(slider);
+      tester.widget<Slider>(slider).onChanged!(1.15);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.fontScale, 1.15);
+      expect(
+        find.descendant(
+          of: find.byKey(AppearanceSettingsSection.fontScaleBadgeKey),
+          matching: find.text('115%'),
+        ),
+        findsOneWidget,
+      );
+
+      // Chat width dropdown.
+      final chatWidthDropdown = find.byKey(
+        AppearanceSettingsSection.chatWidthDropdownKey,
+      );
+      await tester.ensureVisible(chatWidthDropdown);
+      await tester.tap(chatWidthDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wide (960px)').last);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.chatWidth, AgpChatWidth.wide);
+
+      // Density dropdown.
+      final densityDropdown = find.byKey(
+        AppearanceSettingsSection.densityDropdownKey,
+      );
+      await tester.ensureVisible(densityDropdown);
+      await tester.tap(densityDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compact').last);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.density, UiDensity.compact);
+
+      await tester.tap(densityDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spacious').last);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.density, UiDensity.spacious);
+
+      // Send shortcut dropdown.
+      final shortcutDropdown = find.byKey(
+        AppearanceSettingsSection.sendShortcutDropdownKey,
+      );
+      await tester.ensureVisible(shortcutDropdown);
+      await tester.tap(shortcutDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ctrl+Enter to send').last);
+      await tester.pumpAndSettle();
+      expect(preferences.preferences.sendWithEnter, isFalse);
 
       // Custom accent swatch + Clear.
       final forestSwatch = find.byKey(
@@ -353,46 +480,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(preferences.preferences.customAccentHex, isNull);
 
-      // Layout & density selector.
-      final compactCard = find.byKey(const ValueKey<String>('density-compact'));
-      await tester.ensureVisible(compactCard);
-      await tester.tap(compactCard);
-      await tester.pumpAndSettle();
-      expect(preferences.preferences.density, UiDensity.compact);
-
-      final spaciousCard = find.byKey(
-        const ValueKey<String>('density-spacious'),
-      );
-      await tester.ensureVisible(spaciousCard);
-      await tester.tap(spaciousCard);
-      await tester.pumpAndSettle();
-      expect(preferences.preferences.density, UiDensity.spacious);
-
-      // Font scale slider + live preview badge.
-      final slider = find.byKey(AppearanceSettingsSection.fontScaleSliderKey);
-      await tester.ensureVisible(slider);
-      final sliderWidget = tester.widget<Slider>(slider);
-      sliderWidget.onChanged!(1.20);
-      await tester.pumpAndSettle();
-      expect(preferences.preferences.fontScale, 1.2);
-      expect(
-        find.descendant(
-          of: find.byKey(AppearanceSettingsSection.fontScaleBadgeKey),
-          matching: find.text('120%'),
-        ),
-        findsOneWidget,
-      );
-
-      // Composer send shortcut toggle.
-      final ctrlEnter = find.byKey(
-        const ValueKey<String>('shortcut-ctrl-enter'),
-      );
-      await tester.ensureVisible(ctrlEnter);
-      await tester.tap(ctrlEnter);
-      await tester.pumpAndSettle();
-      expect(preferences.preferences.sendWithEnter, isFalse);
-
-      // Companion tip + Reset to defaults.
+      // Companion tip + Reset defaults.
       expect(
         find.textContaining('ask AGP in Chat to switch themes'),
         findsOneWidget,
@@ -405,6 +493,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('ChatView honors prefs.chatWidth.maxWidth live', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final questionController = TextEditingController();
+    final questionFocus = FocusNode();
+    addTearDown(questionController.dispose);
+    addTearDown(questionFocus.dispose);
+
+    await tester.pumpWidget(
+      buildApp(
+        child: ChatView(
+          controller: controller,
+          questionController: questionController,
+          questionFocus: questionFocus,
+          onAct: (action) => action(),
+          onOpenConnections: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    double currentMaxWidth() => tester
+        .widget<ConstrainedBox>(find.byKey(ChatView.streamColumnKey))
+        .constraints
+        .maxWidth;
+
+    expect(currentMaxWidth(), AgpChatWidth.comfortable.maxWidth);
+
+    await preferences.setChatWidth(AgpChatWidth.compact);
+    await tester.pumpAndSettle();
+    expect(currentMaxWidth(), 680.0);
+
+    await preferences.setChatWidth(AgpChatWidth.wide);
+    await tester.pumpAndSettle();
+    expect(currentMaxWidth(), 960.0);
+  });
 
   testWidgets(
     'Models & keys quick-switch, openConnections(), and back() drill-in pop work cleanly',

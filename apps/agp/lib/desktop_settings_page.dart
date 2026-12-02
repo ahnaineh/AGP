@@ -49,6 +49,10 @@ class DesktopSettingsPage extends StatefulWidget {
   final UiPreferencesStore? uiPreferences;
   final VoidCallback leave;
 
+  static const ValueKey<String> breadcrumbKey = ValueKey<String>(
+    'settings-breadcrumb-header',
+  );
+
   @override
   State<DesktopSettingsPage> createState() => DesktopSettingsPageState();
 }
@@ -614,6 +618,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                 observers: [_observers[section]!],
                 onGenerateRoute: (_) => MaterialPageRoute<void>(
                   builder: (_) => SettingsScroll(
+                    maxWidth: section == _Section.appearance ? 820 : 670,
                     child: ListenableBuilder(
                       listenable: widget.controller,
                       builder: (context, _) => _panel(context, section),
@@ -625,29 +630,81 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       ],
     );
 
+    final theme = Theme.of(context);
     final detailPane = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (canPop)
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 52, 8),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const ValueKey<String>('settings-drill-back'),
-                onPressed: back,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                label: const Text('Back'),
-              ),
-            ),
+        Container(
+          key: DesktopSettingsPage.breadcrumbKey,
+          constraints: const BoxConstraints(minHeight: 46),
+          padding: EdgeInsets.fromLTRB(canPop ? 12 : 24, 8, 56, 8),
+          decoration: BoxDecoration(
+            color: tokens.canvas,
+            border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
           ),
+          child: Row(
+            children: [
+              if (canPop) ...[
+                TextButton.icon(
+                  key: const ValueKey<String>('settings-drill-back'),
+                  onPressed: back,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 15),
+                  label: const Text('Back'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    height: 14,
+                    child: VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
+                  ),
+                ),
+              ],
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: 'Settings',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '  /  ',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      TextSpan(
+                        text: _selected.label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(child: detail),
       ],
     );

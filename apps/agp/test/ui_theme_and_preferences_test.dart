@@ -144,6 +144,41 @@ void main() {
       }
     });
 
+    test('contrast adjustment shifts borders and secondary ink while preserving WCAG readability across all 7 palettes', () {
+      for (final palette in AgpPalettes.all) {
+        for (final brightness in Brightness.values) {
+          final base = palette.tokensFor(brightness);
+          final soft = palette.tokensFor(brightness, contrast: 0.85);
+          final high = palette.tokensFor(brightness, contrast: 1.25);
+          final label = '${palette.id}/${brightness.name}';
+
+          expect(soft.contrast, 0.85);
+          expect(high.contrast, 1.25);
+          expect(high.borderSubtle, isNot(equals(base.borderSubtle)));
+          expect(soft.borderSubtle, isNot(equals(base.borderSubtle)));
+          expect(
+            _contrastRatio(high.textSecondary, high.canvas),
+            greaterThan(_contrastRatio(base.textSecondary, base.canvas)),
+            reason: '$label high contrast boosts textSecondary',
+          );
+          expect(
+            _contrastRatio(soft.textSecondary, soft.canvas),
+            greaterThanOrEqualTo(4.5),
+            reason: '$label soft contrast preserves WCAG AA textSecondary on canvas',
+          );
+          expect(
+            _contrastRatio(soft.textSecondary, soft.surface),
+            greaterThanOrEqualTo(4.5),
+            reason: '$label soft contrast preserves WCAG AA textSecondary on surface',
+          );
+
+          // buildAgpThemeData must not double-apply contrast on already-adjusted tokens.
+          final theme = buildAgpThemeData(tokens: high, contrast: 1.25);
+          expect(theme.extension<AgpThemeTokens>(), equals(high));
+        }
+      }
+    });
+
     test('palette lookup handles case-insensitivity and falls back to Warm Editorial', () {
       expect(AgpPalettes.isValidId('studio_neutral'), isTrue);
       expect(AgpPalettes.isValidId('  STUDIO_NEUTRAL '), isTrue);
@@ -286,6 +321,8 @@ void main() {
       expect(p.darkThemeId, 'warm_editorial');
       expect(p.density, UiDensity.comfortable);
       expect(p.fontScale, 1.0);
+      expect(p.contrast, 1.0);
+      expect(p.chatWidth, AgpChatWidth.comfortable);
       expect(p.sidebarCollapsed, isFalse);
       expect(p.sendWithEnter, isTrue);
       expect(p.customAccentHex, isNull);
@@ -298,6 +335,8 @@ void main() {
         darkThemeId: 'STUDIO_NEUTRAL',
         density: UiDensity.compact,
         fontScale: 2.5,
+        contrast: 1.9,
+        chatWidth: AgpChatWidth.wide,
         sidebarCollapsed: true,
         sendWithEnter: false,
         customAccentHex: '3b82f6',
@@ -305,18 +344,26 @@ void main() {
       expect(p.lightThemeId, 'warm_editorial');
       expect(p.darkThemeId, 'studio_neutral');
       expect(p.fontScale, UiPreferences.maxFontScale);
+      expect(p.contrast, UiPreferences.maxContrast);
+      expect(p.chatWidth, AgpChatWidth.wide);
       expect(p.customAccentHex, '#3B82F6');
       expect(p.customAccentColor, const Color(0xFF3B82F6));
 
       final low = UiPreferences.validated(
         fontScale: 0.2,
+        contrast: 0.1,
         customAccentHex: '#ZZZ',
       );
       expect(low.fontScale, UiPreferences.minFontScale);
+      expect(low.contrast, UiPreferences.minContrast);
       expect(low.customAccentHex, isNull);
 
-      final nan = UiPreferences.validated(fontScale: double.nan);
+      final nan = UiPreferences.validated(
+        fontScale: double.nan,
+        contrast: double.nan,
+      );
       expect(nan.fontScale, UiPreferences.defaultFontScale);
+      expect(nan.contrast, UiPreferences.defaultContrast);
     });
 
     test('supports independent light and dark themes and resolves brightness', () {
@@ -351,6 +398,8 @@ void main() {
         darkThemeId: 'midnight_slate',
         density: UiDensity.spacious,
         fontScale: 1.15,
+        contrast: 1.15,
+        chatWidth: AgpChatWidth.compact,
         sidebarCollapsed: true,
         sendWithEnter: false,
         customAccentHex: '#C2410C',
@@ -358,6 +407,14 @@ void main() {
       final encoded = jsonEncode(original.toJson());
       final restored = UiPreferences.fromJson(jsonDecode(encoded));
       expect(restored, equals(original));
+
+      // Legacy JSON without contrast/chatWidth falls back cleanly to defaults.
+      final legacy = UiPreferences.fromJson(<String, Object?>{
+        'themeMode': 'light',
+        'lightThemeId': 'studio_neutral',
+      });
+      expect(legacy.contrast, UiPreferences.defaultContrast);
+      expect(legacy.chatWidth, AgpChatWidth.comfortable);
 
       final cleared = original.copyWith(clearCustomAccent: true);
       expect(cleared.customAccentHex, isNull);
@@ -370,6 +427,8 @@ void main() {
           'darkThemeId': 'nope',
           'density': 'tiny',
           'fontScale': 99,
+          'contrast': -4,
+          'chatWidth': 'gigantic',
           'sidebarCollapsed': 'yes',
           'sendWithEnter': 0,
           'customAccentHex': 'bad',
@@ -377,6 +436,7 @@ void main() {
         equals(
           UiPreferences.validated(
             fontScale: UiPreferences.maxFontScale,
+            contrast: UiPreferences.minContrast,
           ),
         ),
       );
@@ -399,16 +459,20 @@ void main() {
       await store.setDarkTheme('studio_neutral');
       await store.setDensity(UiDensity.compact);
       await store.setFontScale(1.1);
+      await store.setContrast(1.15);
+      await store.setChatWidth(AgpChatWidth.wide);
       await store.toggleSidebar();
       await store.setSendWithEnter(false);
       await store.setCustomAccentHex('#2563EB');
 
-      expect(notifications, 8);
+      expect(notifications, 10);
       expect(store.preferences.themeMode, ThemeMode.dark);
       expect(store.preferences.lightThemeId, 'paper_ink');
       expect(store.preferences.darkThemeId, 'studio_neutral');
       expect(store.preferences.density, UiDensity.compact);
       expect(store.preferences.fontScale, 1.1);
+      expect(store.preferences.contrast, 1.15);
+      expect(store.preferences.chatWidth, AgpChatWidth.wide);
       expect(store.preferences.sidebarCollapsed, isTrue);
       expect(store.preferences.sendWithEnter, isFalse);
       expect(store.preferences.customAccentHex, '#2563EB');
@@ -418,7 +482,7 @@ void main() {
 
       await store.resetToDefaults();
       expect(store.preferences, equals(UiPreferences.defaults));
-      expect(notifications, 10);
+      expect(notifications, 12);
     });
 
     test('persists atomically to ui-preferences.json and restores on reopen', () async {
@@ -435,6 +499,8 @@ void main() {
         darkThemeId: 'midnight_slate',
         density: UiDensity.compact,
         fontScale: 0.9,
+        contrast: 1.2,
+        chatWidth: AgpChatWidth.compact,
         sidebarCollapsed: true,
         sendWithEnter: false,
         customAccentHex: '#B85A3A',
@@ -452,6 +518,8 @@ void main() {
       expect(reopened.preferences.darkThemeId, 'midnight_slate');
       expect(reopened.preferences.density, UiDensity.compact);
       expect(reopened.preferences.fontScale, 0.9);
+      expect(reopened.preferences.contrast, 1.2);
+      expect(reopened.preferences.chatWidth, AgpChatWidth.compact);
       expect(reopened.preferences.sidebarCollapsed, isTrue);
       expect(reopened.preferences.sendWithEnter, isFalse);
       expect(reopened.preferences.customAccentHex, '#B85A3A');
@@ -493,13 +561,15 @@ void main() {
       expect(initial['action'], 'get');
       expect(initial['available_themes'], hasLength(7));
 
-      // Switch using display name & clamp font_scale.
+      // Switch using display name & clamp font_scale + contrast.
       final updated = await tool.handle(<String, dynamic>{
         'action': 'update',
         'theme_mode': 'dark',
         'dark_theme_id': 'Studio Neutral',
         'density': 'compact',
         'font_scale': 1.5,
+        'contrast': 1.6,
+        'chat_width': 'wide',
         'send_with_enter': false,
         'custom_accent_hex': '#7c3aed',
       });
@@ -509,6 +579,8 @@ void main() {
         'dark_theme_id',
         'density',
         'font_scale',
+        'contrast',
+        'chat_width',
         'send_with_enter',
         'custom_accent_hex',
       ]));
@@ -518,6 +590,8 @@ void main() {
       expect(store.preferences.lightThemeId, 'warm_editorial');
       expect(store.preferences.density, UiDensity.compact);
       expect(store.preferences.fontScale, UiPreferences.maxFontScale);
+      expect(store.preferences.contrast, UiPreferences.maxContrast);
+      expect(store.preferences.chatWidth, AgpChatWidth.wide);
       expect(store.preferences.sendWithEnter, isFalse);
       expect(store.preferences.customAccentHex, '#7C3AED');
 
@@ -573,6 +647,20 @@ void main() {
         tool.handle(<String, dynamic>{
           'action': 'update',
           'theme_mode': 'sepia',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        tool.handle(<String, dynamic>{
+          'action': 'update',
+          'contrast': 'high',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        tool.handle(<String, dynamic>{
+          'action': 'update',
+          'chat_width': 'ultra',
         }),
         throwsA(isA<FormatException>()),
       );

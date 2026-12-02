@@ -76,6 +76,10 @@ class ChatView extends StatefulWidget {
   /// Optional custom renderer hook for [VisualCanvasBlock]s.
   final VisualCanvasRenderer? visualCanvasBuilder;
 
+  static const ValueKey<String> streamColumnKey = ValueKey<String>(
+    'chat-stream-column',
+  );
+
   @override
   State<ChatView> createState() => ChatViewState();
 }
@@ -497,7 +501,8 @@ class ChatViewState extends State<ChatView> {
       color: tokens.canvas,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800),
+          key: ChatView.streamColumnKey,
+          constraints: BoxConstraints(maxWidth: prefs.chatWidth.maxWidth),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPad),
             child: Column(

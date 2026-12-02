@@ -52,6 +52,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     this.radiusXl = 20.0,
     this.densityScale = 1.0,
     this.fontScale = 1.0,
+    this.contrast = 1.0,
   });
 
   /// Default Warm Editorial light tokens used as fallback when no extension is
@@ -99,7 +100,8 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
       radiusLg = 14.0,
       radiusXl = 20.0,
       densityScale = 1.0,
-      fontScale = 1.0;
+      fontScale = 1.0,
+      contrast = 1.0;
 
   /// Default Warm Editorial dark tokens used as fallback when no extension is
   /// mounted on [ThemeData].
@@ -146,7 +148,8 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
       radiusLg = 14.0,
       radiusXl = 20.0,
       densityScale = 1.0,
-      fontScale = 1.0;
+      fontScale = 1.0,
+      contrast = 1.0;
 
   final Brightness brightness;
   bool get isDark => brightness == Brightness.dark;
@@ -206,6 +209,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
   final double radiusXl;
   final double densityScale;
   final double fontScale;
+  final double contrast;
 
   // Derived spacing tokens scaled by densityScale
   double get spaceXs => 4.0 * densityScale;
@@ -299,12 +303,64 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     );
   }
 
-  /// Returns a copy with updated layout scaling factors.
-  AgpThemeTokens withLayout({double? densityScale, double? fontScale}) =>
-      copyWith(
-        densityScale: densityScale ?? this.densityScale,
-        fontScale: fontScale ?? this.fontScale,
+  /// Returns a copy with updated layout scaling and contrast factors.
+  ///
+  /// When [contrast] differs from [this.contrast], subtly boosts (`> 1.0`) or
+  /// softens (`< 1.0`) border and secondary/muted text contrast while keeping
+  /// WCAG readability intact.
+  AgpThemeTokens withLayout({
+    double? densityScale,
+    double? fontScale,
+    double? contrast,
+  }) {
+    final nextDensity = densityScale ?? this.densityScale;
+    final nextFontScale = fontScale ?? this.fontScale;
+    final nextContrast = (contrast ?? this.contrast).clamp(0.85, 1.25).toDouble();
+
+    if ((nextContrast - this.contrast).abs() <= 0.0001) {
+      return copyWith(
+        densityScale: nextDensity,
+        fontScale: nextFontScale,
+        contrast: nextContrast,
       );
+    }
+
+    // Apply contrast relative to neutral (1.0) so tokens adjusted from a base
+    // palette cleanly boost or soften borders and secondary/muted ink.
+    final delta = ((nextContrast - 1.0) / 0.25).clamp(-1.0, 1.0);
+    final Color adjustedBorderSubtle;
+    final Color adjustedBorderStrong;
+    final Color adjustedTextSecondary;
+    final Color adjustedTextMuted;
+    final Color adjustedCodeBorder;
+
+    if (delta >= 0) {
+      adjustedBorderSubtle = Color.lerp(borderSubtle, textPrimary, delta * 0.22)!;
+      adjustedBorderStrong = Color.lerp(borderStrong, textPrimary, delta * 0.28)!;
+      adjustedTextSecondary = Color.lerp(textSecondary, textPrimary, delta * 0.38)!;
+      adjustedTextMuted = Color.lerp(textMuted, textPrimary, delta * 0.34)!;
+      adjustedCodeBorder = Color.lerp(codeBorder, textPrimary, delta * 0.22)!;
+    } else {
+      final soft = -delta;
+      adjustedBorderSubtle = Color.lerp(borderSubtle, surface, soft * 0.32)!;
+      adjustedBorderStrong = Color.lerp(borderStrong, surface, soft * 0.25)!;
+      // Keep softening gentle on text so WCAG AA (>= 4.5:1) holds across all palettes.
+      adjustedTextSecondary = Color.lerp(textSecondary, canvas, soft * 0.10)!;
+      adjustedTextMuted = Color.lerp(textMuted, canvas, soft * 0.14)!;
+      adjustedCodeBorder = Color.lerp(codeBorder, codeBg, soft * 0.28)!;
+    }
+
+    return copyWith(
+      borderSubtle: adjustedBorderSubtle,
+      borderStrong: adjustedBorderStrong,
+      textSecondary: adjustedTextSecondary,
+      textMuted: adjustedTextMuted,
+      codeBorder: adjustedCodeBorder,
+      densityScale: nextDensity,
+      fontScale: nextFontScale,
+      contrast: nextContrast,
+    );
+  }
 
   /// Exports a flat palette map for native companion windows (e.g., the Linux
   /// GTK recording companion window) over a platform method channel.
@@ -365,6 +421,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     double? radiusXl,
     double? densityScale,
     double? fontScale,
+    double? contrast,
   }) => AgpThemeTokens(
     brightness: brightness ?? this.brightness,
     canvas: canvas ?? this.canvas,
@@ -409,6 +466,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     radiusXl: radiusXl ?? this.radiusXl,
     densityScale: densityScale ?? this.densityScale,
     fontScale: fontScale ?? this.fontScale,
+    contrast: contrast ?? this.contrast,
   );
 
   @override
@@ -470,6 +528,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
       radiusXl: lerpDouble(radiusXl, other.radiusXl, t)!,
       densityScale: lerpDouble(densityScale, other.densityScale, t)!,
       fontScale: lerpDouble(fontScale, other.fontScale, t)!,
+      contrast: lerpDouble(contrast, other.contrast, t)!,
     );
   }
 
@@ -519,7 +578,8 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
           radiusLg == other.radiusLg &&
           radiusXl == other.radiusXl &&
           densityScale == other.densityScale &&
-          fontScale == other.fontScale;
+          fontScale == other.fontScale &&
+          contrast == other.contrast;
 
   @override
   int get hashCode => Object.hashAll([
@@ -566,6 +626,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     radiusXl,
     densityScale,
     fontScale,
+    contrast,
   ]);
 }
 
@@ -575,6 +636,7 @@ ThemeData buildAgpThemeData({
   required AgpThemeTokens tokens,
   double? densityScale,
   double? fontScale,
+  double? contrast,
   VisualDensity? visualDensity,
 }) {
   final effectiveDensity = (densityScale ?? tokens.densityScale).clamp(
@@ -582,9 +644,11 @@ ThemeData buildAgpThemeData({
     1.3,
   );
   final effectiveFontScale = (fontScale ?? tokens.fontScale).clamp(0.85, 1.25);
+  final effectiveContrast = (contrast ?? tokens.contrast).clamp(0.85, 1.25);
   final resolvedTokens = tokens.withLayout(
     densityScale: effectiveDensity,
     fontScale: effectiveFontScale,
+    contrast: effectiveContrast,
   );
 
   final effectiveVisualDensity =
