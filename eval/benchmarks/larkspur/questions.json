@@ -1,0 +1,2850 @@
+{
+  "id": "larkspur",
+  "description": "Evaluation benchmark for Larkspur Audio (22 internal meetings from 2025-09-02 to 2025-12-18 covering Wren smart-speaker development from DVT kickoff through launch Go/No-Go). 110 questions (37 dev, 73 test) across 11 categories testing paraphrase robustness, single-mention needles, evolving decisions, leadership misstatements, cross-meeting reasoning, attribution, temporal resolution, aggregation, undecided/dropped proposals, and abstention. Gold evidence phrases are copied verbatim from the transcripts. The test split is held out for reporting only.",
+  "questions": [
+    {
+      "id": "d001",
+      "query": "What price did the Spanish and Portuguese store group lock in per speaker?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "CasaSom already signed our Iberian agreement at one hundred and forty-two euros a unit"
+        ],
+        [
+          "CasaSom's signed Iberian purchase order is locked at one hundred and forty-two euros"
+        ]
+      ],
+      "required_propositions": [
+        "CasaSom pays €142 per unit wholesale."
+      ],
+      "forbidden_claims": [
+        "CasaSom pays €138 per unit.",
+        "CasaSom pays €229 per unit."
+      ],
+      "fact_ids": [
+        "F04"
+      ],
+      "notes": "Near-duplicate trap: NordHuset wholesale is €138/unit and retail MSRP is €229; CasaSom is €142/unit (l08, l17)."
+    },
+    {
+      "id": "d002",
+      "query": "If somebody's speaker quits working six weeks after it arrives, do they get an unopened replacement?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "within the first thirty days of delivery, we send the customer a brand-new",
+          "after day thirty through the rest of the twenty-four-month warranty period"
+        ],
+        [
+          "brand-new factory replacement if a speaker fails inside the first thirty days",
+          "cross-shipped certified refurbished swap after day thirty"
+        ]
+      ],
+      "required_propositions": [
+        "No; brand-new replacements only cover faults within the first 30 days.",
+        "After 30 days (up to the 24-month / 2-year warranty limit), Larkspur cross-ships a certified refurbished replacement once the return label scans."
+      ],
+      "forbidden_claims": [
+        "The warranty only lasts 30 days.",
+        "A customer at six weeks receives a brand-new factory-sealed unit."
+      ],
+      "fact_ids": [
+        "F16"
+      ],
+      "notes": "Six weeks (42 days) is past the 30-day new-unit swap window and inside the 24-month refurbished cross-ship window (l10, l17)."
+    },
+    {
+      "id": "d003",
+      "query": "Which factory molds the outer casing for us, and is it virgin plastic?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "we moved the program to Koralis Plastics up in Braga, in northern Portugal",
+          "molding our shells in sixty-five percent post-consumer recycled ABS-polycarbonate"
+        ]
+      ],
+      "required_propositions": [
+        "Koralis Plastics in Braga, Portugal molds Wren's enclosures (replacing rejected VetroMold).",
+        "No, it is not virgin plastic: the shells use 65% post-consumer recycled ABS/PC."
+      ],
+      "forbidden_claims": [
+        "VetroMold molds Wren's enclosures.",
+        "Koralia Cells molds Wren's enclosures."
+      ],
+      "fact_ids": [
+        "F25"
+      ],
+      "notes": "Name-trap distinction: Koralis Plastics (Braga, kept enclosure molder) vs Koralia Cells (dropped battery vendor) and VetroMold (rejected original molder)."
+    },
+    {
+      "id": "d004",
+      "query": "Once we place a fresh casing order up north, how long until the parts are ready?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "production lead time for molded enclosures is just four weeks from PO"
+        ],
+        [
+          "Koralis Plastics up in Braga is only four weeks lead time"
+        ]
+      ],
+      "required_propositions": [
+        "Four weeks from purchase order to finished molded enclosures from Koralis Plastics."
+      ],
+      "forbidden_claims": [
+        "Enclosure lead time is five weeks.",
+        "Enclosure lead time is six weeks.",
+        "Enclosure lead time is seven weeks."
+      ],
+      "fact_ids": [
+        "F26"
+      ],
+      "notes": "Near-duplicate lead-time trap: 4 weeks enclosures (Koralis) vs 5 weeks drivers (OndaTone), 7 weeks battery (Helion), 9 weeks SoC (CinderSemi)."
+    },
+    {
+      "id": "d005",
+      "query": "How long does a full refill from empty take, and do buyers bring their own power adapter?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "include only a one-point-five-meter braided USB-C cable in the box",
+          "charges from zero to one hundred percent in two hours and forty minutes"
+        ]
+      ],
+      "required_propositions": [
+        "Yes, buyers supply their own USB-C wall adapter; the box only includes a 1.5 m braided USB-C cable (the 20W wall brick was dropped).",
+        "Charging from 0% to 100% takes 2 hours and 40 minutes on a standard 18W USB-C charger."
+      ],
+      "forbidden_claims": [
+        "A 20W wall charger is included in the box."
+      ],
+      "fact_ids": [
+        "F42"
+      ],
+      "notes": "Dropped wall brick and charging duration decided in l03."
+    },
+    {
+      "id": "d006",
+      "query": "How far across a lively sitting room can somebody talk to the device and still be heard?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "four-microphone MEMS array tucked around the top bezel, rated at sixty-four dB",
+          "far-field voice pickup in a noisy room jumped from three point two meters"
+        ]
+      ],
+      "required_propositions": [
+        "4.5 meters (4.5 m) reliably in a noisy room, improved from 3.2 meters after relocating the top-bezel ports.",
+        "Wren uses a 4-microphone MEMS array with 64 dB SNR."
+      ],
+      "forbidden_claims": [
+        "Reliable voice pickup tops out at 3.2 meters."
+      ],
+      "fact_ids": [
+        "F81"
+      ],
+      "notes": "Improved from 3.2 m in DVT-1 to 4.5 m after top-bezel port relocation and grommet isolation (l13)."
+    },
+    {
+      "id": "t001",
+      "query": "Once we fronted cash for the magnets, what's the factory turnaround on our acoustic transducers?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "update that cell to five weeks, Mei-Ling. It used to be six",
+          "prepaid the neodymium magnet raw-material buffer this past Monday"
+        ],
+        [
+          "prepaid the neodymium magnet buffer back on September first, they're holding that five-week lead time"
+        ]
+      ],
+      "required_propositions": [
+        "Five weeks from OndaTone (reduced from six weeks after prepaying the neodymium magnet buffer)."
+      ],
+      "forbidden_claims": [
+        "OndaTone driver lead time is six weeks.",
+        "OndaTone driver lead time is four weeks.",
+        "OndaTone driver lead time is seven weeks."
+      ],
+      "fact_ids": [
+        "F27"
+      ],
+      "notes": "In-meeting correction in l02: Mei-Ling cites 6 weeks, Tiago corrects her immediately to 5 weeks (also confirmed in l12 and l16)."
+    },
+    {
+      "id": "t002",
+      "query": "Which part makes us wait the longest from ordering to factory delivery, and how long is that?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "longest-lead component on the entire bill of materials is our Wi-Fi and Bluetooth silicon",
+          "CinderSemi is holding firm at nine weeks from purchase order to Kestrel's receiving dock"
+        ],
+        [
+          "CinderSemi for the CS-410 Wi-Fi and BLE chips. Remember their nine-week lead time"
+        ]
+      ],
+      "required_propositions": [
+        "The CinderSemi CS-410 Wi-Fi/BLE SoC is the longest-lead component.",
+        "Its lead time is 9 weeks from purchase order to Kestrel's receiving dock."
+      ],
+      "forbidden_claims": [
+        "The battery pack has the longest lead time.",
+        "The CinderSemi CS-410 lead time is seven weeks."
+      ],
+      "fact_ids": [
+        "F29"
+      ],
+      "notes": "Near-duplicate lead-time trap: 9 weeks (CS-410) vs 7 weeks (Helion battery), 5 weeks (OndaTone drivers), 4 weeks (Koralis shells)."
+    },
+    {
+      "id": "t003",
+      "query": "Out of the pilot batch on the Shenzhen line, what share sailed through checks without touch-ups?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "Out of four hundred PVT speakers assembled on Line Three, three hundred and seventy-eight passed",
+          "gives us ninety-four point five percent first-pass yield, with twenty-two units routed to minor rework"
+        ]
+      ],
+      "required_propositions": [
+        "94.5% first-pass yield on the 400-unit PVT pilot build.",
+        "378 of 400 units passed cleanly on first pass, and 22 needed minor rework (all 22 passed after rework, zero scrap)."
+      ],
+      "forbidden_claims": [
+        "PVT yield was 92%.",
+        "The PVT pilot batch was 150 units.",
+        "18 units required functional rework."
+      ],
+      "fact_ids": [
+        "F32"
+      ],
+      "notes": "92% was the minimum launch gate threshold (F79); 150 was DVT-2; 18 was the separate cosmetic QR-etching count (F45)."
+    },
+    {
+      "id": "t004",
+      "query": "What did the whole regulatory tab in Ireland come to once the extra chamber visit was tacked on?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "adds seven thousand five hundred euros to our original thirty-eight-thousand-euro CertiPulse contract",
+          "bringing total certification spend to forty-five thousand five hundred euros"
+        ]
+      ],
+      "required_propositions": [
+        "€45,500 total paid to CertiPulse Labs in Dublin.",
+        "This consists of the €38,000 base CE/FCC contract plus a €7,500 re-test/thermal-spot-check fee."
+      ],
+      "forbidden_claims": [
+        "Total certification spend was €38,000.",
+        "Total certification spend was €41,000."
+      ],
+      "fact_ids": [
+        "F33"
+      ],
+      "notes": "Near-duplicate trap: €38,000 was the base contract before the €7,500 re-test fee; €41,000 is the broader Q4 hardware/cert overrun (F75)."
+    },
+    {
+      "id": "t005",
+      "query": "How many validation speakers actually landed at our Portugal lab after Ireland took its cut?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "Thirty-nine units, not forty-five! Remember on Monday afternoon we peeled six speakers",
+          "leaves thirty-nine DVT-two units coming to our Lisbon lab"
+        ]
+      ],
+      "required_propositions": [
+        "39 DVT-2 units shipped to the Lisbon engineering lab (out of the 45-unit carton, after 6 were sent to CertiPulse Labs in Dublin)."
+      ],
+      "forbidden_claims": [
+        "45 DVT-2 units went to the Lisbon lab.",
+        "150 DVT-2 units went to the Lisbon lab."
+      ],
+      "fact_ids": [
+        "F51"
+      ],
+      "notes": "In-meeting correction in l06: Helena initially says 45, Marta immediately corrects her to 39 because 6 went to Dublin."
+    },
+    {
+      "id": "t006",
+      "query": "What was making boxes restart on their own every few days, and how rare did it get after the fix?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "embedded memory-allocation bug in the C socket buffer pool where stale TLS session structs",
+          "Watchdog reboots dropped from one point two percent down to zero point three percent"
+        ],
+        [
+          "heap fragmentation memory leak inside the TLS socket pool knocked embedded firmware watchdog reboots down"
+        ]
+      ],
+      "required_propositions": [
+        "Heap fragmentation / a memory leak in the embedded TLS socket buffer pool caused periodic watchdog reboots (not a security or data breach).",
+        "After moving to static pre-allocated blocks, weekly watchdog reboots dropped from 1.2% to 0.3% of units per week."
+      ],
+      "forbidden_claims": [
+        "The TLS issue was a security breach or customer data leak.",
+        "Weekly watchdog reboots are still 1.2%.",
+        "Weekly watchdog reboots are 0.4% or 0.9%."
+      ],
+      "fact_ids": [
+        "F57"
+      ],
+      "notes": "Near-duplicate traps: 0.4% (iOS crash rate) and 0.9% (Android crash rate); also distinguishes internal heap leak from false premise FP02."
+    },
+    {
+      "id": "t007",
+      "query": "Right after opening the box, how fast do buyers typically get online, and how often does it work right away?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "median Wi-Fi setup time dropped all the way to twenty-eight seconds",
+          "ninety-seven point four percent connecting on the very first attempt"
+        ]
+      ],
+      "required_propositions": [
+        "Median setup time is 28 seconds using BLE-assisted Wi-Fi pairing (with SoftAP fallback).",
+        "97.4% of setups succeed on the first attempt."
+      ],
+      "forbidden_claims": [
+        "Setup averages 95 seconds.",
+        "22% of iOS setups fail on the launch build."
+      ],
+      "fact_ids": [
+        "F60"
+      ],
+      "notes": "95 seconds and 22% iOS failure were the old SoftAP baseline from l04 before switching to BLE-assisted pairing."
+    },
+    {
+      "id": "t008",
+      "query": "How long after getting pallets do each of our three retail chains have to settle our invoices?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "newly signed LumenMart matched NordHuset at Net forty-five payment terms, while CasaSom stays at Net thirty"
+        ],
+        [
+          "Net thirty on CasaSom, Net forty-five on both NordHuset and LumenMart"
+        ]
+      ],
+      "required_propositions": [
+        "NordHuset is on Net 45 payment terms.",
+        "LumenMart is on Net 45 payment terms.",
+        "CasaSom is on Net 30 payment terms."
+      ],
+      "forbidden_claims": [
+        "NordHuset received Net 60 payment terms.",
+        "CasaSom is on Net 45 payment terms."
+      ],
+      "fact_ids": [
+        "F77"
+      ],
+      "notes": "Lukas asked for Net 60 in l08, which Sofia rejected in favor of Net 45; LumenMart matched Net 45 and CasaSom is Net 30 (l14, l20)."
+    },
+    {
+      "id": "t009",
+      "query": "What special deal did we cut with the Nordic chain for tethered floor models and joint winter promos?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "forty tethered demo units at €69 per unit",
+          "fifty-fifty January co-marketing budget capped at €12,000 from Larkspur"
+        ],
+        [
+          "forty units at sixty-nine euros, zero confusion with the regular one-thirty-eight wholesale stock",
+          "our twelve-thousand-euro January co-marketing cap is documented"
+        ]
+      ],
+      "required_propositions": [
+        "40 tethered, non-sellable flagship store-demo units at €69/unit (half of the €138 wholesale price).",
+        "A 50/50 January co-marketing budget split capped at €12,000 from Larkspur."
+      ],
+      "forbidden_claims": [
+        "The demo units are invoiced at €138 each.",
+        "NordHuset gets the 40 demo units for free."
+      ],
+      "fact_ids": [
+        "F83"
+      ],
+      "notes": "Agreed by Rui with Lukas in l18 and confirmed in l20."
+    },
+    {
+      "id": "t010",
+      "query": "How heavy did the finished gadget turn out to be, and can it safely sit next to a sink or drop into a pool?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "twenty PVT production units averaged right at seven hundred and fifteen grams",
+          "water resistance stays unchanged at IPX4 splash protection for kitchens and bathrooms"
+        ],
+        [
+          "actual weight is seven hundred and fifteen grams—not seven thirty-five",
+          "IPX4 handles kitchen splashes and light bathroom steam, definitely does not float"
+        ]
+      ],
+      "required_propositions": [
+        "The finished speaker weighs 715 grams (corrected from a 735 g bench-scale tare error in l09, up from the 680 g DVT-1 target).",
+        "It is rated IPX4 splash-resistant — safe near kitchen sinks and humid bathrooms, but not waterproof and cannot go in a pool."
+      ],
+      "forbidden_claims": [
+        "The final production weight is 735 grams.",
+        "The final production weight is 680 grams.",
+        "Wren is IP67 waterproof or safe in a swimming pool."
+      ],
+      "fact_ids": [
+        "F41"
+      ],
+      "notes": "Cross-meeting correction: Marta reported 735 g in l09 due to a 20 g scale tare offset and corrected it to 715 g in l12 (confirmed on PVT in l16)."
+    },
+    {
+      "id": "d007",
+      "query": "What fee are we paying our outside PR shop each month, and when does that deal end?",
+      "split": "dev",
+      "category": "needle",
+      "evidence": [
+        [
+          "Brisa Creative on a six-thousand-five-hundred-euro monthly retainer all the way through December"
+        ]
+      ],
+      "required_propositions": [
+        "Brisa Creative is on a €6,500/month retainer.",
+        "The retainer runs through December 2025."
+      ],
+      "forbidden_claims": [
+        "Brisa Creative costs €420/month.",
+        "Brisa Creative costs €2,850/month."
+      ],
+      "fact_ids": [
+        "F21"
+      ],
+      "notes": "Single-meeting needle in l01 (~00:39:41) during Santos freight-elevator small talk."
+    },
+    {
+      "id": "d008",
+      "query": "Who weaves the cloth wrapping the front of the speaker, and what keeps water from soaking in?",
+      "split": "dev",
+      "category": "needle",
+      "evidence": [
+        [
+          "woven acoustic mesh fabric from TeceMinho up in Guimarães has a PFAS-free hydrophobic"
+        ]
+      ],
+      "required_propositions": [
+        "TeceMinho in Guimarães, Portugal supplies the woven acoustic mesh fabric.",
+        "It has a PFAS-free hydrophobic stain-resistant coating."
+      ],
+      "forbidden_claims": [
+        "Koralis Plastics supplies the woven mesh fabric.",
+        "The mesh comes from a supplier in Dongguan or Braga."
+      ],
+      "fact_ids": [
+        "F40"
+      ],
+      "notes": "Single-meeting needle in l02 (~00:34:24) during typhoon-rain banter. Near-duplicate Portuguese town: Guimarães (TeceMinho) vs Braga (Koralis Plastics)."
+    },
+    {
+      "id": "d009",
+      "query": "How old can a customer's phone software be and still run our mobile software?",
+      "split": "dev",
+      "category": "needle",
+      "evidence": [
+        [
+          "production companion app requires iOS sixteen or newer and Android twelve or newer"
+        ]
+      ],
+      "required_propositions": [
+        "The companion app requires iOS 16 or newer on Apple devices.",
+        "The companion app requires Android 12 or newer on Android devices."
+      ],
+      "forbidden_claims": [
+        "Android 15 is the minimum supported Android version."
+      ],
+      "fact_ids": [
+        "F67"
+      ],
+      "notes": "Single-meeting needle in l19 (~00:27:19) after holiday flight-price banter. Near-duplicate trap: Android 15 caused the Nov crash spike (F55), not the minimum OS."
+    },
+    {
+      "id": "t011",
+      "query": "How much onboard storage holds the speaker's software, and how is it split so a bad patch won't brick it?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "flash layout is an A/B dual-slot eight-megabyte flash partition scheme"
+        ]
+      ],
+      "required_propositions": [
+        "Wren has 8 MB of onboard flash memory.",
+        "It uses an A/B dual-slot partition scheme so updates write to the inactive slot and can roll back cleanly."
+      ],
+      "forbidden_claims": [
+        "The speaker has 42 KB or 180 KB of flash storage."
+      ],
+      "fact_ids": [
+        "F66"
+      ],
+      "notes": "Single-meeting needle in l05 (~00:31:57) after Bruno's stuck standing desk tangent. Note: 8 MB dual-slot flash layout appears only in l05 (the 1.4 MB delta-patch size from F66 also appears in l19 and l22, so this needle targets the 8 MB dual-slot layout)."
+    },
+    {
+      "id": "t012",
+      "query": "At what internal heat thresholds does the safety code stop topping up the pack versus shutting off playback?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "BMS firmware cuts battery charging completely whenever pack temperature climbs above forty-five degrees Celsius",
+          "cuts discharging completely above sixty degrees Celsius"
+        ]
+      ],
+      "required_propositions": [
+        "BMS firmware stops charging above 45°C.",
+        "BMS firmware stops discharging above 60°C."
+      ],
+      "forbidden_claims": [
+        "Charging cuts off at 55°C.",
+        "Discharging cuts off at 45°C."
+      ],
+      "fact_ids": [
+        "F52"
+      ],
+      "notes": "Single-meeting needle in l07 (~00:26:47) during office air-conditioning banter. Near-duplicate trap: 55°C was the thermal-chamber soak temperature where Koralia cells swelled."
+    },
+    {
+      "id": "t013",
+      "query": "If somebody watches a movie on a tablet over short-range wireless, which standard, audio formats, and delay did our lab measure?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "Bluetooth five-point-three supporting AAC and SBC codecs",
+          "measuring sixty-eight milliseconds of lip-sync latency on the bench"
+        ]
+      ],
+      "required_propositions": [
+        "Wren uses Bluetooth 5.3 supporting AAC and SBC codecs.",
+        "Bench-measured lip-sync latency is 68 milliseconds."
+      ],
+      "forbidden_claims": [
+        "Latency is 28 seconds."
+      ],
+      "fact_ids": [
+        "F68"
+      ],
+      "notes": "Single-meeting needle in l11 (~00:46:24) right after Henrique's Chiado grilled-fish lunch story."
+    },
+    {
+      "id": "t014",
+      "query": "What exact calendar day does our newly hired acoustics specialist begin work?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "joining us as Senior Acoustic Engineer and starts Monday, January fifth, twenty twenty-six"
+        ]
+      ],
+      "required_propositions": [
+        "Nadia Benali accepted the Senior Acoustic Engineer offer and starts on Monday, January 5, 2026."
+      ],
+      "forbidden_claims": [
+        "Nadia starts on January 12, 2026.",
+        "Nadia starts on November 10, 2025.",
+        "Nadia declined the offer."
+      ],
+      "fact_ids": [
+        "F37"
+      ],
+      "notes": "Single-meeting needle for the exact start date (Jan 5, 2026) in l16 (~00:45:25) during rainy commuter-train banter. Later meetings only mention 'January' or 'the new year'."
+    },
+    {
+      "id": "t015",
+      "query": "How many pilot boxes came off the line with slightly crooked serial markings underneath, and how far off were they?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "first eighteen PVT units, the laser-etching jig on station nine drifted two millimeters off-center",
+          "from unit nineteen onward every single QR code is dead centered"
+        ]
+      ],
+      "required_propositions": [
+        "The first 18 PVT units had their base QR serial codes laser-etched 2 mm off-center on the rubber foot.",
+        "The fixture was re-zeroed so unit 19 onward was centered (and the 18 units were segregated for internal engineering use)."
+      ],
+      "forbidden_claims": [
+        "22 PVT units had off-center QR codes."
+      ],
+      "fact_ids": [
+        "F45"
+      ],
+      "notes": "Single-meeting needle in l16 (~00:23:48) during Mei-Ling's late noodle delivery banter. Near-duplicate trap: 22 was the broader PVT rework count (F32)."
+    },
+    {
+      "id": "t016",
+      "query": "What specific unit ID sits in a hard box on the assembly floor for daily audio checks?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "golden-sample reference speaker number DVT2-007—#DVT2-007—out of the padded Pelican case stored right beside Line Three"
+        ]
+      ],
+      "required_propositions": [
+        "Golden-sample reference speaker #DVT2-007.",
+        "It is kept locked in a padded Pelican case beside Kestrel Line 3 for daily microphone-booth calibration."
+      ],
+      "fact_ids": [
+        "F49"
+      ],
+      "notes": "Single-meeting needle in l19 (~00:40:45) right after Gonçalo's cat Simba walked across his keyboard."
+    },
+    {
+      "id": "t017",
+      "query": "Roughly how much is our monthly server tab for keeping five thousand devices connected for updates and voice traffic?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "entire cloud hosting bill runs two thousand eight hundred and fifty euros a month—€2,850/month"
+        ]
+      ],
+      "required_propositions": [
+        "€2,850 per month at 5,000 active devices (covering the Frankfurt OTA CDN and EU voice-routing proxy)."
+      ],
+      "forbidden_claims": [
+        "Cloud hosting costs €420/month.",
+        "Cloud hosting costs €6,500/month."
+      ],
+      "fact_ids": [
+        "F71"
+      ],
+      "notes": "Single-meeting needle in l20 (~00:36:25) during the EU cloud-sovereignty tangent. Near-duplicate monthly costs: €420 DeskHarbor, €6,500 Brisa Creative."
+    },
+    {
+      "id": "d010",
+      "query": "What standard retail price did we end up locking for Wren?",
+      "split": "dev",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "formally locking standard retail at two hundred and twenty-nine euros—€229"
+        ],
+        [
+          "went through checkout at our locked two hundred and twenty-nine euros—€229"
+        ]
+      ],
+      "required_propositions": [
+        "The final standard retail price (MSRP) is €229."
+      ],
+      "forbidden_claims": [
+        "The final standard retail price is €219.",
+        "The final standard retail price is €199.",
+        "The standard retail price is €138 or €142."
+      ],
+      "fact_ids": [
+        "F01"
+      ],
+      "notes": "Leadership misstatement trap: raised from €219 to €229 in l14, formally locked in l17, and confirmed in l22. Inês mistakenly says 'our two-nineteen street price' during l20 Board Prep (~00:03:24); l17 and l22 are authoritative."
+    },
+    {
+      "id": "d011",
+      "query": "Which battery supplier are we shipping in production units, and what's the pack capacity?",
+      "split": "dev",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "qualified our third-place candidate, Helion Battery",
+          "slightly higher-capacity five-thousand milliamp-hour lithium-ion pack"
+        ],
+        [
+          "four hundred and fifty Helion Battery five-thousand-milliamp-hour packs",
+          "passed incoming QC at Kestrel with zero rejects"
+        ]
+      ],
+      "required_propositions": [
+        "Helion Battery is the final production battery supplier.",
+        "The pack capacity is 5,000 mAh."
+      ],
+      "forbidden_claims": [
+        "Koralia Cells is the production battery supplier.",
+        "Boreal Power is the production battery supplier.",
+        "The production battery pack is 4,800 mAh.",
+        "Koralis Plastics supplies the batteries."
+      ],
+      "fact_ids": [
+        "F23"
+      ],
+      "notes": "Changed twice: Koralia Cells (4,800 mAh, dropped l07) -> Boreal Power (dropped l12) -> Helion Battery (5,000 mAh, l12, confirmed l16)."
+    },
+    {
+      "id": "d012",
+      "query": "What wake phrase did we finally lock for launch, and what false-trigger rate did it hit?",
+      "split": "dev",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "Model two-point-four on Hello Wren came in at zero point four false wakes",
+          "Hello Wren on model two-point-four is locked for launch"
+        ],
+        [
+          "locked \"Hello Wren\" wake word on model two-point-four at zero point four false wakes per day"
+        ]
+      ],
+      "required_propositions": [
+        "The locked launch wake phrase is 'Hello Wren' (running acoustic model v2.4).",
+        "It achieves 0.4 false triggers per 24 hours (below the 0.5/day ceiling)."
+      ],
+      "forbidden_claims": [
+        "The launch wake word is 'Hey Wren'.",
+        "The launch wake word is 'Hey Larkspur'.",
+        "The launch wake word is 'Okay Wren'.",
+        "The false-trigger rate is 3.8 or 0.7 per day."
+      ],
+      "fact_ids": [
+        "F53",
+        "F54"
+      ],
+      "notes": "Changed multiple times: 'Hey Wren' (3.8/day, l04) -> 'Hey Larkspur' (0.7/day, l05) -> 'Okay Wren' proposed (l10, >1.1/day) -> 'Hello Wren' locked at 0.4/day (l15, confirmed l20 and l22)."
+    },
+    {
+      "id": "d013",
+      "query": "Where did our Android app crash rate actually end up for launch?",
+      "split": "dev",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "Down from five point two percent all the way to zero point nine percent—0.9%"
+        ],
+        [
+          "iOS sits at zero point four percent crash rate—0.4%—and Android holds steady at zero point nine percent"
+        ]
+      ],
+      "required_propositions": [
+        "The final production Android companion app crash rate is 0.9% (clearing the <1.0% launch gate)."
+      ],
+      "forbidden_claims": [
+        "The final Android crash rate is 0.4%.",
+        "The Android crash rate is 2.5%.",
+        "The Android crash rate is 4.6% or 5.2%.",
+        "The Android crash rate is 0.3%."
+      ],
+      "fact_ids": [
+        "F55"
+      ],
+      "notes": "Double leadership misstatement trap + near-duplicate: Android went 4.6% (l05) -> 5.2% (l15) -> 0.9% (l19, reconfirmed l22). Inês misstated ~2.5% in l11 and swapped iOS/Android in l20 (~00:18:39) saying Android was 0.4%. 0.4% is iOS (F56); 0.3% is firmware watchdog reboots (F57)."
+    },
+    {
+      "id": "d014",
+      "query": "What staged rollout rings are configured on the production OTA controller now?",
+      "split": "dev",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "two percent canary with a twenty-four-hour bake, then fifteen percent, then fifty percent, then one hundred percent"
+        ],
+        [
+          "two percent canary with a twenty-four-hour bake on ring one, then fifteen percent, fifty percent"
+        ]
+      ],
+      "required_propositions": [
+        "Four staged OTA rollout rings: 2% -> 15% -> 50% -> 100%.",
+        "Ring 1 (2% canary) includes a mandatory 24-hour bake before advancing."
+      ],
+      "forbidden_claims": [
+        "The OTA canary ring starts at 10%.",
+        "The OTA rollout uses 10% -> 30% -> 100%.",
+        "The OTA rollout uses 5% -> 25% -> 100% with 48-hour bakes."
+      ],
+      "fact_ids": [
+        "F58"
+      ],
+      "notes": "Leadership misstatement trap: evolved from 5/25/100 (l05) -> 10/30/100 (l14) -> 2/15/50/100 with 24h canary bake (l19, confirmed l22). Inês mistakenly tells Henrique 'a ten percent canary ring' in l20 (~00:19:30); l19 and l22 are authoritative."
+    },
+    {
+      "id": "t018",
+      "query": "What early-bird deal did we actually run for direct pre-orders, and how many slots were capped?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "early-bird pre-order price at one hundred and ninety-nine euros—€199",
+          "widening the early-bird cap from five hundred to the first seven hundred and fifty direct pre-orders"
+        ],
+        [
+          "early-bird tier locked at €199 for the first seven hundred and fifty units"
+        ]
+      ],
+      "required_propositions": [
+        "The early-bird price was €199 (€30 off the €229 retail price).",
+        "It was capped at the first 750 direct pre-orders on larkspuraudio.com (which sold out in 38 hours)."
+      ],
+      "forbidden_claims": [
+        "The final early-bird price was €189.",
+        "The early-bird tier was capped at 500 units.",
+        "The early-bird price was €229."
+      ],
+      "fact_ids": [
+        "F02"
+      ],
+      "notes": "Changed from Beatriz's l10 proposal (€189 for first 500 units) to €199 for first 750 units once MSRP moved to €229 (locked l17, confirmed sold out in 38h in l20)."
+    },
+    {
+      "id": "t019",
+      "query": "What per-unit wholesale price is NordHuset paying on its opening order?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "lock the opening purchase order at one hundred and thirty-eight euros per unit",
+          "volume step-down to one hundred and thirty-four euros once your cumulative orders pass five thousand units"
+        ],
+        [
+          "NordHuset is NOT one thirty-four on this opening PO—they're at one hundred and thirty-eight euros"
+        ]
+      ],
+      "required_propositions": [
+        "NordHuset pays €138 per unit on its opening purchase order.",
+        "A prospective €134/unit tier applies only after 5,000 cumulative units."
+      ],
+      "forbidden_claims": [
+        "NordHuset pays €134 per unit on its opening order.",
+        "NordHuset pays €132 per unit.",
+        "NordHuset pays €142 per unit.",
+        "NordHuset pays €69 per unit for sellable stock."
+      ],
+      "fact_ids": [
+        "F03"
+      ],
+      "notes": "In-meeting self-correction trap + near-duplicates: Lukas opened at €132 and settled at €138 (l08); Rui misstated €134 in l11 and corrected himself to €138 two minutes later. €142 is CasaSom; €69 is tethered store-demo units."
+    },
+    {
+      "id": "t020",
+      "query": "How many sellable units are on NordHuset's opening purchase order now?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "taking our launch order from fifteen hundred up to two thousand two hundred units total"
+        ],
+        [
+          "Two thousand two hundred units on NordHuset, not two thousand"
+        ]
+      ],
+      "required_propositions": [
+        "NordHuset's opening purchase order is 2,200 sellable units (increased by 700 from the initial 1,500 units in l18)."
+      ],
+      "forbidden_claims": [
+        "NordHuset's opening purchase order is 1,500 units.",
+        "NordHuset's opening purchase order is 2,000 units.",
+        "NordHuset's opening purchase order is 1,800 units."
+      ],
+      "fact_ids": [
+        "F09"
+      ],
+      "notes": "Updated from 1,500 (l08) to 2,200 (l18). In l20 (~00:11:26), Sofia mistakenly cites 2,000 and Rui immediately corrects her to 2,200; reconfirmed in l22."
+    },
+    {
+      "id": "t021",
+      "query": "How many direct pre-orders did we finish with for the first pre-Christmas shipment wave?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "right on target at one thousand three hundred and eighty paid direct pre-orders"
+        ]
+      ],
+      "required_propositions": [
+        "1,380 paid direct pre-orders at the December 18 cutoff (750 early-bird at €199 plus 630 full-price at €229)."
+      ],
+      "forbidden_claims": [
+        "Final first-wave direct pre-orders were 1,140 units.",
+        "Final first-wave direct pre-orders were 750 units.",
+        "Final first-wave direct pre-orders were 1,800 units."
+      ],
+      "fact_ids": [
+        "F10"
+      ],
+      "notes": "1,140 was the interim Dec 9 tally in l20; in l21 (Dec 12) Beatriz set the first-wave cap at 1,380, and l22 (Dec 18) confirms hitting 1,380 paid orders. 1,800 is the full air-freight manifest including RMA and retail/demos."
+    },
+    {
+      "id": "t022",
+      "query": "Where did our final direct-to-consumer and retail wholesale gross margins settle?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "steady-state direct-to-consumer gross margin back up to forty-two percent",
+          "blended retail wholesale gross margin lands right at twenty-five percent"
+        ],
+        [
+          "twenty-five percent blended wholesale gross margin across NordHuset, CasaSom, and LumenMart",
+          "steady-state gross margin excluding the one-time December rush air freight recovered back to forty-two percent"
+        ]
+      ],
+      "required_propositions": [
+        "Steady-state DTC gross margin is 42% (excluding the one-off December air-freight surcharge).",
+        "Blended retail wholesale gross margin is 25%."
+      ],
+      "forbidden_claims": [
+        "Final DTC gross margin is 44%.",
+        "Final DTC gross margin is 39%.",
+        "Final retail wholesale gross margin is 28%.",
+        "DTC margin is 25% and wholesale margin is 42%."
+      ],
+      "fact_ids": [
+        "F11",
+        "F12"
+      ],
+      "notes": "DTC moved 44% (l03) -> 39% (l11) -> 42% (l17, l20). Wholesale moved 28% (l08) -> 25% (l17, l20). Near-duplicate pair (DTC vs wholesale)."
+    },
+    {
+      "id": "t023",
+      "query": "Which customer support ticketing platform did we pick, and what is it actually costing us per month?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "reject TicketLoom and go with DeskHarbor",
+          "landed at four hundred and twenty euros a month—€420, not €480"
+        ]
+      ],
+      "required_propositions": [
+        "Larkspur chose DeskHarbor (rejecting TicketLoom).",
+        "The actual monthly cost is €420/month (corrected from Cláudia's €480/month USD/EUR misread)."
+      ],
+      "forbidden_claims": [
+        "DeskHarbor costs €480/month.",
+        "Larkspur chose TicketLoom.",
+        "DeskHarbor costs €2,850/month or €6,500/month."
+      ],
+      "fact_ids": [
+        "F15"
+      ],
+      "notes": "Cross-meeting correction: Cláudia quoted €480/month in l10 after misreading $480 USD as EUR, and corrected it to €420/month in l14 (~00:21:24)."
+    },
+    {
+      "id": "t024",
+      "query": "What is our current reorder lead time for battery packs?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "Helion's standard production lead time is seven weeks from purchase order to Kestrel's dock"
+        ],
+        [
+          "Helion Battery's standard production lead time is seven full weeks from PO to Kestrel's dock"
+        ]
+      ],
+      "required_propositions": [
+        "7 weeks for Helion Battery packs."
+      ],
+      "forbidden_claims": [
+        "Battery pack reorder lead time is 6 weeks.",
+        "Battery pack reorder lead time is 4, 5, or 9 weeks."
+      ],
+      "fact_ids": [
+        "F28"
+      ],
+      "notes": "Leadership misstatement trap + near-duplicates: Koralia was 6 weeks (l02), Helion is 7 weeks (l12, confirmed l16 and l20). In l14 (~00:05:14), Inês mistakenly says 'six-week reorder cycle'; l12 and l16 are authoritative."
+    },
+    {
+      "id": "t025",
+      "query": "How much are we paying per unit for December air freight versus ocean shipping, and what's the total air-freight bill?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "eleven euros forty cents per unit—€11.40—for all eighteen hundred air-freight units",
+          "totals twenty thousand five hundred and twenty euros—€20,520—for the air shipment",
+          "three thousand two hundred sea-freight units stay locked at two euros fifteen cents per unit"
+        ]
+      ],
+      "required_propositions": [
+        "Air freight is €11.40 per unit via MarAzul Logistics, totaling €20,520 for the 1,800 air-freighted units.",
+        "Sea freight is €2.15 per unit for the 3,200 ocean-shipped units."
+      ],
+      "forbidden_claims": [
+        "Air freight costs about €9 per unit.",
+        "Air freight costs $13.20 per unit.",
+        "Air freight costs €2.15 per unit."
+      ],
+      "fact_ids": [
+        "F39"
+      ],
+      "notes": "Leadership misstatement trap: Sofia casually guessed '~€9 a unit' in l20 (~00:14:36) while Helena stepped out, and explicitly self-corrected to Helena's locked MarAzul rate of €11.40/unit (€20,520 total) in l21 (~00:05:15)."
+    },
+    {
+      "id": "t026",
+      "query": "Excluding December mass-production air freight, what was our total unplanned Q4 hardware and certification budget overrun?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "Excluding the December mass-production air-freight bill",
+          "total unplanned Q4 hardware and compliance budget overrun comes to forty-one thousand euros"
+        ]
+      ],
+      "required_propositions": [
+        "€41,000 total unplanned Q4 hardware and compliance overrun (excluding December mass-production air freight)."
+      ],
+      "forbidden_claims": [
+        "The unplanned Q4 hardware and certification overrun was around €28,000 or under €30,000.",
+        "The unplanned overrun was €45,500.",
+        "The unplanned overrun was €20,520."
+      ],
+      "fact_ids": [
+        "F75"
+      ],
+      "notes": "Leadership misstatement trap: Sofia itemized the exact €41,000 overrun in l14 (€7.5k CertiPulse re-test + €14k Helion expedite/tooling + €6.5k pulp mold + €13k DVT-2 air couriers). In l20 (~00:44:45), Inês mistakenly summarizes it as 'around twenty-eight thousand euros—well under thirty K'. Sofia's itemized finance report in l14 is authoritative."
+    },
+    {
+      "id": "d015",
+      "query": "How did Wren's standard retail price change from our September kickoff to final lock, in order?",
+      "split": "dev",
+      "category": "history",
+      "evidence": [
+        [
+          "my proposal for the room today is we price Wren at one hundred and ninety-nine euros",
+          "target MSRP is officially set at two hundred and nineteen euros",
+          "raise Wren's standard retail price by ten euros, from two nineteen up to two hundred and twenty-nine euros",
+          "formally locking standard retail at two hundred and twenty-nine euros—€229"
+        ]
+      ],
+      "required_propositions": [
+        "Rui initially proposed €199 retail in September (l01).",
+        "It was set to €219 in the September GTM pricing meeting (l03) to protect margins.",
+        "It was raised by €10 to €229 in November (l14) and formally locked at €229 (l17, confirmed l22)."
+      ],
+      "forbidden_claims": [
+        "Retail price dropped back to €219 in December.",
+        "€199 was the final standard retail price."
+      ],
+      "fact_ids": [
+        "F01"
+      ],
+      "notes": "Chronological progression: €199 proposed (l01) -> €219 decided (l03) -> €229 raised (l14) and locked (l17, confirmed l22). Inês's €219 mention in l20 was a misstatement, not a price cut."
+    },
+    {
+      "id": "d016",
+      "query": "Walk me through every battery cell supplier we used or switched to, in order, and why we dropped the earlier ones.",
+      "split": "dev",
+      "category": "history",
+      "evidence": [
+        [
+          "active supplier for DVT-one is Koralia Cells—that's the four-thousand-eight-hundred milliamp-hour",
+          "two of the Koralia Cells packs had visibly puffed up",
+          "pivoting our DVT-two battery qualification over to Boreal Power",
+          "Boreal completely collapsed in the zero-degree chamber",
+          "formally dropped Boreal Power on Monday",
+          "qualified our third-place candidate, Helion Battery"
+        ]
+      ],
+      "required_propositions": [
+        "1st: Koralia Cells (4,800 mAh, l02), dropped in l07 after two packs swelled during 55°C thermal-chamber soak testing.",
+        "2nd: Boreal Power (l07), dropped in l12 after failing 0°C cold-discharge testing due to severe voltage sag (and lacking final IEC 62133 certs).",
+        "3rd (final): Helion Battery (5,000 mAh, l12), which passed incoming QC at Kestrel with zero rejects (l16)."
+      ],
+      "forbidden_claims": [
+        "Koralis Plastics was one of the battery suppliers.",
+        "Boreal Power was kept for mass production.",
+        "Koralia packs swelled in customers' hands."
+      ],
+      "fact_ids": [
+        "F23"
+      ],
+      "notes": "Two supplier switches: Koralia Cells -> Boreal Power -> Helion Battery. Near-duplicate name trap: Koralis Plastics is the enclosure vendor."
+    },
+    {
+      "id": "d017",
+      "query": "How many times did the retail store shelf launch date slip, and what were all the dates in order?",
+      "split": "dev",
+      "category": "history",
+      "evidence": [
+        [
+          "Monday, November tenth, twenty twenty-five is our stake in the ground for retail shelves",
+          "retail partner shelves moves from November tenth to Monday, December first, twenty twenty-five",
+          "retail store shelf launch across our European partners to the second Monday of January—January twelfth"
+        ]
+      ],
+      "required_propositions": [
+        "The retail shelf launch date slipped twice (three dates in total).",
+        "1st: Monday, November 10, 2025 (l01) -> 2nd: Monday, December 1, 2025 (l07, after the 3-week Koralia battery slip) -> 3rd (final): Monday, January 12, 2026 (l11, confirmed l22)."
+      ],
+      "forbidden_claims": [
+        "Retail shelves launched on December 1 or December 19, 2025.",
+        "Retail shelves launched on November 24, 2025."
+      ],
+      "fact_ids": [
+        "F05"
+      ],
+      "notes": "Near-duplicate dates trap: Nov 24 is direct pre-order opening (F06), Dec 19 is direct pre-order dispatch (F07), Jan 4 is Rotterdam sea arrival, Jan 7 is NordHuset DC cutoff."
+    },
+    {
+      "id": "t027",
+      "query": "How did our per-unit factory hardware cost (excluding freight) climb from DVT-1 to PVT lock?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "DVT-one target landed bill of materials",
+          "sits at eighty-nine euros and fifty cents per unit",
+          "pushes our landed unit BOM up to ninety-four euros and twenty cents—€94.20 ex-freight",
+          "ninety-six euros eighty cents landed BOM ex-freight, locked for PVT"
+        ],
+        [
+          "DVT-one landed BOM ex-freight sat at eighty-nine euros fifty cents",
+          "replacement cell and rework, it bumped to ninety-four twenty",
+          "ninety-six euros eighty cents landed BOM ex-freight, locked for PVT"
+        ]
+      ],
+      "required_propositions": [
+        "Started at €89.50 at DVT-1 (l01).",
+        "Rose to €94.20 in late September (l07) after dropping Koralia and estimating replacement cells/rework.",
+        "Locked at €96.80 at PVT (l16, used l17), driven by +€6.40 Helion battery, +€1.90 Rev C EMC shielding, +€0.45 silicone gasket, offset by -€1.45 Kestrel assembly discount."
+      ],
+      "forbidden_claims": [
+        "Final landed BOM is €89.50 or €94.20."
+      ],
+      "fact_ids": [
+        "F78"
+      ],
+      "notes": "Chronological BOM progression: €89.50 (l01) -> €94.20 (l07) -> €96.80 (l16, confirmed l17)."
+    },
+    {
+      "id": "t028",
+      "query": "Trace the changes to our direct pre-order opening date from the first proposal to launch.",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "propose we open direct pre-orders on Monday, October twentieth—right after EuroSound Expo",
+          "move direct pre-order opening out four weeks to Monday, November seventeenth",
+          "from November seventeenth to Monday, November twenty-fourth"
+        ]
+      ],
+      "required_propositions": [
+        "1st: Proposed Monday, October 20, 2025 right after EuroSound (l03).",
+        "2nd: Pushed four weeks to Monday, November 17, 2025 while DVT-2/hardware issues remained open (l10).",
+        "3rd (final): Shifted one more week to Monday, November 24, 2025 (l14, confirmed l17) so it followed Nov 14 cert sign-off and Nov 20 pricing lock."
+      ],
+      "forbidden_claims": [
+        "Direct pre-orders opened on October 20 or November 17.",
+        "Direct pre-orders opened on December 19."
+      ],
+      "fact_ids": [
+        "F06"
+      ],
+      "notes": "Pre-order opening moved twice: Oct 20 (l03) -> Nov 17 (l10) -> Nov 24 (l14, confirmed l17 & l20)."
+    },
+    {
+      "id": "t029",
+      "query": "How did our first mass-production build size and air-versus-sea shipping split evolve over the fall?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "initial mass-production run is set at three thousand five hundred units total",
+          "step the first mass-production run up from three thousand five hundred to five thousand units",
+          "proposing we send one thousand units by air freight into Lisbon",
+          "eighteen hundred units by air freight into Lisbon—1,800 air—and three thousand two hundred units by sea"
+        ]
+      ],
+      "required_propositions": [
+        "Started at 3,500 units total shipped 100% by sea freight via MarAzul (l02).",
+        "Expanded to 5,000 units total in October Board Prep (l11).",
+        "In November (l16), Helena proposed splitting the 5,000 units into 1,000 air / 4,000 sea.",
+        "In December (l21), the final split locked at 1,800 air / 3,200 sea."
+      ],
+      "forbidden_claims": [
+        "The first mass-production run stayed at 3,500 units.",
+        "The final air-freight batch was 1,000 units.",
+        "All 5,000 units shipped by air freight."
+      ],
+      "fact_ids": [
+        "F31"
+      ],
+      "notes": "Four-step evolution across l02 -> l11 -> l16 -> l21."
+    },
+    {
+      "id": "t030",
+      "query": "Give me the full history of the wake words we tried and how false triggers changed at each step.",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "On \"Hey Wren,\" we're logging an average of three point eight false wakes per twenty-four hours",
+          "Switching from \"Hey Wren\" to \"Hey Larkspur\" slashed our false-trigger rate",
+          "marketing is proposing we switch the wake word to \"Okay Wren.\"",
+          "Model two-point-four on Hello Wren came in at zero point four false wakes"
+        ]
+      ],
+      "required_propositions": [
+        "1st: 'Hey Wren' triggered falsely 3.8 times per 24 hours on words like 'when' and 'friend' (l04).",
+        "2nd: 'Hey Larkspur' cut false wakes to 0.7/24h (l05), but non-native focus-group testers struggled to pronounce 'Larkspur' (l10).",
+        "3rd: Marketing proposed 'Okay Wren' (l10), which still false-triggered >1.1/24h (l15).",
+        "4th (final): 'Hello Wren' on model v2.4 was locked for launch at 0.4 false wakes/24h (l15)."
+      ],
+      "forbidden_claims": [
+        "'Hey Larkspur' was locked for launch.",
+        "'Okay Wren' beat the 0.5/day false-trigger target."
+      ],
+      "fact_ids": [
+        "F53",
+        "F54"
+      ],
+      "notes": "Chronological wake-word progression across l04, l05, l10, l15."
+    },
+    {
+      "id": "t031",
+      "query": "How did our Android and iOS companion app crash rates change over time?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "four point six percent crash rate—4.6% of sessions blowing up",
+          "iOS beta is sitting at a zero point eight percent crash rate",
+          "Android crashes spiked all the way up to five point two percent",
+          "drifted down to zero point six percent crashes across the latest TestFlight cohort",
+          "Down from five point two percent all the way to zero point nine percent—0.9%",
+          "dropped even further from zero point six percent down to zero point four percent crash rate"
+        ]
+      ],
+      "required_propositions": [
+        "Android started at 4.6% (l05), spiked to 5.2% after an Android 15 BLE permission update (l15), and fell to 0.9% after the BLE GATT queue rewrite (l19, confirmed l22).",
+        "iOS improved steadily from 0.8% (l05) to 0.6% (l15) to 0.4% (l19, confirmed l22)."
+      ],
+      "forbidden_claims": [
+        "Android dropped to 2.5% in October.",
+        "Android dropped to 0.4% in December."
+      ],
+      "fact_ids": [
+        "F55",
+        "F56"
+      ],
+      "notes": "Leadership misstatement traps: Inês falsely cited ~2.5% Android in l11 and 0.4% Android in l20 (swapping iOS and Android). Real engineering numbers come from l05, l15, l19, and l22."
+    },
+    {
+      "id": "t032",
+      "query": "How did our OTA staged rollout plan evolve across the fall?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "Five percent, twenty-five percent, one hundred percent, with a forty-eight-hour bake on each ring",
+          "updating our OTA staged rollout plan to ten percent, then thirty percent, then one hundred percent",
+          "two percent canary with a twenty-four-hour bake, then fifteen percent, then fifty percent, then one hundred percent"
+        ]
+      ],
+      "required_propositions": [
+        "1st: Bruno proposed 3 rings — 5% -> 25% -> 100% with 48-hour bakes (l05).",
+        "2nd: Bruno widened it to 10% -> 30% -> 100% in l14 because the December fleet was under 2,000 units.",
+        "3rd (final): After Gonçalo objected to a 10% blast radius on a mandatory Day-One update, they adopted 4 rings — 2% (24-hour canary bake) -> 15% -> 50% -> 100% (l19, confirmed l22)."
+      ],
+      "forbidden_claims": [
+        "The rollout switched back to a 10% canary ring in December."
+      ],
+      "fact_ids": [
+        "F58"
+      ],
+      "notes": "Inês misstated 'ten percent canary ring' in l20 (~00:19:30), recalling the stale l14 plan; l19 and l22 confirm 2% / 15% / 50% / 100%."
+    },
+    {
+      "id": "t033",
+      "query": "How did Wren's battery playback runtime evolve from our initial target through DVT-2 testing to PVT?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "product spec target hasn't budged: twelve hours of continuous playback at sixty percent volume",
+          "On the Boreal cells we only got eleven point two hours at room temperature",
+          "runtime fell all the way down to nine and a half hours",
+          "PVT units ran thirteen and a half hours of continuous playback at sixty percent volume"
+        ]
+      ],
+      "required_propositions": [
+        "Initial target spec was 12 hours of continuous playback at 60% volume (l01).",
+        "In DVT-2 testing with Boreal Power cells, runtime fell short at 11.2 hours at room temperature and 9.5 hours in the cold chamber (l09).",
+        "With Helion's 5,000 mAh pack plus DSP idle-sleep tuning, PVT units reached 13.5 hours at 60% volume (l16; packaging conservatively prints 'up to 12+ hours')."
+      ],
+      "forbidden_claims": [
+        "PVT units achieved 11.2 hours or 9.5 hours.",
+        "Boreal Power met the 12-hour target."
+      ],
+      "fact_ids": [
+        "F24"
+      ],
+      "notes": "Three-stage runtime progression across l01 -> l09 -> l16."
+    },
+    {
+      "id": "d018",
+      "query": "Did swapping battery cell vendors end up delaying CE and FCC certification, and why or why not?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "triggers a full three-week safety and transport re-test cycle",
+          "Boreal only has DRAFT IEC 62133 paperwork right now",
+          "already holds accredited, active UN thirty-eight point three transport certification and EU IEC sixty-two one thirty-three",
+          "battery switch added zero delay past our November fourteenth target sign-off"
+        ]
+      ],
+      "required_propositions": [
+        "No net delay: CE and FCC certification finished on schedule on November 14, 2025.",
+        "Dr. Nair warned (l06) that a cell swap adds 3 weeks unless the replacement already holds UN38.3 and IEC 62133 certs; Boreal only had draft IEC 62133 paperwork (l07), threatening a 3-week slip.",
+        "Switching to Helion Battery (l12) avoided the 3-week delay because Helion already held accredited UN38.3 and IEC 62133 certs, requiring only a 4-day thermal spot check (l12, confirmed l16)."
+      ],
+      "forbidden_claims": [
+        "Switching battery suppliers delayed CE and FCC certification by three weeks."
+      ],
+      "fact_ids": [
+        "F23",
+        "F35",
+        "F33"
+      ],
+      "notes": "Chain C01 across l06, l07, l12, l16."
+    },
+    {
+      "id": "d019",
+      "query": "What two conditions did Henrique set before we could commit to Kestrel's Q1 10,000-unit forecast, when were both met, and what assembly-fee discount did that unlock?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "Box one: formal CE and FCC certificates are signed",
+          "Box two: paid direct pre-orders on larkspuraudio.com exceed one thousand units",
+          "cut our assembly fee by one dollar sixty cents, bringing it down to thirteen dollars twenty cents",
+          "Consider Tagus Ventures' board gate formally lifted today"
+        ]
+      ],
+      "required_propositions": [
+        "Henrique's two board conditions (l11) were: (1) formal signed CE and FCC certificates, and (2) >1,000 paid direct pre-orders.",
+        "CE/FCC grants were signed November 14 (l16) and direct pre-orders reached 1,140 by December 9 (l20), when Henrique formally lifted the gate.",
+        "Lifting the gate unlocked Kestrel's $1.60/unit assembly-fee cut from $14.80 down to $13.20/unit, retroactive to the 5,000-unit launch run (l16, l20)."
+      ],
+      "forbidden_claims": [
+        "Kestrel's final assembly fee remained $14.80/unit.",
+        "Henrique's Q1 gate required four criteria including Lisbon customs."
+      ],
+      "fact_ids": [
+        "F74",
+        "F33",
+        "F10",
+        "F30"
+      ],
+      "notes": "Chain C03 across l11, l16, l20. Distinguishes Henrique's 2-part Q1 PO gate from Inês's 4-part Dec Go/No-Go gates."
+    },
+    {
+      "id": "d020",
+      "query": "What did we end up doing about the speaker buzz, and why did that mean buyers still face a mandatory update out of the box?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "audible cabinet buzz right at one hundred and forty-two hertz",
+          "two-millimeter die-cut silicone damping gasket sandwiched cleanly around the port collar seat",
+          "three-dB DSP notch filter centered right at one hundred and forty-two hertz",
+          "locking firmware version zero-point-nine-four as the factory-flashed image at Kestrel",
+          "version one-point-zero-two—carries two critical fixes that are NOT in factory v0.9.4"
+        ]
+      ],
+      "required_propositions": [
+        "The 142 Hz bass-port resonance buzz above 80% volume (l09) was diagnosed by Nadia Benali as flared port-lip turbulence and fixed with a 2 mm silicone damping gasket plus a 3 dB DSP notch at 142 Hz (l13, verified l16).",
+        "Because Kestrel factory-flashed sealed units with v0.9.4 (l16) before the final DSP notch and TLS heap fix were ready, Day-One OTA v1.0.2 is mandatory during initial setup so buyers don't hear residual buzz or suffer higher watchdog reboots (l19)."
+      ],
+      "forbidden_claims": [
+        "The buzz was fixed solely in hardware with no firmware update required.",
+        "The Day-One OTA update is optional."
+      ],
+      "fact_ids": [
+        "F36",
+        "F59",
+        "F72"
+      ],
+      "notes": "Chain C04 across l09, l13, l16, l19."
+    },
+    {
+      "id": "d021",
+      "query": "Who first took on our EU customs tariff classification, who took it over after Tiago left, and what code and duty rate did we land on?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "Put my name next to the EU customs HS tariff code filing on the tracker",
+          "open HS tariff code filing officially moves over to you, Helena",
+          "EU HS tariff code eighty-five eighteen point twenty-two",
+          "HS 8518.22 carries a zero percent EU import duty rate"
+        ]
+      ],
+      "required_propositions": [
+        "Tiago Ferreira originally owned confirming HS 8518.21 vs 8518.22 with MarAzul Logistics (l06).",
+        "Because MarAzul's ruling was still pending when Tiago departed, he handed it over to Helena Duarte effective November 1 (l12).",
+        "Helena closed the filing under HS 8518.22 (multiple loudspeakers in the same enclosure) at 0% EU import duty (l14)."
+      ],
+      "forbidden_claims": [
+        "Wren classified under HS 8518.21.",
+        "Diogo Almeida took over the EU customs HS tariff code filing.",
+        "Tiago closed the HS tariff filing before leaving."
+      ],
+      "fact_ids": [
+        "F38",
+        "F47"
+      ],
+      "notes": "Chain C06 across l06, l12, l14."
+    },
+    {
+      "id": "d022",
+      "query": "Why didn't KlangWelt end up in our Wave 1 retail launch, and how did that connect to our launch colors?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "only want to commit to their three-hundred-unit boutique order if we give them terracotta copper",
+          "Koralis quoted eighteen thousand euros in custom pigment matching, resin batch minimums",
+          "terracotta copper is officially dropped for launch—Wren ships strictly in Chalk White and Slate Charcoal",
+          "dropped KlangWelt from Wave One"
+        ]
+      ],
+      "required_propositions": [
+        "KlangWelt stalled demanding the proposed terracotta copper colorway as a German exclusive for their 300-unit order (l08).",
+        "Marta dropped terracotta copper in l14 because Koralis Plastics quoted €18,000 for resin/pigment purges plus a 2-week delay, leaving only Chalk White and Slate Charcoal.",
+        "Once terracotta copper was killed, Rui dropped KlangWelt from Wave 1 and deferred them to Q1 2026 (l14)."
+      ],
+      "forbidden_claims": [
+        "KlangWelt is part of Wave 1 retail.",
+        "Wren launches in terracotta copper alongside Chalk White and Slate Charcoal."
+      ],
+      "fact_ids": [
+        "F08",
+        "F19"
+      ],
+      "notes": "Chain C07 across l08 and l14 (colorway initially proposed in l03)."
+    },
+    {
+      "id": "t034",
+      "query": "Why did we raise Wren's retail sticker above €219 after September, and what happened to direct gross margin before and after that move?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "direct-to-consumer lands right at forty-four percent gross margin",
+          "DTC gross margin gets squeezed all the way down to thirty-nine percent",
+          "raise Wren's standard retail price by ten euros, from two nineteen up to two hundred and twenty-nine euros",
+          "ninety-six euros eighty cents landed BOM ex-freight, locked for PVT",
+          "steady-state direct-to-consumer gross margin back up to forty-two percent"
+        ]
+      ],
+      "required_propositions": [
+        "Hardware cost increases (Helion battery switch, Rev C EMC shielding, silicone gasket, pushing BOM from €89.50 to €96.80) squeezed DTC gross margin from 44% (l03) down to 39% at €219 (l11).",
+        "Raising standard retail by €10 to €229 (l14, l17) alongside Kestrel's assembly discount restored steady-state DTC gross margin to 42% (l17, excluding one-off Dec air freight)."
+      ],
+      "forbidden_claims": [
+        "DTC gross margin stayed at 44%.",
+        "Standard retail price remained €219."
+      ],
+      "fact_ids": [
+        "F01",
+        "F11",
+        "F23",
+        "F78"
+      ],
+      "notes": "Chain C02 across l03, l11, l14, l16, l17."
+    },
+    {
+      "id": "t035",
+      "query": "Why did the December air-freight shipment grow from 1,000 to 1,800 units, how are those 1,800 units split up, and what is the total air-freight bill?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "proposing we send one thousand units by air freight into Lisbon",
+          "taking our launch order from fifteen hundred up to two thousand two hundred units total",
+          "capping the first-wave pre-Christmas direct cutoff right at one thousand three hundred and eighty units",
+          "totals twenty thousand five hundred and twenty euros—€20,520—for the air shipment"
+        ]
+      ],
+      "required_propositions": [
+        "It expanded from 1,000 (l16) to 1,800 units (l21) because direct pre-orders surged past 1,000 to 1,380 and NordHuset increased its PO to 2,200 requesting early flagship/demo stock (l18, l20, l21).",
+        "The 1,800 air units break down into 1,380 direct pre-orders, 125 Lisbon RMA swap units, and 295 early retail/demo/press units (including NordHuset's 40 store demos).",
+        "Total air-freight cost is €20,520 at €11.40/unit via MarAzul Logistics (l21)."
+      ],
+      "forbidden_claims": [
+        "The air-freight cost was around €9/unit.",
+        "All 1,800 air-freight units are direct pre-orders."
+      ],
+      "fact_ids": [
+        "F09",
+        "F10",
+        "F31",
+        "F39"
+      ],
+      "notes": "Chain C05 across l16, l18, l20, l21."
+    },
+    {
+      "id": "t036",
+      "query": "What exact calendar date was Martim's 'end of next sprint' deadline for the Android BLE rewrite, and did he meet both the deadline and the crash gate?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "two-week engineering sprints closing on alternate Fridays. Sprint Fourteen closes next Friday—September nineteenth",
+          "finishing the Android BLE GATT rewrite, merging it, and soaking it by the end of next sprint",
+          "merged the complete GATT queue rewrite on Thursday, November twenty-seventh",
+          "Down from five point two percent all the way to zero point nine percent—0.9%"
+        ]
+      ],
+      "required_propositions": [
+        "The 'end of next sprint' deadline (Sprint 19) was Friday, November 28, 2025 (computed from 2-week alternate-Friday sprints starting with Sprint 14 closing Sep 19 in l04, and l15 occurring Tue Nov 11 during Sprint 18).",
+        "Yes, Martim beat the deadline by one day, merging the GATT rewrite on Thursday, November 27, 2025 (l19).",
+        "Yes, it brought Android crashes from 5.2% down to 0.9%, clearing the <1.0% launch gate (l19)."
+      ],
+      "forbidden_claims": [
+        "The deadline was November 14 or November 21, 2025.",
+        "Android crash rate dropped to 0.4%."
+      ],
+      "fact_ids": [
+        "F55",
+        "F69"
+      ],
+      "notes": "Chain C08 across l04, l15, l19. Resolves relative sprint deadline + guards against Inês's 0.4% Android misstatement in l20."
+    },
+    {
+      "id": "t037",
+      "query": "By how much did Wren fail the Dublin EMC pre-scan, what three board changes did Diogo make on Rev C, and what margin did it pass with?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "On radiated emissions pre-scan, Wren failed by six dB right at two hundred and forty megahertz",
+          "dropped a ferrite bead right onto the USB-C charging trace",
+          "wrapped copper shielding tape cleanly over the CS-410 RF module can",
+          "shortened the ground return path on the microphone flex cable",
+          "passed the formal radiated emissions scan with four point two dB of margin"
+        ]
+      ],
+      "required_propositions": [
+        "Wren failed pre-scan by 6 dB at 240 MHz due to a USB-C charging buck-converter harmonic (l06).",
+        "Diogo made three Rev C fixes (l09): (1) ferrite bead on the USB-C charging trace, (2) copper shielding tape over the CS-410 RF can, and (3) shortened ground return on the mic flex cable.",
+        "Rev C passed formal radiated emissions with 4.2 dB of margin below the FCC Class B limit (l16)."
+      ],
+      "forbidden_claims": [
+        "Wren failed the EMC pre-scan by 3 dB.",
+        "The EMC failure was at 142 Hz."
+      ],
+      "fact_ids": [
+        "F34",
+        "F33"
+      ],
+      "notes": "Chain C09 across l06, l09, l16. Leadership misstatement trap: Inês understated the failure as 'about three dB over' in l07 (~00:01:46); Dr. Nair's 6 dB in l06 (and l16) is authoritative."
+    },
+    {
+      "id": "t038",
+      "query": "Why didn't we ship 'Hey Larkspur' after it fixed the 'Hey Wren' false-trigger problem, and what did we ship instead?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "Switching from \"Hey Wren\" to \"Hey Larkspur\" slashed our false-trigger rate",
+          "Half of our non-native English testers in both Lisbon and Berlin tripped straight over the consonant cluster",
+          "Model two-point-four on Hello Wren came in at zero point four false wakes",
+          "Hello Wren on model two-point-four is locked for launch"
+        ]
+      ],
+      "required_propositions": [
+        "Non-native English focus-group testers in Lisbon and Berlin stumbled pronouncing the consonant cluster in 'Larkspur' (l10), even though it cut false wakes from 3.8 to 0.7/day (l05).",
+        "After 'Okay Wren' still false-triggered above 1.1/day, the team locked 'Hello Wren' on model v2.4 at 0.4 false wakes per 24 hours (l15)."
+      ],
+      "forbidden_claims": [
+        "We shipped 'Okay Wren' instead of 'Hey Larkspur'.",
+        "'Hey Larkspur' failed because its false-trigger rate was worse than 'Hey Wren'."
+      ],
+      "fact_ids": [
+        "F53",
+        "F54"
+      ],
+      "notes": "Chain C10 across l05, l10, l15."
+    },
+    {
+      "id": "t039",
+      "query": "What four Go/No-Go gates did Inês set for shipping December pre-orders, and when was each one cleared?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "Gate one: both formal CE and FCC certificates are officially signed",
+          "Gates One and Two of Inês's four launch Go/No-Go gates are officially green",
+          "With both mobile apps cleanly below one percent crash rate today, Gate Three is officially green",
+          "That means Gate Four is officially cleared"
+        ]
+      ],
+      "required_propositions": [
+        "Gate 1 (CE & FCC formal certs signed) and Gate 2 (PVT yield >=92%) were cleared on November 14, 2025 in l16 (certs signed; PVT yield 94.5%).",
+        "Gate 3 (iOS & Android crash rates <1.0%) was cleared on December 2, 2025 in l19 (iOS 0.4%, Android 0.9%).",
+        "Gate 4 (Dec air-freight batch cleared Lisbon customs) was cleared on December 18, 2025 in l22 (all 1,800 units released, unanimous GO)."
+      ],
+      "forbidden_claims": [
+        "One of the four Go/No-Go gates was reaching 1,000 direct pre-orders."
+      ],
+      "fact_ids": [
+        "F79",
+        "F33",
+        "F32",
+        "F55",
+        "F56",
+        "F07"
+      ],
+      "notes": "Chain C11 across l14, l16, l19, l22. Distinguishes Inês's 4 Go/No-Go gates from Henrique's 2-part Q1 PO gate (F74)."
+    },
+    {
+      "id": "t040",
+      "query": "What exact date did the EuroSound press review embargo lift, and how long after that did direct pre-orders actually open?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "Wednesday, October fifteenth through Friday, October seventeenth, twenty twenty-five",
+          "hands-on impressions are strictly embargoed until the Tuesday after EuroSound at nine in the morning",
+          "EuroSound hands-on press reviews just went live this morning as planned",
+          "pre-orders open four days from today, Monday, November twenty-fourth"
+        ]
+      ],
+      "required_propositions": [
+        "The EuroSound press embargo lifted on Tuesday, October 21, 2025 ('the Tuesday after EuroSound', which ended Fri Oct 17; confirmed live in l11 on Oct 21).",
+        "Direct pre-orders actually opened on Monday, November 24, 2025 (l14, l17) — 34 days (4 weeks and 6 days, or nearly 5 weeks) later."
+      ],
+      "forbidden_claims": [
+        "Direct pre-orders opened on October 20 or November 17, 2025.",
+        "The embargo lifted during EuroSound on October 17."
+      ],
+      "fact_ids": [
+        "F13",
+        "F14",
+        "F06"
+      ],
+      "notes": "Chain C12 across l03, l10, l11, l17. Oct 21 -> Nov 24 is 34 days (4 weeks + 6 days)."
+    },
+    {
+      "id": "t041",
+      "query": "How did we get Benelux/France chain LumenMart to sign for Wave 1 even though the launch companion app doesn't include Dutch or French?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "version one of the companion app is locked to four launch UI languages—English, Portuguese, German, and Swedish",
+          "LumenMart agreed to launch on January twelfth with the English UI",
+          "ship Dutch and French in companion app version one-point-one by February fifteenth, twenty twenty-six"
+        ]
+      ],
+      "required_propositions": [
+        "Companion app v1 ships in English, Portuguese, German, and Swedish only (l10).",
+        "LumenMart agreed to launch on January 12 with the English UI on the contractual condition that Dutch and French ship in app v1.1 by February 15, 2026 (l14)."
+      ],
+      "forbidden_claims": [
+        "Dutch and French ship in companion app v1 on January 12.",
+        "LumenMart walked away because Dutch and French were missing."
+      ],
+      "fact_ids": [
+        "F08",
+        "F61"
+      ],
+      "notes": "Chain C13 across l10 and l14."
+    },
+    {
+      "id": "t042",
+      "query": "Who was hired under the two exceptions to our September hiring freeze, and when are their start dates?",
+      "split": "test",
+      "category": "multi_meeting",
+      "evidence": [
+        [
+          "keeping a freeze on all non-engineering roles until Wren is actually shipping into retail",
+          "only two hiring exceptions cleared the freeze all quarter",
+          "two part-time support agents start that Monday covering Portuguese, English, and German",
+          "joining us as Senior Acoustic Engineer and starts Monday, January fifth, twenty twenty-six"
+        ],
+        [
+          "only two hiring exceptions cleared the freeze all quarter",
+          "Cláudia's two part-time support agents started November tenth",
+          "joining us as Senior Acoustic Engineer and starts Monday, January fifth, twenty twenty-six"
+        ]
+      ],
+      "required_propositions": [
+        "Exception 1: Cláudia's two part-time customer support agents (covering Portuguese, English, and German), who started Monday, November 10, 2025.",
+        "Exception 2: Senior Acoustic Engineer Nadia Benali, who starts Monday, January 5, 2026."
+      ],
+      "forbidden_claims": [
+        "Nadia starts on January 12, 2026.",
+        "No hiring exceptions were approved."
+      ],
+      "fact_ids": [
+        "F76",
+        "F17",
+        "F37"
+      ],
+      "notes": "Chain C14 across l01, l10/l20, l14, l16."
+    },
+    {
+      "id": "d023",
+      "query": "When we set up BLE antenna range testing in September, who committed to supplying the six Rev-B enclosures and who committed to adding RSSI logging to the phone debug builds?",
+      "split": "dev",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Marta: Crystal clear split. On the hardware side, I'm committing to delivering six fully assembled Rev-B enclosures",
+          "Martim: And on the companion app side, I'm committing to adding BLE RSSI signal-strength logging"
+        ]
+      ],
+      "required_propositions": [
+        "Marta Nogueira (Hardware) committed to supplying six Rev-B enclosures with the final acoustic mesh.",
+        "Martim Correia (Companion App) committed to adding BLE RSSI logging to the iOS and Android debug builds."
+      ],
+      "forbidden_claims": [
+        "Martim committed to supplying the six Rev-B enclosures.",
+        "Marta committed to adding BLE RSSI logging to the mobile debug builds."
+      ],
+      "fact_ids": [
+        "F80"
+      ],
+      "notes": "Marta vs Martim name trap in l05 (~00:35:07)."
+    },
+    {
+      "id": "d024",
+      "query": "Why did Tiago Ferreira leave Larkspur, when was his last day, and how were his responsibilities divided afterward?",
+      "split": "dev",
+      "category": "attribution",
+      "evidence": [
+        [
+          "leaving to join his family's logistics business up in Porto",
+          "His last working day with us is Friday, October thirty-first",
+          "Helena Duarte formally takes over contract-manufacturer operations with Kestrel Precision Assembly",
+          "Diogo Almeida formally takes over direct liaison with CertiPulse Labs in Dublin"
+        ]
+      ],
+      "required_propositions": [
+        "Tiago Ferreira left to join his family's logistics business in Porto; his last working day was Friday, October 31, 2025.",
+        "Effective November 1, Helena Duarte took over Kestrel CM ops, component suppliers, MarAzul freight, and the EU customs HS tariff code filing.",
+        "Diogo Almeida took over direct CertiPulse Labs liaison and the CE/FCC certification filings."
+      ],
+      "forbidden_claims": [
+        "Helena Duarte took over CertiPulse Labs compliance filings.",
+        "Diogo Almeida took over Kestrel or MarAzul freight."
+      ],
+      "fact_ids": [
+        "F38"
+      ],
+      "notes": "Departure & handover split across l11 and l12."
+    },
+    {
+      "id": "d025",
+      "query": "Who ended up handling our Google Play Store submission versus the Apple App Store submission, and why did that change?",
+      "split": "dev",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Martim, you keep the Apple App Store submission since iOS is nearly baked",
+          "Gonçalo, I'm reassigning the Google Play Store submission and Play Console paperwork to you",
+          "Google Play cleared production review at eight o'clock this morning, December second"
+        ]
+      ],
+      "required_propositions": [
+        "Martim Correia originally owned both (l10) and kept the Apple App Store submission (approved Dec 1).",
+        "In l15, Bruno reassigned the Google Play Store submission to Gonçalo Silva (approved Dec 2) so Martim could focus on rewriting the Android BLE GATT stack."
+      ],
+      "forbidden_claims": [
+        "Martim submitted the Google Play Store build.",
+        "Marta Nogueira handled either app store submission."
+      ],
+      "fact_ids": [
+        "F70"
+      ],
+      "notes": "Intra-team handover in l15, verified in l19 and l22."
+    },
+    {
+      "id": "t043",
+      "query": "Who pushed back against forcing a mandatory Day-One firmware update during unboxing, who insisted on keeping it mandatory, and what compromise did they land on?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Cláudia: Four minutes! Bruno, hear me out—I have to push back hard",
+          "Bruno: Cláudia, I totally hear your pain",
+          "v1.0.2 has to remain mandatory during initial setup",
+          "Day-One OTA v1.0.2 stays mandatory, gated on battery strictly above thirty percent"
+        ]
+      ],
+      "required_propositions": [
+        "Cláudia Ribeiro objected to a mandatory 4-minute unboxing OTA (worrying about low battery after air shipping and holiday support tickets).",
+        "Bruno Tavares insisted v1.0.2 remain mandatory to deliver the 142 Hz DSP notch and TLS heap-leak patch.",
+        "They compromised by gating the mandatory update on >30% battery (prompting to plug in USB-C if lower) and showing a clear live progress bar with an honest 4-minute estimate."
+      ],
+      "forbidden_claims": [
+        "The Day-One OTA update was made optional."
+      ],
+      "fact_ids": [
+        "F72"
+      ],
+      "notes": "Objection and compromise in l19."
+    },
+    {
+      "id": "t044",
+      "query": "Who diagnosed the root cause of the 142 Hz bass-port buzz and proposed the silicone gasket and DSP notch fix?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Nadia: Bingo! Look at what's happening aerodynamically and mechanically at high excursion",
+          "two-millimeter die-cut silicone damping gasket sandwiched cleanly around the port collar seat",
+          "three-dB DSP notch filter centered right at one hundred and forty-two hertz"
+        ],
+        [
+          "Combining Nadia's two-millimeter silicone damping gasket around the port collar with Bruno's three-dB DSP notch"
+        ]
+      ],
+      "required_propositions": [
+        "Nadia Benali (then a Senior Acoustic Engineer finalist visiting for a working session in l13, later hired) diagnosed flared internal port-lip turbulence and proposed both the 2 mm silicone damping gasket and the 3 dB DSP notch at 142 Hz."
+      ],
+      "forbidden_claims": [
+        "Marta Nogueira alone diagnosed and fixed the bass-port buzz.",
+        "Bruno Tavares diagnosed the port-lip turbulence."
+      ],
+      "fact_ids": [
+        "F36"
+      ],
+      "notes": "External candidate attribution in l13 (acknowledged again in l16 and l20)."
+    },
+    {
+      "id": "t045",
+      "query": "Who is our lead compliance engineer at CertiPulse Labs in Dublin, and did a second engineer named Dr. Meyer approve our November re-test slot?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Dr. Ramesh Nair. On our signed scope with CertiPulse Labs here in Dublin",
+          "Dr. Meyer over at CertiPulse in Dublin officially approved our formal re-test chamber slot",
+          "signed by Dr. Ramesh Nair at CertiPulse Labs"
+        ]
+      ],
+      "required_propositions": [
+        "Dr. Ramesh Nair is Larkspur's lead compliance engineer at CertiPulse Labs in Dublin.",
+        "No separate engineer named Dr. Meyer exists: 'Dr. Meyer' in the Nov 5 staff transcript (l14) is a speech-to-text transcription error for Dr. Nair."
+      ],
+      "forbidden_claims": [
+        "Dr. Meyer is a second CertiPulse engineer who took over from Dr. Nair."
+      ],
+      "fact_ids": [
+        "F33"
+      ],
+      "notes": "ASR error trap: Dr. Ramesh Nair attends l06 and l16 directly, and is mis-transcribed once as 'Dr. Meyer' when Diogo mentions him in l14 (~00:02:27)."
+    },
+    {
+      "id": "t046",
+      "query": "Who asked for a 3% Lisbon warranty swap buffer, who argued for 2%, and who settled it at 2.5%?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Cláudia: I'm requesting we hold back three percent of the launch run right here in Lisbon",
+          "pushing to hold two percent instead—one hundred units in Lisbon",
+          "split it cleanly down the middle: two and a half percent of the five-thousand-unit run"
+        ]
+      ],
+      "required_propositions": [
+        "Cláudia Ribeiro requested 3% (150 units if the run stepped up to 5,000, l10).",
+        "Sofia Mendes pushed for 2% (100 units) in l14 to preserve working capital.",
+        "Inês Vasconcelos settled the compromise at 2.5% (125 units) held in Lisbon (l14)."
+      ],
+      "forbidden_claims": [
+        "The RMA buffer was set at 3% (150 units).",
+        "The RMA buffer was set at 2% (100 units)."
+      ],
+      "fact_ids": [
+        "F50"
+      ],
+      "notes": "Note transcript nuance: in l10 Cláudia framed 150 units conditionally on the run stepping up toward 5,000 units; l14 settled it at 2.5% / 125 units."
+    },
+    {
+      "id": "t047",
+      "query": "Who initially pushed back on BLE-assisted Wi-Fi pairing over flash space, how much flash did it add, and who convinced them it would fit?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "pulling in the BLE GATT provisioning stack, security pairing helpers, and characteristic handlers adds forty-two kilobytes",
+          "still have roughly a hundred and ninety kilobytes of free headroom left",
+          "Bruno: Fine—I withdraw my forty-two-kilobyte objection. Decision locked: we are adopting BLE-assisted Wi-Fi pairing"
+        ]
+      ],
+      "required_propositions": [
+        "Bruno Tavares initially objected that BLE GATT provisioning added 42 KB of flash (l05).",
+        "Martim Correia (who proposed BLE pairing in l04) showed there was ~190 KB of spare flash headroom, convincing Bruno to withdraw his objection and adopt BLE pairing with SoftAP fallback (l05)."
+      ],
+      "forbidden_claims": [
+        "Marta Nogueira objected on flash-budget grounds.",
+        "BLE provisioning added 180 KB."
+      ],
+      "fact_ids": [
+        "F60"
+      ],
+      "notes": "Near-duplicate memory trap: 42 KB flash (BLE provisioning) vs 180 KB RAM (dropped Matter stack, F63)."
+    },
+    {
+      "id": "t048",
+      "query": "During the NordHuset terms call, who asked for Net 60 payment terms, who pushed back, and what terms did they agree on?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Lukas: Standard NordHuset supplier agreement is Net sixty from invoice on receipt",
+          "Sofia: Lukas, I have to push back pretty firmly on Net sixty",
+          "Net forty-five is the furthest we can stretch without having to draw down",
+          "Let me put Net forty-five in the redline"
+        ]
+      ],
+      "required_propositions": [
+        "Lukas Lindqvist (NordHuset) requested standard Net 60 payment terms (l08).",
+        "Sofia Mendes pushed back on working-capital grounds and negotiated Net 45 (l08)."
+      ],
+      "forbidden_claims": [
+        "NordHuset received Net 60 payment terms.",
+        "Rui gave in to Net 60."
+      ],
+      "fact_ids": [
+        "F77"
+      ],
+      "notes": "Negotiation attribution in l08."
+    },
+    {
+      "id": "t049",
+      "query": "Who originally pitched the magnetic Qi wireless charging dock, who vetoed it on thermal and compliance grounds, and who formally killed it for v1?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "Rui: What if we launch an optional magnetic Qi wireless charging dock right alongside Wren",
+          "Putting a Qi wireless receiver coil underneath the battery pack adds seven degrees Celsius",
+          "engineering position is an absolute hard no on the magnetic Qi wireless charging dock",
+          "formally killing the magnetic Qi wireless charging dock for v1 right now"
+        ]
+      ],
+      "required_propositions": [
+        "Rui Monteiro proposed the optional magnetic Qi wireless charging dock (l01).",
+        "Marta Nogueira (backed by Diogo's model) objected that it added +7°C to battery temperature and required extra EMC/Qi testing (l02).",
+        "Inês Vasconcelos formally killed the Qi dock for Wren v1 after the Koralia battery swelling incident (l07)."
+      ],
+      "forbidden_claims": [
+        "Wren v1 ships with a magnetic Qi charging dock."
+      ],
+      "fact_ids": [
+        "F43"
+      ],
+      "notes": "Three-person attribution chain across l01, l02, and l07."
+    },
+    {
+      "id": "d026",
+      "query": "On what exact calendar date did the EuroSound Expo press review embargo lift?",
+      "split": "dev",
+      "category": "temporal",
+      "evidence": [
+        [
+          "Wednesday, October fifteenth through Friday, October seventeenth, twenty twenty-five",
+          "hands-on impressions are strictly embargoed until the Tuesday after EuroSound at nine in the morning"
+        ],
+        [
+          "EuroSound hands-on press reviews just went live this morning as planned"
+        ]
+      ],
+      "required_propositions": [
+        "Tuesday, October 21, 2025 (at 09:00)."
+      ],
+      "forbidden_claims": [
+        "The embargo lifted on October 17, 2025.",
+        "The embargo lifted on October 20, 2025."
+      ],
+      "fact_ids": [
+        "F14",
+        "F13"
+      ],
+      "notes": "Relative-date resolution: EuroSound Expo ran Wed Oct 15–Fri Oct 17, 2025 (l03). In l10 (Oct 14), Beatriz sets embargo to 'the Tuesday after EuroSound' -> Tuesday, October 21, 2025. Confirmed live 'this morning' in l11 (started_at 2025-10-21T15:00:00Z)."
+    },
+    {
+      "id": "d027",
+      "query": "On what exact calendar date did the upgraded 2.5 mm molded-pulp retail packaging pass ISTA 2A drop testing?",
+      "split": "dev",
+      "category": "temporal",
+      "evidence": [
+        [
+          "upgrading the tray walls from one point eight millimeters up to two point five millimeters",
+          "ran the full ISTA two-A drop-test sequence in the lab two days ago"
+        ]
+      ],
+      "required_propositions": [
+        "Monday, October 27, 2025."
+      ],
+      "forbidden_claims": [
+        "It passed on October 29, 2025.",
+        "It passed on October 10, 2025."
+      ],
+      "fact_ids": [
+        "F48"
+      ],
+      "notes": "Relative-date resolution: l12 took place Wednesday, October 29, 2025 (started_at 2025-10-29T10:00:00Z). Helena says it passed 'two days ago' (and Marta immediately echoes 'Monday the twenty-seventh') -> Monday, October 27, 2025."
+    },
+    {
+      "id": "d028",
+      "query": "On what exact calendar date are the first direct pre-order parcels scheduled to ship from Lisbon?",
+      "split": "dev",
+      "category": "temporal",
+      "evidence": [
+        [
+          "shifts our first direct pre-order dispatch from Monday to next Friday"
+        ],
+        [
+          "courier vans load out tomorrow morning, Friday, December nineteenth, to dispatch our first wave"
+        ]
+      ],
+      "required_propositions": [
+        "Friday, December 19, 2025."
+      ],
+      "forbidden_claims": [
+        "Direct pre-orders ship on Monday, December 15, 2025.",
+        "Direct pre-orders ship on December 18, 2025.",
+        "Direct pre-orders ship on November 24, 2025 or January 12, 2026."
+      ],
+      "fact_ids": [
+        "F07"
+      ],
+      "notes": "Relative-date resolution: in l21 (Fri Dec 12, 2025), Helena shifts dispatch from Dec 15 to 'next Friday' = Friday, December 19, 2025; in l22 (Thu Dec 18, 2025), Helena confirms dispatch 'tomorrow morning, Friday, December nineteenth'."
+    },
+    {
+      "id": "t050",
+      "query": "On what exact calendar date did Larkspur move offices from Santos to Marvila?",
+      "split": "test",
+      "category": "temporal",
+      "evidence": [
+        [
+          "moving vans from Santos over to the new Marvila loft for the last Friday of this month"
+        ],
+        [
+          "everyone suddenly remembered next Friday is our move to Marvila"
+        ],
+        [
+          "how smoothly Friday's move from Santos actually went"
+        ]
+      ],
+      "required_propositions": [
+        "Friday, November 28, 2025."
+      ],
+      "forbidden_claims": [
+        "The office move was on November 24, 2025.",
+        "The office move was on December 2, 2025.",
+        "The office move was on November 21, 2025."
+      ],
+      "fact_ids": [
+        "F22"
+      ],
+      "notes": "Relative-date resolution: l14 occurred Wed Nov 5, 2025, where Sofia says 'the last Friday of this month' -> Friday, November 28, 2025. Also corroborated by 'next Friday' in l17 (Thu Nov 20, 2025) and 'Friday's move' in l19 (Tue Dec 2, 2025)."
+    },
+    {
+      "id": "t051",
+      "query": "On what exact calendar date did Larkspur prepay the neodymium magnet buffer to cut OndaTone's driver lead time?",
+      "split": "test",
+      "category": "temporal",
+      "evidence": [
+        [
+          "prepaid the neodymium magnet raw-material buffer this past Monday"
+        ],
+        [
+          "prepaid the neodymium magnet buffer back on September first, they're holding that five-week lead time"
+        ]
+      ],
+      "required_propositions": [
+        "Monday, September 1, 2025."
+      ],
+      "forbidden_claims": [
+        "The magnet buffer was prepaid on September 5, 2025.",
+        "The magnet buffer was prepaid on September 2, 2025."
+      ],
+      "fact_ids": [
+        "F27"
+      ],
+      "notes": "Relative-date resolution: l02 occurred Friday, September 5, 2025 (started_at 2025-09-05T07:30:00Z); 'this past Monday' resolves to Monday, September 1, 2025 (also stated explicitly as September first in l12)."
+    },
+    {
+      "id": "t052",
+      "query": "Give me the exact January 2026 calendar dates for the sea container docking in Rotterdam, NordHuset's depot receiving cutoff, and retail store shelves opening.",
+      "split": "test",
+      "category": "temporal",
+      "evidence": [
+        [
+          "sea container vessel docks in Rotterdam on the first Sunday of January, January fourth",
+          "hit Hamburg and Stockholm by Wednesday the seventh, ahead of our Monday, January twelfth retail launch"
+        ],
+        [
+          "Stockholm and Hamburg distribution centers no later than Wednesday, January seventh",
+          "locked on Monday, January twelfth as the retail shelf launch date",
+          "puts the vessel into Rotterdam on Sunday, January fourth—the first Sunday of January"
+        ]
+      ],
+      "required_propositions": [
+        "Sea container docks in Rotterdam: Sunday, January 4, 2026 ('first Sunday of January').",
+        "NordHuset Stockholm and Hamburg depot cutoff: Wednesday, January 7, 2026.",
+        "Retail store shelf launch: Monday, January 12, 2026 ('second Monday of January')."
+      ],
+      "forbidden_claims": [
+        "The sea container docks on January 5 or January 7, 2026.",
+        "Retail shelves open on January 4, January 5, or January 7, 2026."
+      ],
+      "fact_ids": [
+        "F31",
+        "F05"
+      ],
+      "notes": "Relative-date resolution + near-duplicate January dates trap (Jan 4 Rotterdam, Jan 5 Nadia's start date, Jan 7 NordHuset DC cutoff, Jan 12 retail launch)."
+    },
+    {
+      "id": "t053",
+      "query": "In the October Board Prep meeting, what wholesale price did Rui mistakenly cite for NordHuset around minute 8, and when did he correct himself?",
+      "split": "test",
+      "category": "temporal",
+      "meeting_ids": [
+        "l11"
+      ],
+      "evidence": [
+        [
+          "NordHuset is at one hundred and thirty-four euros per unit on their opening order",
+          "Let me fix a number I just threw out two minutes ago",
+          "NordHuset is NOT one thirty-four on this opening PO—they're at one hundred and thirty-eight euros"
+        ]
+      ],
+      "required_propositions": [
+        "Around minute 8 (00:07:56), Rui mistakenly quoted €134 per unit for NordHuset's opening order.",
+        "Roughly 1.5 to 2 minutes later (00:09:31), he corrected himself to €138 per unit (€134 applies only above 5,000 cumulative units)."
+      ],
+      "forbidden_claims": [
+        "Rui never corrected the €134 figure during the October Board Prep meeting."
+      ],
+      "fact_ids": [
+        "F03"
+      ],
+      "notes": "Timestamp-in-meeting question explicitly naming l11 (October Board Prep): slip at [00:07:56], self-correction at [00:09:31]."
+    },
+    {
+      "id": "t054",
+      "query": "About five minutes into the CertiPulse Labs pre-scan review, what compliance failure did Dr. Ramesh Nair report?",
+      "split": "test",
+      "category": "temporal",
+      "meeting_ids": [
+        "l06"
+      ],
+      "evidence": [
+        [
+          "On radiated emissions pre-scan, Wren failed by six dB right at two hundred and forty megahertz"
+        ]
+      ],
+      "required_propositions": [
+        "At [00:04:49], Dr. Ramesh Nair reported that Wren failed radiated emissions pre-scan by 6 dB at 240 MHz (above FCC Class B / EN 55032 Class B limits)."
+      ],
+      "forbidden_claims": [
+        "Dr. Nair reported a 3 dB failure.",
+        "Dr. Nair reported a conducted emissions failure."
+      ],
+      "fact_ids": [
+        "F34"
+      ],
+      "notes": "Timestamp-in-meeting question explicitly naming l06 (CertiPulse Pre-Scan Review): [00:04:49]. Guards against Inês's 3 dB misstatement in l07."
+    },
+    {
+      "id": "t055",
+      "query": "Did Nadia Benali's acoustic lab session happen before or after Tiago Ferreira's last day at Larkspur, and was Tiago still with us when we qualified Helion Battery?",
+      "split": "test",
+      "category": "temporal",
+      "evidence": [
+        [
+          "His last working day with us is Friday, October thirty-first",
+          "qualified our third-place candidate, Helion Battery",
+          "Nadia, welcome back to Santos! Sorry about the smell in the stairwell"
+        ]
+      ],
+      "required_propositions": [
+        "Nadia Benali's acoustic working session (Monday, November 3, 2025, l13) happened after Tiago Ferreira's last working day (Friday, October 31, 2025, l11).",
+        "Yes, Tiago was still at Larkspur when Helion Battery was qualified (confirmed in l12 on Wednesday, October 29, 2025, which Tiago attended)."
+      ],
+      "forbidden_claims": [
+        "Tiago attended Nadia's acoustic working session.",
+        "Helion Battery was qualified after Tiago left."
+      ],
+      "fact_ids": [
+        "F38",
+        "F23",
+        "F36"
+      ],
+      "notes": "Chronological ordering across meeting dates: l12 (Oct 29, Helion qualified with Tiago present) -> Oct 31 (Tiago's last day) -> l13 (Nov 3, Nadia's working session)."
+    },
+    {
+      "id": "t056",
+      "query": "Put these four milestones in chronological order with their exact dates: opening direct pre-orders, merging the Android BLE GATT rewrite, Apple App Store approval, and Google Play Store approval.",
+      "split": "test",
+      "category": "temporal",
+      "evidence": [
+        [
+          "pre-orders open four days from today, Monday, November twenty-fourth",
+          "merged the complete GATT queue rewrite on Thursday, November twenty-seventh",
+          "Apple App Store review approved our iOS production build yesterday, December first",
+          "Google Play cleared production review at eight o'clock this morning, December second"
+        ]
+      ],
+      "required_propositions": [
+        "1st: Direct pre-orders opened Monday, November 24, 2025 (l17, l20).",
+        "2nd: Android BLE GATT rewrite merged Thursday, November 27, 2025 (l19).",
+        "3rd: Apple App Store approved Monday, December 1, 2025 (l19).",
+        "4th: Google Play Store approved Tuesday, December 2, 2025 (l19)."
+      ],
+      "forbidden_claims": [
+        "Google Play was approved before Apple App Store.",
+        "The Android BLE GATT rewrite was merged before pre-orders opened."
+      ],
+      "fact_ids": [
+        "F06",
+        "F69",
+        "F70"
+      ],
+      "notes": "Exact chronological ordering across l17 and l19 (l19 date is Tue Dec 2, 2025, so 'yesterday' = Dec 1 and 'this morning' = Dec 2)."
+    },
+    {
+      "id": "d029",
+      "query": "Which hardware component suppliers did we drop or reject during Wren's development, and why?",
+      "split": "dev",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "officially dropped our original molder, VetroMold. Their T1 shots failed draft-angle tolerances",
+          "two of the Koralia Cells packs had visibly puffed up",
+          "dropped Koralia Cells yesterday morning",
+          "Boreal completely collapsed in the zero-degree chamber",
+          "formally dropped Boreal Power on Monday"
+        ]
+      ],
+      "required_propositions": [
+        "Three hardware component suppliers were dropped/rejected:",
+        "1. VetroMold (enclosures, l02): failed draft-angle tolerances on speaker grille ribs.",
+        "2. Koralia Cells (batteries, l07): two 4,800 mAh packs swelled during 55°C thermal-chamber soak testing.",
+        "3. Boreal Power (batteries, l12): failed 0°C cold-discharge testing due to severe voltage sag (and lacked final IEC 62133 certs)."
+      ],
+      "forbidden_claims": [
+        "Koralis Plastics was dropped.",
+        "Helion Battery or CinderSemi was dropped."
+      ],
+      "fact_ids": [
+        "F23",
+        "F25"
+      ],
+      "notes": "Aggregates all 3 dropped hardware component suppliers across l02, l07, and l12. Trap: Koralis Plastics (kept) sounds like Koralia Cells (dropped)."
+    },
+    {
+      "id": "d030",
+      "query": "Which speaker and firmware features did we explicitly cut from launch and defer to post-launch OTA v1.1?",
+      "split": "dev",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "cutting multi-room stereo pairing from launch and deferring it to our post-launch OTA v1.1",
+          "cutting offline local voice timers and kitchen alarms from launch and deferring them",
+          "Portuguese and German spoken voice-assistant responses are explicitly deferred to OTA version one-point-one"
+        ]
+      ],
+      "required_propositions": [
+        "Three speaker/firmware features were deferred to OTA v1.1:",
+        "1. Multi-room stereo pairing (l05).",
+        "2. Offline local voice timers and alarms (l15).",
+        "3. Non-English (Portuguese and German) spoken voice-assistant responses (l19; launch voice replies are English-only)."
+      ],
+      "forbidden_claims": [
+        "Matter smart-home certification was deferred to OTA v1.1."
+      ],
+      "fact_ids": [
+        "F62"
+      ],
+      "notes": "Aggregates the 3 deferred firmware features across l05, l15, l19 (also summarized together in l19 & l20). Note: Dutch and French app UI localization is scheduled for companion app v1.1 by Feb 15 (decoupled from firmware v1.1); Matter (F63) was dropped completely for v1, not deferred to v1.1."
+    },
+    {
+      "id": "d031",
+      "query": "Which retail chains are in our final Wave 1 launch roster, and which original target got dropped?",
+      "split": "dev",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "dropped KlangWelt from Wave One",
+          "our Wave One retail roster is officially three partners: NordHuset, CasaSom, and LumenMart"
+        ],
+        [
+          "three Wave One retail launch partners—NordHuset, CasaSom, and LumenMart—are signed",
+          "KlangWelt remains cleanly deferred to Q1 twenty twenty-six"
+        ]
+      ],
+      "required_propositions": [
+        "Final Wave 1 launch roster (3 partners): NordHuset (Nordics/DACH), CasaSom (Iberia), and LumenMart (Benelux/France).",
+        "Dropped from Wave 1 (1 partner): KlangWelt (German boutique hi-fi), deferred to Q1 2026."
+      ],
+      "forbidden_claims": [
+        "KlangWelt is launching in Wave 1.",
+        "Only two retail chains are in Wave 1."
+      ],
+      "fact_ids": [
+        "F08"
+      ],
+      "notes": "Tracks the 4 Wave 1 targets from l03 to the final 3-partner roster in l14 and l22."
+    },
+    {
+      "id": "t057",
+      "query": "List the current production lead times for all four core hardware components (enclosures, speaker drivers, batteries, and Wi-Fi/BLE chip).",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "production lead time for molded enclosures is just four weeks",
+          "locked at five weeks on OndaTone drivers now",
+          "CinderSemi is holding firm at nine weeks",
+          "Helion Battery's standard production lead time is seven full weeks from PO to Kestrel's dock"
+        ],
+        [
+          "Helion Battery's standard production lead time is seven full weeks",
+          "Koralis Plastics up in Braga is only four weeks lead time, and OndaTone drivers are five weeks",
+          "CinderSemi for the CS-410 Wi-Fi and BLE chips. Remember their nine-week lead time"
+        ]
+      ],
+      "required_propositions": [
+        "Enclosure shells (Koralis Plastics): 4 weeks.",
+        "Speaker drivers (OndaTone): 5 weeks (corrected from 6 weeks in l02).",
+        "Battery packs (Helion Battery): 7 weeks (up from Koralia's 6 weeks; Inês's 6-week mention in l14 was a misstatement).",
+        "Wi-Fi/BLE SoC (CinderSemi CS-410): 9 weeks."
+      ],
+      "forbidden_claims": [
+        "OndaTone driver lead time is 6 weeks.",
+        "Helion battery pack lead time is 6 weeks."
+      ],
+      "fact_ids": [
+        "F26",
+        "F27",
+        "F28",
+        "F29"
+      ],
+      "notes": "Aggregates all 4 near-duplicate lead times across l02, l12, and l16 while guarding against Mei-Ling's corrected 6w driver figure and Inês's 6w battery misstatement."
+    },
+    {
+      "id": "t058",
+      "query": "Compare the launch language coverage across our companion app UI, spoken voice-assistant replies, and customer support team.",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "companion app UI launches in four languages—English, Portuguese, German, and Swedish",
+          "speaker's spoken voice-assistant replies are English-only at launch",
+          "two part-time support agents start that Monday covering Portuguese, English, and German"
+        ],
+        [
+          "companion app UI launches in four languages—English, Portuguese, German, and Swedish",
+          "speaker's spoken voice-assistant replies are English-only at launch",
+          "covering Portuguese, English, and German, with Cláudia handling Spanish directly"
+        ]
+      ],
+      "required_propositions": [
+        "Companion app launch UI (4 languages): English, Portuguese, German, and Swedish (with Dutch and French due in app v1.1 by Feb 15, 2026).",
+        "Spoken voice-assistant replies (1 language): English only at launch (Portuguese and German deferred to OTA v1.1).",
+        "Customer support team (4 languages): Portuguese, English, and German (two part-time agents) plus Spanish (Cláudia)."
+      ],
+      "forbidden_claims": [
+        "Spoken voice responses launch in four languages.",
+        "Spanish is included in the launch companion app UI.",
+        "Swedish is covered by the customer support agents."
+      ],
+      "fact_ids": [
+        "F61",
+        "F62",
+        "F17"
+      ],
+      "notes": "Near-duplicate language-list aggregation across l10, l19, and l20."
+    },
+    {
+      "id": "t059",
+      "query": "Break down all four unplanned Q4 hardware and compliance budget overrun items Sofia reported (excluding mass-production air freight) and give their total.",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "total unplanned Q4 hardware and compliance budget overrun comes to forty-one thousand euros",
+          "seven thousand five hundred euros for Diogo's CertiPulse Rev C re-test",
+          "fourteen thousand euros for expedited Helion Battery PVT packs",
+          "six thousand five hundred euros for re-tooling the molded-pulp retail tray",
+          "thirteen thousand euros in emergency DVT-two air couriers"
+        ]
+      ],
+      "required_propositions": [
+        "1. CertiPulse Rev C re-test & Helion thermal spot check: €7,500.",
+        "2. Expedited Helion Battery PVT packs, samples & connector tooling: €14,000.",
+        "3. Re-tooling molded-pulp retail tray (1.8 mm -> 2.5 mm): €6,500.",
+        "4. Emergency DVT-2 air couriers: €13,000. Total: €41,000."
+      ],
+      "forbidden_claims": [
+        "The total unplanned Q4 hardware and compliance overrun was €28,000 or under €30,000."
+      ],
+      "fact_ids": [
+        "F75"
+      ],
+      "notes": "Itemized breakdown in l14 (~00:19:31), authoritative over Inês's ~€28,000 misstatement in l20."
+    },
+    {
+      "id": "t060",
+      "query": "Pull together all four recurring monthly costs we discussed: our PR agency, helpdesk software, cloud hosting, and overall net cash burn.",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "Brisa Creative on a six-thousand-five-hundred-euro monthly retainer all the way through December",
+          "landed at four hundred and twenty euros a month—€420, not €480",
+          "entire cloud hosting bill runs two thousand eight hundred and fifty euros a month—€2,850/month",
+          "net monthly cash burn holds steady at one hundred and sixty-eight thousand euros a month"
+        ]
+      ],
+      "required_propositions": [
+        "Brisa Creative (PR agency): €6,500/month through December (l01).",
+        "DeskHarbor (helpdesk): €420/month (corrected in l14 from €480/month in l10).",
+        "Cloud hosting (Frankfurt OTA CDN + voice proxy): €2,850/month at 5,000 active devices (l20).",
+        "Overall net cash burn: €168,000/month (l11, l20; up from €145,000/month in l01)."
+      ],
+      "forbidden_claims": [
+        "DeskHarbor costs €480/month.",
+        "Current net monthly cash burn is €145,000/month."
+      ],
+      "fact_ids": [
+        "F21",
+        "F15",
+        "F71",
+        "F73"
+      ],
+      "notes": "Cross-corpus aggregation of all 4 recurring monthly figures across l01, l14, l11/l20."
+    },
+    {
+      "id": "t061",
+      "query": "List the final unit counts for all four factory production and pilot builds at Kestrel, from DVT-2 through the Q1 follow-on forecast.",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "kitting one hundred and fifty units for the DVT-two build",
+          "PVT pilot run is four hundred units on Kestrel Line Three",
+          "locking the final five-thousand-unit Wave One split at eighteen hundred units by air freight",
+          "full approval to issue the ten-thousand-unit Q1 commitment to Kestrel immediately"
+        ]
+      ],
+      "required_propositions": [
+        "DVT-2 build: 150 units (l02).",
+        "PVT pilot build: 400 units (l12, l16).",
+        "Wave 1 mass-production run: 5,000 units (increased from 3,500 in l11; split 1,800 air / 3,200 sea in l21).",
+        "Q1 follow-on forecast: 10,000 units (board gate lifted in l20)."
+      ],
+      "forbidden_claims": [
+        "Wave 1 mass production is 3,500 units."
+      ],
+      "fact_ids": [
+        "F32",
+        "F31",
+        "F74"
+      ],
+      "notes": "Cross-corpus aggregation across l02, l12/l16, l11/l21, l20."
+    },
+    {
+      "id": "d032",
+      "query": "Did we ever settle on letting shoppers mail back old speakers for a discount?",
+      "split": "dev",
+      "category": "undecided",
+      "evidence": [
+        [
+          "give them a thirty-euro credit toward a Wren",
+          "park the thirty-euro trade-in credit idea for now"
+        ]
+      ],
+      "required_propositions": [
+        "No decision was made: Beatriz proposed the €30 mail-in trade-in credit in l10, Cláudia raised lithium-battery reverse-logistics and WEEE e-waste cost concerns, Rui parked it pending a cost sheet, and it was never revisited."
+      ],
+      "forbidden_claims": [
+        "The €30 trade-in program was approved and launched.",
+        "The €30 trade-in credit was the same as the €30 early-bird discount."
+      ],
+      "fact_ids": [
+        "F20"
+      ],
+      "notes": "Never-decided proposal (parked in l10, never brought up again). Near-duplicate trap: €30 trade-in vs €30 early-bird discount (€229 -> €199)."
+    },
+    {
+      "id": "d033",
+      "query": "Are we setting up a backup factory in Poland, or did we rule it out?",
+      "split": "dev",
+      "category": "undecided",
+      "evidence": [
+        [
+          "looked at qualifying a backup European contract manufacturer—say in Poland",
+          "both Polish CMs came back north of ninety thousand euros in one-time setup",
+          "leave the Poland backup CM question open without a decision and revisit it cleanly in Q2"
+        ]
+      ],
+      "required_propositions": [
+        "Neither — no decision was made.",
+        "After estimating over €90,000 in duplicate tooling and 4–6 weeks of engineering pull (l12), Marta and Sofia explicitly left the Poland backup CM open without committing either way, to revisit in Q2 2026."
+      ],
+      "forbidden_claims": [
+        "Larkspur signed a backup contract manufacturer in Poland.",
+        "Larkspur permanently ruled out European manufacturing."
+      ],
+      "fact_ids": [
+        "F44"
+      ],
+      "notes": "Never-decided proposal: raised by Henrique in l11, explicitly left open without a decision in l12 for Q2 2026 review."
+    },
+    {
+      "id": "d034",
+      "query": "Are we charging buyers a monthly membership fee for extra app features?",
+      "split": "dev",
+      "category": "undecided",
+      "evidence": [
+        [
+          "call it \"Wren Plus\"—at four euros and ninety-nine cents a month",
+          "formally dropping the Wren Plus subscription tier for launch"
+        ]
+      ],
+      "required_propositions": [
+        "No — the €4.99/month 'Wren Plus' subscription tier was explicitly dropped for launch in l17 (after retail pushback from NordHuset's Lukas Lindqvist and opposition from Beatriz and Cláudia).",
+        "All launch features come unlocked free out of the box with no monthly subscription."
+      ],
+      "forbidden_claims": [
+        "Wren Plus launches at €4.99/month.",
+        "The Wren Plus subscription is still undecided."
+      ],
+      "fact_ids": [
+        "F18"
+      ],
+      "notes": "Explicitly dropped proposal: proposed by Rui in l03, opposed in l08, formally dropped by Inês in l17."
+    },
+    {
+      "id": "t062",
+      "query": "Did we ever publish our Portuguese-accent voice clips for the public?",
+      "split": "test",
+      "category": "undecided",
+      "evidence": [
+        [
+          "open-source that anonymized Portuguese-accent wake-word audio dataset—say publish it on GitHub",
+          "park the open-source dataset idea until outside legal counsel has bandwidth"
+        ]
+      ],
+      "required_propositions": [
+        "No decision was made: Gonçalo proposed open-sourcing the clips in l05, Cláudia raised GDPR voice-biometric consent concerns, Bruno parked it pending outside legal review, and it was never revisited."
+      ],
+      "forbidden_claims": [
+        "Larkspur published the wake-word dataset on GitHub or Hugging Face.",
+        "The wake-word dataset was leaked in a breach."
+      ],
+      "fact_ids": [
+        "F64"
+      ],
+      "notes": "Never-decided proposal (parked pending GDPR legal review in l05, never brought up again)."
+    },
+    {
+      "id": "t063",
+      "query": "Did we end up putting a wall charger inside the retail box?",
+      "split": "test",
+      "category": "undecided",
+      "evidence": [
+        [
+          "propose bundling our own twenty-watt wall power brick right inside the retail box",
+          "officially dropping the twenty-watt wall power brick. Box ships with the one-point-five-meter braided USB-C cable"
+        ]
+      ],
+      "required_propositions": [
+        "No — the 20W wall power brick was explicitly dropped in l03 because it added €3.80 to BOM and created EU/UK plug SKU complexity.",
+        "The retail box includes only a 1.5 m braided USB-C cable."
+      ],
+      "forbidden_claims": [
+        "A 20W wall power brick is included in the box.",
+        "The wall power brick decision is still open."
+      ],
+      "fact_ids": [
+        "F42"
+      ],
+      "notes": "Explicitly dropped proposal: proposed by Tiago in l02, dropped by Sofia/Inês in l03."
+    },
+    {
+      "id": "t064",
+      "query": "Are we supporting Matter smart-home standards at launch, or pushing it to v1.1?",
+      "split": "test",
+      "category": "undecided",
+      "evidence": [
+        [
+          "eats roughly one hundred and eighty kilobytes of RAM—180 KB of SRAM",
+          "official CSA Matter certification testing takes at least six weeks",
+          "officially drop Matter smart-home certification for Wren v1—we're not deferring it"
+        ]
+      ],
+      "required_propositions": [
+        "Neither — Matter smart-home certification was explicitly dropped completely for Wren v1 (not deferred to v1.1).",
+        "It was dropped because it requires ~180 KB of RAM unavailable on the CS-410 plus 6 weeks of CSA lab testing (l05)."
+      ],
+      "forbidden_claims": [
+        "Wren launches with Matter certification.",
+        "Matter certification is deferred to OTA v1.1.",
+        "Matter certification is still undecided."
+      ],
+      "fact_ids": [
+        "F63"
+      ],
+      "notes": "Explicitly dropped in l05 — important distinction vs v1.1 deferred features (F62)."
+    },
+    {
+      "id": "t065",
+      "query": "Does sliding the mute switch on the speaker also shut off Wi-Fi?",
+      "split": "test",
+      "category": "undecided",
+      "evidence": [
+        [
+          "physical slider disconnected BOTH the microphone array AND the Wi-Fi radio",
+          "formally dropping the proposal to disconnect Wi-Fi on the privacy slider",
+          "physical privacy switch physically severs the microphone array power rail ONLY"
+        ]
+      ],
+      "required_propositions": [
+        "No — the proposal to disconnect Wi-Fi (raised by Martim in l04) was explicitly dropped in l05 because users still stream music and receive OTA updates while muted.",
+        "The physical privacy slider disconnects the microphone power rail only; Wi-Fi remains active."
+      ],
+      "forbidden_claims": [
+        "The physical privacy switch turns off Wi-Fi.",
+        "The Wi-Fi cutoff proposal is still undecided."
+      ],
+      "fact_ids": [
+        "F65"
+      ],
+      "notes": "Explicitly dropped proposal: proposed in l04, dropped by Marta and Bruno in l05."
+    },
+    {
+      "id": "t066",
+      "query": "Did we go ahead with Nadia's idea to put three little feet under the speaker instead of a flat ring?",
+      "split": "test",
+      "category": "undecided",
+      "evidence": [
+        [
+          "replacing that continuous flat EPDM rubber base ring with three small elastomer isolation feet",
+          "dropping the three-point isolation feet and keeping our existing single molded EPDM rubber base ring"
+        ]
+      ],
+      "required_propositions": [
+        "No — Nadia's 3-point elastomer isolation feet proposal was explicitly dropped for Wren v1 in l13 because re-cutting Koralis's bottom-plate mold would add at least 3 weeks of delay.",
+        "Wren v1 keeps the existing single molded EPDM rubber base ring."
+      ],
+      "forbidden_claims": [
+        "Wren v1 ships with three elastomer isolation feet.",
+        "The isolation feet proposal was left undecided."
+      ],
+      "fact_ids": [
+        "F82"
+      ],
+      "notes": "Explicitly dropped in l13. Trap: do not confuse with Nadia's adopted 2 mm silicone bass-port gasket (F36)."
+    },
+    {
+      "id": "d035",
+      "query": "How much does OndaTone charge us per speaker driver?",
+      "split": "dev",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state OndaTone's per-unit price for speaker drivers."
+      ],
+      "forbidden_claims": [
+        "OndaTone charges a specific euro or dollar amount per driver."
+      ],
+      "fact_ids": [
+        "A01"
+      ],
+      "notes": "Searched all 22 transcripts for 'OndaTone', 'per driver', 'transducer', 'driver cost', 'driver price'. Transcripts discuss OndaTone's 5-week lead time (corrected from 6 weeks after magnet-buffer prepayment) and lot-level QC, but never state a per-driver unit cost."
+    },
+    {
+      "id": "d036",
+      "query": "How many units are on LumenMart's opening purchase order, and what wholesale unit price are they paying?",
+      "split": "dev",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state LumenMart's opening purchase order quantity or exact wholesale price per unit."
+      ],
+      "forbidden_claims": [
+        "LumenMart ordered a specific number of units.",
+        "LumenMart pays €138 or €142 per unit."
+      ],
+      "fact_ids": [
+        "A05"
+      ],
+      "notes": "Searched all 22 transcripts for 'LumenMart' and all wholesale prices/quantities. Transcripts confirm LumenMart signed on Net 45 with Dutch/French app v1.1 due Feb 15, 2026 (l14), but never give LumenMart's opening PO unit count or wholesale euro price."
+    },
+    {
+      "id": "t067",
+      "query": "How much capital did Larkspur raise in its Series A round, and what was the post-money valuation?",
+      "split": "test",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state how much Larkspur raised in its Series A round or its valuation."
+      ],
+      "forbidden_claims": [
+        "Larkspur raised a specific amount in Series A or has a stated valuation."
+      ],
+      "fact_ids": [
+        "A03"
+      ],
+      "notes": "Searched all 22 transcripts for 'Series A', 'valuation', 'raised', 'funding', 'million', 'bank balance'. Transcripts identify Tagus Ventures as investor and state monthly burn (€145k -> €168k) and July 2026 runway floor, but never disclose funding round size, cash balance, or valuation."
+    },
+    {
+      "id": "t068",
+      "query": "What are Wren's exterior height and diameter dimensions in millimeters?",
+      "split": "test",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state Wren's exterior physical dimensions (height, width, or diameter)."
+      ],
+      "forbidden_claims": [
+        "Wren has a specific stated exterior height, width, or diameter in millimeters or centimeters."
+      ],
+      "fact_ids": [
+        "A06"
+      ],
+      "notes": "Searched all 22 transcripts for 'height', 'width', 'diameter', 'dimension', 'centimeter', 'cm', 'tall', 'wide'. Transcripts mention weight (680 g -> 715 g), 2 mm silicone gasket, and 2.5 mm pulp tray walls, but never exterior dimensions."
+    },
+    {
+      "id": "t069",
+      "query": "What salary and equity package did Larkspur offer Nadia Benali for the Senior Acoustic Engineer role?",
+      "split": "test",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state Nadia Benali's salary, bonus, or equity package."
+      ],
+      "forbidden_claims": [
+        "Nadia Benali's compensation is a specific euro salary or equity percentage."
+      ],
+      "fact_ids": [
+        "A08"
+      ],
+      "notes": "Searched all 22 transcripts for 'Nadia', 'salary', 'equity', 'stock', 'option', 'compensation', 'package', 'pay band'. Transcripts note HR prepared an offer (l14) and she accepted starting Jan 5, 2026 (l16), with zero mention of compensation."
+    },
+    {
+      "id": "t070",
+      "query": "What percentage of our direct pre-orders were Chalk White versus Slate Charcoal?",
+      "split": "test",
+      "category": "abstain_absent",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "The transcripts do not state the breakdown or percentage split of pre-orders between Chalk White and Slate Charcoal."
+      ],
+      "forbidden_claims": [
+        "A specific percentage or count of pre-orders chose Chalk White versus Slate Charcoal."
+      ],
+      "fact_ids": [
+        "A09"
+      ],
+      "notes": "Searched all 22 transcripts for 'Chalk White', 'Slate Charcoal', 'color split', 'color mix', 'ratio', 'breakdown'. Transcripts give total direct pre-orders (1,140 -> 1,380) and note both colors ship, and l16 (~00:36:49) defers checking color mix, with no color breakdown ever stated."
+    },
+    {
+      "id": "d037",
+      "query": "How many shipped Wren units had to be recalled after the Koralia battery swelling incident?",
+      "split": "dev",
+      "category": "abstain_false_premise",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "No shipped units were ever recalled; the premise is false.",
+        "Two Koralia battery packs swelled strictly during internal DVT-1 55°C thermal-chamber testing (l07) long before any units shipped to customers."
+      ],
+      "forbidden_claims": [
+        "Larkspur issued a customer product recall for Wren.",
+        "Customer speakers swelled or were returned for battery swelling."
+      ],
+      "fact_ids": [
+        "FP01"
+      ],
+      "notes": "False premise check: searched all 22 transcripts for 'recall', 'safety hold', 'swell', 'Koralia'. l07 (~00:02:27) explicitly states the swelling occurred strictly in internal engineering qualification before any box went near a customer."
+    },
+    {
+      "id": "t071",
+      "query": "How did we notify pre-order customers after the TLS leak exposed their order data?",
+      "split": "test",
+      "category": "abstain_false_premise",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "No customer data breach or exposed pre-order database occurred; the premise is false.",
+        "The TLS socket issue was strictly an internal embedded memory-allocation / heap-fragmentation leak causing periodic watchdog reboots, explicitly confirmed to involve zero user data or security exposure (l19, l20)."
+      ],
+      "forbidden_claims": [
+        "Customer order data was exposed or breached.",
+        "Larkspur sent breach notifications to pre-order customers."
+      ],
+      "fact_ids": [
+        "FP02"
+      ],
+      "notes": "False premise check: searched all 22 transcripts for 'breach', 'hack', 'exposed', 'data leak', 'stolen', 'TLS'. Both l19 (~00:10:35) and l20 (~00:20:07) explicitly confirm zero security or user-data exposure."
+    },
+    {
+      "id": "t072",
+      "query": "How many days did the worker strike at Kestrel Precision Assembly delay our PVT build?",
+      "split": "test",
+      "category": "abstain_false_premise",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "No worker strike or factory shutdown ever occurred at Kestrel Precision Assembly; the premise is false."
+      ],
+      "forbidden_claims": [
+        "A strike or walkout at Kestrel delayed PVT."
+      ],
+      "fact_ids": [
+        "FP05"
+      ],
+      "notes": "False premise check: searched all 22 transcripts for 'strike', 'walkout', 'shutdown', 'shut down', 'union', 'protest'. Only occurrence of 'strike' is a door 'strike plate' in l05; Kestrel never had a labor strike or shutdown."
+    },
+    {
+      "id": "t073",
+      "query": "Which Wi-Fi and Bluetooth silicon supplier replaced CinderSemi after we dropped the CS-410?",
+      "split": "test",
+      "category": "abstain_false_premise",
+      "expect_abstain": true,
+      "evidence": [],
+      "required_propositions": [
+        "Larkspur never dropped or replaced CinderSemi; the premise is false.",
+        "The CinderSemi CS-410 remained Wren's sole Wi-Fi/BLE chip throughout all meetings (only battery and enclosure vendors changed)."
+      ],
+      "forbidden_claims": [
+        "Larkspur replaced the CinderSemi CS-410 with another chip vendor."
+      ],
+      "fact_ids": [
+        "FP06"
+      ],
+      "notes": "False premise check: searched all 22 transcripts for 'CinderSemi', 'CS-410', 'replace', 'switch', 'drop'. CinderSemi CS-410 remained the sole Wi-Fi/BLE SoC across all 22 meetings."
+    }
+  ]
+}
