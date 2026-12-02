@@ -80,6 +80,23 @@ void main() {
     limits: limits,
   );
 
+  test('short OpenRouter keys fail configuration before admission', () {
+    expect(
+      () => ProviderCredential(LiveProvider.openrouter, 'messages'),
+      throwsA(
+        isA<AgentFailure>().having(
+          (failure) => failure.code,
+          'code',
+          'provider_configuration',
+        ),
+      ),
+    );
+    expect(
+      ProviderCredential(LiveProvider.openrouter, '01234567890123456789'),
+      isA<ProviderCredential>(),
+    );
+  });
+
   test(
     'OpenRouter refuses a credential in request content before HTTP',
     () async {

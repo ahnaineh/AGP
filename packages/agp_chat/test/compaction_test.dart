@@ -100,6 +100,81 @@ void main() {
     });
   });
 
+  test(
+    'withholding a blocked submission drops history and covered summaries',
+    () async {
+      const marker = 'legacy-credential-canary';
+      const reason = 'provider_credential_in_content';
+      await start(1, text: 'Blocked submission $marker');
+      await chat.finish(writer, 'r1', RunStatus.failed, reason: reason);
+      await start(2, text: 'Keep this safe failed submission');
+      await chat.finish(
+        writer,
+        'r2',
+        RunStatus.failed,
+        reason: 'provider_http',
+      );
+      await start(3);
+      await answer(3);
+      await start(4);
+      final contaminated = await assemble(4, (input) async {
+        expect(jsonEncode(input.toJson()), contains(marker));
+        return 'Contaminated summary $marker';
+      });
+      expect(contaminated.continuation!.text, contains(marker));
+      await answer(4);
+      expect(
+        await chat.withholdFailedSubmissions(
+          writer,
+          branchId: 'branch',
+          reason: reason,
+        ),
+        {'r1'},
+      );
+
+      await start(5);
+      final history = await assembler.assemble(
+        writer: writer,
+        branchId: 'branch',
+        runId: 'r5',
+        limits: ContextLimits(maxHistoryTurns: 8),
+        loadContinuation: true,
+      );
+      expect(history.continuation, isNull);
+      expect(history.history.map((t) => t.request.runId), ['r2', 'r3', 'r4']);
+      expect(jsonEncode(history.toJson()), isNot(contains(marker)));
+
+      var compacted = false;
+      final next = await assemble(5, (input) async {
+        compacted = true;
+        final payload = jsonEncode(input.toJson());
+        expect(payload, contains('Keep this safe failed submission'));
+        expect(payload, isNot(contains(marker)));
+        return 'Clean summary';
+      });
+      expect(compacted, isTrue);
+      expect(next.continuation!.text, 'Clean summary');
+      await answer(5);
+      // Startup recovery can repeat without discarding the clean replacement.
+      expect(
+        await chat.withholdFailedSubmissions(
+          writer,
+          branchId: 'branch',
+          reason: reason,
+        ),
+        {'r1'},
+      );
+      await start(6);
+      final reopened = await assembler.assemble(
+        writer: writer,
+        branchId: 'branch',
+        runId: 'r6',
+        loadContinuation: true,
+      );
+      expect(reopened.continuation!.text, 'Clean summary');
+    },
+  );
+
   test('retry loads an eligible prefix without calling a summarizer', () async {
     for (var i = 1; i <= 3; i++) {
       await start(i);

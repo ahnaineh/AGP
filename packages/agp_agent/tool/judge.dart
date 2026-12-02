@@ -1,6 +1,7 @@
 // The LLM judge and report summary shared by the evaluation tools.
 import 'dart:convert';
 
+import 'package:agp_agent/agp_agent.dart' show ProviderCredential;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:crypto/crypto.dart';
 import 'package:genkit/genkit.dart';
@@ -33,6 +34,25 @@ String corpusHash(Benchmark benchmark) {
       )
       .toString();
 }
+
+// Report rows and traces include benchmark content outside the transport.
+bool benchmarkContainsCredential(
+  Benchmark benchmark,
+  ProviderCredential? credential,
+) =>
+    credential?.containsOpenRouterCredential([
+      benchmark.id,
+      for (final m in benchmark.meetings) ...[m.meeting.toJson(), m.transcript],
+      for (final q in benchmark.questions) ...[
+        q.id,
+        q.query,
+        q.category,
+        q.evidence,
+        q.requiredPropositions,
+        q.forbiddenClaims,
+      ],
+    ]) ??
+    false;
 
 double scoreForVerdict(String? verdict) => switch (verdict) {
   'correct' => 1.0,

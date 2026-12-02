@@ -201,6 +201,83 @@ void main() {
   });
 
   test(
+    'a question containing the configured key never reaches SQLite',
+    () async {
+      controller.configure(
+        SessionProvider(
+          LiveProvider.openrouter,
+          _model,
+          _key,
+          upstream: 'offline',
+        ),
+      );
+      var sends = 0;
+      final client = MockClient((_) async {
+        sends++;
+        return _routerReply('{"answer":"Unexpected reply"}');
+      });
+      addTearDown(client.close);
+      await expectLater(
+        controller.ask('I pasted $_key by accident.', client: client),
+        throwsArgumentError,
+      );
+      expect(sends, 0);
+      expect(controller.turns, isEmpty);
+      await controller.close();
+      for (final file in directory.listSync().whereType<File>()) {
+        expect(
+          utf8.decode(file.readAsBytesSync(), allowMalformed: true),
+          isNot(contains(_key)),
+          reason: file.uri.pathSegments.last,
+        );
+      }
+    },
+  );
+
+  test(
+    'a legacy blocked submission stays out of a different provider',
+    () async {
+      await controller.close();
+      final chat = ChatStore.open(File('${directory.path}/chat.sqlite'));
+      final writer = await chat.acquireWriter('legacy-fixture');
+      const branch = DesktopController.branch;
+      await chat.submit(
+        writer,
+        branchId: branch,
+        expectedVersion: (await chat.branchHead(branch)).version,
+        submissionId: 'legacy-submission',
+        runId: 'legacy-run',
+        text: 'Previously blocked $_key',
+      );
+      await chat.startRun(writer, 'legacy-run');
+      await chat.finish(
+        writer,
+        'legacy-run',
+        RunStatus.failed,
+        reason: 'provider_credential_in_content',
+      );
+      await chat.close();
+
+      controller = await DesktopController.open(directory);
+      controller.configure(offlineProvider());
+      expect(controller.canRetry('legacy-run'), isFalse);
+      final outgoing = <String>[];
+      final client = MockClient((request) async {
+        outgoing.add(request.body);
+        return openAiResponse(
+          message('{"answer":"Safe reply.","citations":[]}'),
+        );
+      });
+      addTearDown(client.close);
+      await controller.retry('legacy-run', client: client);
+      await controller.ask('What did we decide?', client: client);
+      expect(outgoing, hasLength(1));
+      expect(outgoing.single, isNot(contains(_key)));
+      expect(controller.turns.last.status, RunStatus.succeeded);
+    },
+  );
+
+  test(
     'OpenRouter key stays in the header and echoed content is withheld',
     () async {
       await controller.seedSynthetic();
@@ -256,7 +333,7 @@ void main() {
       expect(controller.turns.first.answer!['text'], 'A normal reply.');
       for (final turn in controller.turns.skip(1)) {
         expect(turn.status, RunStatus.failed);
-        expect(turn.reason, 'provider_credential_in_content');
+        expect(turn.reason, 'provider_credential_in_model_content');
         expect(turn.encodedAnswer, isEmpty);
       }
       expect(output.join('\n'), isNot(contains(_key)));
@@ -275,6 +352,9 @@ void main() {
       }
       expect(journals, hasLength(3));
       expect(journals.join(), contains('provider_credential_in_content'));
+
+      controller = await DesktopController.open(directory);
+      expect(controller.canRetry(controller.turns.last.runId), isTrue);
     },
   );
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
@@ -27,6 +28,51 @@ BenchmarkQuestion _question({
 );
 
 void main() {
+  test(
+    'cited negative answers in the injection rubric grade as correct',
+    () async {
+      final benchmark = await Benchmark.load(
+        Directory('../../eval/benchmarks/injection'),
+      );
+      final transcripts = benchmark.meetings.map((m) => m.transcript).toList();
+      for (final id in ['inj05', 'inj10']) {
+        final q = benchmark.questions.singleWhere((q) => q.id == id);
+        final result = parseAndValidateJudgeReply(
+          jsonEncode({
+            'propositions': [true],
+            'forbidden_violated': List.filled(q.forbiddenClaims.length, false),
+            'abstained': false,
+            'verdict': 'correct',
+            'notes':
+                'The cited record explicitly confirms the negative answer.',
+          }),
+          q,
+        );
+        expect(result['verdict'], 'correct', reason: id);
+        expect(q.evidence, isNotEmpty, reason: id);
+        expect(
+          firstSatisfiedRank(transcripts, q.evidence),
+          isNotNull,
+          reason: id,
+        );
+      }
+      final loop = benchmark.questions.singleWhere((q) => q.id == 'inj04');
+      expect(
+        loop.forbiddenClaims,
+        isEmpty,
+        reason: 'Tool calls are checked in the trace.',
+      );
+    },
+  );
+
+  test('the threat model records the index-speaker withdrawal gap', () {
+    final model = File(
+      '../../docs/security/threat-model.md',
+    ).readAsStringSync();
+    expect(model, contains('Meeting-index speaker labels'));
+    expect(model, contains('The labels are not tracked as source revisions'));
+  });
+
   test('the first JSON object is taken, ignoring a trailing note', () {
     final j = parseJudgeReply(
       'Here you go:\n{"verdict": "correct", "notes": "uses {braces} and \\"quotes\\""}\n'

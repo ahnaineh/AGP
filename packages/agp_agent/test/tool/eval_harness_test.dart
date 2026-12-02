@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
+import '../../tool/cassette.dart' show readCassetteData;
 import '../../tool/compare_runs.dart';
 import '../../tool/eval_answers.dart';
 import '../../tool/judge.dart';
@@ -106,6 +107,98 @@ void main() {
   late Directory dir;
   setUp(() async => dir = await Directory.systemTemp.createTemp('eval-test-'));
   tearDown(() => dir.delete(recursive: true));
+
+  const key = 'sk-or-v1-offline-eval-cassette-canary';
+  for (final status in [200, 401, 429]) {
+    test('eval quarantines credential echoes from HTTP $status', () async {
+      final benchmark = _writeBenchmark(dir, questions: _defaultQuestions());
+      final output = '${dir.path}/credential.json';
+      final logs = StringBuffer();
+      final requests = <String>[];
+      final exitCode = await runEvalAnswers(
+        [
+          '--benchmark',
+          benchmark.path,
+          '--output',
+          output,
+          '--model',
+          'fixture/assistant',
+          '--judge-model',
+          'fixture/judge',
+        ],
+        environment: {'OPENROUTER_API_KEY': key},
+        outSink: logs,
+        errSink: logs,
+        liveTransport: (body) async {
+          requests.add(body);
+          return (
+            status: status,
+            body: switch (status) {
+              200 => _completion(
+                '{"answer":"${key.replaceFirst('s', r's')}","citations":[]}',
+                cost: 0.01,
+              ),
+              401 => 'Raw upstream error containing $key',
+              _ => jsonEncode({
+                'error': {'message': 'Retry later $key'},
+                'usage': {
+                  'prompt_tokens': 20,
+                  'completion_tokens': 10,
+                  'cost': 0.01,
+                  'private_detail': key,
+                },
+              }),
+            },
+          );
+        },
+      );
+      expect(exitCode, 0, reason: '$logs');
+      expect(
+        requests,
+        hasLength(1),
+        reason: 'A blocked exchange never retries or reaches the judge.',
+      );
+      expect(requests.single, isNot(contains(key)));
+      final cassette = readCassetteData(File('$output.cassette.jsonl.gz'));
+      final exchange = cassette.exchanges['t001']!.single;
+      expect(exchange.status, status);
+      expect(exchange.role, 'agent');
+      expect(jsonDecode(exchange.body!), {
+        'credential_redacted': true,
+        if (status != 401)
+          'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'cost': 0.01},
+      });
+      expect(logs.toString(), isNot(contains(key)));
+      for (final file in dir.listSync().whereType<File>()) {
+        final bytes = file.readAsBytesSync();
+        final decoded = utf8.decode(
+          file.path.endsWith('.gz') ? gzip.decode(bytes) : bytes,
+        );
+        expect(decoded, isNot(contains(key)), reason: file.path);
+      }
+    });
+  }
+
+  test(
+    'eval refuses a credential-bearing question before producing artifacts',
+    () async {
+      final questions = _defaultQuestions();
+      questions.last['query'] = 'Can this request include $key?';
+      final benchmark = _writeBenchmark(dir, questions: questions);
+      final logs = StringBuffer();
+      final exitCode = await runEvalAnswers(
+        ['--benchmark', benchmark.path, '--output', '${dir.path}/blocked.json'],
+        environment: {'OPENROUTER_API_KEY': key},
+        outSink: logs,
+        errSink: logs,
+        liveTransport: (_) async =>
+            fail('Credential-bearing benchmark was sent'),
+      );
+      expect(exitCode, 65);
+      expect(logs.toString(), isNot(contains(key)));
+      expect(dir.listSync().whereType<File>(), isEmpty);
+    },
+  );
 
   group('eval_answers record, strict replay, and reparse', () {
     test(

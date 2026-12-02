@@ -107,7 +107,10 @@ void main() {
         final model = body['model'] as String;
         models.add(model);
         if (model == 'fixture/heads-up') {
-          expect(request.headers['authorization'], 'Bearer detector-key');
+          expect(
+            request.headers['authorization'],
+            'Bearer synthetic-detector-key',
+          );
           expect(body['provider'], {
             ...routing,
             'only': ['detector/upstream'],
@@ -169,7 +172,10 @@ void main() {
       ));
       expect(resolve(), isNull);
       expect(await detect('locked'), 0);
-      await c.authorizeConnection(detectorId, sessionKey: 'detector-key');
+      await c.authorizeConnection(
+        detectorId,
+        sessionKey: 'synthetic-detector-key',
+      );
       expect(resolve(), same(resolve()));
       expect(await detect('override'), 1);
       await c.disconnectConnection(detectorId);

@@ -193,6 +193,37 @@ final class ChatStore {
   Head _head(QueryRow row) =>
       Head(row.read<int>('head_sequence'), row.read<int>('version'));
 
+  /// Quarantines submissions marked unsafe by an earlier host. Call on
+  /// startup, before assembling context. Covers earlier attempts too.
+  Future<Set<String>> withholdFailedSubmissions(
+    WriterToken writer, {
+    required String branchId,
+    required String reason,
+  }) => _mutate(writer, () async {
+    final rows = await _rows(
+      '''
+SELECT r.id,r.withhold_context FROM runs r
+WHERE r.branch_id=? AND r.deleted=0 AND EXISTS (
+  SELECT 1 FROM events e
+  WHERE e.branch_id=r.branch_id AND e.type='runChanged'
+    AND json_extract(e.payload,'\$.runId')=r.id
+    AND json_extract(e.payload,'\$.status')='failed'
+    AND json_extract(e.payload,'\$.reason')=?
+)
+''',
+      [checkedId(branchId), reason],
+    );
+    final withheld = <String>{};
+    for (final row in rows) {
+      final id = row.read<String>('id');
+      withheld.add(id);
+      if (row.read<int>('withhold_context') != 0) continue;
+      await _invalidateCoveredRun(await run(id));
+      await _write('UPDATE runs SET withhold_context=1 WHERE id=?', [id]);
+    }
+    return withheld;
+  });
+
   /// Dedupe is scoped to (branch, submissionId). An identical retry returns the
   /// original run even with an old expectedVersion; changed content is rejected.
   /// One event records the user turn and its queued run in the same transaction.

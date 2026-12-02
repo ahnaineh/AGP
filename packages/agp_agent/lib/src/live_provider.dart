@@ -87,6 +87,9 @@ Map<String, Object> openRouterRouting(String pin) {
 /// Explicit host-supplied credential. Never reads environment or key files.
 class ProviderCredential {
   ProviderCredential(this.provider, String value) : _value = value {
+    if (provider == LiveProvider.openrouter && value.length < 20) {
+      throw const AgentFailure('provider_configuration');
+    }
     if ((provider != LiveProvider.local && value.trim().isEmpty) ||
         value.codeUnits.any((c) => c <= 0x20 || c == 0x7F) ||
         (provider == LiveProvider.local && value.isNotEmpty)) {
@@ -95,6 +98,33 @@ class ProviderCredential {
   }
   final LiveProvider provider;
   final String _value;
+
+  static final _jsonEscape = RegExp(r'\\u([0-9a-fA-F]{4})');
+
+  /// Detects this OpenRouter key in text or JSON-shaped content. Provider
+  /// message text can itself carry JSON escapes that the answer parser decodes.
+  bool containsOpenRouterCredential(Object? payload) {
+    if (provider != LiveProvider.openrouter) return false;
+    final key = _value;
+    bool containsKey(String text) =>
+        text.contains(key) ||
+        (_jsonEscape.hasMatch(text) &&
+            text
+                .replaceAllMapped(_jsonEscape, (match) {
+                  return String.fromCharCode(int.parse(match[1]!, radix: 16));
+                })
+                .contains(key));
+
+    bool containsCredential(Object? value) => switch (value) {
+      String text => containsKey(text),
+      Map<Object?, Object?> map =>
+        map.keys.any(containsCredential) || map.values.any(containsCredential),
+      List<Object?> list => list.any(containsCredential),
+      _ => false,
+    };
+
+    return containsCredential(payload);
+  }
 
   /// Binds a local consent record to this credential without storing the key.
   String backgroundSynthesisProof(String nonce) => Hmac(
@@ -626,32 +656,8 @@ class LiveModelRegistration {
     }
   }
 
-  // Check request content and parsed output before they reach the wire or the
-  // caller. OpenRouter sees the bearer header and could echo it in a response.
-  static final _jsonEscape = RegExp(r'\\u([0-9a-fA-F]{4})');
-
   void _rejectOpenRouterCredential(Object? payload) {
-    if (provider != LiveProvider.openrouter) return;
-
-    final key = _credential._value;
-    bool containsKey(String text) =>
-        text.contains(key) ||
-        (text.contains(r'\u') &&
-            text
-                .replaceAllMapped(_jsonEscape, (match) {
-                  return String.fromCharCode(int.parse(match[1]!, radix: 16));
-                })
-                .contains(key));
-
-    bool containsCredential(Object? value) => switch (value) {
-      String text => containsKey(text),
-      Map<Object?, Object?> map =>
-        map.keys.any(containsCredential) || map.values.any(containsCredential),
-      List<Object?> list => list.any(containsCredential),
-      _ => false,
-    };
-
-    if (containsCredential(payload)) {
+    if (_credential.containsOpenRouterCredential(payload)) {
       throw const AgentFailure('provider_credential_in_content');
     }
   }
