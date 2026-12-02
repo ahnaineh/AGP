@@ -69,7 +69,6 @@ class ProviderProfile {
     this.modelId,
     this._keyId, {
     this.models = const [],
-    this.legacySpeech = false,
   });
 
   final String id;
@@ -78,7 +77,6 @@ class ProviderProfile {
   final String modelId;
   final String? _keyId;
   final List<ConnectionModel> models;
-  final bool legacySpeech;
   bool get remembersKey => _keyId != null;
 
   Map<String, Object?> _toJson() => {
@@ -95,7 +93,6 @@ class ProviderProfile {
           'capability': model.capability.name,
         },
     ],
-    if (legacySpeech) 'legacySpeech': true,
   };
 }
 
@@ -135,12 +132,6 @@ typedef ConnectionModel = ({
   String id,
   String? upstream,
   ModelCapability capability,
-});
-typedef LegacySpeechConnection = ({
-  LiveProvider provider,
-  String model,
-  String? keyringId,
-  bool selected,
 });
 
 typedef ProviderRoute = ({String connectionId, String model, String? upstream});
@@ -214,15 +205,6 @@ class ProviderProfiles {
   ProviderProfiles(Directory workspace, this._keyring)
     : _file = File(p.join(workspace.path, 'provider-profiles-v1.json'));
 
-  static bool _isSpeechSlot(String slot) {
-    const prefix = 'transcription-';
-    return slot.startsWith(prefix) &&
-        _isProfileId(slot.substring(prefix.length));
-  }
-
-  static bool _validSlot(String slot) =>
-      _isProfileId(slot) || _isSpeechSlot(slot);
-
   static bool _isProfileId(String id) =>
       id.length == 32 && id.codeUnits.every(_isLowerHexDigit);
   final File _file;
@@ -240,16 +222,14 @@ class ProviderProfiles {
     try {
       if (!await _file.exists()) return;
       final decoded = jsonDecode(await _file.readAsString());
-      if (decoded
-          case {
-            'version': final int version,
-            'profiles': List<dynamic> rows,
-            'retiredKeyringIds': List<dynamic> retired,
-          }
-          when version == 1 || version == 2) {
+      if (decoded case {
+        'version': 2,
+        'profiles': List<dynamic> rows,
+        'retiredKeyringIds': List<dynamic> retired,
+        'roles': Map<dynamic, dynamic> roles,
+      }) {
         final ids = <String>{};
         final slots = <String>{};
-        final legacyModelIds = <String>{};
         final loaded = <ProviderProfile>[];
         for (final row in rows) {
           if (row
@@ -259,17 +239,17 @@ class ProviderProfiles {
                 'provider': String provider,
                 'model': String model,
                 'keyringId': String? slot,
+                'models': List<dynamic> models,
               }
               when _isProfileId(id) &&
                   ids.add(id) &&
                   _validName(name) &&
-                  (version == 2 && model.isEmpty ||
+                  (model.isEmpty ||
                       validProviderModel(
                         LiveProvider.values.byName(provider),
                         model,
                       )) &&
-                  (slot == null || (_validSlot(slot) && slots.add(slot)))) {
-            if (row['models'] == null) legacyModelIds.add(id);
+                  (slot == null || (_isProfileId(slot) && slots.add(slot)))) {
             loaded.add(
               ProviderProfile._(
                 id,
@@ -277,9 +257,8 @@ class ProviderProfiles {
                 LiveProvider.values.byName(provider),
                 model,
                 slot,
-                legacySpeech: row['legacySpeech'] == true,
-                models: [
-                  for (final model in (row['models'] as List? ?? const []))
+                models: List.unmodifiable([
+                  for (final model in models)
                     (
                       id: model['id'] as String,
                       upstream: model['upstream'] as String?,
@@ -287,7 +266,7 @@ class ProviderProfiles {
                         model['capability'] as String,
                       ),
                     ),
-                ],
+                ]),
               ),
             );
           } else {
@@ -295,62 +274,29 @@ class ProviderProfiles {
           }
         }
         for (final slot in retired) {
-          if (slot is! String || !_validSlot(slot) || !slots.add(slot)) {
+          if (slot is! String || !_isProfileId(slot) || !slots.add(slot)) {
             throw const FormatException();
           }
         }
         final routes = <ProviderRole, ProviderRoute>{};
-        if (version == 2) {
-          for (final entry in (decoded['roles'] as Map).entries) {
-            final role = ProviderRole.values.byName(entry.key as String);
-            final row = entry.value as Map;
-            final route = (
-              connectionId: row['connection'] as String,
-              model: row['model'] as String,
-              upstream: row['upstream'] as String?,
-            );
-            _checkRoute(role, route, loaded);
-            routes[role] = route;
-          }
+        for (final entry in roles.entries) {
+          final role = ProviderRole.values.byName(entry.key as String);
+          final row = entry.value as Map;
+          final route = (
+            connectionId: row['connection'] as String,
+            model: row['model'] as String,
+            upstream: row['upstream'] as String?,
+          );
+          _checkRoute(role, route, loaded);
+          routes[role] = route;
         }
-        final migrated = [
-          for (final profile in loaded)
-            _withModels(profile, {
-              ...profile.models,
-              if (legacyModelIds.contains(profile.id) &&
-                  profile.modelId.isNotEmpty &&
-                  profile.provider != LiveProvider.openrouter)
-                (
-                  id: profile.modelId,
-                  upstream: null,
-                  capability: profile.provider.speechOnly
-                      ? ModelCapability.speech
-                      : ModelCapability.chat,
-                ),
-              for (final entry in routes.entries)
-                if (entry.value.connectionId == profile.id &&
-                    !profile.models.any(
-                      (model) =>
-                          model.id == entry.value.model &&
-                          model.upstream == entry.value.upstream &&
-                          model.capability.supports(entry.key),
-                    ))
-                  (
-                    id: entry.value.model,
-                    upstream: entry.value.upstream,
-                    capability: entry.key == ProviderRole.transcription
-                        ? ModelCapability.speech
-                        : ModelCapability.chat,
-                  ),
-            }),
-        ];
-        for (final profile in migrated) {
+        for (final profile in loaded) {
           for (final model in profile.models) {
             _checkModel(profile.provider, model);
           }
         }
         _routes = Map.unmodifiable(routes);
-        _profiles = List.unmodifiable(migrated);
+        _profiles = List.unmodifiable(loaded);
         _retiredKeys = Set.unmodifiable(retired.cast<String>());
         return;
       }
@@ -467,7 +413,6 @@ class ProviderProfiles {
     profile.provider,
     profile.modelId,
     profile._keyId,
-    legacySpeech: profile.legacySpeech,
     models: List.unmodifiable(models),
   );
 
@@ -508,50 +453,6 @@ class ProviderProfiles {
       for (final item in _profiles)
         if (item.id == id) _withModels(item, models.toSet()) else item,
     ], _retiredKeys);
-  }
-
-  /// Claim existing Secret Service slots by reference. No key is read, copied
-  /// or made usable until the user unlocks the migrated connection.
-  Future<void> importLegacySpeech(List<LegacySpeechConnection> legacy) async {
-    if (legacy.isEmpty) return;
-    final profiles = [..._profiles];
-    final routes = {..._routes};
-    for (final entry in legacy) {
-      if (entry.keyringId case final slot? when !_isSpeechSlot(slot)) {
-        throw const FormatException();
-      }
-      final existing = profiles
-          .where((item) => item.provider == entry.provider && item.legacySpeech)
-          .firstOrNull;
-      if (existing != null) continue;
-      final id = _newId();
-      profiles.add(
-        ProviderProfile._(
-          id,
-          providerName(entry.provider),
-          entry.provider,
-          '',
-          entry.keyringId,
-          legacySpeech: true,
-          models: [
-            (
-              id: entry.model,
-              upstream: null,
-              capability: ModelCapability.speech,
-            ),
-          ],
-        ),
-      );
-      if (entry.selected) {
-        routes.putIfAbsent(
-          ProviderRole.transcription,
-          () => (connectionId: id, model: entry.model, upstream: null),
-        );
-      }
-    }
-    if (profiles.length != _profiles.length) {
-      await _persist(profiles, _retiredKeys, routes: routes);
-    }
   }
 
   Future<void> assign(ProviderRole role, ProviderRoute? route) async {
@@ -659,8 +560,6 @@ class ProviderProfiles {
                     : ModelCapability.chat,
               ),
           ],
-      legacySpeech:
-          previous?.provider == provider && (previous?.legacySpeech ?? false),
     );
     await _persist(
       [

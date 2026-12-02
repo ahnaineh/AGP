@@ -102,7 +102,7 @@ void main() {
     () async {
       final profilesFile = File('${workspace.path}/provider-profiles-v1.json');
       final id = '0a' * 16;
-      final speechSlot = 'transcription-${'b9' * 16}';
+      final otherSlot = 'b9' * 16;
       Future<ProviderProfiles> load(
         String storedId,
         String name,
@@ -118,6 +118,7 @@ void main() {
                 'provider': 'openai',
                 'model': 'offline-model',
                 'keyringId': slot,
+                'models': <Object?>[],
               },
             ],
             'retiredKeyringIds': <String>[],
@@ -130,14 +131,15 @@ void main() {
       }
 
       for (final (storedId, name, slot, valid) in [
-        (id, 'Équipe', speechSlot, true),
+        (id, 'Équipe', otherSlot, true),
         (id, 'Saved model', id, true),
         (id.toUpperCase(), 'Saved model', id, false),
         (id.substring(1), 'Saved model', id, false),
         (id, 'Saved\tmodel', id, false),
         (id, 'Saved\u007fmodel', id, false),
-        (id, 'Saved model', '${speechSlot}a', false),
-        (id, 'Saved model', speechSlot.toUpperCase(), false),
+        (id, 'Saved model', '${otherSlot}a', false),
+        (id, 'Saved model', otherSlot.toUpperCase(), false),
+        (id, 'Saved model', 'transcription-$otherSlot', false),
       ]) {
         final profiles = await load(storedId, name, slot);
         expect(

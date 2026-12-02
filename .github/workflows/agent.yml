@@ -1,4 +1,4 @@
-name: Memory agent runtime
+name: Assistant runtime
 on:
   push:
     branches: [main]
