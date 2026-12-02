@@ -144,26 +144,31 @@ void main(List<String> args) {
           (id) => c.runs.map((r) => r.rows[id]!['score']).toSet().length > 1,
         )
         .length;
-    var cost = 0.0, correct = 0;
+    // Cost per run: per-question costs when the report has them, else the
+    // run's total spend (only valid when every question is included).
+    double? cost = 0.0;
+    var correct = 0;
     final latencies = <int>[];
     for (final r in c.runs) {
+      final hasRowCost = r.rows.values.any((row) => row['cost_usd'] != null);
+      if (!hasRowCost) {
+        cost = split == 'all' && cost != null ? cost + r.cost : null;
+      }
       for (final id in qs) {
         final row = r.rows[id]!;
-        cost += (row['cost_usd'] as num?)?.toDouble() ?? 0;
+        if (hasRowCost && cost != null) {
+          cost += (row['cost_usd'] as num?)?.toDouble() ?? 0;
+        }
         if (verdict(row) == 'correct') correct++;
         if (row['model_latency_ms'] case final int ms) latencies.add(ms);
       }
     }
     latencies.sort();
-    // Older reports have only the run's total spend.
-    if (cost == 0 && split == 'all') {
-      cost = c.runs.fold(0.0, (sum, r) => sum + r.cost);
-    }
     String pct(double p) => latencies.isEmpty
         ? 'n/a'
         : '${(latencies[((latencies.length - 1) * p).round()] / 1000).toStringAsFixed(1)} s';
-    final costCell = cost == 0
-        ? 'n/a (no per-question cost)'
+    final costCell = cost == null
+        ? 'n/a (an older report has no per-question cost)'
         : correct == 0
         ? 'no correct answers'
         : '\$${f(cost / correct, 4)}';

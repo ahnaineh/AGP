@@ -88,7 +88,7 @@ void main() {
         (trace['calls']! as List).single,
         containsPair('model', 'test/model'),
       );
-      expect((trace['last_request_messages']! as Map)['agent'], [
+      expect((trace['conversation']! as Map)['agent'], [
         {'role': 'user', 'content': 'hello'},
       ]);
     },

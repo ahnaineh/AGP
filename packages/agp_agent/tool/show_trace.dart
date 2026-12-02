@@ -44,7 +44,8 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
     ..writeln('**Question:** ${t['query']}')
     ..writeln();
   final calls = (t['calls'] as List? ?? const []).cast<Map<String, Object?>>();
-  final requests = (t['last_request_messages'] as Map?) ?? const {};
+  final requests =
+      (t['conversation'] ?? t['last_request_messages']) as Map? ?? const {};
   // Exchanges carry their role; older traces only had the model id.
   final firstModel = calls.isEmpty ? null : calls.first['model'];
   bool isAgent(Map<String, Object?> c) =>

@@ -48,11 +48,13 @@ Future<void> main(List<String> args) async {
       jsonDecode(File(reportPath).readAsStringSync()) as Map<String, Object?>;
   final tracesFile = File(o.option('traces') ?? '$reportPath.traces.jsonl.gz');
   final cited = <String, List<String>>{};
+  final traces = <String, Map<String, Object?>>{};
   for (final line in const LineSplitter().convert(
     utf8.decode(gzip.decode(tracesFile.readAsBytesSync())),
   )) {
     if (line.trim().isEmpty) continue;
     final t = jsonDecode(line) as Map<String, Object?>;
+    traces[t['id']! as String] = t;
     cited[t['id']! as String] = (t['cited_text'] as List? ?? const [])
         .cast<String>();
   }
@@ -119,7 +121,27 @@ Future<void> main(List<String> args) async {
     } finally {
       await ai.shutdown();
     }
-    files.add(tape, {'id': id, ...tape.trace()});
+    files.addExchanges(tape);
+    traces[id] = {
+      ...?traces[id],
+      // Each re-grade keeps its judge calls; earlier ones stay in the list.
+      'rejudge_calls': [
+        ...((traces[id]?['rejudge_calls'] as List?) ?? const []),
+        tape.trace(),
+      ],
+    };
+  }
+  // Every row's trace, with its cited passages, so the output can be
+  // re-graded again with the same evidence.
+  for (final row in rows) {
+    final id = row['id']! as String;
+    if (traces[id] case final trace?) {
+      files.addTrace({
+        ...trace,
+        'judgement': row['judgement'],
+        'score': row['score'],
+      });
+    }
   }
   files.write();
   report

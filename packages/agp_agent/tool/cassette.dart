@@ -184,10 +184,14 @@ class QuestionTape {
     }
   }
 
-  /// Every call with role, latency and usage, plus each role's full last
-  /// request. Unparseable bodies are kept as raw text, never thrown.
+  /// Every call with role, latency and usage, plus each role's conversation:
+  /// every distinct message any of its requests carried, in first-seen order.
+  /// Compaction later replaces old tool results with placeholders; keeping
+  /// the union keeps the evidence the model actually saw. Unparseable bodies
+  /// are kept as raw text, never thrown.
   Map<String, Object?> trace() {
-    final lastRequest = <String, Object?>{};
+    final conversation = <String, List<Object?>>{};
+    final seen = <String, Set<String>>{};
     final calls = <Map<String, Object?>>[];
     for (final e in exchanges) {
       Map<String, Object?>? req;
@@ -222,9 +226,13 @@ class QuestionTape {
         'usage': usage,
         'response': message,
       });
-      lastRequest[e.role] = req?['messages'];
+      for (final m in (req?['messages'] as List? ?? const [])) {
+        if ((seen[e.role] ??= {}).add(jsonEncode(m))) {
+          (conversation[e.role] ??= []).add(m);
+        }
+      }
     }
-    return {'calls': calls, 'last_request_messages': lastRequest};
+    return {'calls': calls, 'conversation': conversation};
   }
 }
 
@@ -249,13 +257,20 @@ class RunFiles {
   final _traceLines = <String>[];
 
   void add(QuestionTape tape, Map<String, Object?> trace) {
+    addExchanges(tape);
+    addTrace(trace);
+  }
+
+  void addExchanges(QuestionTape tape) {
     for (final e in tape.exchanges) {
       _cassetteLines.add(
         jsonEncode({'question': tape.questionId, ...e.toJson()}),
       );
     }
-    _traceLines.add(jsonEncode(trace));
   }
+
+  void addTrace(Map<String, Object?> trace) =>
+      _traceLines.add(jsonEncode(trace));
 
   void write() {
     cassette.writeAsBytesSync(
