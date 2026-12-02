@@ -31,20 +31,22 @@ void main() {
       }),
     );
     final benchmark = await Benchmark.load(dir);
-    final standard = await benchmark.materialize();
-    addTearDown(standard.close);
-    final normalized = await materializeArabicBenchmark(benchmark);
-    addTearDown(normalized.close);
-
     final q = benchmark.questions.single;
     expect(q.retrievalSlices().toSet(), {
       'query/ar',
       'evidence/ar',
       'same-language',
     });
-    final standardRun = await AnswerRun.start(standard, runId: 'standard');
-    expect(await lexicalAdapter(q, standardRun, 10), isEmpty);
+    final standard = await benchmark.materialize();
+    try {
+      final run = await AnswerRun.start(standard, runId: 'standard');
+      expect(await lexicalAdapter(q, run, 10), isEmpty);
+    } finally {
+      await standard.close();
+    }
 
+    final normalized = await materializeArabicBenchmark(benchmark);
+    addTearDown(normalized.close);
     final normalizedRun = await AnswerRun.start(
       normalized,
       runId: 'normalized',
