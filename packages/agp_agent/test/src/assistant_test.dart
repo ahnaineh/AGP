@@ -145,7 +145,6 @@ void main() {
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
-    readOnly: false,
   );
 
   Future<AssistantOutcome> ask(

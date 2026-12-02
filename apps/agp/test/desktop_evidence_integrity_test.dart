@@ -170,30 +170,36 @@ void main() {
     },
   );
 
-  test('a direct forget during an answer revokes provider context', () async {
-    c.setPersonalMemoryEnabled(true);
-    const statement = 'I travel by cable car.';
-    final item = c.personalMemory.save(statement: statement);
-    final requests = <String>[];
-    await c.ask(
-      'What is my saved travel preference?',
-      client: MockClient((r) async {
-        requests.add(r.body);
-        if (requests.length == 1) {
-          return openAiResponse(
-            call('agp_personal_search', {'query': 'travel'}, 'search'),
-          );
-        }
-        c.forgetPersonalMemory(item.id);
-        return reply('Obsolete citation.', cites: ['P1']);
-      }),
-    );
-    expect(requests, hasLength(2));
-    expect(requests[1], contains(statement));
-    expect(c.personalMemory.entry(item.id), isNull);
-    expect(c.turns.single.status, RunStatus.failed);
-    expect(c.turns.single.encodedAnswer, isEmpty);
-  });
+  test(
+    'forget revokes the citation and drops earlier provider context',
+    () async {
+      c.setPersonalMemoryEnabled(true);
+      const statement = 'I travel by cable car.';
+      final item = c.personalMemory.save(statement: statement);
+      final requests = <String>[];
+      await c.ask(
+        'Forget my saved travel preference.',
+        client: MockClient((r) async {
+          requests.add(r.body);
+          return switch (requests.length) {
+            1 => openAiResponse(
+              call('agp_personal_search', {'query': 'travel'}, 'search'),
+            ),
+            2 => openAiResponse(
+              call('agp_personal_forget', {'id': item.id}, 'forget'),
+            ),
+            3 => reply('Obsolete citation.', cites: ['P1']),
+            _ => reply('Forgotten.'),
+          };
+        }),
+      );
+      expect(requests[1], contains(statement));
+      expect(requests.skip(2), everyElement(isNot(contains(statement))));
+      expect(c.personalMemory.entry(item.id), isNull);
+      expect(c.turns.single.answer?['text'], 'Forgotten.');
+      expect(c.turns.single.answer?['personalEvidence'], isNull);
+    },
+  );
 
   test(
     'an unrelated source write permits the next investigation dispatch',
@@ -246,34 +252,49 @@ void main() {
       'publication classifies released evidence under the fence ($change)',
       () async {
         await c.memory.ingest(source('shuttle'));
+        c.setPersonalMemoryEnabled(true);
         var n = 0;
+        Future<void>? mutation;
+        // Saving a preference notifies observers after agent release and before
+        // desktop publication. Queue the archive change in precisely that gap.
+        c.addListener(() {
+          if (n != 3 || mutation != null) return;
+          mutation = switch (change) {
+            'corrected' => c.memory.ingest(source('shuttle', revision: 2)),
+            'withdrawn' => c.memory.deleteSource(
+              'shuttle',
+              operationId: 'delete',
+            ),
+            'policy' => c.memory.setPolicyVersion(1, 2),
+            _ => Future<void>.value(),
+          };
+        });
         await c.ask(
           'Check the shuttle',
           client: MockClient((_) async {
-            if (++n == 1) return readSource('shuttle');
-            await (switch (change) {
-              'corrected' => c.memory.ingest(source('shuttle', revision: 2)),
-              'withdrawn' => c.memory.deleteSource(
-                'shuttle',
-                operationId: 'delete',
+            return switch (++n) {
+              1 => readSource('shuttle'),
+              2 => openAiResponse(
+                call('agp_personal_save', {
+                  'statement': 'I prefer brief replies.',
+                }, 'save'),
               ),
-              'policy' => c.memory.setPolicyVersion(1, 2),
-              _ => Future<void>.value(),
-            });
-            return reply(
-              'The shuttle leaves at nine.',
-              cites: change == 'withdrawn' ? [] : ['S1'],
-              presentation: {
-                'kind': 'table',
-                'rows': [
-                  {'cite': 'S1', 'quote': 'red shuttle'},
-                  {'cite': 'S1', 'quote': 'at nine'},
-                ],
-              },
-            );
+              _ => reply(
+                'The shuttle leaves at nine.',
+                cites: change == 'withdrawn' ? [] : ['S1'],
+                presentation: {
+                  'kind': 'table',
+                  'rows': [
+                    {'cite': 'S1', 'quote': 'red shuttle'},
+                    {'cite': 'S1', 'quote': 'at nine'},
+                  ],
+                },
+              ),
+            };
           }),
         );
-        expect(n, 2);
+        expect(mutation, isNotNull);
+        await mutation;
         final turn = c.turns.single;
         if (change == 'withdrawn' || change == 'policy') {
           expect(turn.status, RunStatus.failed);

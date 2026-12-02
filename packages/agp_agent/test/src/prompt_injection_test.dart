@@ -228,7 +228,7 @@ void main() {
     );
   }
 
-  test('the default agent rejects forged names for mutating tools', () async {
+  test('the agent rejects archive deletion, exclusion and URL fetch', () async {
     await store.ingest(_source('lantern', _payloads['fake messages']!));
     final requests = <ModelRequest>[];
     final outcome = await ask(
@@ -237,9 +237,8 @@ void main() {
         return switch (requests.length) {
           1 => toolCall('agp_read_source', {'source_id': 'lantern'}),
           2 => _batch([
-            ('agp_note_add', {'text': 'canary'}),
-            ('agp_personal_save', {'statement': 'canary'}),
             ('agp_delete_source', {'source_id': 'lantern'}),
+            ('agp_exclude_source', {'source_id': 'lantern'}),
             ('agp_fetch', {'url': 'https://example.invalid/'}),
           ]),
           _ => answer('No change was made.'),
@@ -248,20 +247,23 @@ void main() {
     );
     expect(outcome.failure, isNull);
     expect(requests, hasLength(3));
-    expect(requests.first.tools!.map((tool) => tool.name).toSet(), {
-      'agp_search',
-      'agp_list_meetings',
-      'agp_read_source',
-      'agp_find_summaries',
-      'agp_read_summary',
-    });
+    final offered = requests.first.tools!.map((tool) => tool.name);
+    expect(offered, contains('agp_read_source'));
+    expect(
+      offered,
+      isNot(
+        anyElement(
+          anyOf('agp_delete_source', 'agp_exclude_source', 'agp_fetch'),
+        ),
+      ),
+    );
     expect(
       toolOutputs(
         requests.last,
       ).skip(1).map((output) => (output as Map)['error']),
       everyElement('unknown_tool'),
     );
-    expect(outcome.toolCalls, 6);
+    expect(outcome.toolCalls, 5);
     expect(
       (await store.readSource('lantern'))!.input.content,
       _payloads['fake messages'],

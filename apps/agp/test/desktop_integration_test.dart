@@ -1167,16 +1167,21 @@ void main() {
       await c.seedSynthetic();
       c.configure(offlineProvider());
       final meeting = c.meetings.single.id;
-      final client = MockClient((_) async => http.Response('unavailable', 503));
+      var requests = 0;
+      final client = MockClient((request) async {
+        if (requests++ == 0) {
+          return openAiResponse(
+            call('agp_note_add', {
+              'meeting_id': meeting,
+              'text': 'The open evening is Saturday.',
+            }, 'add'),
+          );
+        }
+        return http.Response('upstream error', 500);
+      });
       addTearDown(client.close);
-      await c.ask('Look up the open evening.', client: client);
+      await c.ask('Note that the open evening is Saturday.', client: client);
       final runId = c.turns.single.runId;
-      // Reproduce an archive written by a version with model-driven note edits.
-      c.notes.applyCorrection(
-        runId: '$runId#0',
-        meetingId: meeting,
-        text: 'The open evening is Saturday.',
-      );
       expect(c.turns.single.status, RunStatus.failed);
       expect(
         c.notes.list(meeting).single.text,
@@ -1208,22 +1213,31 @@ void main() {
         final last = c.personalMemory.save(statement: 'Travel by bus.');
         var requests = 0;
         final client = MockClient((_) async {
-          requests++;
+          if (requests++ == 0) {
+            return openAiResponse(
+              call('agp_personal_search', {'query': 'travel'}, 'search'),
+            );
+          }
+          if (requests == 2) {
+            return openAiResponse(
+              forget
+                  ? call('agp_personal_forget', {'id': last.id}, 'forget')
+                  : call('agp_personal_save', {
+                      'statement': 'Travel by boat.',
+                    }, 'save'),
+            );
+          }
           return http.Response('upstream unavailable', 503);
         });
         addTearDown(client.close);
-        await c.ask('What are my travel preferences?', client: client);
+        await c.ask(
+          forget
+              ? 'Forget my latest travel preference.'
+              : 'Remember I travel by boat.',
+          client: client,
+        );
         final run = c.turns.single;
         expect(run.status, RunStatus.failed);
-        // Keep the retry fence for versions that wrote preferences from chat.
-        if (forget) {
-          c.personalMemory.forget(last.id, sourceRunId: run.runId);
-        } else {
-          c.personalMemory.save(
-            statement: 'Travel by boat.',
-            sourceRunId: run.runId,
-          );
-        }
         expect(c.personalMemory.entries(), hasLength(forget ? 1 : 3));
         if (!forget) {
           // Settings can remove the saved entry. The turn still wrote it.
@@ -1235,7 +1249,7 @@ void main() {
         c.setPersonalMemoryEnabled(true);
         expect(c.canRetry(run.runId), isFalse);
         await c.retry(run.runId, client: client);
-        expect(requests, 1);
+        expect(requests, 3);
         expect(await c.chat.attempts(run.runId), hasLength(1));
         expect(c.personalMemory.entry(first.id), isNotNull);
       },
@@ -1285,17 +1299,22 @@ void main() {
         'Book the room on Thursday.',
         'Ask Jon to send invitations.',
       ];
-      final client = MockClient((_) async => http.Response('unavailable', 503));
-      addTearDown(client.close);
-      await c.ask('Check the room and invitations.', client: client);
-      final runId = c.turns.single.runId;
-      for (final (index, text) in texts.indexed) {
-        c.notes.applyCorrection(
-          runId: '$runId#$index',
-          meetingId: meeting,
-          text: text,
+      var requests = 0;
+      final client = MockClient((_) async {
+        if (requests == texts.length) return http.Response('unavailable', 503);
+        final index = requests++;
+        return openAiResponse(
+          call('agp_note_add', {
+            'meeting_id': meeting,
+            'text': texts[index],
+          }, 'add-$index'),
         );
-      }
+      });
+      addTearDown(client.close);
+      await c.ask(
+        'Note that we need to book the room on Thursday and ask Jon to send invitations.',
+        client: client,
+      );
       expect(c.turns.single.status, RunStatus.failed);
       expect(c.notes.list(meeting), hasLength(2));
     });
@@ -1305,13 +1324,12 @@ void main() {
     expect(find.text('Try again'), findsNothing);
   });
 
-  test('active recording identity is given to the assistant and used for note lookup', () async {
+  test('active recording identity is given to the assistant and accepted by the note writer', () async {
     await c.seedSynthetic();
     c.configure(offlineProvider());
     final startedAt = DateTime.utc(2032, 6, 21, 14, 40);
     final captureId = 'capture-${startedAt.microsecondsSinceEpoch}-bb';
     c.notes.startCapture(captureId, startedAt);
-    c.notes.addUser(captureId, 'mic', 'Check the mic level.');
     var requests = 0;
     String? systemText;
     Map<String, dynamic>? toolResult;
@@ -1324,9 +1342,10 @@ void main() {
                     as Map)['content']
                 as String?;
         return openAiResponse(
-          call('agp_user_notes', {
+          call('agp_note_add', {
             'meeting_id': captureId,
-          }, 'read-recording-notes'),
+            'text': 'Check the mic level.',
+          }, 'add-recording-note'),
         );
       }
       final output = input.lastWhere(
@@ -1335,12 +1354,14 @@ void main() {
       toolResult =
           jsonDecode(output['output'] as String) as Map<String, dynamic>;
       return openAiResponse(
-        message('{"answer":"Check the mic level.","citations":["N1"]}'),
+        message(
+          '{"answer":"Added your note to this recording.","citations":[]}',
+        ),
       );
     });
     addTearDown(client.close);
     await c.ask(
-      'What did I note for this recording?',
+      'Add a note to this recording: check the mic level.',
       activeRecordingId: captureId,
       client: client,
     );
@@ -1356,10 +1377,10 @@ void main() {
         'Currently open meeting ("this meeting"): {"id":"synthetic-planning"',
       ),
     );
-    expect(toolResult, contains('notes'));
+    expect(toolResult, contains('saved'));
     expect(c.turns.last.status, RunStatus.succeeded);
     expect(c.notes.list(captureId).single.text, 'Check the mic level.');
-    expect(c.turns.last.noteCitations.single.meetingId, captureId);
+    expect(c.turns.last.noteLinks.single.meetingId, captureId);
   });
 
   test('personal memory edited while answering withholds the answer', () async {
@@ -1917,7 +1938,7 @@ void main() {
       await tester.enterText(name, 'Work draft');
       await tester.tap(find.text('Memory & notes'));
       await tester.pumpAndSettle();
-      expect(find.text('Use saved preferences in chat'), findsOneWidget);
+      expect(find.text('Remember what I tell you'), findsOneWidget);
       await tester.tap(find.text('Connections'));
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);

@@ -1719,7 +1719,11 @@ class DesktopController extends ChangeNotifier {
       ];
       final semanticScores = await embeddings.semanticScores();
       final personal = personalTools = personalMemoryEnabled
-          ? PersonalMemoryTools(personalMemory, canSave: false)
+          ? PersonalMemoryTools(
+              personalMemory,
+              canSave: retryRunId == null,
+              sourceRunId: id,
+            )
           : null;
       final activeRecording =
           activeRecordingId == null ||
@@ -1735,6 +1739,12 @@ class DesktopController extends ChangeNotifier {
               _deletedMeetings.contains(selectedMeeting!.id)
           ? null
           : selectedMeeting;
+      final writableMeetings = [
+        ...meetings,
+        if (activeRecording != null &&
+            !meetings.any((m) => m.id == activeRecording.id))
+          activeRecording,
+      ];
       final outcome =
           await AssistantAgent(
             ai: ai,
@@ -1760,8 +1770,30 @@ class DesktopController extends ChangeNotifier {
                 ), () => note.revision);
               }
             },
+            notesWriter: _NotesWriter(
+              notes,
+              writableMeetings,
+              id,
+              withEvidence: (anchor, write) => memory.publishWithCitations(
+                [],
+                (_) async {
+                  await context.ensureDialogueCurrent(isCancelled: isCancelled);
+                  if (isCancelled()) throw const AgentFailure('cancelled');
+                  checkLocalEvidence();
+                  return write();
+                },
+                delivered: [...run.deliveredRevisions, ?anchor],
+                expectedPolicy: run.policyVersion,
+              ),
+              onWritten: (note) =>
+                  deliveredNotes[(
+                        meetingId: note.meetingId,
+                        noteId: note.noteId,
+                      )] =
+                      note.revision,
+            ),
             personalMemory: personal,
-            readOnly: true,
+            readOnly: retryRunId != null,
           ).answer(
             run: run,
             question: context.current.text,
@@ -1776,6 +1808,9 @@ class DesktopController extends ChangeNotifier {
             cancel: cancellation.token,
             deadline: deadline,
           );
+      if (outcome.saved.isNotEmpty || outcome.forgotten.isNotEmpty) {
+        notifyListeners();
+      }
       final released = outcome.answer;
       if (isCancelled()) {
         cancel();
@@ -1850,6 +1885,14 @@ class DesktopController extends ChangeNotifier {
                 ],
               if (answer.limitations.isNotEmpty)
                 'limitations': answer.limitations,
+              if (outcome.notesWritten.isNotEmpty)
+                'noteLinks': [
+                  for (final note in outcome.notesWritten)
+                    encodeNoteLink((
+                      meetingId: note.meetingId,
+                      noteId: note.noteId,
+                    )),
+                ],
               'presentation': ?answer.presentation?.toJson(),
               'automaticContext': automaticContext,
               'provider': config.provider.name,
@@ -2011,6 +2054,113 @@ Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
   startedAt: startedAt.toUtc(),
   timezone: 'UTC',
 );
+
+/// Lets the assistant record corrections and notes on meetings.
+final class _NotesWriter implements MeetingNotesWriter {
+  _NotesWriter(
+    this.notes,
+    this.meetings,
+    this.runId, {
+    required this.withEvidence,
+    this.onWritten,
+  });
+  final Future<UserNote> Function(SourceRef? anchor, UserNote Function() write)
+  withEvidence;
+  final DesktopNotes notes;
+  final List<Meeting> meetings;
+  final String runId;
+  final void Function(UserNote note)? onWritten;
+  var _count = 0;
+
+  UserNote _read(NoteLink link) {
+    final note = notes.readNote(link)!;
+    final written = UserNote(
+      meetingId: note.meetingId,
+      noteId: note.id,
+      revision: note.revision,
+      text: note.text,
+      offsetMs: note.milliseconds,
+    );
+    onWritten?.call(written);
+    return written;
+  }
+
+  void _requireMeeting(String id) {
+    if (!meetings.any((m) => m.id == id)) {
+      throw FormatException('No meeting $id. Use an id from the meeting list.');
+    }
+  }
+
+  @override
+  Future<UserNote> add({
+    required String meetingId,
+    required String text,
+    SourceAnchor? anchor,
+  }) async {
+    _requireMeeting(meetingId);
+    final passage = anchor == null
+        ? null
+        : SourceRef(
+            sourceId: anchor.sourceId,
+            revision: anchor.revision,
+            startUtf16: anchor.start,
+            endUtf16: anchor.end,
+          );
+    try {
+      return await withEvidence(
+        passage,
+        () => _read(
+          notes.applyCorrection(
+            runId: '$runId#${_count++}',
+            meetingId: meetingId,
+            text: text,
+            passage: passage,
+          ),
+        ),
+      );
+    } on StateError catch (e) {
+      throw FormatException(e.message);
+    } on ArgumentError catch (e) {
+      throw FormatException('${e.message}');
+    }
+  }
+
+  @override
+  Future<UserNote> revise({
+    required String meetingId,
+    required String noteId,
+    required String expectedRevision,
+    required String text,
+  }) async {
+    _requireMeeting(meetingId);
+    final current = notes.readNote((meetingId: meetingId, noteId: noteId));
+    return withEvidence(current?.citation, () {
+      final current = notes.readNote((meetingId: meetingId, noteId: noteId));
+      if (current?.author != 'user') {
+        throw FormatException('No user note $noteId on meeting $meetingId.');
+      }
+      if (current!.revision != expectedRevision) {
+        throw const FormatException(
+          'The note changed since you read it. Read it again before revising.',
+        );
+      }
+      try {
+        return _read(
+          notes.applyCorrection(
+            runId: '$runId#${_count++}',
+            meetingId: meetingId,
+            text: text,
+            noteId: noteId,
+          ),
+        );
+      } on StateError catch (e) {
+        throw FormatException(e.message);
+      } on ArgumentError catch (e) {
+        throw FormatException('${e.message}');
+      }
+    });
+  }
+}
 
 /// `capture-<digits>-<lowercase hex>`.
 bool _isCaptureId(String id) {
