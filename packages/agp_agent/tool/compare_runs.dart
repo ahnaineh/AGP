@@ -145,14 +145,20 @@ void main(List<String> args) {
         )
         .length;
     // Cost per run: per-question costs when the report has them, else the
-    // run's total spend (only valid when every question is included).
+    // run's total spend (only when the comparison covers all its rows).
     double? cost = 0.0;
     var correct = 0;
     final latencies = <int>[];
     for (final r in c.runs) {
       final hasRowCost = r.rows.values.any((row) => row['cost_usd'] != null);
       if (!hasRowCost) {
-        cost = split == 'all' && cost != null ? cost + r.cost : null;
+        // A run's total spend covers all its rows, so it is the cost of
+        // the compared questions only when they are exactly those rows.
+        final covers =
+            split == 'all' &&
+            r.rows.length == qs.length &&
+            qs.every(r.rows.containsKey);
+        cost = covers && cost != null ? cost + r.cost : null;
       }
       for (final id in qs) {
         final row = r.rows[id]!;
