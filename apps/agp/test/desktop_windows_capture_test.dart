@@ -242,7 +242,10 @@ void main() {
     final microphone = (await capture.discover()).targets.first;
     final recording = await start(microphone, segmentFrames: 100);
     final stream = runner.started.single;
-    runner.pcm(stream, 5, 1);
+    // All three chunks are queued behind disk writes when the error arrives.
+    runner.pcm(stream, 2, 1);
+    runner.pcm(stream, 2, 1);
+    runner.pcm(stream, 1, 1);
     runner.error(stream, 'noDevice');
     runner.end(stream);
     final result = await recording.completed;

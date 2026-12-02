@@ -200,7 +200,9 @@ final class _WindowsTrack implements CaptureRecording {
   final _result = Completer<CaptureResult>();
   final _end = Completer<void>();
   Future<void> Function()? _stopNative;
-  Future<void> _writes = Future.value();
+  // PCM that arrives before [begin] waits for the first segment's writer.
+  final _ready = Completer<void>();
+  late Future<void> _writes = _ready.future;
   Future<void>? _finishing;
   Timer? _watchdog;
   SegmentWriter? _sink;
@@ -228,6 +230,7 @@ final class _WindowsTrack implements CaptureRecording {
 
   void begin(Future<void> Function() stopNative) {
     _stopNative = stopNative;
+    _ready.complete();
     _arm();
   }
 
@@ -242,7 +245,7 @@ final class _WindowsTrack implements CaptureRecording {
       fail(CaptureIssue.recorderExited);
       return;
     }
-    _arm();
+    if (_finishing == null) _arm();
     _writes = _writes.then((_) => _write(pcm)).catchError((Object error) {
       fail(
         error is CaptureException ? error.issue : CaptureIssue.storageFailure,
@@ -277,7 +280,8 @@ final class _WindowsTrack implements CaptureRecording {
   }
 
   Future<void> _write(Uint8List pcm) async {
-    if (_closed || _issue != null) return;
+    // Audio accepted before a device failure is still saved.
+    if (_closed || _issue == CaptureIssue.storageFailure) return;
     final limit = _first.maxFrames * _first.format.bytesPerFrame;
     for (var start = 0; start < pcm.length;) {
       if (_sink == null) {
