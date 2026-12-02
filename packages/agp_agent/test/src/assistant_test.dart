@@ -198,6 +198,64 @@ void main() {
     expect(system, contains('m1 | 2026-10-05 | Kickoff'));
   });
 
+  Map<String, Object?> hostResults(ModelRequest r) {
+    final text = r.messages.last.text;
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    return jsonDecode(text.substring(start, end + 1)) as Map<String, Object?>;
+  }
+
+  test('single retrieval answers from one host search without tools', () async {
+    final requests = <ModelRequest>[];
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (r) {
+          requests.add(r);
+          // No tool messages: the passages arrive as plain text.
+          expect(toolOutputs(r), isEmpty);
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(hostResults(r))],
+          );
+        },
+        name: 'm${n++}',
+        singleRetrieval: true,
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(requests, hasLength(1));
+    expect(requests.single.tools ?? const [], isEmpty);
+    expect(outcome.modelCalls, 1);
+    expect(outcome.toolCalls, 2); // the meeting index and the one search
+    expect(outcome.answer!.sources, hasLength(1));
+    expect(outcome.answer!.limitations, isEmpty);
+  });
+
+  test(
+    'single retrieval with one model call keeps a malformed reply as partial',
+    () async {
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (_) => ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [TextPart(text: 'Two dollars flat, I think.')],
+            ),
+          ),
+          name: 'm${n++}',
+          singleRetrieval: true,
+        ),
+        maxModelCalls: 1,
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.answer!.status, AnswerStatus.partial);
+      expect(outcome.modelCalls, 1);
+    },
+  );
+
   test('tool mistakes come back as errors the model can fix', () async {
     final outcome = await ask(
       agent((r) {
@@ -1255,6 +1313,229 @@ void main() {
     expect(p.citations, ['S1', 'N2']);
     expect(parseFinalAnswer('no json'), isNull);
   });
+
+  test(
+    'singleRetrieval ignores tool-schema size and sizes passages to remaining context',
+    () async {
+      for (var i = 0; i < 8; i++) {
+        await store.ingest(
+          SourceInput(
+            eventId: 'sr-tight-$i',
+            sourceId: 'sr-tight-$i',
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: List.filled(
+              45,
+              'delivery fee quote $i is two dollars flat.',
+            ).join(' '),
+            recordedAt: DateTime.utc(2026, 10, 1 + i),
+            ingestedAt: DateTime.utc(2026, 10, 1 + i),
+            finalized: true,
+          ),
+        );
+      }
+      var seenTools = -1;
+      final model = ai.defineModel(
+        name: 'sr-tight-${n++}',
+        fn: (r, _) async {
+          seenTools = r.tools?.length ?? 0;
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(hostResults(r))],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 6500,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-tight'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: 6500,
+          );
+      expect(outcome.failure, isNull);
+      expect(seenTools, 0);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(6500));
+    },
+  );
+
+  test(
+    'singleRetrieval repairs a malformed reply without retrieving again',
+    () async {
+      var calls = 0;
+      final model = ai.defineModel(
+        name: 'sr-repair-${n++}',
+        fn: (r, _) async {
+          calls++;
+          if (calls == 1) return text('Two dollars flat (not JSON)');
+          return answer('Two dollars flat.', citations: ['S1']);
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 40000,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-repair'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      expect(calls, 2);
+      expect(outcome.modelCalls, 2);
+      expect(outcome.recoveredErrors, 1);
+      // Meetings list + 1 host search only (no second retrieval on repair).
+      expect(outcome.toolCalls, 2);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+    },
+  );
+  test(
+    'singleRetrieval drops a last passage that does not fit instead of overflowing',
+    () async {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-long',
+          sourceId: 'sr-long',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(
+            36,
+            'delivery fee quote is two dollars flat.',
+          ).join(' '),
+          recordedAt: DateTime.utc(2026, 10, 2),
+          ingestedAt: DateTime.utc(2026, 10, 2),
+          finalized: true,
+        ),
+      );
+      const limit = 5000;
+      final sizes = <int>[];
+      Map<String, Object?>? shown;
+      final model = ai.defineModel(
+        name: 'sr-fit-${n++}',
+        fn: (r, _) async {
+          sizes.add(
+            jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+          );
+          shown = hostResults(r);
+          final passages = shown!['passages']! as List;
+          return answer(
+            'I could not find that in the records.',
+            status: 'not_found',
+            citations: [
+              if (passages.isNotEmpty)
+                (passages.first as Map)['cite'] as String,
+            ],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: limit,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-fit'),
+            question: 'What is the delivery fee quote?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: limit,
+          );
+      expect(sizes, isNotEmpty, reason: '${outcome.failure}');
+      for (final s in sizes) {
+        expect(s, lessThanOrEqualTo(limit));
+      }
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(limit));
+      expect(shown!['passages'], isEmpty);
+      expect(shown!['truncated'], contains('No passage fit'));
+    },
+  );
+
+  test(
+    'singleRetrieval measures JSON-heavy passages as sent, not as raw results',
+    () async {
+      // Quotes and backslashes double again when the result is escaped into
+      // the message text.
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-json',
+          sourceId: 'sr-json',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(40, r'delivery fee "\"\"\"\"\"" ').join(),
+          recordedAt: DateTime.utc(2026, 10, 3),
+          ingestedAt: DateTime.utc(2026, 10, 3),
+          finalized: true,
+        ),
+      );
+      for (var limit = 4500; limit <= 9000; limit += 250) {
+        final sizes = <int>[];
+        final model = ai.defineModel(
+          name: 'sr-json-${n++}',
+          fn: (r, _) async {
+            sizes.add(
+              jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+            );
+            final passages = hostResults(r)['passages']! as List;
+            return answer(
+              'Two dollars.',
+              status: passages.isEmpty ? 'not_found' : 'answered',
+              citations: [
+                if (passages.isNotEmpty)
+                  (passages.first as Map)['cite'] as String,
+              ],
+            );
+          },
+        );
+        final outcome =
+            await AssistantAgent<dynamic>(
+              ai: ai,
+              model: model,
+              capabilities: ModelCapabilities(
+                modelName: model.name,
+                locality: ModelLocality.synthetic,
+                toolCalling: false,
+                maxContextCharacters: limit,
+              ),
+              singleRetrieval: true,
+            ).answer(
+              run: await AnswerRun.start(store, runId: 'sr-json-$limit'),
+              question: 'What is the delivery fee?',
+              budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+              allowedLocalities: {ModelLocality.synthetic},
+              maxContextCharacters: limit,
+            );
+        expect(outcome.failure, isNull, reason: 'limit $limit');
+        for (final s in sizes) {
+          expect(s, lessThanOrEqualTo(limit), reason: 'limit $limit');
+        }
+      }
+    },
+  );
 
   test(
     'checked sources drop a presentation quoting evidence that is no longer current',
