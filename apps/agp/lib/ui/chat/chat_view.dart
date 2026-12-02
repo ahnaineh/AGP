@@ -109,6 +109,25 @@ class ChatViewState extends State<ChatView> {
     widget.questionFocus.requestFocus();
   }
 
+  /// Sets the active meeting scope in the composer (e.g. from "Ask in Chat")
+  /// and focuses the composer input.
+  void scopeMeeting(String? meetingId) {
+    setState(() {
+      _scopedMeetingId = meetingId;
+      _bookmarksOnly = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.questionFocus.requestFocus();
+    });
+  }
+
+  /// Switches the chat stream to bookmarked answers.
+  void showBookmarks() {
+    setState(() {
+      _bookmarksOnly = true;
+    });
+  }
+
   /// Exits bookmarks mode and jumps to the latest message.
   void resetToLatest() {
     setState(() {
@@ -474,7 +493,7 @@ class ChatViewState extends State<ChatView> {
     final horizontalPad = MediaQuery.sizeOf(context).width < 480 ? 14.0 : 24.0;
     final hasMorePages = !_bookmarksOnly && totalTurnCount > _visibleTurnCount;
 
-    return ColoredBox(
+    return Material(
       color: tokens.canvas,
       child: Center(
         child: ConstrainedBox(

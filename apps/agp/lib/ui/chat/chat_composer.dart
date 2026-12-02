@@ -128,7 +128,8 @@ class _ChatComposerState extends State<ChatComposer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 520;
-        final showHint = constraints.maxWidth >= 700;
+        final showHint =
+            constraints.maxWidth >= (showScope ? 760 : 700);
         final hintText = widget.sendWithEnter
             ? 'Enter to send · Shift+Enter for new line'
             : 'Ctrl+Enter to send';

@@ -782,32 +782,75 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             ? MeetingDetailTab.transcript
             : _activeTab;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(
-              context,
-              rows: rows,
-              notesCount: notes.length,
-              headsUpCount: headsUpCount,
-              wideMargin: wideMargin,
-              effectiveTab: effectiveTab,
-            ),
-            if (c.meetingDeletionError case final message?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    message,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AgpThemeTokens.of(context).danger,
-                    ),
+        final compactHeight = constraints.maxHeight < 460;
+        final headerWidgets = <Widget>[
+          _buildHeader(
+            context,
+            rows: rows,
+            notesCount: notes.length,
+            headsUpCount: headsUpCount,
+            wideMargin: wideMargin,
+            effectiveTab: effectiveTab,
+          ),
+          if (c.meetingDeletionError case final message?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AgpThemeTokens.of(context).danger,
                   ),
                 ),
               ),
-            if (c.deletingMeeting) const LinearProgressIndicator(),
-            _buildInlineAudioStrip(context),
+            ),
+          if (c.deletingMeeting) const LinearProgressIndicator(),
+          _buildInlineAudioStrip(context),
+        ];
+
+        // On compact viewports (e.g. 360x540), fold the meeting header into
+        // the transcript CustomScrollView so the transcript remains scrollable
+        // with zero vertical overflow.
+        if (compactHeight &&
+            effectiveTab == MeetingDetailTab.transcript &&
+            !(wideMargin && _marginVisible)) {
+          return _buildTranscriptReader(
+            context,
+            rows,
+            notes,
+            leadingSlivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: headerWidgets,
+                ),
+              ),
+            ],
+          );
+        }
+
+        final headerBlock = compactHeight
+            ? ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight * 0.55,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: headerWidgets,
+                  ),
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: headerWidgets,
+              );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            headerBlock,
             Expanded(
               child: switch (effectiveTab) {
                 MeetingDetailTab.summary => _buildSummaryView(context),
@@ -826,7 +869,13 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(child: _buildTranscriptReader(context, rows, notes)),
+                            Expanded(
+                              child: _buildTranscriptReader(
+                                context,
+                                rows,
+                                notes,
+                              ),
+                            ),
                             VerticalDivider(
                               width: 1,
                               color: AgpThemeTokens.of(context).borderSubtle,
@@ -1198,8 +1247,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   Widget _buildTranscriptReader(
     BuildContext context,
     List<SourceSnapshot> rows,
-    List<MeetingNote> notes,
-  ) {
+    List<MeetingNote> notes, {
+    List<Widget> leadingSlivers = const <Widget>[],
+  }) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final selected = c.selectedSource;
@@ -1213,6 +1263,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         key: ValueKey(('meeting-transcript', widget.meeting.id)),
         controller: _transcriptScroll,
         slivers: [
+          ...leadingSlivers,
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -1254,6 +1305,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       key: ValueKey(('meeting-transcript', widget.meeting.id)),
       controller: _transcriptScroll,
       slivers: [
+        ...leadingSlivers,
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
             tokens.spaceLg,
@@ -2375,47 +2427,52 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: speakerColor.withValues(
-                            alpha: tokens.isDark ? 0.22 : 0.12,
-                          ),
-                          borderRadius: BorderRadius.circular(tokens.radiusSm),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            speakerLabel,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: speakerColor,
+                      Expanded(
+                        child: Wrap(
+                          spacing: tokens.spaceSm,
+                          runSpacing: tokens.spaceXs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: speakerColor.withValues(
+                                  alpha: tokens.isDark ? 0.22 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  speakerLabel,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: speakerColor,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            Text(
+                              timeLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                            if (speech != null)
+                              Text(
+                                speech.route,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
                         ),
                       ),
-                      SizedBox(width: tokens.spaceSm),
-                      Text(
-                        timeLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                      if (speech != null) ...[
-                        SizedBox(width: tokens.spaceSm),
-                        Flexible(
-                          child: Text(
-                            speech.route,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: tokens.textMuted,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
                       if (widget.linkedNoteCount > 0 &&
                           widget.onTapNotes != null)
                         TextButton.icon(

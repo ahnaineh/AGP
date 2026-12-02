@@ -211,7 +211,7 @@ class _MemoryViewState extends State<MemoryView> {
 
         final currentCount = all.where((e) => e.current).length;
 
-        return ColoredBox(
+        return Material(
           color: tokens.canvas,
           child: Center(
             child: ConstrainedBox(

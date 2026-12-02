@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_heads_up.dart';
+import '../../desktop_heads_up_dialog.dart';
 import '../../desktop_meeting_picker.dart';
 import '../../desktop_meeting_records.dart';
 import '../../desktop_notes.dart';
@@ -36,6 +37,9 @@ class MeetingsWorkspace extends StatefulWidget {
     this.onMeetingDeleted,
     this.onAct,
     this.showImportButton = true,
+    this.highlightedSourceId,
+    this.highlightedRevision,
+    this.highlightNonce = 0,
   });
 
   final DesktopController controller;
@@ -56,6 +60,12 @@ class MeetingsWorkspace extends StatefulWidget {
   /// buttons.
   final bool showImportButton;
 
+  /// Optional externally requested transcript source highlight (e.g. when
+  /// jumping from Chat's Evidence Inspector to a cited turn).
+  final String? highlightedSourceId;
+  final int? highlightedRevision;
+  final int highlightNonce;
+
   @override
   State<MeetingsWorkspace> createState() => _MeetingsWorkspaceState();
 }
@@ -75,6 +85,24 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   int _highlightNonce = 0;
 
   DesktopController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _highlightedSourceId = widget.highlightedSourceId;
+    _highlightedRevision = widget.highlightedRevision;
+    _highlightNonce = widget.highlightNonce;
+  }
+
+  @override
+  void didUpdateWidget(covariant MeetingsWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlightNonce != oldWidget.highlightNonce) {
+      _highlightedSourceId = widget.highlightedSourceId;
+      _highlightedRevision = widget.highlightedRevision;
+      _highlightNonce++;
+    }
+  }
 
   @override
   void dispose() {
@@ -265,7 +293,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             widget.capture == null &&
             Theme.of(context).platform == TargetPlatform.windows;
 
-        return ColoredBox(
+        return Material(
           color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -466,35 +494,53 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                     ],
                   ],
                 ),
-              if (widget.capture case final capture?) ...[
+              if (widget.capture != null ||
+                  (widget.headsUp != null && meetings.isEmpty)) ...[
                 SizedBox(height: tokens.spaceSm),
                 Wrap(
                   spacing: tokens.spaceSm,
                   runSpacing: tokens.spaceXs,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    DesktopMeetingRecordsButton(
-                      workspace: c.directory,
-                      inspectMedia: capture.inspectMedia,
-                    ),
-                    if (widget.recordings != null && widget.speech != null)
-                      ListenableBuilder(
-                        listenable: Listenable.merge([
-                          capture,
-                          capture.controls,
-                        ]),
-                        builder: (context, _) => TextButton.icon(
-                          onPressed: c.busy || !capture.canConfigure
-                              ? null
-                              : () => showSpeechBatch(
-                                  context,
-                                  widget.speech!,
-                                  widget.recordings!,
-                                  onSettings: widget.onOpenConnections,
-                                ),
-                          icon: const Icon(Icons.subtitles_outlined, size: 17),
-                          label: const Text('Transcribe'),
+                    if (widget.capture case final capture?) ...[
+                      DesktopMeetingRecordsButton(
+                        workspace: c.directory,
+                        inspectMedia: capture.inspectMedia,
+                      ),
+                      if (widget.recordings != null && widget.speech != null)
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                            capture,
+                            capture.controls,
+                          ]),
+                          builder: (context, _) => TextButton.icon(
+                            onPressed: c.busy || !capture.canConfigure
+                                ? null
+                                : () => showSpeechBatch(
+                                    context,
+                                    widget.speech!,
+                                    widget.recordings!,
+                                    onSettings: widget.onOpenConnections,
+                                  ),
+                            icon: const Icon(
+                              Icons.subtitles_outlined,
+                              size: 17,
+                            ),
+                            label: const Text('Transcribe'),
+                          ),
                         ),
+                    ],
+                    if (widget.headsUp case final headsUp?
+                        when meetings.isEmpty)
+                      TextButton.icon(
+                        onPressed: () => showHeadsUp(
+                          context,
+                          headsUp,
+                          onCalendarDraft: widget.onCalendarDraft,
+                          integrations: c.integrations,
+                        ),
+                        icon: const Icon(Icons.flag_outlined, size: 17),
+                        label: const Text('Meeting heads-up'),
                       ),
                   ],
                 ),

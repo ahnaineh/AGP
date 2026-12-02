@@ -1221,7 +1221,7 @@ class AgpShellLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= breakpoint;
-        return ColoredBox(
+        return Material(
           color: tokens.canvas,
           child: Flex(
             direction: isWide ? Axis.horizontal : Axis.vertical,
