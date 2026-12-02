@@ -285,6 +285,20 @@ class AssistantAgent<C> {
         jsonEncode(messages.map((m) => m.toJson()).toList()).length +
         (withTools ? toolSize : 0);
 
+    void compactForTurn({required bool withTools}) {
+      // Keep the extracts and their citation handles when they fit.
+      if (size(withTools: withTools) > limit * 0.85) {
+        _compact(messages, shorten: true);
+      }
+      if (size(withTools: withTools) > limit * 0.85) {
+        _compact(messages, shorten: true, keepLatest: false);
+      }
+      if (size(withTools: withTools) > limit * 0.85) _compact(messages);
+      if (size(withTools: withTools) > limit * 0.85) {
+        _compact(messages, keepLatest: false);
+      }
+    }
+
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
           answer: answer,
@@ -327,6 +341,7 @@ class AssistantAgent<C> {
                 canForgetPersonalMemory: names.contains('agp_personal_forget'),
                 userNotes: userNotes != null,
                 writeNotes: names.contains('agp_note_add'),
+                coverageCheck: !singleRetrieval,
                 activeRecording: activeRecording,
                 selectedMeeting: selectedMeeting,
               ),
@@ -359,6 +374,8 @@ class AssistantAgent<C> {
       final initialLength = messages.length;
       Message? pendingBatch;
       var forced = false, wantFinal = false;
+      var coverageRequired = false, coverageRequested = false;
+      var coverageSearchInBatch = false, coverageSearchShown = false;
       if (singleRetrieval) {
         // Plain text, not tool messages, so models without tool support can
         // use this mode too. Size the retrieved passages against the remaining
@@ -394,19 +411,7 @@ class AssistantAgent<C> {
       }
       while (true) {
         check();
-        // Shorten old results first: handles, meetings, dates, speakers and
-        // an extract of each text stay, so the model keeps what it found.
-        // Remove them entirely only if that is still not enough.
-        if (size(withTools: !forced) > limit * 0.85) {
-          _compact(messages, shorten: true);
-        }
-        if (size(withTools: !forced) > limit * 0.85) {
-          _compact(messages, shorten: true, keepLatest: false);
-        }
-        if (size(withTools: !forced) > limit * 0.85) _compact(messages);
-        if (size(withTools: !forced) > limit * 0.85) {
-          _compact(messages, keepLatest: false);
-        }
+        compactForTurn(withTools: !forced);
         final finalTurn =
             wantFinal ||
             budget.remainingModelCalls <= 1 ||
@@ -426,9 +431,10 @@ class AssistantAgent<C> {
         if (current > limit) throw const AgentFailure('context_budget');
 
         if (pendingBatch != null) {
-          toolbox.finishBatch(
-            shown: messages.any((m) => identical(m, pendingBatch)),
-          );
+          final shown = messages.any((m) => identical(m, pendingBatch));
+          toolbox.finishBatch(shown: shown);
+          coverageSearchShown |= shown && coverageSearchInBatch;
+          coverageSearchInBatch = false;
           pendingBatch = null;
         }
         await run.checkpoint(requireCurrent: true);
@@ -500,6 +506,7 @@ class AssistantAgent<C> {
               ),
             );
           }
+          coverageRequired |= !singleRetrieval && parsed._requiresCoverage;
           final unknown = parsed.citations
               .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
@@ -523,15 +530,39 @@ class AssistantAgent<C> {
             );
             continue;
           }
+          final needsCoverage =
+              coverageRequired && parsed.status != AnswerStatus.notFound;
+          // Leave one model call for the answer after the targeted search.
+          if (needsCoverage &&
+              !coverageRequested &&
+              !forced &&
+              budget.remainingModelCalls >= 2 &&
+              budget.remainingToolCalls > 2) {
+            messages.add(
+              Message(
+                role: Role.user,
+                content: [TextPart(text: coverageCheckNotice)],
+              ),
+            );
+            compactForTurn(withTools: true);
+            if (size() <= limit * 0.85) {
+              coverageRequested = true;
+              continue;
+            }
+            messages.removeLast();
+          }
+          final incompleteCoverage = needsCoverage && !coverageSearchShown;
           return outcome(
             answer: await _release(
               run,
               parsed.answer,
-              parsed.status,
+              incompleteCoverage ? AnswerStatus.partial : parsed.status,
               parsed.citations.where((h) => !unknown.contains(h)).toList(),
               toolbox,
               presentation: parsed.presentation,
               [
+                if (incompleteCoverage)
+                  'The answer may be incomplete because the coverage check did not receive a new search result.',
                 if (unknown.isNotEmpty)
                   'Removed ${unknown.length} citation(s) to evidence the assistant was not shown.',
                 if (forced && !singleRetrieval)
@@ -548,6 +579,7 @@ class AssistantAgent<C> {
           maxToolResultCharacters,
         );
         final forgottenBefore = toolbox.forgotten.length;
+        final searchesBefore = toolbox.searchedScopes.length;
         final results = <Part>[];
         for (final request in requests) {
           check();
@@ -631,6 +663,9 @@ class AssistantAgent<C> {
         } else {
           pendingBatch = Message(role: Role.tool, content: results);
           messages.add(pendingBatch);
+          coverageSearchInBatch =
+              coverageRequested &&
+              toolbox.searchedScopes.length > searchesBefore;
         }
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
@@ -822,13 +857,20 @@ Object? _shortened(Object? output) {
 }
 
 class ParsedAnswer {
-  ParsedAnswer(this.answer, this.status, this.citations, [this.presentation]);
+  ParsedAnswer(
+    this.answer,
+    this.status,
+    this.citations, [
+    this.presentation,
+    this._requiresCoverage = false,
+  ]);
   final String answer;
   final AnswerStatus status;
   final List<String> citations;
 
   /// The model's optional presentation request, unvalidated.
   final Object? presentation;
+  final bool _requiresCoverage;
 }
 
 /// Tolerant final-answer parser: accepts code fences and surrounding prose,
@@ -860,7 +902,13 @@ ParsedAnswer? parseFinalAnswer(String raw) {
       citations.add(handle.trim());
     }
   }
-  return ParsedAnswer(answer, status, citations, decoded['presentation']);
+  return ParsedAnswer(
+    answer,
+    status,
+    citations,
+    decoded['presentation'],
+    decoded['coverage_required'] == true,
+  );
 }
 
 // Model generation and query encoding stop waiting on cancellation.

@@ -152,16 +152,188 @@ void main() {
     String question = 'What is the delivery fee?',
     List<ChatTurn> history = const [],
     int maxModelCalls = 10,
+    int maxToolCalls = 120,
   }) async => a.answer(
     run: await AnswerRun.start(store, runId: 'r${n++}'),
     question: question,
     history: history,
-    budget: RequestBudget(maxModelCalls: maxModelCalls),
+    budget: RequestBudget(
+      maxModelCalls: maxModelCalls,
+      maxToolCalls: maxToolCalls,
+    ),
     allowedLocalities: {ModelLocality.synthetic},
   );
 
   String firstCite(Object? output) =>
       ((output! as Map)['passages'] as List).first['cite'] as String;
+
+  group('answer coverage', () {
+    ModelResponse draft(
+      String body, {
+      List<String> citations = const [],
+      String status = 'answered',
+    }) => text(
+      jsonEncode({
+        'answer': body,
+        'status': status,
+        'citations': citations,
+        'coverage_required': true,
+      }),
+    );
+
+    test('checks a draft list and releases the newly found item', () async {
+      await store.ingest(syntheticSource());
+      final requests = <ModelRequest>[];
+      final outcome = await ask(
+        agent((r) {
+          requests.add(r);
+          final outputs = toolOutputs(r);
+          switch (requests.length) {
+            case 1:
+              expect(r.messages.first.text, contains('"coverage_required"'));
+              return toolCall('agp_search', {'query': 'delivery fee'}, 'fee');
+            case 2:
+              return draft(
+                'Delivery fee: two dollars flat.',
+                citations: [firstCite(outputs.single)],
+              );
+            case 3:
+              expect(r.messages[r.messages.length - 2].text, contains('flat'));
+              expect(r.messages.last.text, contains('Run a new agp_search'));
+              return toolCall('agp_search', {'query': 'launch'}, 'launch');
+            default:
+              expect(r.tools ?? const [], isEmpty);
+              return draft(
+                'Delivery fee: two dollars flat. Launch day: Friday.',
+                citations: outputs.map(firstCite).toList(),
+              );
+          }
+        }),
+        question: 'Which delivery and launch arrangements were agreed?',
+        maxModelCalls: 4,
+        maxToolCalls: 5,
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.modelCalls, 4);
+      expect(
+        outcome.toolCalls,
+        3,
+      ); // Meeting index, initial search, gap search.
+      expect(outcome.answer!.status, AnswerStatus.answered);
+      expect(outcome.answer!.text, contains('Friday'));
+      expect(outcome.answer!.sources, hasLength(2));
+      expect(
+        outcome.answer!.limitations,
+        isNot(contains(contains('coverage check'))),
+      );
+    });
+
+    test('a repeated search does not establish coverage', () async {
+      var calls = 0;
+      final outcome = await ask(
+        agent((r) {
+          switch (++calls) {
+            case 1:
+              return toolCall('agp_search', {'query': 'delivery fee'}, 'first');
+            case 3:
+              return toolCall('agp_search', {
+                'query': ' Delivery fee ',
+                'limit': 15,
+                'order': 'relevance',
+              }, 'repeat');
+            default:
+              return draft(
+                'Delivery fee: two dollars flat.',
+                citations: [firstCite(toolOutputs(r).first)],
+              );
+          }
+        }),
+        question: 'What changes were made to the delivery fee?',
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.modelCalls, 4);
+      expect(outcome.answer!.status, AnswerStatus.partial);
+      expect(outcome.answer!.limitations.single, contains('may be incomplete'));
+    });
+
+    test('a single numeric fact does not trigger a coverage turn', () async {
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) {
+            return toolCall('agp_search', {'query': 'delivery fee'});
+          }
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(outputs.single)],
+          );
+        }),
+        question: 'How many dollars was the delivery fee?',
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.modelCalls, 2);
+      expect(outcome.toolCalls, 2);
+      expect(outcome.answer!.status, AnswerStatus.answered);
+      expect(outcome.answer!.limitations, isEmpty);
+    });
+
+    test('keeps not_found for a list with no evidence', () async {
+      final outcome = await ask(
+        agent((r) {
+          if (toolOutputs(r).isEmpty) {
+            return toolCall('agp_search', {'query': 'referendum'});
+          }
+          return draft(
+            'The records do not mention a referendum.',
+            status: 'not_found',
+          );
+        }),
+        question: 'Which meetings discussed the referendum?',
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.modelCalls, 2);
+      expect(outcome.toolCalls, 2);
+      expect(outcome.answer!.status, AnswerStatus.notFound);
+      expect(outcome.answer!.limitations, isEmpty);
+    });
+
+    for (final (label, models, tools) in [
+      ('one model call left', 3, 120),
+      ('model budget exhausted', 2, 120),
+      ('tool budget near its cutoff', 10, 4),
+    ]) {
+      test('releases a qualified answer with $label', () async {
+        final outcome = await ask(
+          agent((r) {
+            final outputs = toolOutputs(r);
+            if (outputs.isEmpty) {
+              return toolCall('agp_search', {'query': 'delivery fee'});
+            }
+            expect(
+              r.messages.last.text,
+              isNot(contains('Run a new agp_search')),
+            );
+            return draft(
+              'Delivery fee: two dollars flat.',
+              citations: [firstCite(outputs.single)],
+            );
+          }),
+          question: 'Which delivery arrangements were agreed?',
+          maxModelCalls: models,
+          maxToolCalls: tools,
+        );
+        expect(outcome.failure, isNull);
+        expect(outcome.modelCalls, 2);
+        expect(outcome.toolCalls, 2);
+        expect(outcome.answer!.status, AnswerStatus.partial);
+        expect(outcome.answer!.sources, hasLength(1));
+        expect(
+          outcome.answer!.limitations,
+          contains(contains('may be incomplete')),
+        );
+      });
+    }
+  });
 
   test('searches, reads context and releases an exact span citation', () async {
     late String system;
@@ -226,6 +398,10 @@ void main() {
     expect(outcome.failure, isNull);
     expect(requests, hasLength(1));
     expect(requests.single.tools ?? const [], isEmpty);
+    expect(
+      requests.single.messages.first.text,
+      isNot(contains('coverage_required')),
+    );
     expect(outcome.modelCalls, 1);
     expect(outcome.toolCalls, 2); // the meeting index and the one search
     expect(outcome.answer!.sources, hasLength(1));
@@ -893,16 +1069,20 @@ void main() {
     final outcome = await ask(
       agent((r) {
         final outputs = toolOutputs(r);
-        if (outputs.length < 4) {
-          return toolCall('agp_search', {'query': 'delivery fee', 'limit': 15});
+        final firstOutput = outputs.firstOrNull;
+        first = firstOutput;
+        // The number of searches needed to fill the context depends on how
+        // the archive chunks and ranks the transcript.
+        if ((firstOutput is! Map || !firstOutput.containsKey('shortened')) &&
+            outputs.length < 10) {
+          return toolCall('agp_search', {
+            'query': 'delivery fee',
+            'limit': 15,
+          }, 'search-${outputs.length}');
         }
-        first = outputs.first;
-        return answer(
-          'Two dollars flat.',
-          citations: [firstCite(outputs.last)],
-        );
+        return answer('Two dollars flat.', citations: [firstCite(firstOutput)]);
       }, context: 20000),
-      maxModelCalls: 8,
+      maxModelCalls: 12,
     );
     expect(outcome.failure, isNull);
     final shortened = first! as Map;
@@ -910,6 +1090,7 @@ void main() {
     final passage = (shortened['passages'] as List).first as Map;
     expect(passage['cite'], startsWith('S'));
     expect(passage['meeting_id'], isNotNull);
+    expect(outcome.answer!.sources.single.sourceId, passage['source_id']);
     expect(
       (passage['text'] as String).length,
       lessThanOrEqualTo(301), // 300 characters and an ellipsis

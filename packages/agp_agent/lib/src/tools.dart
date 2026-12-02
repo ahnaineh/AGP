@@ -168,6 +168,7 @@ class _Tools {
   final pendingRefs = <SourceRef>[];
   final pendingHandles = <String>{};
   final shownHandles = <String>{};
+  final searchedScopes = <String>{};
   // The note revision each N… handle showed the model; revisions must match
   // it, not a newer revision written earlier in the same batch.
   final shownNotes = <String, NoteCitation>{};
@@ -294,30 +295,46 @@ class _Tools {
         }
       }
     }
-    final result = await run.search(
-      recordDelivered: false,
-      ChunkSearchRequest(
-        query: query,
-        exact: exact,
-        meetingIds: _set(a['meeting_ids']),
-        speakers: _set(a['speakers']),
-        kinds: _set(a['kinds'])?.map((k) {
-          return switch (k) {
-            'transcript' => SourceKind.transcript,
-            'user_message' => SourceKind.userMessage,
-            'imported_document' => SourceKind.importedDocument,
-            _ => throw _ToolError('invalid_arguments', 'Unknown kind $k.'),
-          };
-        }).toSet(),
-        recordedFrom: _date(a['from'], 'from'),
-        recordedBefore: _date(a['before'], 'before'),
-        offsetFromMs: _offsetArg(a['at_from'], 'at_from'),
-        offsetToMs: _offsetArg(a['at_to'], 'at_to'),
-        order: order,
-        limit: limit,
-        vectorScores: vectorScores,
-      ),
+    final request = ChunkSearchRequest(
+      query: query,
+      exact: exact,
+      meetingIds: _set(a['meeting_ids']),
+      speakers: _set(a['speakers']),
+      kinds: _set(a['kinds'])?.map((k) {
+        return switch (k) {
+          'transcript' => SourceKind.transcript,
+          'user_message' => SourceKind.userMessage,
+          'imported_document' => SourceKind.importedDocument,
+          _ => throw _ToolError('invalid_arguments', 'Unknown kind $k.'),
+        };
+      }).toSet(),
+      recordedFrom: _date(a['from'], 'from'),
+      recordedBefore: _date(a['before'], 'before'),
+      offsetFromMs: _offsetArg(a['at_from'], 'at_from'),
+      offsetToMs: _offsetArg(a['at_to'], 'at_to'),
+      order: order,
+      limit: limit,
+      vectorScores: vectorScores,
     );
+    final result = await run.search(request, recordDelivered: false);
+    if (!agent.singleRetrieval) {
+      // A larger limit on an otherwise identical search is still the same
+      // scope. Use validated filters so defaults and argument order agree.
+      searchedScopes.add(
+        jsonEncode([
+          request.query.toLowerCase(),
+          request.exact,
+          request.order.name,
+          request.meetingIds?.toList()?..sort(),
+          request.speakers?.toList()?..sort(),
+          request.kinds?.map((k) => k.name).toList()?..sort(),
+          request.recordedFrom?.toUtc().toIso8601String(),
+          request.recordedBefore?.toUtc().toIso8601String(),
+          request.offsetFromMs,
+          request.offsetToMs,
+        ]),
+      );
+    }
     // Handles are issued only for passages kept after trimming; until then
     // each passage carries the handle it would get.
     final pending = <String, String>{};
