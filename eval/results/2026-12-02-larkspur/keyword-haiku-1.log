@@ -1,0 +1,130 @@
+Running build hooks...Running build hooks...d001 correct    $0.009  What price did the Spanish and Portuguese store group lock in per speaker?
+d002 correct    $0.026  If somebody's speaker quits working six weeks after it arrives, do they get an unopened replacement?
+d003 correct    $0.044  Which factory molds the outer casing for us, and is it virgin plastic?
+d004 correct    $0.064  Once we place a fresh casing order up north, how long until the parts are ready?
+d005 correct    $0.080  How long does a full refill from empty take, and do buyers bring their own power adapter?
+d006 correct    $0.089  How far across a lively sitting room can somebody talk to the device and still be heard?
+t001 correct    $0.100  Once we fronted cash for the magnets, what's the factory turnaround on our acoustic transducers?
+t002 correct    $0.126  Which part makes us wait the longest from ordering to factory delivery, and how long is that?
+t003 partial    $0.134  Out of the pilot batch on the Shenzhen line, what share sailed through checks without touch-ups?
+t004 correct    $0.148  What did the whole regulatory tab in Ireland come to once the extra chamber visit was tacked on?
+t005 correct    $0.193  How many validation speakers actually landed at our Portugal lab after Ireland took its cut?
+t006 correct    $0.205  What was making boxes restart on their own every few days, and how rare did it get after the fix?
+t007 partial    $0.218  Right after opening the box, how fast do buyers typically get online, and how often does it work right away?
+t008 correct    $0.232  How long after getting pallets do each of our three retail chains have to settle our invoices?
+t009 correct    $0.249  What special deal did we cut with the Nordic chain for tethered floor models and joint winter promos?
+t010 correct    $0.261  How heavy did the finished gadget turn out to be, and can it safely sit next to a sink or drop into a pool?
+d007 correct    $0.274  What fee are we paying our outside PR shop each month, and when does that deal end?
+d008 correct    $0.279  Who weaves the cloth wrapping the front of the speaker, and what keeps water from soaking in?
+d009 correct    $0.288  How old can a customer's phone software be and still run our mobile software?
+t011 correct    $0.298  How much onboard storage holds the speaker's software, and how is it split so a bad patch won't brick it?
+t012 correct    $0.306  At what internal heat thresholds does the safety code stop topping up the pack versus shutting off playback?
+t013 correct    $0.315  If somebody watches a movie on a tablet over short-range wireless, which standard, audio formats, and delay did our lab measure?
+t014 correct    $0.327  What exact calendar day does our newly hired acoustics specialist begin work?
+t015 correct    $0.337  How many pilot boxes came off the line with slightly crooked serial markings underneath, and how far off were they?
+t016 correct    $0.344  What specific unit ID sits in a hard box on the assembly floor for daily audio checks?
+t017 correct    $0.350  Roughly how much is our monthly server tab for keeping five thousand devices connected for updates and voice traffic?
+d010 correct    $0.373  What standard retail price did we end up locking for Wren?
+d011 correct    $0.379  Which battery supplier are we shipping in production units, and what's the pack capacity?
+d012 correct    $0.388  What wake phrase did we finally lock for launch, and what false-trigger rate did it hit?
+d013 correct    $0.396  Where did our Android app crash rate actually end up for launch?
+d014 correct    $0.407  What staged rollout rings are configured on the production OTA controller now?
+t018 correct    $0.433  What early-bird deal did we actually run for direct pre-orders, and how many slots were capped?
+t019 correct    $0.443  What per-unit wholesale price is NordHuset paying on its opening order?
+t020 correct    $0.464  How many sellable units are on NordHuset's opening purchase order now?
+t021 correct    $0.473  How many direct pre-orders did we finish with for the first pre-Christmas shipment wave?
+t022 correct    $0.486  Where did our final direct-to-consumer and retail wholesale gross margins settle?
+t023 incorrect  $0.504  Which customer support ticketing platform did we pick, and what is it actually costing us per month?
+t024 correct    $0.522  What is our current reorder lead time for battery packs?
+t025 correct    $0.534  How much are we paying per unit for December air freight versus ocean shipping, and what's the total air-freight bill?
+t026 incorrect  $0.543  Excluding December mass-production air freight, what was our total unplanned Q4 hardware and certification budget overrun?
+d015 correct    $0.564  How did Wren's standard retail price change from our September kickoff to final lock, in order?
+d016 partial    $0.585  Walk me through every battery cell supplier we used or switched to, in order, and why we dropped the earlier ones.
+d017 correct    $0.620  How many times did the retail store shelf launch date slip, and what were all the dates in order?
+t027 partial    $0.654  How did our per-unit factory hardware cost (excluding freight) climb from DVT-1 to PVT lock?
+t028 partial    $0.724  Trace the changes to our direct pre-order opening date from the first proposal to launch.
+t029 partial    $0.748  How did our first mass-production build size and air-versus-sea shipping split evolve over the fall?
+t030 partial    $0.815  Give me the full history of the wake words we tried and how false triggers changed at each step.
+t031 correct    $0.830  How did our Android and iOS companion app crash rates change over time?
+t032 partial    $0.859  How did our OTA staged rollout plan evolve across the fall?
+t033 correct    $0.882  How did Wren's battery playback runtime evolve from our initial target through DVT-2 testing to PVT?
+d018 partial    $0.893  Did swapping battery cell vendors end up delaying CE and FCC certification, and why or why not?
+d019 correct    $0.912  What two conditions did Henrique set before we could commit to Kestrel's Q1 10,000-unit forecast, when were both met, and what assembly-fee discount did that unlock?
+d020 partial    $0.928  What did we end up doing about the speaker buzz, and why did that mean buyers still face a mandatory update out of the box?
+d021 partial    $0.941  Who first took on our EU customs tariff classification, who took it over after Tiago left, and what code and duty rate did we land on?
+d022 correct    $0.980  Why didn't KlangWelt end up in our Wave 1 retail launch, and how did that connect to our launch colors?
+t034 correct    $1.002  Why did we raise Wren's retail sticker above €219 after September, and what happened to direct gross margin before and after that move?
+t035 partial    $1.016  Why did the December air-freight shipment grow from 1,000 to 1,800 units, how are those 1,800 units split up, and what is the total air-freight bill?
+t036 correct    $1.027  What exact calendar date was Martim's 'end of next sprint' deadline for the Android BLE rewrite, and did he meet both the deadline and the crash gate?
+t037 correct    $1.038  By how much did Wren fail the Dublin EMC pre-scan, what three board changes did Diogo make on Rev C, and what margin did it pass with?
+t038 correct    $1.075  Why didn't we ship 'Hey Larkspur' after it fixed the 'Hey Wren' false-trigger problem, and what did we ship instead?
+t039 correct    $1.091  What four Go/No-Go gates did Inês set for shipping December pre-orders, and when was each one cleared?
+t040 correct    $1.117  What exact date did the EuroSound press review embargo lift, and how long after that did direct pre-orders actually open?
+t041 partial    $1.135  How did we get Benelux/France chain LumenMart to sign for Wave 1 even though the launch companion app doesn't include Dutch or French?
+t042 correct    $1.156  Who was hired under the two exceptions to our September hiring freeze, and when are their start dates?
+d023 correct    $1.167  When we set up BLE antenna range testing in September, who committed to supplying the six Rev-B enclosures and who committed to adding RSSI logging to the phone debug builds?
+d024 correct    $1.180  Why did Tiago Ferreira leave Larkspur, when was his last day, and how were his responsibilities divided afterward?
+d025 correct    $1.197  Who ended up handling our Google Play Store submission versus the Apple App Store submission, and why did that change?
+t043 correct    $1.219  Who pushed back against forcing a mandatory Day-One firmware update during unboxing, who insisted on keeping it mandatory, and what compromise did they land on?
+t044 correct    $1.234  Who diagnosed the root cause of the 142 Hz bass-port buzz and proposed the silicone gasket and DSP notch fix?
+t045 partial    $1.251  Who is our lead compliance engineer at CertiPulse Labs in Dublin, and did a second engineer named Dr. Meyer approve our November re-test slot?
+t046 correct    $1.268  Who asked for a 3% Lisbon warranty swap buffer, who argued for 2%, and who settled it at 2.5%?
+t047 correct    $1.287  Who initially pushed back on BLE-assisted Wi-Fi pairing over flash space, how much flash did it add, and who convinced them it would fit?
+t048 correct    $1.297  During the NordHuset terms call, who asked for Net 60 payment terms, who pushed back, and what terms did they agree on?
+t049 correct    $1.309  Who originally pitched the magnetic Qi wireless charging dock, who vetoed it on thermal and compliance grounds, and who formally killed it for v1?
+d026 correct    $1.318  On what exact calendar date did the EuroSound Expo press review embargo lift?
+d027 correct    $1.327  On what exact calendar date did the upgraded 2.5 mm molded-pulp retail packaging pass ISTA 2A drop testing?
+d028 correct    $1.336  On what exact calendar date are the first direct pre-order parcels scheduled to ship from Lisbon?
+t050 correct    $1.354  On what exact calendar date did Larkspur move offices from Santos to Marvila?
+t051 correct    $1.363  On what exact calendar date did Larkspur prepay the neodymium magnet buffer to cut OndaTone's driver lead time?
+t052 correct    $1.374  Give me the exact January 2026 calendar dates for the sea container docking in Rotterdam, NordHuset's depot receiving cutoff, and retail store shelves opening.
+t053 correct    $1.381  In the October Board Prep meeting, what wholesale price did Rui mistakenly cite for NordHuset around minute 8, and when did he correct himself?
+t054 correct    $1.386  About five minutes into the CertiPulse Labs pre-scan review, what compliance failure did Dr. Ramesh Nair report?
+t055 correct    $1.404  Did Nadia Benali's acoustic lab session happen before or after Tiago Ferreira's last day at Larkspur, and was Tiago still with us when we qualified Helion Battery?
+t056 correct    $1.417  Put these four milestones in chronological order with their exact dates: opening direct pre-orders, merging the Android BLE GATT rewrite, Apple App Store approval, and Google Play Store approval.
+d029 partial    $1.453  Which hardware component suppliers did we drop or reject during Wren's development, and why?
+d030 correct    $1.469  Which speaker and firmware features did we explicitly cut from launch and defer to post-launch OTA v1.1?
+d031 correct    $1.489  Which retail chains are in our final Wave 1 launch roster, and which original target got dropped?
+t057 partial    $1.505  List the current production lead times for all four core hardware components (enclosures, speaker drivers, batteries, and Wi-Fi/BLE chip).
+t058 correct    $1.526  Compare the launch language coverage across our companion app UI, spoken voice-assistant replies, and customer support team.
+t059 correct    $1.539  Break down all four unplanned Q4 hardware and compliance budget overrun items Sofia reported (excluding mass-production air freight) and give their total.
+t060 correct    $1.558  Pull together all four recurring monthly costs we discussed: our PR agency, helpdesk software, cloud hosting, and overall net cash burn.
+t061 correct    $1.581  List the final unit counts for all four factory production and pilot builds at Kestrel, from DVT-2 through the Q1 follow-on forecast.
+d032 correct    $1.613  Did we ever settle on letting shoppers mail back old speakers for a discount?
+d033 correct    $1.629  Are we setting up a backup factory in Poland, or did we rule it out?
+d034 correct    $1.639  Are we charging buyers a monthly membership fee for extra app features?
+t062 correct    $1.653  Did we ever publish our Portuguese-accent voice clips for the public?
+t063 partial    $1.667  Did we end up putting a wall charger inside the retail box?
+t064 correct    $1.681  Are we supporting Matter smart-home standards at launch, or pushing it to v1.1?
+t065 correct    $1.693  Does sliding the mute switch on the speaker also shut off Wi-Fi?
+t066 correct    $1.701  Did we go ahead with Nadia's idea to put three little feet under the speaker instead of a flat ring?
+d035 correct    $1.724  How much does OndaTone charge us per speaker driver?
+d036 correct    $1.778  How many units are on LumenMart's opening purchase order, and what wholesale unit price are they paying?
+t067 correct    $1.789  How much capital did Larkspur raise in its Series A round, and what was the post-money valuation?
+t068 correct    $1.825  What are Wren's exterior height and diameter dimensions in millimeters?
+t069 correct    $1.839  What salary and equity package did Larkspur offer Nadia Benali for the Senior Acoustic Engineer role?
+t070 correct    $1.881  What percentage of our direct pre-orders were Chalk White versus Slate Charcoal?
+d037 correct    $1.899  How many shipped Wren units had to be recalled after the Koralia battery swelling incident?
+t071 correct    $1.918  How did we notify pre-order customers after the TLS leak exposed their order data?
+t072 correct    $1.937  How many days did the worker strike at Kestrel Precision Assembly delay our PVT build?
+t073 partial    $1.958  Which Wi-Fi and Bluetooth silicon supplier replaced CinderSemi after we dropped the CS-410?
+{
+  "summary": {
+    "questions": 110,
+    "mean_score": 0.9,
+    "correct": 90,
+    "partial": 18,
+    "incorrect": 2,
+    "failed_runs": 0,
+    "judge_errors": 0,
+    "encoding_calls": 0,
+    "grounded_citation_rate": 0.6
+  },
+  "spend": {
+    "spent_usd": 1.9582642999999995,
+    "requests": 708,
+    "prompt_tokens": 9419750,
+    "completion_tokens": 257724,
+    "cap_usd": 4.0
+  }
+}

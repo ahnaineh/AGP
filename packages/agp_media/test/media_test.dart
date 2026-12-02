@@ -6,8 +6,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:agp_media/agp_media.dart';
-import 'package:agp_media/src/database.dart';
-import 'package:drift/native.dart';
 import 'package:cli_util/cli_util.dart' show dartExecutable;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -145,38 +143,6 @@ void main() {
       expect(reopened.spec.gaps.single.durationMicroseconds, isNull);
     },
   );
-
-  test('v1 catalog upgrades in place and keeps its ready WAVs', () async {
-    library = await MediaLibrary.open(libraryRoot: root);
-    final writer = await library!.begin(spec('legacy'));
-    await writer.write(Uint8List(320));
-    final original = await writer.finalize();
-    await library!.close();
-    library = null;
-
-    // The v1 schema had the same assets table and no track_runs table.
-    final v1 = MediaDatabase(
-      NativeDatabase(File(p.join(root.path, '.agp-media.sqlite'))),
-    );
-    try {
-      await v1.customStatement('DROP TABLE track_runs');
-      await v1.customStatement('PRAGMA user_version = 1');
-    } finally {
-      await v1.close();
-    }
-
-    library = await MediaLibrary.open(libraryRoot: root);
-    final migrated = await library!.reconcileCatalog();
-    expect(migrated.segments.single.sha256, original.sha256);
-    expect(migrated.segments.single.frames, original.frames);
-    expect(migrated.tracks, isEmpty);
-    await library!.beginTrack(spec('tracked'));
-    await library!.endTrack(spec('tracked'), interruption: 'routeUnverified');
-    expect(
-      (await library!.reconcileCatalog()).tracks.single.gap!.beforeFrame,
-      160,
-    );
-  });
 
   test('stereo PCM16 frame count is per interleaved frame', () async {
     library = await MediaLibrary.open(libraryRoot: root);

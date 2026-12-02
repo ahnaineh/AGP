@@ -239,7 +239,7 @@ void main() {
       final recordings = await rolling.recordings();
       expect(
         recordings.where((item) => item.canChoose).map((item) => item.id),
-        [captureId, legacyId],
+        [captureId, singleFileId],
       );
       expect(
         recordings.singleWhere((item) => item.id == oldChunkId).canChoose,

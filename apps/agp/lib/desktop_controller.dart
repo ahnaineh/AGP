@@ -38,12 +38,6 @@ typedef _SynthesisAuthorization = ({
 class SavedTurn {
   SavedTurn(this.runId, this.question, {this.submissionSequence});
   final int? submissionSequence;
-  SavedTurn atSequence(int? sequence) =>
-      SavedTurn(runId, question, submissionSequence: sequence)
-        ..encodedAnswer = encodedAnswer
-        ..status = status
-        ..reason = reason
-        ..bookmarked = bookmarked;
 
   final String runId, question;
   AnswerPresentation? get presentation =>
@@ -184,7 +178,8 @@ final class _ArchiveEvidenceReader implements ContextEvidenceReader {
             SourceState.active;
   }
 
-  // Desktop investigations obtain fresh passages through the memory agent.
+  // Desktop investigations obtain fresh passages through the assistant's
+  // search and research tools.
   @override
   Future<String?> readExcerpt(ContextSourceRef ref) async => null;
 }
@@ -305,12 +300,6 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> setConnectionModels(String id, List<ConnectionModel> models) =>
       _changeProviderProfile(() => _providerProfiles.setModels(id, models));
-
-  Future<void> importLegacySpeechConnections(
-    List<LegacySpeechConnection> profiles,
-  ) => _changeProviderProfile(
-    () => _providerProfiles.importLegacySpeech(profiles),
-  );
 
   bool connectionAuthorized(String id) =>
       _connectionCredentials.containsKey(id);
@@ -644,7 +633,6 @@ class DesktopController extends ChangeNotifier {
     meetings = all;
     final byRun = <String, SavedTurn>{};
     final items = <Object>[];
-    final lineage = <String, String>{};
     for (final event in await _events()) {
       switch (event.data) {
         case UserSubmitted(:final runId, :final text):
@@ -655,8 +643,6 @@ class DesktopController extends ChangeNotifier {
           );
           byRun[runId] = turn;
           items.add(turn);
-        case LegacyInvestigationLinked(:final originRunId, :final attemptRunId):
-          lineage[attemptRunId] = originRunId;
         case final MeetingActivity activity
             when activity.kind.isRecording &&
                 !_deletedMeetings.contains(activity.meetingId):
@@ -674,41 +660,16 @@ class DesktopController extends ChangeNotifier {
           break;
       }
     }
-    // Keep all canonical events, including the older separately submitted
-    // attempts. Only an explicit checkpoint or journal link joins turns.
-
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in byRun.values) {
       if (turn.status == RunStatus.succeeded && turn.answer == null) {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
-    String root(String id) {
-      var current = id;
-      while (lineage.containsKey(current)) {
-        current = lineage[current]!;
-      }
-      return current;
-    }
-
-    final groups = <String, List<String>>{};
-    for (final id in byRun.keys) {
-      groups.putIfAbsent(root(id), () => []).add(id);
-    }
-    timeline = [];
-    for (final item in items) {
-      if (item is! SavedTurn) {
-        timeline.add(item);
-        continue;
-      }
-      final group = groups[item.runId];
-      if (group == null) continue;
-      timeline.add(
-        group.length == 1
-            ? item
-            : byRun[group.last]!.atSequence(item.submissionSequence),
-      );
-    }
+    timeline = [
+      for (final item in items)
+        if (item is! SavedTurn || byRun.containsKey(item.runId)) item,
+    ];
     turns = timeline.whereType<SavedTurn>().toList();
     if (notify) notifyListeners();
   }
@@ -926,8 +887,8 @@ class DesktopController extends ChangeNotifier {
     if (_synthesisPreference.existsSync()) _synthesisPreference.deleteSync();
   }
 
-  /// Persist consent only for a named, assigned route. Direct test or legacy
-  /// sessions still support explicit in-session authorization.
+  /// Persist consent only for a named, assigned route. Direct test sessions
+  /// still support explicit in-session authorization.
   void enableBackgroundSynthesis({http.Client? client}) {
     final config = providerForRole(ProviderRole.memory);
     if (_closing || changingProvider || config == null) {

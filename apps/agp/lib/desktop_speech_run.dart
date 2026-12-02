@@ -13,7 +13,7 @@ import 'desktop_notes.dart' show RecordingTranscription;
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
-import 'desktop_transcription_engines.dart'
+import 'desktop_transcription_identity.dart'
     show TranscriptionFileIdentity, transcriptionDigest;
 
 /// A provider-final, attributed span on the capture clock. Speaker labels are
