@@ -1,0 +1,36 @@
+id: l04
+title: Firmware & App Morning Standup: Wake Word & BLE Pairing
+started_at: 2025-09-12T09:00:00Z
+timezone: Europe/Lisbon
+---
+[00:00:05] Bruno: Morning guys. Quick Friday standup—ten minutes tops so we can get back to the boards before lunch. Hang on, Martim, did your laptop just drop off Slack too or is it only our corner?
+[00:00:16] Martim: Oh, our corner access point is dying again! I tried pushing an iOS build to TestFlight twenty minutes ago and lost connection twice mid-upload. Whoever mounted that router behind the metal parts cabinet deserves a medal.
+[00:00:30] Gonçalo: I gave up on the office wireless in this corner on Wednesday and ran an Ethernet cable across the floor under my desk. Half my SSH sessions to the soak rack were freezing from dropped packets.
+[00:00:43] Bruno: Remind me to bug Sofia's IT contractor on Monday to relocate that access point out into the open ceiling. Alright, let's hit the three big engineering threads before next Thursday's architecture review: wake word, Wi-Fi onboarding, and that privacy switch idea Martim posted yesterday.
+[00:01:02] Bruno: Starting with wake word. Right now our test builds are running "Hey Wren" as the default trigger phrase—obvious choice since the speaker is called Wren—except we're seeing a real phonetic headache. Because "Wren" is a single soft syllable, the keyword spotter keeps firing on normal everyday words like "when," "friend," or even someone saying "then" across the room.
+[00:01:29] Gonçalo: Yeah, let me read the actual numbers off the overnight living-room soak rack so we aren't just guessing. We played twenty-four-hour loops of TV dialogue, podcasts, and kitchen clatter at normal room volume. On "Hey Wren," we're logging an average of three point eight false wakes per twenty-four hours—3.8 false triggers a day!
+[00:01:55] Martim: Almost four times a day?! If my speaker lights up and interrupts my dinner four times every evening because my girlfriend said "my friend," I'm throwing it in a closet.
+[00:02:07] Bruno: Exactly—that's way outside our target. Anything over half a false wake per day is unusable in a real home. Gonçalo, let's train a quick candidate model on a longer multi-syllable phrase over the next few days—try "Hey Larkspur" as a test benchmark—and run the exact same living-room background-noise tape so we have real comparison data for Thursday's review with Marta and Cláudia.
+[00:02:36] Gonçalo: On it. I'll kick off the training run this afternoon and put three DVT-one units on the overnight soak rack Monday so we have clean seventy-two-hour numbers by Thursday.
+[00:02:49] Bruno: Awesome. Next up: onboarding and Wi-Fi setup. Martim, you looked pretty grumpy staring at the pairing stopwatch yesterday afternoon—how bad is SoftAP looking?
+[00:03:02] Martim: Painfully bad, Bruno. I timed fifty end-to-end onboarding runs across iOS and Android using our current SoftAP provisioning flow. Average setup time from opening the app to playing audio is ninety-five seconds—a full minute and thirty-five seconds of jumping into phone settings, joining the temporary speaker network, waiting for the captive popup, and hopping back.
+[00:03:29] Martim: Worse, on iOS, SoftAP fails twenty-two percent of the time—more than one in five setups! Half the time iOS sees the temporary network has no internet and silently kicks the phone back onto cellular right before our app sends the home Wi-Fi credentials.
+[00:03:49] Gonçalo: Twenty-two percent failure on iPhone is brutal. Cláudia is going to eat us alive if we ship that.
+[00:03:56] Martim: Totally. So here's my proposal: we ditch SoftAP as the primary onboarding flow and switch to BLE-assisted Wi-Fi pairing. The companion app scans over Bluetooth Low Energy, hands the home SSID and password straight across an encrypted GATT characteristic, and the phone never leaves its normal internet connection.
+[00:04:19] Bruno: Hmm... I don't hate the UX argument at all, Martim, ninety-five seconds and twenty-two percent iOS failure is obviously broken. My only immediate hesitation is our flash budget on the CinderSemi CS-410—pulling in the full BLE GATT provisioning service isn't tiny. Let me check the linker map on Monday and bring exact kilobyte numbers to Thursday's architecture review so we make a real call with Marta and Cláudia in the room.
+[00:04:49] Martim: Deal! I'll check the exact flash headroom on my branch too so I can prove to you it fits without squeezing OTA.
+[00:04:58] Bruno: Fair enough. Third item—Martim, you also floated a hardware-adjacent privacy idea in chat yesterday afternoon. Explain it quick before I talk to Marta so I don't misquote you.
+[00:05:11] Martim: Right—so Wren already has the physical privacy mute slider on the top bezel to cut the microphones. I was thinking: from a consumer-trust angle, what if that physical slider disconnected BOTH the microphone array AND the Wi-Fi radio at the same time? Privacy-conscious buyers love knowing a hardware switch physically kills network connectivity too, not just the mics.
+[00:05:37] Gonçalo: Wait—if flipping the mute switch kills the Wi-Fi radio, how does someone play Spotify or receive a firmware update while they have the mics muted?
+[00:05:48] Martim: Well, they'd still have Bluetooth—or maybe they only flip the switch when they want total radio silence at night. I dunno, I just figured we should put it in front of Marta on Thursday before mechanical freezes the switch wiring harness.
+[00:06:03] Bruno: Honestly I suspect Marta and I are going to push back hard on cutting Wi-Fi, because most people mute the voice assistant while still streaming music over Wi-Fi. Still, fair to bring it to Thursday's architecture review and settle it cleanly once and for all.
+[00:06:21] Bruno: Oh—and quick sprint-planning reminder before we break, especially since Martim is scoping that BLE pairing prototype. Remember we're sticking strictly to two-week engineering sprints closing on alternate Fridays. Sprint Fourteen closes next Friday—September nineteenth—so make sure any prototype tickets or wake-word soak runs you want counted in Sprint Fourteen are wrapped by Friday afternoon the nineteenth.
+[00:06:49] Martim: Next Friday the nineteenth, got it. I'll keep my BLE provisioning spike scoped cleanly inside Sprint Fourteen so we have working numbers on Thursday before the sprint closes.
+[00:07:01] Gonçalo: Same—I'll have the "Hey Larkspur" seventy-two-hour soak logs closed out well before Friday the nineteenth.
+[00:07:09] Bruno: Nice. Anything blocking either of you today?
+[00:07:13] Gonçalo: Nope, smooth sailing once I'm wired into Ethernet.
+[00:07:18] Martim: All good here too. Hey, either of you watching the Primeira Liga match tomorrow evening? My cousin managed to grab two extra tickets if anyone wants to suffer through stadium parking with me.
+[00:07:31] Gonçalo: Oh man, tempting—let me check with my girlfriend at lunch because I think her sister is visiting tomorrow night, otherwise I'm definitely in.
+[00:07:41] Bruno: Pass for me, I'm watching from my couch with cold beer and zero stadium traffic. Ping me if you guys hit anything weird on the wake-word training run today, otherwise have a solid Friday!
+[00:07:54] Martim: Thanks Bruno, back to Xcode.
+[00:07:58] Gonçalo: Catch you later, guys.
