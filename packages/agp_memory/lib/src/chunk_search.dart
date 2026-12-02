@@ -138,7 +138,7 @@ const _stopwords = {
 /// rewards passages matching more and rarer terms), or the whole text as a
 /// phrase when [exact]. Null when the text has no searchable word.
 String? ftsQuery(String text, {bool exact = false}) {
-  final tokens = words(text);
+  final tokens = words(foldArabicForSearch(text));
   if (tokens.isEmpty) return null;
   if (exact) return '"${tokens.join(' ')}"';
   final content = tokens.where((t) => !_stopwords.contains(t)).toSet();

@@ -1,6 +1,7 @@
 /// Durable source, notebook and transactional write services for AGP.
 library;
 
+export 'src/arabic_search.dart' show foldArabicForSearch;
 export 'src/chunk_search_models.dart';
 export 'src/chunking.dart'
     show
