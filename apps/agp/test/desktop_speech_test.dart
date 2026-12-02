@@ -169,6 +169,29 @@ void main() {
     expect(cloud.seen, [key]);
   });
 
+  test('Arabic + English is the default where the model offers it', () {
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.deepgram, 'nova-3')),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'enhanced'),
+      ),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'standard'),
+      ),
+      SpeechOption.english,
+    );
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.local, '')),
+      SpeechOption.detect,
+    );
+  });
+
   test('Speechmatics polls jobs only for valid returned IDs', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
