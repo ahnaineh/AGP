@@ -167,7 +167,14 @@ final class DesktopCapturePanel extends StatelessWidget {
               if (host.speech?.status case final status?)
                 Semantics(liveRegion: true, child: Text(status)),
               for (final text in host.speech?.liveText ?? const <String>[])
-                Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 112),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    reverse: true,
+                    child: Text(text),
+                  ),
+                ),
               if (host.selectionError case final error?) _CaptureError(error),
             ] else
               SwitchListTile(

@@ -150,12 +150,39 @@ String? ftsQuery(String text, {bool exact = false}) {
 typedef _ChunkKey = (String sourceId, int revision, int chunk);
 
 extension ChunkSearch on MemoryStore {
-  static List<SourceChunk> chunksFor(SourceInput input) => chunkSource(
-    input.content,
-    speakerLabel: input.speakerLabel,
-    baseOffsetMs: input.startMs,
-    baseEndMs: input.endMs,
-  );
+  static List<SourceChunk> chunksFor(SourceInput input) {
+    final timings = input.wordTimings;
+    final chunks = chunkSource(
+      input.content,
+      speakerLabel: input.speakerLabel ?? (timings.isEmpty ? null : ''),
+      baseOffsetMs: input.startMs,
+      baseEndMs: input.endMs,
+    );
+    if (timings.isEmpty) return chunks;
+    var first = 0;
+    return chunks.map((chunk) {
+      while (first < timings.length &&
+          timings[first].endChar <= chunk.startChar) {
+        first++;
+      }
+      var after = first;
+      int? endMs;
+      while (after < timings.length &&
+          timings[after].startChar < chunk.endChar) {
+        endMs = math.max(endMs ?? 0, timings[after++].endMs);
+      }
+      if (endMs == null) return chunk;
+      return SourceChunk(
+        index: chunk.index,
+        startChar: chunk.startChar,
+        endChar: chunk.endChar,
+        text: chunk.text,
+        speakers: chunk.speakers,
+        offsetStartMs: timings[first].startMs,
+        offsetEndMs: endMs,
+      );
+    }).toList();
+  }
 
   /// Ranked passages from current, active sources. Filters apply before
   /// ranking; optional semantic scores are fused by reciprocal rank.

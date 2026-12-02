@@ -135,10 +135,24 @@ extension CitedPassage on MemoryStore {
       if (input == null) continue;
       final content = input.content;
       if (content.isEmpty) continue;
-      var cut = math.min(720, content.length);
+      var from = 0;
+      if (input.wordTimings.isNotEmpty && content.length > 720) {
+        // Long turns can contain a cue far beyond the source prefix. Center
+        // the excerpt on the closest timed word and keep canonical offsets.
+        final words = input.wordTimings;
+        final cue = words.lastWhere(
+          (word) => word.startMs <= offsetMs,
+          orElse: () => words.first,
+        );
+        from = (cue.startChar - 360).clamp(0, content.length - 720);
+        final space = content.indexOf(' ', from);
+        if (from > 0 && space >= 0 && space < cue.startChar) from = space + 1;
+        if (!isScalarBoundary(content, from)) from--;
+      }
+      var cut = math.min(from + 720, content.length);
       if (cut < content.length) {
         final space = content.lastIndexOf(' ', cut);
-        if (space > 360) cut = space;
+        if (space > from + 360) cut = space;
         if (!isScalarBoundary(content, cut)) cut--;
       }
       passages.add(
@@ -146,7 +160,7 @@ extension CitedPassage on MemoryStore {
           source: SourceRef(
             sourceId: row.read<String>('id'),
             revision: row.read<int>('revision'),
-            startUtf16: 0,
+            startUtf16: from,
             endUtf16: cut,
           ),
           generation: row.read<int>('generation'),
@@ -155,9 +169,9 @@ extension CitedPassage on MemoryStore {
             row.read<int>('recorded_at'),
             isUtc: true,
           ),
-          start: 0,
+          start: from,
           end: cut,
-          text: content.substring(0, cut),
+          text: content.substring(from, cut),
           contentLength: content.length,
         ),
       );

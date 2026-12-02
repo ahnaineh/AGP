@@ -9,7 +9,11 @@ export 'src/chunking.dart'
         chunkingVersion,
         e5MaxTokens,
         e5PrefixTokenOverhead,
+        endsWithClauseBreak,
         estimateE5Tokens,
+        isEmbeddingSplitSpace,
+        isScalarBoundary,
+        isSentenceEnd,
         maxChunkChars,
         maxChunkEstimatedTokens,
         words;

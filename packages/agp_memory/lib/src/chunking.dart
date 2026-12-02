@@ -492,7 +492,29 @@ bool _isClosingQuoteOrParen(int c) =>
 
 bool _isCjkSentencePunct(int c) => c == 0x3002 || c == 0xFF01 || c == 0xFF1F;
 
-bool _isSentenceEnd(String content, int cursor, int i, int end) {
+int _utterancePunctuation(String text, int start, int end) {
+  while (end > start) {
+    final c = text.codeUnitAt(end - 1);
+    if (!_isClosingQuoteOrParen(c) &&
+        c != 0x7D &&
+        c != 0xBB &&
+        c != 0x300D &&
+        c != 0x300F) {
+      return c;
+    }
+    end--;
+  }
+  return -1;
+}
+
+/// Whether [i] ends a sentence in the text range [cursor, end).
+/// At the end of a provider utterance no following space is required.
+bool isSentenceEnd(String content, int cursor, int i, int end) {
+  if (i <= cursor) return false;
+  if (i == end) {
+    final c = _utterancePunctuation(content, cursor, end);
+    return _isSentencePunct(c) || _isCjkSentencePunct(c) || c == 0x2026;
+  }
   final prev = content.codeUnitAt(i - 1);
   if (_isCjkSentencePunct(prev)) return true;
   if (i >= end || !isEmbeddingSplitSpace(content.codeUnitAt(i))) return false;
@@ -503,6 +525,12 @@ bool _isSentenceEnd(String content, int cursor, int i, int end) {
     return true;
   }
   return false;
+}
+
+/// Whether [text] ends at a comma, including Arabic and CJK forms.
+bool endsWithClauseBreak(String text) {
+  final c = _utterancePunctuation(text, 0, text.length);
+  return c == 0x2C || c == 0x060C || c == 0x3001 || c == 0xFF0C;
 }
 
 /// Splits an oversized turn or paragraph into cap-bounded pieces: paragraph
@@ -556,7 +584,7 @@ List<(int, int)> _splitLong(
         paragraphCut = i;
         break;
       }
-      if (sentenceCut == null && _isSentenceEnd(content, cursor, i, limit)) {
+      if (sentenceCut == null && isSentenceEnd(content, cursor, i, limit)) {
         sentenceCut = i;
       }
       if (spaceCut == null &&

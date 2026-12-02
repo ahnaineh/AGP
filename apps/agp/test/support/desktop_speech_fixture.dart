@@ -14,6 +14,7 @@ class SpeechFixture {
   final failures = <Object>[];
   bool disconnectFirst = false;
   bool omitDiarization = false;
+  List<SpeechWord>? deepgramFinal;
   int streams = 0;
   int audioBytes = 0;
   int batches = 0;
@@ -92,7 +93,7 @@ class SpeechFixture {
         response = {
           'results': {
             'channels': [
-              {'alternatives': _dgWords(omitDiarization, secondAt: 26.0)},
+              {'alternatives': _deepgramWords(secondAt: 26.0)},
             ],
           },
         };
@@ -124,6 +125,25 @@ class SpeechFixture {
           uri.queryParametersAll['language_hint']!.join(',') == 'ar,en',
       'invalid Deepgram model, privacy or diarization query',
     );
+  }
+
+  List<Map<String, Object>> _deepgramWords({double secondAt = 0.5}) {
+    final words = deepgramFinal;
+    if (words == null) return _dgWords(omitDiarization, secondAt: secondAt);
+    return [
+      {
+        'transcript': words.map((word) => word.text).join(' '),
+        'words': [
+          for (final word in words)
+            {
+              'punctuated_word': word.text,
+              'start': word.start,
+              'end': word.end,
+              if (word.speaker case final label?) 'speaker': int.parse(label),
+            },
+        ],
+      },
+    ];
   }
 
   Future<void> _stream(HttpRequest request, bool sm) async {
@@ -165,7 +185,7 @@ class SpeechFixture {
               'is_final': isFinal,
               'channel': {
                 'alternatives': isFinal
-                    ? _dgWords(omitDiarization)
+                    ? _deepgramWords()
                     : [
                         {
                           'transcript': 'interim-preview',
