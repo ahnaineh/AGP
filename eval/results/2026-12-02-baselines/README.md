@@ -2,87 +2,101 @@
 
 **Question.** Does the tool-using agent loop earn its cost, compared with the
 simplest design that uses the same parts: retrieve once with the user's
-question, answer once?
+question, then answer without tools?
 
-**Result.** Yes. Over 3 runs each on all 110 Larkspur questions, the agent
-scores 0.918 and single retrieval 0.582. The paired difference is +0.336
-(95% CI 0.267 to 0.409); the agent is better on 63 questions and worse on 2.
-The held-out test split alone gives +0.354 (0.267 to 0.443). Cost per correct
-answer is about the same ($0.021 vs $0.019).
+**Result.** It scores far higher, at roughly 5× the assistant cost per correct
+answer. Over 3 runs each on all 110 Larkspur questions, the agent scores 0.908
+and single retrieval 0.562. The paired difference is +0.345 (95% CI 0.271 to
+0.423); the agent is better on 64 questions, tied on 42, and worse on 4. On the
+held-out test split (73 questions) the difference is +0.354 (0.263 to 0.450),
+and on dev (37 questions) +0.329 (0.203 to 0.459). Assistant cost per correct
+answer is $0.0107 for the agent versus $0.0021 for single retrieval (~5× higher,
+all attempts included; judge cost is reported separately).
 
-| Design (3 runs, 110 questions) | Mean score (95% CI) | Run means | Correct / partial / incorrect / failed per run | Cost per correct | Model latency p50 / p95 |
-|---|---|---|---|---|---|
-| Agent loop | **0.918** (0.888–0.945) | 0.932, 0.891, 0.932 | 94.0 / 14.0 / 2.0 / 0 | $0.0206 | 10.8 s / 33.3 s |
-| Single retrieval | 0.582 (0.511–0.650) | 0.600, 0.582, 0.564 | 45.7 / 36.7 / 27.3 / 0.3 | $0.0185 | 4.0 s / 6.6 s |
+| Design (3 runs, 110 questions) | Mean score (95% CI) | Run means | Correct / partial / incorrect / failed per run | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
+|---|---|---|---|---|---|---|
+| Agent loop | **0.908** (0.874–0.938) | 0.918, 0.882, 0.923 | 93.3 / 13.0 / 3.7 / 0.0 | $0.0107 | $0.9357 (+$0.0335 rejudge) | 10.8 s / 33.3 s |
+| Single retrieval | 0.562 (0.488–0.633) | 0.577, 0.573, 0.536 | 45.7 / 32.3 / 31.7 / 0.3 | $0.0021 | $0.7456 (+$0.0217 rejudge) | 4.0 s / 6.6 s |
 
 Full tables per split and category: [comparison.md](comparison.md).
 
 ## Setup
 
-- **Benchmark:** Larkspur (22 synthetic meetings, 110 questions: 37 dev, 73 held-out test). Labels at commit `d044e20`.
-- **Model:** `anthropic/claude-haiku-5.5` via OpenRouter, temperature 0. **Judge:** `anthropic/claude-sonnet-5.5`. It sees the question, the labels, the answer and the cited passages. Score 1 correct, 0.5 partial, 0 incorrect or failed.
+- **Benchmark:** Larkspur (22 synthetic meetings, 110 questions: 37 dev, 73 held-out test). Original runs used labels at commit `b55ff38`; the 4 scope/ambiguity fixes from commit `d044e20` (`t003`, `t007`, `t045`, `t063`) were re-graded on both systems.
+- **Model:** `anthropic/claude-haiku-5.5` via OpenRouter, temperature 0. **Judge:** `anthropic/claude-sonnet-5.5`. It sees the question, the labels, the answer and the cited passages. Verdicts are derived from the validated `propositions`, `forbidden_violated`, and `abstained` booleans (score 1 correct, 0.5 partial, 0 incorrect, failed, or judge error).
 - **Agent loop** (`--system agent`): the app's assistant. It decides its own searches and reads, with the app's budget (24 model calls, 120 tool calls) and keyword (BM25) search.
-- **Single retrieval** (`--system single-retrieval`): the host runs one search with the question (15 passages). The model answers once with no tools. Same model, prompt, search function, answer format and citation checks; only the agent's own search decisions are removed.
-- **Matched conditions:** same questions, model, judge, retrieval index, date (`--now 2026-12-01T09:00Z`) and scoring code. Single retrieval sees up to 15 passages (about 12,000 characters). The agent sees as much as its loop retrieves within the app's budget. That difference is the mechanism being tested.
+- **Single retrieval** (`--system single-retrieval`): the host runs one search with the question (requesting up to 15 passages, trimmed to the 7,000-character single-tool result cap) and passes those passages as plain text. The model answers with no tools; if a reply is malformed, truncated, or cites an unknown handle, the host may ask it to repair the reply up to the model budget without new retrieval (0 repair turns occurred across these 330 answers).
+- **Matched conditions:** same questions, model, judge, retrieval index, date (`--now 2026-12-01T09:00:00Z`) and scoring code. Across all 330 single-retrieval answers, the baseline actually received **6 to 7 passages** (median 6, mean 6.2; median **6,372 characters**, range 5,866–6,989). The agent sees as much as its loop retrieves within the app's budget. That difference is the mechanism being tested.
 
 ## What the difference comes from
 
 | Category | Agent | Single retrieval |
 |---|---|---|
-| paraphrase_fact (n=16) | 0.98 | 0.38 |
-| needle (n=10) | 1.00 | 0.40 |
+| paraphrase_fact (n=16) | 0.98 | 0.36 |
+| needle (n=10) | 0.97 | 0.40 |
 | temporal (n=10) | 1.00 | 0.55 |
-| latest_state (n=14) | 0.98 | 0.69 |
-| history (n=10) | 0.83 | 0.50 |
-| multi_meeting (n=14) | 0.79 | 0.48 |
+| latest_state (n=14) | 0.95 | 0.69 |
+| history (n=10) | 0.83 | 0.47 |
+| multi_meeting (n=14) | 0.79 | 0.45 |
 | abstain_absent (n=6) | 1.00 | 0.94 |
 
-One search with the user's wording misses facts phrased differently from the question (paraphrase, needle) and facts spread over several meetings. The agent searches again with other words, reads around passages, and checks later meetings for changes. On abstention questions both designs correctly say the answer isn't in the records.
+One search with the user's wording misses facts phrased differently from the question (paraphrase, needle) and facts spread over several meetings. The agent searches again with other words, reads around passages, and checks later meetings for changes. On abstention questions both designs usually say the answer isn't in the records.
 
 ## Agent errors (dev split only; test failures are not inspected)
 
-Across 3 runs × 37 dev questions, 21 of 111 answers were not fully correct. By consequence for the user:
+Across 3 runs × 37 dev questions, 18 of 111 answers were not fully correct (3 incorrect, 15 partial). By consequence for the user:
 
 | Consequence | Answers | Cause found from the traces |
 |---|---|---|
-| Says the records don't contain an answer that exists (most harmful: the user stops looking) | 3 (d002 ×1, d017 ×2) | **Agent fault: context thrash.** In d017 the agent ran 40 searches (mostly 15 passages each) over its full 24 model calls. Compaction replaced every earlier result with a one-line "removed" note three times, so it re-searched what it had already found until the budget ran out, then answered "could not find any record". See `show_trace --id d017` on `agent-1.json.traces.jsonl.gz`. |
-| States something false or overclaims completeness | 3 (d020 "firmware, not hardware"; d029 ×2 "only two suppliers were dropped") | Agent fault: stopped before covering every item of a list question. |
-| Leaves out a required part | 15 | Mostly agent coverage (d018, d020, d021, d022). d033 (×3) asks only whether a backup factory was set up, but the label requires the "4–6 weeks of engineering pull" detail. That is a label-scope problem, to fix like d016 and t003. |
+| Says the records don't contain an answer that exists (most harmful: the user stops looking) | 3 (`d002` ×1, `d017` ×2) | **Agent fault: context thrash.** In `d017` the agent ran 40 searches over its full 24 model calls. Compaction replaced every earlier result with a one-line "removed" note three times, so it re-searched what it had already found until the budget ran out, then answered "could not find any record". See `show_trace --id d017` on `final/agent-1.json.traces.jsonl.gz`. |
+| States something false or overclaims completeness | 3 (`d020` ×1 "firmware, not hardware"; `d029` ×2 "only two suppliers were dropped") | Agent fault: stopped before covering every item of a list question or misread the fix. |
+| Leaves out a required part | 12 | Mostly agent coverage (`d015`, `d018` ×2, `d019`, `d020` ×2, `d021`, `d022`, `d029` ×1). `d033` (×3) asks only whether a backup factory was set up, but the label requires the "4–6 weeks of engineering pull" detail — a label-scope issue like `d016` and `t003`. |
 
-The context-thrash fault is fixed in a follow-up change: compaction shortens old results instead of erasing them, keeping every handle, meeting, date and speaker plus a 300-character extract. On the 10 failing dev questions × 3 runs, the false "not found" answers went from 3 to 0. A full dev rerun is the regression check. See `../2026-12-02-compaction/`.
+The context-thrash fault is fixed in a follow-up change: compaction shortens old results instead of erasing them, keeping every handle, meeting, date and speaker plus a 300-character extract.
 
 ## Reproduce
 
+Run all commands from the repository root.
+
 ```sh
-cd packages/agp_agent
-# Live (needs OPENROUTER_API_KEY; about $1.95 per agent run and $0.83 per single-retrieval run):
-dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split all \
-  --spend-cap 3 --output OUT.json [--system single-retrieval]
-# Offline replay of a recorded run (no key, no network). Use the labels the run was
-# recorded with (commit b55ff38) so the judge requests match:
+# Live run (needs OPENROUTER_API_KEY; about $1.00 assistant + $0.94 judge per agent run,
+# and $0.10 assistant + $0.75 judge per single-retrieval run):
+dart run packages/agp_agent/tool/eval_answers.dart --benchmark eval/benchmarks/larkspur --split all \
+  --spend-cap 3 --output /tmp/out.json [--system single-retrieval]
+
+# Offline rebuild of one recorded run with the current validated judge (no key, no network).
+# Step 1: re-parse the recording against the b55ff38 labels it was recorded with:
+mkdir -p /tmp/b55 /tmp/repro
 git archive b55ff38 eval/benchmarks/larkspur | tar -x -C /tmp/b55
-dart run tool/eval_answers.dart --benchmark /tmp/b55/eval/benchmarks/larkspur --split all \
-  --replay ../../eval/results/2026-12-02-baselines/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
-# Then the label fixes from d044e20 (t003, t007, t045, t063):
-dart run tool/rejudge.dart --benchmark ../../eval/benchmarks/larkspur --report /tmp/replay.json \
-  --only t003,t007,t045,t063 --output /tmp/final.json
-# The comparison:
-dart run tool/compare_runs.dart --split all --run agent=final/agent-1.json,final/agent-2.json,final/agent-3.json \
-  --run single-retrieval=final/single-text-1.json,final/single-text-2.json,final/single-text-3.json --baseline single-retrieval
+dart run packages/agp_agent/tool/eval_answers.dart --benchmark /tmp/b55/eval/benchmarks/larkspur --split all \
+  --system agent --replay eval/results/2026-12-02-baselines/agent-1.json.cassette.jsonl.gz \
+  --reparse --output /tmp/repro/agent-1.reparsed.json
+
+# Step 2: replay the saved d044e20 re-grade judge exchanges (t003, t007, t045, t063):
+dart run packages/agp_agent/tool/rejudge.dart --benchmark eval/benchmarks/larkspur \
+  --report /tmp/repro/agent-1.reparsed.json --only t003,t007,t045,t063 \
+  --replay eval/results/2026-12-02-baselines/final/agent-1.json.cassette.jsonl.gz \
+  --output /tmp/repro/agent-1.json
+
+# Step 3: compare the regenerated final reports:
+dart run packages/agp_agent/tool/compare_runs.dart --split all \
+  --run agent=eval/results/2026-12-02-baselines/final/agent-1.json,eval/results/2026-12-02-baselines/final/agent-2.json,eval/results/2026-12-02-baselines/final/agent-3.json \
+  --run single-retrieval=eval/results/2026-12-02-baselines/final/single-text-1.json,eval/results/2026-12-02-baselines/final/single-text-2.json,eval/results/2026-12-02-baselines/final/single-text-3.json \
+  --baseline single-retrieval
 ```
 
-**Replay check (done).** All 6 runs used in the result replayed offline with **0 divergences**: identical answers, citations and judgements for 110 of 110 questions each. Replaying with the *newer* labels instead gave exactly 4 divergences, on the 4 questions whose labels changed. So replay detects a change in its inputs, and only that change. Replays re-parse the judge's saved replies with the final parser, which recovered 3 grades that an earlier parser had failed on (single-text-2: 0.573 → 0.582).
+**Replay check (done).** All 6 recorded runs re-parsed offline against `b55ff38` with **0 request/role/question divergences**, and all 6 `rejudge --replay` passes against `d044e20` completed with **0 divergences**. Strict `--replay` (without `--reparse`) fails on the legacy recordings because the new rubric validator changes 15 derived verdicts and rejects 3 malformed judge shapes; strict `--replay` passes on runs written by the current code.
 
 ## Files
 
-- `agent-N.json`, `single-text-N.json` (N = 1–3): the runs as recorded, each with its `.cassette.jsonl.gz` (every model exchange), `.traces.jsonl.gz` (every question's trajectory) and spend journal.
-- `final/`: the reports behind the table above: replayed with the final code, then re-graded for the 4 label fixes. Their traces keep the cited passages and the re-grade calls.
-- `single-N.json` and `single-N.rejudged.json`: an earlier single-retrieval variant that sent passages as tool messages. Its scores are the same (+0.006, CI −0.023 to 0.033), but it can't be replayed under the final code, which sends passages as plain text.
-- `comparison.md`: `compare_runs` output for all, test and dev.
+- `agent-N.json`, `single-text-N.json` (N = 1–3): the original live runs as recorded, each with its `.cassette.jsonl.gz`, `.traces.jsonl.gz` and spend journal.
+- `final/`: the reports behind the tables above, rebuilt offline from the recorded cassettes via `--reparse` and `rejudge --replay` using the validated judge and separated assistant/judge costs.
+- `single-N.json` and `single-N.rejudged.json`: an earlier single-retrieval variant that sent passages as tool messages (retained for history; graded with an earlier parser and cannot replay under the plain-text code).
+- `comparison.md`: `compare_runs` output for `all`, `test` and `dev`.
 
 ## Limits
 
 - One model (Haiku 5.5) and one benchmark. Larkspur is synthetic. Fresh, independently written cases are still to come.
-- The judge is a single LLM. Its validity against an independent reference has not yet been measured. With the final parser, all 660 grades in `final/` parsed (0 judge errors). The tool-message variant was graded with the earlier parser and has 4 judge errors scored 0.
-- `single-text-3` has one failed run (t067, provider error), counted as incorrect.
-- 26 of 110 questions changed score between agent runs. That is why every number here is a mean over 3 runs with a bootstrap interval.
+- The judge is a single LLM. Across the 660 grades in `final/`, the judge's stated verdict disagreed with its own boolean checklist **15 times** (3 agent, 12 single retrieval — all cases where the judge stated `"partial"` with every required proposition `false`; the harness scores from the derived verdict `"incorrect"`). Another **3** judge replies had invalid array shapes (`agent-1` `t017`, `agent-3` `t024`, `single-text-2` `t027`) and are counted as judge errors (score 0).
+- `single-text-3` has one failed run (`t067`, provider error), counted as incorrect.
+- 28 of 110 questions changed score between agent runs (18 of 110 for single retrieval). That is why every score here is a mean over 3 runs with a bootstrap interval.

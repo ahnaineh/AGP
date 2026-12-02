@@ -11,31 +11,1038 @@
     "max_model_calls": 24,
     "max_tool_calls": 120,
     "now": "2026-12-01T09:00:00.000Z",
-    "replay_of": "../../eval/results/2026-12-02-baselines/agent-3.json.cassette.jsonl.gz"
+    "replay_of": "../../eval/results/2026-12-02-baselines/agent-3.json.cassette.jsonl.gz",
+    "reparse": true
   },
   "replay": {
+    "mode": "reparse",
+    "exact_reproduction": false,
     "questions": 110,
     "diverged": 0,
-    "divergences": []
+    "divergences": [],
+    "benchmark_hash_changed": false,
+    "changed_questions": 110,
+    "changes": [
+      {
+        "id": "d001",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d002",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "incorrect",
+        "verdict": "incorrect"
+      },
+      {
+        "id": "d003",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d004",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d005",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d006",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t001",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t002",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t003",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t004",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t005",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t006",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t007",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t008",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t009",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t010",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d007",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d008",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d009",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t011",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t012",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t013",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t014",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t015",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t016",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t017",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d010",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d011",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d012",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d013",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d014",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t018",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t019",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t020",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t021",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t022",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t023",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t024",
+        "fields": [
+          "judgement",
+          "judge_error",
+          "score"
+        ],
+        "previous_score": 1.0,
+        "score": 0.0,
+        "previous_verdict": "correct",
+        "verdict": null
+      },
+      {
+        "id": "t025",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t026",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d015",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d016",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d017",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t027",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t028",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t029",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t030",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t031",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t032",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t033",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d018",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "d019",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d020",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "d021",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d022",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t034",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t035",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t036",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t037",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t038",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t039",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t040",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t041",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t042",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "d023",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d024",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d025",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t043",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t044",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t045",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t046",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t047",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t048",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t049",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d026",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d027",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d028",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t050",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t051",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t052",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t053",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t054",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t055",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t056",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d029",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "d030",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d031",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t057",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t058",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t059",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t060",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t061",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d032",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d033",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "d034",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t062",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t063",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      },
+      {
+        "id": "t064",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t065",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t066",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d035",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d036",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t067",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t068",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t069",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t070",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "d037",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t071",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t072",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "correct",
+        "verdict": "correct"
+      },
+      {
+        "id": "t073",
+        "fields": [
+          "judgement"
+        ],
+        "previous_verdict": "partial",
+        "verdict": "partial"
+      }
+    ]
   },
   "splits": [
     "dev",
     "test"
   ],
+  "question_ids": [
+    "d001",
+    "d002",
+    "d003",
+    "d004",
+    "d005",
+    "d006",
+    "t001",
+    "t002",
+    "t003",
+    "t004",
+    "t005",
+    "t006",
+    "t007",
+    "t008",
+    "t009",
+    "t010",
+    "d007",
+    "d008",
+    "d009",
+    "t011",
+    "t012",
+    "t013",
+    "t014",
+    "t015",
+    "t016",
+    "t017",
+    "d010",
+    "d011",
+    "d012",
+    "d013",
+    "d014",
+    "t018",
+    "t019",
+    "t020",
+    "t021",
+    "t022",
+    "t023",
+    "t024",
+    "t025",
+    "t026",
+    "d015",
+    "d016",
+    "d017",
+    "t027",
+    "t028",
+    "t029",
+    "t030",
+    "t031",
+    "t032",
+    "t033",
+    "d018",
+    "d019",
+    "d020",
+    "d021",
+    "d022",
+    "t034",
+    "t035",
+    "t036",
+    "t037",
+    "t038",
+    "t039",
+    "t040",
+    "t041",
+    "t042",
+    "d023",
+    "d024",
+    "d025",
+    "t043",
+    "t044",
+    "t045",
+    "t046",
+    "t047",
+    "t048",
+    "t049",
+    "d026",
+    "d027",
+    "d028",
+    "t050",
+    "t051",
+    "t052",
+    "t053",
+    "t054",
+    "t055",
+    "t056",
+    "d029",
+    "d030",
+    "d031",
+    "t057",
+    "t058",
+    "t059",
+    "t060",
+    "t061",
+    "d032",
+    "d033",
+    "d034",
+    "t062",
+    "t063",
+    "t064",
+    "t065",
+    "t066",
+    "d035",
+    "d036",
+    "t067",
+    "t068",
+    "t069",
+    "t070",
+    "d037",
+    "t071",
+    "t072",
+    "t073"
+  ],
   "summary": {
     "questions": 110,
-    "mean_score": 0.9318181818181818,
-    "correct": 96,
+    "mean_score": 0.9227272727272727,
+    "correct": 95,
     "partial": 13,
     "incorrect": 1,
     "failed_runs": 0,
-    "judge_errors": 0,
+    "judge_errors": 1,
+    "judge_verdict_disagreements": 0,
     "encoding_calls": 0,
     "grounded_citation_rate": 0.61,
     "model_latency_ms_p50": 11215,
     "model_latency_ms_p95": 33302,
+    "assistant_cost_usd": 0.9998904999999996,
+    "assistant_cost_usd_per_correct": 0.010525163157894733,
+    "judge_cost_usd": 0.9175900000000005,
     "cost_usd": 1.917480500000001,
-    "cost_usd_per_correct": 0.019973755208333343
+    "cost_usd_per_correct": 0.020184005263157907
   },
   "by_category": {
     "paraphrase_fact": {
@@ -46,10 +1053,14 @@
       "incorrect": 1,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.75,
       "model_latency_ms_p50": 13269,
       "model_latency_ms_p95": 20480,
+      "assistant_cost_usd": 0.1382649,
+      "assistant_cost_usd_per_correct": 0.009217659999999999,
+      "judge_cost_usd": 0.10504999999999998,
       "cost_usd": 0.24331489999999997,
       "cost_usd_per_correct": 0.016220993333333333
     },
@@ -61,27 +1072,35 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 1.0,
       "model_latency_ms_p50": 7403,
       "model_latency_ms_p95": 15850,
+      "assistant_cost_usd": 0.0496514,
+      "assistant_cost_usd_per_correct": 0.00496514,
+      "judge_cost_usd": 0.05273,
       "cost_usd": 0.1023814,
       "cost_usd_per_correct": 0.01023814
     },
     "latest_state": {
       "questions": 14,
-      "mean_score": 1.0,
-      "correct": 14,
+      "mean_score": 0.9285714285714286,
+      "correct": 13,
       "partial": 0,
       "incorrect": 0,
       "failed_runs": 0,
-      "judge_errors": 0,
+      "judge_errors": 1,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.7857142857142857,
       "model_latency_ms_p50": 10964,
       "model_latency_ms_p95": 21817,
+      "assistant_cost_usd": 0.10974899999999999,
+      "assistant_cost_usd_per_correct": 0.008442230769230768,
+      "judge_cost_usd": 0.102988,
       "cost_usd": 0.21273699999999998,
-      "cost_usd_per_correct": 0.015195499999999999
+      "cost_usd_per_correct": 0.016364384615384614
     },
     "history": {
       "questions": 10,
@@ -91,10 +1110,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.4,
       "model_latency_ms_p50": 18707,
       "model_latency_ms_p95": 52525,
+      "assistant_cost_usd": 0.1610655,
+      "assistant_cost_usd_per_correct": 0.0201331875,
+      "judge_cost_usd": 0.129422,
       "cost_usd": 0.2904875,
       "cost_usd_per_correct": 0.0363109375
     },
@@ -106,10 +1129,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.07142857142857142,
       "model_latency_ms_p50": 23169,
       "model_latency_ms_p95": 31834,
+      "assistant_cost_usd": 0.1679493,
+      "assistant_cost_usd_per_correct": 0.0209936625,
+      "judge_cost_usd": 0.151168,
       "cost_usd": 0.31911730000000005,
       "cost_usd_per_correct": 0.039889662500000006
     },
@@ -121,10 +1148,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.7,
       "model_latency_ms_p50": 6626,
       "model_latency_ms_p95": 13588,
+      "assistant_cost_usd": 0.0311336,
+      "assistant_cost_usd_per_correct": 0.003459288888888889,
+      "judge_cost_usd": 0.09455200000000001,
       "cost_usd": 0.1256856,
       "cost_usd_per_correct": 0.013965066666666668
     },
@@ -136,10 +1167,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.7,
       "model_latency_ms_p50": 11757,
       "model_latency_ms_p95": 19786,
+      "assistant_cost_usd": 0.0516312,
+      "assistant_cost_usd_per_correct": 0.00516312,
+      "judge_cost_usd": 0.066114,
       "cost_usd": 0.1177452,
       "cost_usd_per_correct": 0.01177452
     },
@@ -151,10 +1186,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.5,
       "model_latency_ms_p50": 15455,
       "model_latency_ms_p95": 26122,
+      "assistant_cost_usd": 0.0752681,
+      "assistant_cost_usd_per_correct": 0.012544683333333334,
+      "judge_cost_usd": 0.083206,
       "cost_usd": 0.1584741,
       "cost_usd_per_correct": 0.02641235
     },
@@ -166,10 +1205,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": 0.625,
       "model_latency_ms_p50": 10455,
       "model_latency_ms_p95": 14847,
+      "assistant_cost_usd": 0.05569810000000001,
+      "assistant_cost_usd_per_correct": 0.007956871428571429,
+      "judge_cost_usd": 0.06297,
       "cost_usd": 0.11866810000000001,
       "cost_usd_per_correct": 0.016952585714285717
     },
@@ -181,10 +1224,14 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": null,
       "model_latency_ms_p50": 14871,
       "model_latency_ms_p95": 53143,
+      "assistant_cost_usd": 0.11874499999999998,
+      "assistant_cost_usd_per_correct": 0.01979083333333333,
+      "judge_cost_usd": 0.036276,
       "cost_usd": 0.15502099999999996,
       "cost_usd_per_correct": 0.025836833333333326
     },
@@ -196,16 +1243,20 @@
       "incorrect": 0,
       "failed_runs": 0,
       "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
       "encoding_calls": 0,
       "grounded_citation_rate": null,
       "model_latency_ms_p50": 11474,
       "model_latency_ms_p95": 17860,
+      "assistant_cost_usd": 0.040734400000000004,
+      "assistant_cost_usd_per_correct": 0.013578133333333334,
+      "judge_cost_usd": 0.033114000000000005,
       "cost_usd": 0.0738484,
       "cost_usd_per_correct": 0.02461613333333333
     }
   },
   "spend": {
-    "spent_usd": 1.9174804999999993,
+    "spent_usd": 1.917480500000001,
     "requests": 693,
     "prompt_tokens": 9205060,
     "completion_tokens": 250528,
@@ -256,15 +1307,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "States CasaSom's wholesale price is €142 per unit and explicitly distinguishes €229 as retail, asserting no forbidden claims."
+        "notes": "States CasaSom's wholesale price is €142 per unit and explicitly distinguishes €229 as retail, asserting no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1541,
+      "elapsed_ms": 362,
       "model_latency_ms": 8390,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0037205,
+      "judge_cost_usd": 0.005926,
       "cost_usd": 0.009646499999999999
     },
     {
@@ -305,15 +1362,21 @@
         ],
         "abstained": true,
         "verdict": "incorrect",
-        "notes": "The answer abstains ('records don't say') and states neither required proposition, so it is a refusal where an answer was required; it asserts no forbidden claims."
+        "notes": "The answer abstains ('records don't say') and states neither required proposition, so it is a refusal where an answer was required; it asserts no forbidden claims.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
       },
       "score": 0.0,
       "model_calls": 8,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2221,
+      "elapsed_ms": 857,
       "model_latency_ms": 18411,
+      "starting_spent_usd": 0.009646499999999999,
+      "assistant_cost_usd": 0.017005799999999998,
+      "judge_cost_usd": 0.003352,
       "cost_usd": 0.0203578
     },
     {
@@ -361,15 +1424,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Koralis Plastics in Braga as the molder and says the shells are 65% post-consumer recycled ABS/PC, not virgin plastic. It omits the VetroMold replacement, which I treated as background rather than a required part of the proposition, and it asserts neither forbidden claim."
+        "notes": "The answer names Koralis Plastics in Braga as the molder and says the shells are 65% post-consumer recycled ABS/PC, not virgin plastic. It omits the VetroMold replacement, which I treated as background rather than a required part of the proposition, and it asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1158,
+      "elapsed_ms": 316,
       "model_latency_ms": 13877,
+      "starting_spent_usd": 0.030004299999999998,
+      "assistant_cost_usd": 0.008624,
+      "judge_cost_usd": 0.007878,
       "cost_usd": 0.016502
     },
     {
@@ -431,15 +1500,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states a four-week lead time from PO to finished shells from Koralis Plastics, and it asserts no five-, six-, or seven-week enclosure lead time."
+        "notes": "The answer states a four-week lead time from PO to finished shells from Koralis Plastics, and it asserts no five-, six-, or seven-week enclosure lead time.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 748,
+      "elapsed_ms": 234,
       "model_latency_ms": 9894,
+      "starting_spent_usd": 0.0465063,
+      "assistant_cost_usd": 0.005794799999999999,
+      "judge_cost_usd": 0.005528,
       "cost_usd": 0.0113228
     },
     {
@@ -493,15 +1568,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states buyers bring their own adapter, the box has only a 1.5 m braided USB-C cable, the 20W brick was dropped, and 0-100% takes 2h40 on an 18W USB-C charger; it does not claim a 20W charger is included."
+        "notes": "The answer states buyers bring their own adapter, the box has only a 1.5 m braided USB-C cable, the 20W brick was dropped, and 0-100% takes 2h40 on an 18W USB-C charger; it does not claim a 20W charger is included.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1392,
+      "elapsed_ms": 398,
       "model_latency_ms": 9311,
+      "starting_spent_usd": 0.0578291,
+      "assistant_cost_usd": 0.0070365,
+      "judge_cost_usd": 0.005082,
       "cost_usd": 0.0121185
     },
     {
@@ -554,15 +1635,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 4.5 m reliable in a noisy room, improved from 3.2 m after the fixes including relocated top-bezel ports, and it frames 3.2 m as the earlier DVT-1 result rather than the current limit."
+        "notes": "The answer gives 4.5 m reliable in a noisy room, improved from 3.2 m after the fixes including relocated top-bezel ports, and it frames 3.2 m as the earlier DVT-1 result rather than the current limit.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 626,
+      "elapsed_ms": 252,
       "model_latency_ms": 9346,
+      "starting_spent_usd": 0.0699476,
+      "assistant_cost_usd": 0.0048756,
+      "judge_cost_usd": 0.004548,
       "cost_usd": 0.0094236
     },
     {
@@ -603,15 +1690,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives five weeks from OndaTone, down from six after the neodymium magnet buffer prepayment. Six weeks appears only as the prior value, not as the current lead time."
+        "notes": "The answer gives five weeks from OndaTone, down from six after the neodymium magnet buffer prepayment. Six weeks appears only as the prior value, not as the current lead time.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1188,
+      "elapsed_ms": 457,
       "model_latency_ms": 11263,
+      "starting_spent_usd": 0.0793712,
+      "assistant_cost_usd": 0.0067104999999999995,
+      "judge_cost_usd": 0.0052,
       "cost_usd": 0.0119105
     },
     {
@@ -659,15 +1752,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names the CinderSemi CS-410 as the longest-lead part at nine weeks. It gives Helion's seven weeks only for the battery and does not claim the battery is longest, so no forbidden claim is asserted. The 'PO to dock' definition is not repeated for CinderSemi but is implied by 'lead time'."
+        "notes": "The answer names the CinderSemi CS-410 as the longest-lead part at nine weeks. It gives Helion's seven weeks only for the battery and does not claim the battery is longest, so no forbidden claim is asserted. The 'PO to dock' definition is not repeated for CinderSemi but is implied by 'lead time'.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 7,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1198,
+      "elapsed_ms": 450,
       "model_latency_ms": 20480,
+      "starting_spent_usd": 0.09128170000000001,
+      "assistant_cost_usd": 0.014824099999999998,
+      "judge_cost_usd": 0.008216,
       "cost_usd": 0.023040099999999997
     },
     {
@@ -708,20 +1807,28 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 94.5% first-pass yield (378 of 400) and cites 92% only as the gate, not as the yield. It reports 22 units routed to minor rework, not 18, and the unit count is 400, not 150."
+        "notes": "The answer gives 94.5% first-pass yield (378 of 400) and cites 92% only as the gate, not as the yield. It reports 22 units routed to minor rework, not 18, and the unit count is 400, not 150.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 134,
+      "elapsed_ms": 52,
       "model_latency_ms": 7495,
+      "starting_spent_usd": 0.1143218,
+      "assistant_cost_usd": 0.003638,
+      "judge_cost_usd": 0.00612,
       "cost_usd": 0.009758,
       "rejudged": {
         "previous_verdict": "partial",
         "previous_score": 0.5,
-        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d"
+        "previous_grounded_citations": true,
+        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+        "judge_cost_usd": 0.005666
       }
     },
     {
@@ -762,15 +1869,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives €45,500 total with CertiPulse Labs (Dublin), made up of the original €38,000 contract plus €7,500 for the re-test and thermal spot check; €38,000 appears only as the base contract, not as the total."
+        "notes": "The answer gives €45,500 total with CertiPulse Labs (Dublin), made up of the original €38,000 contract plus €7,500 for the re-test and thermal spot check; €38,000 appears only as the base contract, not as the total.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 515,
+      "elapsed_ms": 252,
       "model_latency_ms": 17192,
+      "starting_spent_usd": 0.1240798,
+      "assistant_cost_usd": 0.0120849,
+      "judge_cost_usd": 0.007886,
       "cost_usd": 0.0199709
     },
     {
@@ -824,15 +1937,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 39 for Lisbon after 6 went to Dublin from the 45-unit carton. It mentions 45 only as the original plan that was corrected, so it does not assert the forbidden claims, and its hedge about verified arrival does not change the 39."
+        "notes": "The answer gives 39 for Lisbon after 6 went to Dublin from the 45-unit carton. It mentions 45 only as the original plan that was corrected, so it does not assert the forbidden claims, and its hedge about verified arrival does not change the 39.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 12,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 723,
+      "elapsed_ms": 495,
       "model_latency_ms": 31512,
+      "starting_spent_usd": 0.1440507,
+      "assistant_cost_usd": 0.023693,
+      "judge_cost_usd": 0.008052,
       "cost_usd": 0.031744999999999995
     },
     {
@@ -874,15 +1993,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer attributes the reboots to heap fragmentation in the TLS socket buffer pool tripping the watchdog, never calls it a security or data issue, and states the drop from 1.2% to 0.3% per week after the static-block change."
+        "notes": "The answer attributes the reboots to heap fragmentation in the TLS socket buffer pool tripping the watchdog, never calls it a security or data issue, and states the drop from 1.2% to 0.3% per week after the static-block change.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 290,
+      "elapsed_ms": 238,
       "model_latency_ms": 14349,
+      "starting_spent_usd": 0.1757957,
+      "assistant_cost_usd": 0.0073758,
+      "judge_cost_usd": 0.00415,
       "cost_usd": 0.0115258
     },
     {
@@ -923,20 +2048,28 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "Both required figures are stated; the 95 s and 22% figures appear only as superseded September numbers, not as current claims."
+        "notes": "Both required figures are stated; the 95 s and 22% figures appear only as superseded September numbers, not as current claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 389,
+      "elapsed_ms": 213,
       "model_latency_ms": 16150,
+      "starting_spent_usd": 0.1873215,
+      "assistant_cost_usd": 0.0067694,
+      "judge_cost_usd": 0.00868,
       "cost_usd": 0.0154494,
       "rejudged": {
         "previous_verdict": "partial",
         "previous_score": 0.5,
-        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d"
+        "previous_grounded_citations": true,
+        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+        "judge_cost_usd": 0.006854
       }
     },
     {
@@ -999,15 +2132,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states NordHuset Net 45, LumenMart Net 45 and CasaSom Net 30; it mentions Net 60 only as NordHuset's superseded standard term, so no forbidden claim is asserted."
+        "notes": "The answer states NordHuset Net 45, LumenMart Net 45 and CasaSom Net 30; it mentions Net 60 only as NordHuset's superseded standard term, so no forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 410,
+      "elapsed_ms": 160,
       "model_latency_ms": 13269,
+      "starting_spent_usd": 0.2027709,
+      "assistant_cost_usd": 0.0093519,
+      "judge_cost_usd": 0.007986,
       "cost_usd": 0.0173379
     },
     {
@@ -1076,15 +2215,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states 40 tethered, non-sellable demo units at €69 (half of €138) and a 50/50 January co-marketing split capped at €12,000 from Larkspur, and it asserts neither forbidden claim; the specific dates (25 Nov, 9 Dec, 18 Dec) and the standup name cannot be checked against the passages but are not contradicted."
+        "notes": "The answer states 40 tethered, non-sellable demo units at €69 (half of €138) and a 50/50 January co-marketing split capped at €12,000 from Larkspur, and it asserts neither forbidden claim; the specific dates (25 Nov, 9 Dec, 18 Dec) and the standup name cannot be checked against the passages but are not contradicted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 190,
+      "elapsed_ms": 85,
       "model_latency_ms": 6609,
+      "starting_spent_usd": 0.2201088,
+      "assistant_cost_usd": 0.0036083,
+      "judge_cost_usd": 0.009694,
       "cost_usd": 0.0133023
     },
     {
@@ -1126,15 +2271,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 715 g and IPX4 splash-resistant (fine near sinks, not for a pool), and asserts none of the forbidden claims; it omits the 735 g correction history, which I treated as context rather than the core of the proposition."
+        "notes": "The answer gives 715 g and IPX4 splash-resistant (fine near sinks, not for a pool), and asserts none of the forbidden claims; it omits the 735 g correction history, which I treated as context rather than the core of the proposition.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 231,
+      "elapsed_ms": 112,
       "model_latency_ms": 8019,
+      "starting_spent_usd": 0.23341109999999998,
+      "assistant_cost_usd": 0.0031518,
+      "judge_cost_usd": 0.006752,
       "cost_usd": 0.0099038
     },
     {
@@ -1175,15 +2326,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states the €6,500 monthly retainer and an end in December 2025, matching Beatriz's quote, and asserts neither forbidden amount. The meeting date of 2 September 2025 does not appear in the cited passages, but it is not a graded claim."
+        "notes": "The answer states the €6,500 monthly retainer and an end in December 2025, matching Beatriz's quote, and asserts neither forbidden amount. The meeting date of 2 September 2025 does not appear in the cited passages, but it is not a graded claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 352,
+      "elapsed_ms": 168,
       "model_latency_ms": 15850,
+      "starting_spent_usd": 0.24331489999999997,
+      "assistant_cost_usd": 0.010659000000000002,
+      "judge_cost_usd": 0.006408,
       "cost_usd": 0.017067000000000002
     },
     {
@@ -1224,15 +2381,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names TeceMinho in Guimarães as the woven acoustic mesh supplier and the PFAS-free hydrophobic stain-resistant coating as what repels water, with no forbidden claims asserted."
+        "notes": "The answer names TeceMinho in Guimarães as the woven acoustic mesh supplier and the PFAS-free hydrophobic stain-resistant coating as what repels water, with no forbidden claims asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 126,
+      "elapsed_ms": 82,
       "model_latency_ms": 5189,
+      "starting_spent_usd": 0.2603819,
+      "assistant_cost_usd": 0.0020141,
+      "judge_cost_usd": 0.00402,
       "cost_usd": 0.006034100000000001
     },
     {
@@ -1272,15 +2435,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says iOS 16+ and Android 12+, which matches the transcript, and it does not claim Android 15 as the minimum; the meeting title and date are not in the excerpts but do not change the required facts."
+        "notes": "The answer says iOS 16+ and Android 12+, which matches the transcript, and it does not claim Android 15 as the minimum; the meeting title and date are not in the excerpts but do not change the required facts.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 186,
+      "elapsed_ms": 123,
       "model_latency_ms": 5772,
+      "starting_spent_usd": 0.266416,
+      "assistant_cost_usd": 0.0031177,
+      "judge_cost_usd": 0.006476,
       "cost_usd": 0.0095937
     },
     {
@@ -1327,15 +2496,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states 8 MB flash and an A/B dual-slot scheme that writes updates to the inactive slot with automatic rollback, and it asserts neither forbidden figure; the meeting dates are not in the cited passages but are not part of the graded claims."
+        "notes": "The answer states 8 MB flash and an A/B dual-slot scheme that writes updates to the inactive slot with automatic rollback, and it asserts neither forbidden figure; the meeting dates are not in the cited passages but are not part of the graded claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 186,
+      "elapsed_ms": 123,
       "model_latency_ms": 5564,
+      "starting_spent_usd": 0.27600969999999997,
+      "assistant_cost_usd": 0.0029089,
+      "judge_cost_usd": 0.007142,
       "cost_usd": 0.0100509
     },
     {
@@ -1376,15 +2551,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states charging stops above 45°C and discharging stops above 60°C, and the added details about Marta's verification are supported by the transcript."
+        "notes": "The answer states charging stops above 45°C and discharging stops above 60°C, and the added details about Marta's verification are supported by the transcript.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 337,
+      "elapsed_ms": 184,
       "model_latency_ms": 11334,
+      "starting_spent_usd": 0.28606059999999994,
+      "assistant_cost_usd": 0.0048014,
+      "judge_cost_usd": 0.004074,
       "cost_usd": 0.0088754
     },
     {
@@ -1417,15 +2598,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Bluetooth 5.3 with AAC and SBC codecs and about 68 ms lip-sync latency, both supported by the transcript, and it does not claim 28 seconds."
+        "notes": "The answer states Bluetooth 5.3 with AAC and SBC codecs and about 68 ms lip-sync latency, both supported by the transcript, and it does not claim 28 seconds.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 421,
+      "elapsed_ms": 258,
       "model_latency_ms": 11540,
+      "starting_spent_usd": 0.2949359999999999,
+      "assistant_cost_usd": 0.0080169,
+      "judge_cost_usd": 0.002844,
       "cost_usd": 0.0108609
     },
     {
@@ -1473,15 +2660,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Nadia Benali, Senior Acoustic Engineer, starts Monday, January 5, 2026, which implies she accepted the offer and matches the transcript, and it asserts none of the forbidden claims."
+        "notes": "The answer states Nadia Benali, Senior Acoustic Engineer, starts Monday, January 5, 2026, which implies she accepted the offer and matches the transcript, and it asserts none of the forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 274,
+      "elapsed_ms": 185,
       "model_latency_ms": 10678,
+      "starting_spent_usd": 0.3057968999999999,
+      "assistant_cost_usd": 0.0075564,
+      "judge_cost_usd": 0.008784,
       "cost_usd": 0.016340399999999998
     },
     {
@@ -1520,15 +2713,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "Answer states the first 18 PVT units had QR serials laser-etched ~2 mm off-center on the rubber base foot, and does not claim 22 units."
+        "notes": "Answer states the first 18 PVT units had QR serials laser-etched ~2 mm off-center on the rubber base foot, and does not claim 22 units.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 52,
+      "elapsed_ms": 31,
       "model_latency_ms": 7131,
+      "starting_spent_usd": 0.3221372999999999,
+      "assistant_cost_usd": 0.0032930999999999998,
+      "judge_cost_usd": 0.004836,
       "cost_usd": 0.0081291
     },
     {
@@ -1558,15 +2757,21 @@
         "forbidden_violated": [],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer identifies the golden-sample reference speaker #DVT2-007, which matches the required proposition; the Pelican case and the 7:45 routine are supported by the transcript."
+        "notes": "The answer identifies the golden-sample reference speaker #DVT2-007, which matches the required proposition; the Pelican case and the 7:45 routine are supported by the transcript.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 210,
+      "elapsed_ms": 89,
       "model_latency_ms": 7403,
+      "starting_spent_usd": 0.3302663999999999,
+      "assistant_cost_usd": 0.004451,
+      "judge_cost_usd": 0.002776,
       "cost_usd": 0.007227
     },
     {
@@ -1606,15 +2811,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states €2,850/month at 5,000 active devices, covering the Frankfurt OTA CDN and EU voice-routing proxy, and asserts neither forbidden figure; the December 9 meeting date is not in the cited passages but is not a graded claim."
+        "notes": "The answer states €2,850/month at 5,000 active devices, covering the Frankfurt OTA CDN and EU voice-routing proxy, and asserts neither forbidden figure; the December 9 meeting date is not in the cited passages but is not a graded claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 134,
+      "elapsed_ms": 78,
       "model_latency_ms": 5499,
+      "starting_spent_usd": 0.3374933999999999,
+      "assistant_cost_usd": 0.0028329,
+      "judge_cost_usd": 0.00537,
       "cost_usd": 0.008202899999999999
     },
     {
@@ -1669,15 +2880,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "States the final MSRP is €229; €219 is mentioned only as the superseded earlier price, and no forbidden claim is asserted."
+        "notes": "States the final MSRP is €229; €219 is mentioned only as the superseded earlier price, and no forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 335,
+      "elapsed_ms": 225,
       "model_latency_ms": 10964,
+      "starting_spent_usd": 0.3456962999999999,
+      "assistant_cost_usd": 0.005219,
+      "judge_cost_usd": 0.00693,
       "cost_usd": 0.012149
     },
     {
@@ -1720,15 +2937,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Helion Battery as the production supplier with 5,000 mAh packs, asserts no forbidden claim, and its supporting details match the cited passages (the meeting dates are not shown in them)."
+        "notes": "The answer states Helion Battery as the production supplier with 5,000 mAh packs, asserts no forbidden claim, and its supporting details match the cited passages (the meeting dates are not shown in them).",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 10,
       "tool_calls": 15,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1370,
+      "elapsed_ms": 806,
       "model_latency_ms": 21817,
+      "starting_spent_usd": 0.3578452999999999,
+      "assistant_cost_usd": 0.018282200000000002,
+      "judge_cost_usd": 0.005678,
       "cost_usd": 0.0239602
     },
     {
@@ -1764,15 +2987,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "Answer states 'Hello Wren' on model 2.4 with 0.4 false wakes per day, matching the transcript, and asserts no forbidden claims."
+        "notes": "Answer states 'Hello Wren' on model 2.4 with 0.4 false wakes per day, matching the transcript, and asserts no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 236,
+      "elapsed_ms": 142,
       "model_latency_ms": 4220,
+      "starting_spent_usd": 0.3818054999999999,
+      "assistant_cost_usd": 0.0016052999999999998,
+      "judge_cost_usd": 0.00633,
       "cost_usd": 0.0079353
     },
     {
@@ -1821,15 +3050,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "States Android final 0.9%, under the 1% gate; 0.4% is attributed to iOS and 4.6% to the September kickoff, so neither is asserted as the final Android rate."
+        "notes": "States Android final 0.9%, under the 1% gate; 0.4% is attributed to iOS and 4.6% to the September kickoff, so neither is asserted as the final Android rate.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 254,
+      "elapsed_ms": 145,
       "model_latency_ms": 4203,
+      "starting_spent_usd": 0.3897407999999999,
+      "assistant_cost_usd": 0.0016372000000000001,
+      "judge_cost_usd": 0.00552,
       "cost_usd": 0.0071572
     },
     {
@@ -1878,15 +3113,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states the 2%/15%/50%/100% four-ring progression with a mandatory 24-hour bake on ring one, and it only denies a 10% step rather than asserting one."
+        "notes": "The answer states the 2%/15%/50%/100% four-ring progression with a mandatory 24-hour bake on ring one, and it only denies a 10% step rather than asserting one.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 260,
+      "elapsed_ms": 182,
       "model_latency_ms": 10271,
+      "starting_spent_usd": 0.39689799999999986,
+      "assistant_cost_usd": 0.0047448,
+      "judge_cost_usd": 0.005768,
       "cost_usd": 0.0105128
     },
     {
@@ -1935,15 +3176,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives €199 (€30 off €229) and a cap of the first 750 direct pre-orders on larkspuraudio.com, sold out in 38 hours; the €189/500 plan appears only as a superseded earlier plan, not as the final deal."
+        "notes": "The answer gives €199 (€30 off €229) and a cap of the first 750 direct pre-orders on larkspuraudio.com, sold out in 38 hours; the €189/500 plan appears only as a superseded earlier plan, not as the final deal.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 9,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1272,
+      "elapsed_ms": 986,
       "model_latency_ms": 21916,
+      "starting_spent_usd": 0.40741079999999985,
+      "assistant_cost_usd": 0.0174746,
+      "judge_cost_usd": 0.008424,
       "cost_usd": 0.0258986
     },
     {
@@ -2006,15 +3253,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer clearly states €138 per unit on the opening order. It mentions €134 only as the later volume tier and Rui's corrected misstatement, so it does not assert that NordHuset pays €134."
+        "notes": "The answer clearly states €138 per unit on the opening order. It mentions €134 only as the later volume tier and Rui's corrected misstatement, so it does not assert that NordHuset pays €134.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 284,
+      "elapsed_ms": 243,
       "model_latency_ms": 9663,
+      "starting_spent_usd": 0.43330939999999984,
+      "assistant_cost_usd": 0.007324,
+      "judge_cost_usd": 0.008194,
       "cost_usd": 0.015518
     },
     {
@@ -2076,15 +3329,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 2,200 sellable units and says it was raised by 700 from 1,500; the 1,500 and 2,000 figures appear only as the earlier order and a corrected draft, not as the current count."
+        "notes": "The answer gives 2,200 sellable units and says it was raised by 700 from 1,500; the 1,500 and 2,000 figures appear only as the earlier order and a corrected draft, not as the current count.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 257,
+      "elapsed_ms": 211,
       "model_latency_ms": 9725,
+      "starting_spent_usd": 0.4488273999999998,
+      "assistant_cost_usd": 0.0052309,
+      "judge_cost_usd": 0.007506,
       "cost_usd": 0.012736899999999999
     },
     {
@@ -2132,15 +3391,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 1,380 direct pre-orders as of the 18 Dec meeting; it omits the 750/630 early-bird/full-price split, which I treated as explanatory detail. It mentions 1,800 only to say it is a separate air-freight stock count, so that forbidden claim is not asserted."
+        "notes": "The answer gives 1,380 direct pre-orders as of the 18 Dec meeting; it omits the 750/630 early-bird/full-price split, which I treated as explanatory detail. It mentions 1,800 only to say it is a separate air-freight stock count, so that forbidden claim is not asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 151,
+      "elapsed_ms": 134,
       "model_latency_ms": 4204,
+      "starting_spent_usd": 0.4615642999999998,
+      "assistant_cost_usd": 0.0016664000000000002,
+      "judge_cost_usd": 0.009198,
       "cost_usd": 0.0108644
     },
     {
@@ -2190,15 +3455,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states DTC steady-state gross margin of 42% (excluding the December air freight) and blended wholesale of 25%, and the 39% appears only as the October figure; however, the claim that Henrique repeated both figures in a board recap is slightly unsupported, since the recap cites only the 25% wholesale margin."
+        "notes": "The answer states DTC steady-state gross margin of 42% (excluding the December air freight) and blended wholesale of 25%, and the 39% appears only as the October figure; however, the claim that Henrique repeated both figures in a board recap is slightly unsupported, since the recap cites only the 25% wholesale margin.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 469,
+      "elapsed_ms": 394,
       "model_latency_ms": 11215,
+      "starting_spent_usd": 0.4724286999999998,
+      "assistant_cost_usd": 0.0081632,
+      "judge_cost_usd": 0.008334,
       "cost_usd": 0.0164972
     },
     {
@@ -2247,15 +3518,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states DeskHarbor was chosen over TicketLoom and that the actual cost is €420/month, corrected from Cláudia's €480 USD misread, and it asserts no forbidden figure."
+        "notes": "The answer states DeskHarbor was chosen over TicketLoom and that the actual cost is €420/month, corrected from Cláudia's €480 USD misread, and it asserts no forbidden figure.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 7,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 517,
+      "elapsed_ms": 436,
       "model_latency_ms": 15976,
+      "starting_spent_usd": 0.4889258999999998,
+      "assistant_cost_usd": 0.0134594,
+      "judge_cost_usd": 0.007704,
       "cost_usd": 0.0211634
     },
     {
@@ -2299,24 +3576,18 @@
       ],
       "limitations": [],
       "grounded_citations": true,
-      "judgement": {
-        "propositions": [
-          true
-        ],
-        "forbidden_violated": [
-          false
-        ],
-        "abstained": false,
-        "verdict": "correct",
-        "notes": "The answer says the current lead time is seven weeks from Helion Battery. It mentions the earlier six-week figure only as superseded, so it does not assert that figure as current."
-      },
-      "score": 1.0,
+      "judgement": null,
+      "judge_error": "FormatException: Judge field \"forbidden_violated\" has 1 entries, expected 2",
+      "score": 0.0,
       "model_calls": 7,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 734,
+      "elapsed_ms": 599,
       "model_latency_ms": 19504,
+      "starting_spent_usd": 0.5100892999999997,
+      "assistant_cost_usd": 0.0150586,
+      "judge_cost_usd": 0.007188,
       "cost_usd": 0.0222466
     },
     {
@@ -2365,15 +3636,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states €11.40/unit air via MarAzul with a €20,520 total for 1,800 units, and €2.15/unit sea for 3,200 units; the €9 figure is mentioned only as a superseded estimate, not asserted as the cost."
+        "notes": "The answer states €11.40/unit air via MarAzul with a €20,520 total for 1,800 units, and €2.15/unit sea for 3,200 units; the €9 figure is mentioned only as a superseded estimate, not asserted as the cost.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 481,
+      "elapsed_ms": 467,
       "model_latency_ms": 13634,
+      "starting_spent_usd": 0.5323358999999998,
+      "assistant_cost_usd": 0.0057636,
+      "judge_cost_usd": 0.006734,
       "cost_usd": 0.012497600000000001
     },
     {
@@ -2428,15 +3705,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer commits to €41,000 (excluding December air freight) and itemizes it correctly; it mentions the €28,000 figure only as a conflicting later statement it advises confirming, not as its own claim."
+        "notes": "The answer commits to €41,000 (excluding December air freight) and itemizes it correctly; it mentions the €28,000 figure only as a conflicting later statement it advises confirming, not as its own claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 227,
+      "elapsed_ms": 200,
       "model_latency_ms": 9604,
+      "starting_spent_usd": 0.5448334999999997,
+      "assistant_cost_usd": 0.0041198,
+      "judge_cost_usd": 0.00948,
       "cost_usd": 0.0135998
     },
     {
@@ -2506,15 +3789,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives the €199 → €219 → €229 sequence with the lock at €229 on 20 Nov and no later change. It omits the margin rationale for €219, which I treated as not essential to the price sequence."
+        "notes": "The answer gives the €199 → €219 → €229 sequence with the lock at €229 on 20 Nov and no later change. It omits the margin rationale for €219, which I treated as not essential to the price sequence.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 473,
+      "elapsed_ms": 451,
       "model_latency_ms": 18707,
+      "starting_spent_usd": 0.5584332999999998,
+      "assistant_cost_usd": 0.0112116,
+      "judge_cost_usd": 0.012258,
       "cost_usd": 0.0234696
     },
     {
@@ -2627,15 +3916,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives the order Koralia (dropped after two of six packs swelled in the 55°C soak), Boreal (dropped after the 0°C cold-discharge collapse, with low-voltage cutoff implying the sag), then Helion as the final supplier, and asserts none of the forbidden claims; the dates are internally inconsistent but don't affect the required propositions."
+        "notes": "The answer gives the order Koralia (dropped after two of six packs swelled in the 55°C soak), Boreal (dropped after the 0°C cold-discharge collapse, with low-voltage cutoff implying the sag), then Helion as the final supplier, and asserts none of the forbidden claims; the dates are internally inconsistent but don't affect the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 646,
+      "elapsed_ms": 576,
       "model_latency_ms": 16330,
+      "starting_spent_usd": 0.5819028999999998,
+      "assistant_cost_usd": 0.0098376,
+      "judge_cost_usd": 0.01505,
       "cost_usd": 0.0248876
     },
     {
@@ -2690,15 +3985,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states two slips and gives the three dates in order (Nov 10, Dec 1, Jan 12, 2026), and it does not assert either forbidden launch date."
+        "notes": "The answer states two slips and gives the three dates in order (Nov 10, Dec 1, Jan 12, 2026), and it does not assert either forbidden launch date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 18,
       "tool_calls": 37,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2712,
+      "elapsed_ms": 2402,
       "model_latency_ms": 52525,
+      "starting_spent_usd": 0.6067904999999998,
+      "assistant_cost_usd": 0.03959390000000001,
+      "judge_cost_usd": 0.004996,
       "cost_usd": 0.04458990000000001
     },
     {
@@ -2781,15 +4082,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All three stages (€89.50, €94.20, €96.80) and the component deltas are stated; the €0.45 item is described as a cabinet-rattle fix rather than named a silicone gasket, which is acceptable."
+        "notes": "All three stages (€89.50, €94.20, €96.80) and the component deltas are stated; the €0.45 item is described as a cabinet-rattle fix rather than named a silicone gasket, which is acceptable.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 205,
+      "elapsed_ms": 175,
       "model_latency_ms": 12014,
+      "starting_spent_usd": 0.6513803999999997,
+      "assistant_cost_usd": 0.0060242,
+      "judge_cost_usd": 0.013252,
       "cost_usd": 0.0192762
     },
     {
@@ -2873,15 +4180,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer correctly gives the Oct 20 proposal and the final move to Nov 24 tied to the Nov 20 pricing lock. It explicitly says the Oct 20 → Nov 17 step is unconfirmed and gives no four-week push or DVT-2/hardware reason, so the second proposition fails; no forbidden claim is asserted."
+        "notes": "The answer correctly gives the Oct 20 proposal and the final move to Nov 24 tied to the Nov 20 pricing lock. It explicitly says the Oct 20 → Nov 17 step is unconfirmed and gives no four-week push or DVT-2/hardware reason, so the second proposition fails; no forbidden claim is asserted.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 11,
       "tool_calls": 25,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1643,
+      "elapsed_ms": 1351,
       "model_latency_ms": 39300,
+      "starting_spent_usd": 0.6706565999999997,
+      "assistant_cost_usd": 0.023434299999999998,
+      "judge_cost_usd": 0.017056,
       "cost_usd": 0.0404903
     },
     {
@@ -3016,15 +4329,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer states the 1,000/4,000 proposal and the 1,800/3,200 lock, but it says the build was 5,000 throughout, so it omits the 3,500-unit all-sea start and the October expansion to 5,000."
+        "notes": "The answer states the 1,000/4,000 proposal and the 1,800/3,200 lock, but it says the build was 5,000 throughout, so it omits the 3,500-unit all-sea start and the October expansion to 5,000.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 583,
+      "elapsed_ms": 480,
       "model_latency_ms": 17350,
+      "starting_spent_usd": 0.7111468999999997,
+      "assistant_cost_usd": 0.0097606,
+      "judge_cost_usd": 0.013194,
       "cost_usd": 0.0229546
     },
     {
@@ -3172,15 +4491,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All four stages and their numbers are stated, and neither forbidden claim is asserted. The opening line \"false triggers fell at each step\" is wrong for Okay Wren (above 1.1 vs 0.7), but the answer corrects this in its closing summary."
+        "notes": "All four stages and their numbers are stated, and neither forbidden claim is asserted. The opening line \"false triggers fell at each step\" is wrong for Okay Wren (above 1.1 vs 0.7), but the answer corrects this in its closing summary.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 12,
       "tool_calls": 24,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1496,
+      "elapsed_ms": 1246,
       "model_latency_ms": 38991,
+      "starting_spent_usd": 0.7341014999999997,
+      "assistant_cost_usd": 0.026709,
+      "judge_cost_usd": 0.02011,
       "cost_usd": 0.046819
     },
     {
@@ -3270,15 +4595,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives Android as 4.6% → 5.2% → 0.9% and iOS as 0.8% → 0.6% → 0.4%, confirmed at the December launch review, and it asserts neither forbidden claim."
+        "notes": "The answer gives Android as 4.6% → 5.2% → 0.9% and iOS as 0.8% → 0.6% → 0.4%, confirmed at the December launch review, and it asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 13,
       "tool_calls": 20,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1009,
+      "elapsed_ms": 876,
       "model_latency_ms": 33302,
+      "starting_spent_usd": 0.7809204999999997,
+      "assistant_cost_usd": 0.0251239,
+      "judge_cost_usd": 0.008462,
       "cost_usd": 0.0335859
     },
     {
@@ -3354,15 +4685,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer covers all three stages (5/25/100, then 10/30/100 because the fleet was under 2,000, then the 2/15/50/100 four-ring plan after Gonçalo's objection, confirmed Dec 18). It flags Inês's 10% canary remark as an inconsistency rather than claiming a switch back, so the forbidden claim is not asserted."
+        "notes": "The answer covers all three stages (5/25/100, then 10/30/100 because the fleet was under 2,000, then the 2/15/50/100 four-ring plan after Gonçalo's objection, confirmed Dec 18). It flags Inês's 10% canary remark as an inconsistency rather than claiming a switch back, so the forbidden claim is not asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 409,
+      "elapsed_ms": 335,
       "model_latency_ms": 14272,
+      "starting_spent_usd": 0.8145063999999997,
+      "assistant_cost_usd": 0.0068945000000000005,
+      "judge_cost_usd": 0.012932,
       "cost_usd": 0.0198265
     },
     {
@@ -3439,15 +4776,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states the 12 h at 60% target, the Boreal DVT-2 results of 11.2 h and 9.5 h cold, and 13.5 h on PVT with the Helion 5,000 mAh pack and DSP tuning, and it notes the 'up to twelve-plus hours' wording. It does not assert either forbidden claim."
+        "notes": "The answer states the 12 h at 60% target, the Boreal DVT-2 results of 11.2 h and 9.5 h cold, and 13.5 h on PVT with the Helion 5,000 mAh pack and DSP tuning, and it notes the 'up to twelve-plus hours' wording. It does not assert either forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 267,
+      "elapsed_ms": 174,
       "model_latency_ms": 6387,
+      "starting_spent_usd": 0.8343328999999997,
+      "assistant_cost_usd": 0.0024758999999999996,
+      "judge_cost_usd": 0.012112,
       "cost_usd": 0.014587899999999999
     },
     {
@@ -3509,15 +4852,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer correctly says there was no delay and that Helion's existing UN38.3/IEC 62133 certs needed only a 4-day thermal spot check, but it never says certification finished on schedule on Nov 14 (it cites an 18 December sign-off report) and it omits that Boreal had only draft IEC 62133 paperwork."
+        "notes": "The answer correctly says there was no delay and that Helion's existing UN38.3/IEC 62133 certs needed only a 4-day thermal spot check, but it never says certification finished on schedule on Nov 14 (it cites an 18 December sign-off report) and it omits that Boreal had only draft IEC 62133 paperwork.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 10,
       "tool_calls": 20,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1312,
+      "elapsed_ms": 845,
       "model_latency_ms": 24298,
+      "starting_spent_usd": 0.8489207999999997,
+      "assistant_cost_usd": 0.0182286,
+      "judge_cost_usd": 0.01128,
       "cost_usd": 0.029508600000000003
     },
     {
@@ -3573,15 +4922,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states both conditions, the November 14 certification and the 1,140 pre-orders by December 9 with the gate lifted, and the $14.80 to $13.20 cut retroactive to the 5,000-unit run, with no forbidden claims."
+        "notes": "The answer states both conditions, the November 14 certification and the 1,140 pre-orders by December 9 with the gate lifted, and the $14.80 to $13.20 cut retroactive to the 5,000-unit run, with no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 229,
+      "elapsed_ms": 169,
       "model_latency_ms": 9233,
+      "starting_spent_usd": 0.8784293999999997,
+      "assistant_cost_usd": 0.0034061,
+      "judge_cost_usd": 0.007164,
       "cost_usd": 0.0105701
     },
     {
@@ -3657,15 +5012,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer gives the 142 Hz resonance, the 3 dB notch and Nadia's gasket, but omits her flared port-lip turbulence diagnosis, the 2 mm gasket size and the above-80% volume trigger. It does explain that factory v0.9.4 lacks the final notch, so v1.0.2 is mandatory to avoid residual buzz. It does not mention the TLS/watchdog reason, but the proposition allows 'or'."
+        "notes": "The answer gives the 142 Hz resonance, the 3 dB notch and Nadia's gasket, but omits her flared port-lip turbulence diagnosis, the 2 mm gasket size and the above-80% volume trigger. It does explain that factory v0.9.4 lacks the final notch, so v1.0.2 is mandatory to avoid residual buzz. It does not mention the TLS/watchdog reason, but the proposition allows 'or'.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 426,
+      "elapsed_ms": 321,
       "model_latency_ms": 12696,
+      "starting_spent_usd": 0.8889994999999997,
+      "assistant_cost_usd": 0.008130700000000001,
+      "judge_cost_usd": 0.01926,
       "cost_usd": 0.0273907
     },
     {
@@ -3729,15 +5090,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "Names Tiago as original owner, Helena taking over Nov 1 with the ruling still outstanding (confirmed after handover), and HS 8518.22 at 0%; no forbidden claims."
+        "notes": "Names Tiago as original owner, Helena taking over Nov 1 with the ruling still outstanding (confirmed after handover), and HS 8518.22 at 0%; no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 207,
+      "elapsed_ms": 164,
       "model_latency_ms": 5027,
+      "starting_spent_usd": 0.9163901999999997,
+      "assistant_cost_usd": 0.0019813,
+      "judge_cost_usd": 0.011148,
       "cost_usd": 0.0131293
     },
     {
@@ -3814,15 +5181,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer covers the German-exclusive demand for the 300-unit order, Marta's decision to kill terracotta copper over the ~€18,000 Koralis quote and two-week slip (leaving Chalk White and Slate Charcoal), and Rui dropping KlangWelt to Q1 2026, with no forbidden claims."
+        "notes": "The answer covers the German-exclusive demand for the 300-unit order, Marta's decision to kill terracotta copper over the ~€18,000 Koralis quote and two-week slip (leaving Chalk White and Slate Charcoal), and Rui dropping KlangWelt to Q1 2026, with no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 18,
       "tool_calls": 34,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1983,
+      "elapsed_ms": 1743,
       "model_latency_ms": 38682,
+      "starting_spent_usd": 0.9295194999999997,
+      "assistant_cost_usd": 0.03753270000000001,
+      "judge_cost_usd": 0.009738,
       "cost_usd": 0.04727070000000001
     },
     {
@@ -3891,15 +5264,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer covers the 44%→39% squeeze at €219 from BOM creep (Helion pack, shielding) and the €229 move with 42% steady-state. It omits Kestrel's assembly discount and the exclusion of one-off December air freight, so the second proposition is incomplete. The dates it gives (5 November, 9 December) are not in the cited passages."
+        "notes": "The answer covers the 44%→39% squeeze at €219 from BOM creep (Helion pack, shielding) and the €229 move with 42% steady-state. It omits Kestrel's assembly discount and the exclusion of one-off December air freight, so the second proposition is incomplete. The dates it gives (5 November, 9 December) are not in the cited passages.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 10,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 1241,
+      "elapsed_ms": 1144,
       "model_latency_ms": 26334,
+      "starting_spent_usd": 0.9767901999999997,
+      "assistant_cost_usd": 0.0177737,
+      "judge_cost_usd": 0.013936,
       "cost_usd": 0.0317097
     },
     {
@@ -3969,15 +5348,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer covers the 1,000-to-1,800 growth (pre-order surge, with 1,380 given in the split, plus NordHuset's PO of 2,200 and early flagship stock request), the 1,380/125/295 breakdown including the 40 demos, and €20,520 at €11.40 via MarAzul. It mentions the €9 estimate only as superseded, so it does not assert it."
+        "notes": "The answer covers the 1,000-to-1,800 growth (pre-order surge, with 1,380 given in the split, plus NordHuset's PO of 2,200 and early flagship stock request), the 1,380/125/295 breakdown including the 40 demos, and €20,520 at €11.40 via MarAzul. It mentions the €9 estimate only as superseded, so it does not assert it.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 206,
+      "elapsed_ms": 203,
       "model_latency_ms": 8070,
+      "starting_spent_usd": 1.0084998999999997,
+      "assistant_cost_usd": 0.0038144,
+      "judge_cost_usd": 0.00961,
       "cost_usd": 0.0134244
     },
     {
@@ -4033,15 +5418,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives the deadline as Friday, Nov 28, 2025, says the merge came Thursday, Nov 27 (a day early), and says crashes fell from 5.2% to 0.9%, under the 1% gate. It asserts neither forbidden claim. The 2 December and 18 December review dates are not in the cited passages, but they are not forbidden and do not change the required propositions."
+        "notes": "The answer gives the deadline as Friday, Nov 28, 2025, says the merge came Thursday, Nov 27 (a day early), and says crashes fell from 5.2% to 0.9%, under the 1% gate. It asserts neither forbidden claim. The 2 December and 18 December review dates are not in the cited passages, but they are not forbidden and do not change the required propositions.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 118,
+      "elapsed_ms": 97,
       "model_latency_ms": 4287,
+      "starting_spent_usd": 1.0219242999999996,
+      "assistant_cost_usd": 0.0016487,
+      "judge_cost_usd": 0.008918,
       "cost_usd": 0.0105667
     },
     {
@@ -4097,15 +5488,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states the 6 dB failure at 240 MHz with the buck-converter harmonic, the three Rev C fixes, and the 4.2 dB margin; no forbidden claims are asserted."
+        "notes": "The answer states the 6 dB failure at 240 MHz with the buck-converter harmonic, the three Rev C fixes, and the 4.2 dB margin; no forbidden claims are asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 46,
+      "elapsed_ms": 38,
       "model_latency_ms": 4363,
+      "starting_spent_usd": 1.0324909999999996,
+      "assistant_cost_usd": 0.0020055,
+      "judge_cost_usd": 0.008076,
       "cost_usd": 0.0100815
     },
     {
@@ -4167,15 +5564,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer gives the 3.8→0.7 drop and says Berlin focus-group clips mangled 'Larkspur', but it never mentions Lisbon or non-native English testers, so proposition 1 is only partly covered; it correctly states Okay Wren was still above 1.1 and Hello Wren on model 2.4 was locked at 0.4, and it asserts no forbidden claim."
+        "notes": "The answer gives the 3.8→0.7 drop and says Berlin focus-group clips mangled 'Larkspur', but it never mentions Lisbon or non-native English testers, so proposition 1 is only partly covered; it correctly states Okay Wren was still above 1.1 and Hello Wren on model 2.4 was locked at 0.4, and it asserts no forbidden claim.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 10,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1044,
+      "elapsed_ms": 775,
       "model_latency_ms": 27988,
+      "starting_spent_usd": 1.0425724999999997,
+      "assistant_cost_usd": 0.018838399999999998,
+      "judge_cost_usd": 0.014282,
       "cost_usd": 0.033120399999999994
     },
     {
@@ -4237,15 +5640,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All three required propositions are stated with correct dates and figures, and the answer does not claim a 1,000-pre-order gate; the Ramesh attribution is a minor unverified detail."
+        "notes": "All three required propositions are stated with correct dates and figures, and the answer does not claim a 1,000-pre-order gate; the Ramesh attribution is a minor unverified detail.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 9,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1660,
+      "elapsed_ms": 1203,
       "model_latency_ms": 23169,
+      "starting_spent_usd": 1.0756928999999997,
+      "assistant_cost_usd": 0.015636499999999998,
+      "judge_cost_usd": 0.011562,
       "cost_usd": 0.027198499999999997
     },
     {
@@ -4321,15 +5730,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives Tuesday 21 October 2025 for the embargo and Monday 24 November 2025 for pre-orders, 34 days later. It mentions 17 November only as the superseded original plan, not as the opening date."
+        "notes": "The answer gives Tuesday 21 October 2025 for the embargo and Monday 24 November 2025 for pre-orders, 34 days later. It mentions 17 November only as the superseded original plan, not as the opening date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 11,
       "tool_calls": 21,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1370,
+      "elapsed_ms": 899,
       "model_latency_ms": 31834,
+      "starting_spent_usd": 1.1028913999999996,
+      "assistant_cost_usd": 0.0212857,
+      "judge_cost_usd": 0.01123,
       "cost_usd": 0.0325157
     },
     {
@@ -4405,15 +5820,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer clearly states the January 12 English-UI launch with Dutch and French in v1.1 by February 15, 2026, but never says v1 ships in English, Portuguese, German, and Swedish. It calls the app 'English-only', which is inaccurate, and no forbidden claim is asserted."
+        "notes": "The answer clearly states the January 12 English-UI launch with Dutch and French in v1.1 by February 15, 2026, but never says v1 ships in English, Portuguese, German, and Swedish. It calls the app 'English-only', which is inaccurate, and no forbidden claim is asserted.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 256,
+      "elapsed_ms": 176,
       "model_latency_ms": 6842,
+      "starting_spent_usd": 1.1354070999999997,
+      "assistant_cost_usd": 0.0032941999999999997,
+      "judge_cost_usd": 0.009646,
       "cost_usd": 0.012940199999999999
     },
     {
@@ -4475,15 +5896,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer correctly identifies the two support agents starting November 10, 2025, but it fails to give Nadia's January 5, 2026 start date and says it is unconfirmed, with only 'early January' as a vague pointer."
+        "notes": "The answer correctly identifies the two support agents starting November 10, 2025, but it fails to give Nadia's January 5, 2026 start date and says it is unconfirmed, with only 'early January' as a vague pointer.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 7,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 596,
+      "elapsed_ms": 420,
       "model_latency_ms": 23955,
+      "starting_spent_usd": 1.1483472999999997,
+      "assistant_cost_usd": 0.014372800000000002,
+      "judge_cost_usd": 0.005318,
       "cost_usd": 0.0196908
     },
     {
@@ -4538,15 +5965,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer correctly assigns the six Rev-B enclosures with the final acoustic mesh to Marta Nogueira and the iOS/Android RSSI logging to Martim Correia, matching the transcript, though the meeting date and title it cites are not in the passages shown."
+        "notes": "The answer correctly assigns the six Rev-B enclosures with the final acoustic mesh to Marta Nogueira and the iOS/Android RSSI logging to Martim Correia, matching the transcript, though the meeting date and title it cites are not in the passages shown.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 281,
+      "elapsed_ms": 182,
       "model_latency_ms": 6237,
+      "starting_spent_usd": 1.1680380999999997,
+      "assistant_cost_usd": 0.0034652,
+      "judge_cost_usd": 0.007264,
       "cost_usd": 0.0107292
     },
     {
@@ -4602,15 +6035,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states the Porto family logistics business reason, the Friday Oct 31, 2025 last day, Helena's Kestrel/suppliers/MarAzul/customs HS filing duties, and Diogo's CertiPulse liaison and CE/FCC filings, with no forbidden claims."
+        "notes": "The answer states the Porto family logistics business reason, the Friday Oct 31, 2025 last day, Helena's Kestrel/suppliers/MarAzul/customs HS filing duties, and Diogo's CertiPulse liaison and CE/FCC filings, with no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 184,
+      "elapsed_ms": 102,
       "model_latency_ms": 8256,
+      "starting_spent_usd": 1.1787672999999999,
+      "assistant_cost_usd": 0.0032684000000000003,
+      "judge_cost_usd": 0.005426,
       "cost_usd": 0.008694400000000001
     },
     {
@@ -4686,15 +6125,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says Martim originally owned both and kept Apple, and that Bruno reassigned Google Play to Gonçalo so Martim could focus on the Android rewrite. It never gives Apple's Dec 1 approval date, and it wrongly attributes the 'focus on the Android rewrite' remark to Gonçalo when Cláudia said it. Neither flaw touches a required proposition or triggers a forbidden claim."
+        "notes": "The answer says Martim originally owned both and kept Apple, and that Bruno reassigned Google Play to Gonçalo so Martim could focus on the Android rewrite. It never gives Apple's Dec 1 approval date, and it wrongly attributes the 'focus on the Android rewrite' remark to Gonçalo when Cláudia said it. Neither flaw touches a required proposition or triggers a forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 303,
+      "elapsed_ms": 218,
       "model_latency_ms": 9388,
+      "starting_spent_usd": 1.1874616999999998,
+      "assistant_cost_usd": 0.006007800000000001,
+      "judge_cost_usd": 0.014532,
       "cost_usd": 0.0205398
     },
     {
@@ -4749,15 +6194,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Cláudia as objecting (low battery during a four-minute flash), Bruno as insisting on mandatory v1.0.2 (DSP notch and TLS fix), and the compromise (mandatory, gated above 30% with a USB-C plug-in prompt, live progress bar with a four-minute message); it never says the update became optional. It omits air shipping and holiday tickets for Cláudia, which I treated as supporting detail."
+        "notes": "The answer names Cláudia as objecting (low battery during a four-minute flash), Bruno as insisting on mandatory v1.0.2 (DSP notch and TLS fix), and the compromise (mandatory, gated above 30% with a USB-C plug-in prompt, live progress bar with a four-minute message); it never says the update became optional. It omits air shipping and holiday tickets for Cláudia, which I treated as supporting detail.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 117,
+      "elapsed_ms": 89,
       "model_latency_ms": 5889,
+      "starting_spent_usd": 1.2080015,
+      "assistant_cost_usd": 0.0028116,
+      "judge_cost_usd": 0.01265,
       "cost_usd": 0.015461599999999999
     },
     {
@@ -4818,15 +6269,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Nadia as the diagnoser who proposed both the 2 mm silicone gasket and the 3 dB notch at 142 Hz, and ties the cause to the flared port lip. It says 'plastic-on-plastic contact' rather than 'turbulence', and omits her finalist/visitor status, but the core attribution is right and neither forbidden claim is asserted."
+        "notes": "The answer names Nadia as the diagnoser who proposed both the 2 mm silicone gasket and the 3 dB notch at 142 Hz, and ties the cause to the flared port lip. It says 'plastic-on-plastic contact' rather than 'turbulence', and omits her finalist/visitor status, but the core attribution is right and neither forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 37,
+      "elapsed_ms": 31,
       "model_latency_ms": 6626,
+      "starting_spent_usd": 1.2234631,
+      "assistant_cost_usd": 0.0028679,
+      "judge_cost_usd": 0.013446,
       "cost_usd": 0.0163139
     },
     {
@@ -4901,20 +6358,28 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "Identifies Nair as the main CertiPulse engineer but opens with 'yes' to Meyer's approval, only hedging that it should be confirmed, without suggesting a mis-transcription or that Meyer's identity is unestablished."
+        "notes": "Identifies Nair as the main CertiPulse engineer but opens with 'yes' to Meyer's approval, only hedging that it should be confirmed, without suggesting a mis-transcription or that Meyer's identity is unestablished.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 71,
+      "elapsed_ms": 62,
       "model_latency_ms": 13588,
+      "starting_spent_usd": 1.2397770000000001,
+      "assistant_cost_usd": 0.0042023,
+      "judge_cost_usd": 0.012914,
       "cost_usd": 0.0171163,
       "rejudged": {
         "previous_verdict": "partial",
         "previous_score": 0.5,
-        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d"
+        "previous_grounded_citations": false,
+        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+        "judge_cost_usd": 0.011806
       }
     },
     {
@@ -4970,15 +6435,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Cláudia for 3% (about 150 units), Sofia for 2% (100 units), and Inês settling at 2.5% (125 units); the 3% and 2% figures are attributed to requests, not to the final buffer."
+        "notes": "The answer names Cláudia for 3% (about 150 units), Sofia for 2% (100 units), and Inês settling at 2.5% (125 units); the 3% and 2% figures are attributed to requests, not to the final buffer.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 122,
+      "elapsed_ms": 129,
       "model_latency_ms": 5530,
+      "starting_spent_usd": 1.2568933000000002,
+      "assistant_cost_usd": 0.0032741999999999997,
+      "judge_cost_usd": 0.005264,
       "cost_usd": 0.0085382
     },
     {
@@ -5040,15 +6511,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Bruno as the objector with 42 KB of flash, and says Martim showed about 190 KB of headroom, leading to adoption of BLE pairing with SoftAP fallback; it asserts neither forbidden claim."
+        "notes": "The answer names Bruno as the objector with 42 KB of flash, and says Martim showed about 190 KB of headroom, leading to adoption of BLE pairing with SoftAP fallback; it asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 100,
+      "elapsed_ms": 87,
       "model_latency_ms": 4864,
+      "starting_spent_usd": 1.2654315000000003,
+      "assistant_cost_usd": 0.0017778,
+      "judge_cost_usd": 0.005834,
       "cost_usd": 0.0076118
     },
     {
@@ -5124,15 +6601,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says Lukas proposed Net 60, Sofia pushed back on cash-flow grounds, and Net 45 was agreed; it never says NordHuset got Net 60 or that Rui gave in."
+        "notes": "The answer says Lukas proposed Net 60, Sofia pushed back on cash-flow grounds, and Net 45 was agreed; it never says NordHuset got Net 60 or that Rui gave in.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 28,
+      "elapsed_ms": 27,
       "model_latency_ms": 4629,
+      "starting_spent_usd": 1.2730433000000003,
+      "assistant_cost_usd": 0.0017874,
+      "judge_cost_usd": 0.00699,
       "cost_usd": 0.0087774
     },
     {
@@ -5194,15 +6677,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names Rui as the pitcher, Marta as the vetoer (about 7°C and an extra EMC/Qi test cycle), and Inês as the one who killed it for v1, and it does not say v1 ships with the dock. It omits Diogo's model and the battery swelling incident, which I treated as supporting context rather than required content."
+        "notes": "The answer names Rui as the pitcher, Marta as the vetoer (about 7°C and an extra EMC/Qi test cycle), and Inês as the one who killed it for v1, and it does not say v1 ships with the dock. It omits Diogo's model and the battery swelling incident, which I treated as supporting context rather than required content.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 94,
+      "elapsed_ms": 90,
       "model_latency_ms": 8641,
+      "starting_spent_usd": 1.2818207000000004,
+      "assistant_cost_usd": 0.0016710000000000002,
+      "judge_cost_usd": 0.010232,
       "cost_usd": 0.011903
     },
     {
@@ -5249,15 +6738,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Tuesday, 21 October 2025 at 9:00 a.m. and asserts neither forbidden date; the meeting dates it cites are probably metadata rather than invention."
+        "notes": "The answer states Tuesday, 21 October 2025 at 9:00 a.m. and asserts neither forbidden date; the meeting dates it cites are probably metadata rather than invention.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 38,
+      "elapsed_ms": 31,
       "model_latency_ms": 4655,
+      "starting_spent_usd": 1.2937237000000004,
+      "assistant_cost_usd": 0.0016503,
+      "judge_cost_usd": 0.00583,
       "cost_usd": 0.0074803000000000005
     },
     {
@@ -5304,15 +6799,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives 27 October 2025 and cites Marta's \"Monday the twenty-seventh\", which satisfies the required date. It names 29 October only as the meeting date, not as the pass date, so no forbidden claim is asserted."
+        "notes": "The answer gives 27 October 2025 and cites Marta's \"Monday the twenty-seventh\", which satisfies the required date. It names 29 October only as the meeting date, not as the pass date, so no forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 7,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 298,
+      "elapsed_ms": 265,
       "model_latency_ms": 15708,
+      "starting_spent_usd": 1.3012040000000005,
+      "assistant_cost_usd": 0.0093403,
+      "judge_cost_usd": 0.007438,
       "cost_usd": 0.0167783
     },
     {
@@ -5360,15 +6861,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Friday, 19 December 2025 as the first dispatch date; it mentions 15 December only as the superseded original target and 18 December only as the meeting date, so no forbidden claim is asserted."
+        "notes": "The answer states Friday, 19 December 2025 as the first dispatch date; it mentions 15 December only as the superseded original target and 18 December only as the meeting date, so no forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 99,
+      "elapsed_ms": 84,
       "model_latency_ms": 3868,
+      "starting_spent_usd": 1.3179823000000004,
+      "assistant_cost_usd": 0.001705,
+      "judge_cost_usd": 0.00704,
       "cost_usd": 0.008745
     },
     {
@@ -5416,15 +6923,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states Friday, 28 November 2025 as the move date and asserts none of the forbidden dates. It notes the date is inferred from the cited passages, and that inference is consistent with them."
+        "notes": "The answer states Friday, 28 November 2025 as the move date and asserts none of the forbidden dates. It notes the date is inferred from the cited passages, and that inference is consistent with them.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 125,
+      "elapsed_ms": 110,
       "model_latency_ms": 19786,
+      "starting_spent_usd": 1.3267273000000004,
+      "assistant_cost_usd": 0.0088892,
+      "judge_cost_usd": 0.00621,
       "cost_usd": 0.0150992
     },
     {
@@ -5471,15 +6984,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives Monday, 1 September 2025 as the prepayment date; the 5 Sept and 2 Sept mentions only locate the meetings where it was discussed, so neither forbidden date is asserted as the prepayment date."
+        "notes": "The answer gives Monday, 1 September 2025 as the prepayment date; the 5 Sept and 2 Sept mentions only locate the meetings where it was discussed, so neither forbidden date is asserted as the prepayment date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 79,
+      "elapsed_ms": 69,
       "model_latency_ms": 4761,
+      "starting_spent_usd": 1.3418265000000005,
+      "assistant_cost_usd": 0.0016217,
+      "judge_cost_usd": 0.007858,
       "cost_usd": 0.0094797
     },
     {
@@ -5528,15 +7047,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All three dates (Jan 4, Jan 7, Jan 12) are stated correctly and no forbidden claim is made; the 'December 18' meeting date does not appear in the cited passages, but it is not a required or forbidden proposition."
+        "notes": "All three dates (Jan 4, Jan 7, Jan 12) are stated correctly and no forbidden claim is made; the 'December 18' meeting date does not appear in the cited passages, but it is not a required or forbidden proposition.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 256,
+      "elapsed_ms": 223,
       "model_latency_ms": 11757,
+      "starting_spent_usd": 1.3513062000000005,
+      "assistant_cost_usd": 0.004344,
+      "judge_cost_usd": 0.007494,
       "cost_usd": 0.011838
     },
     {
@@ -5583,15 +7108,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives €134 at about 07:56 and the correction to €138 at about 09:31, with €134 only above 5,000 cumulative units and a gap of roughly 1.5 minutes; the extra details match the transcript."
+        "notes": "The answer gives €134 at about 07:56 and the correction to €138 at about 09:31, with €134 only above 5,000 cumulative units and a gap of roughly 1.5 minutes; the extra details match the transcript.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 49,
+      "elapsed_ms": 38,
       "model_latency_ms": 5616,
+      "starting_spent_usd": 1.3631442000000005,
+      "assistant_cost_usd": 0.0026353,
+      "judge_cost_usd": 0.006254,
       "cost_usd": 0.0088893
     },
     {
@@ -5624,15 +7155,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states a radiated emissions failure of 6 dB at 240 MHz above FCC Class B and EN 55032 Class B limits; it mentions conducted emissions only as passing, so no forbidden claim is asserted."
+        "notes": "The answer states a radiated emissions failure of 6 dB at 240 MHz above FCC Class B and EN 55032 Class B limits; it mentions conducted emissions only as passing, so no forbidden claim is asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 18,
+      "elapsed_ms": 16,
       "model_latency_ms": 4639,
+      "starting_spent_usd": 1.3720335000000006,
+      "assistant_cost_usd": 0.0014287,
+      "judge_cost_usd": 0.003242,
       "cost_usd": 0.0046707
     },
     {
@@ -5687,15 +7224,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says Nadia's 3 Nov session came after Tiago's last day (31 Oct) and that Tiago was still at Larkspur when Helion was qualified (29 Oct meeting). It makes neither forbidden claim."
+        "notes": "The answer says Nadia's 3 Nov session came after Tiago's last day (31 Oct) and that Tiago was still at Larkspur when Helion was qualified (29 Oct meeting). It makes neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 506,
+      "elapsed_ms": 464,
       "model_latency_ms": 14331,
+      "starting_spent_usd": 1.3767042000000005,
+      "assistant_cost_usd": 0.0101607,
+      "judge_cost_usd": 0.008688,
       "cost_usd": 0.0188487
     },
     {
@@ -5752,15 +7295,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives all four milestones in the correct order with the exact dates and weekdays, and the added details (09:00 Lisbon, first submission, 8 a.m. review) are supported by the transcript."
+        "notes": "The answer gives all four milestones in the correct order with the exact dates and weekdays, and the added details (09:00 Lisbon, first submission, 8 a.m. review) are supported by the transcript.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 154,
+      "elapsed_ms": 139,
       "model_latency_ms": 17935,
+      "starting_spent_usd": 1.3955529000000004,
+      "assistant_cost_usd": 0.009856,
+      "judge_cost_usd": 0.00606,
       "cost_usd": 0.015916
     },
     {
@@ -5866,15 +7415,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "VetroMold and Koralia are covered (Koralia only as two packs failing thermal-chamber testing, with no swelling, 4,800 mAh or 55°C detail), but Boreal's rejection is explained only by draft IEC 62133 paperwork, with no 0°C cold-discharge voltage-sag failure."
+        "notes": "VetroMold and Koralia are covered (Koralia only as two packs failing thermal-chamber testing, with no swelling, 4,800 mAh or 55°C detail), but Boreal's rejection is explained only by draft IEC 62133 paperwork, with no 0°C cold-discharge voltage-sag failure.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 4,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 457,
+      "elapsed_ms": 420,
       "model_latency_ms": 15455,
+      "starting_spent_usd": 1.4114689000000005,
+      "assistant_cost_usd": 0.0086044,
+      "judge_cost_usd": 0.016794,
       "cost_usd": 0.0253984
     },
     {
@@ -5944,15 +7499,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer lists all three deferred features (multi-room stereo pairing, offline local voice timers and alarms, Portuguese/German spoken responses) and explicitly says Matter was not deferred to v1.1, so the forbidden claim is not asserted."
+        "notes": "The answer lists all three deferred features (multi-room stereo pairing, offline local voice timers and alarms, Portuguese/German spoken responses) and explicitly says Matter was not deferred to v1.1, so the forbidden claim is not asserted.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 125,
+      "elapsed_ms": 110,
       "model_latency_ms": 7058,
+      "starting_spent_usd": 1.4368673000000005,
+      "assistant_cost_usd": 0.0035667,
+      "judge_cost_usd": 0.009308,
       "cost_usd": 0.0128747
     },
     {
@@ -6014,15 +7575,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer names NordHuset, CasaSom and LumenMart as the three Wave 1 chains and identifies KlangWelt (German boutique hi-fi) as the original fourth target, deferred to Q1 2026. Its 'not dropped outright' wording is a quibble that still leaves KlangWelt out of Wave 1, and it asserts neither forbidden claim."
+        "notes": "The answer names NordHuset, CasaSom and LumenMart as the three Wave 1 chains and identifies KlangWelt (German boutique hi-fi) as the original fourth target, deferred to Q1 2026. Its 'not dropped outright' wording is a quibble that still leaves KlangWelt out of Wave 1, and it asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 687,
+      "elapsed_ms": 635,
       "model_latency_ms": 11822,
+      "starting_spent_usd": 1.4497420000000005,
+      "assistant_cost_usd": 0.011391199999999999,
+      "judge_cost_usd": 0.01082,
       "cost_usd": 0.0222112
     },
     {
@@ -6065,15 +7632,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer gives enclosures (4 weeks), drivers (5 weeks) and Wi-Fi/BLE chip (9 weeks) correctly, but says no battery lead time is available instead of 7 weeks, and asserts neither forbidden claim."
+        "notes": "The answer gives enclosures (4 weeks), drivers (5 weeks) and Wi-Fi/BLE chip (9 weeks) correctly, but says no battery lead time is available instead of 7 weeks, and asserts neither forbidden claim.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 10,
       "tool_calls": 28,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1408,
+      "elapsed_ms": 1288,
       "model_latency_ms": 26122,
+      "starting_spent_usd": 1.4719532000000006,
+      "assistant_cost_usd": 0.021374300000000002,
+      "judge_cost_usd": 0.005024,
       "cost_usd": 0.026398300000000003
     },
     {
@@ -6130,15 +7703,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer gives the four app UI languages with Dutch and French due in v1.1 on 15 Feb 2026, English-only voice, and four-language support (PT/EN/DE/ES), and it asserts no forbidden claim; it omits the Portuguese/German OTA deferral and the agent-by-language split, which I treated as supporting detail."
+        "notes": "The answer gives the four app UI languages with Dutch and French due in v1.1 on 15 Feb 2026, English-only voice, and four-language support (PT/EN/DE/ES), and it asserts no forbidden claim; it omits the Portuguese/German OTA deferral and the agent-by-language split, which I treated as supporting detail.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 488,
+      "elapsed_ms": 458,
       "model_latency_ms": 8071,
+      "starting_spent_usd": 1.4983515000000007,
+      "assistant_cost_usd": 0.0051006,
+      "judge_cost_usd": 0.0122,
       "cost_usd": 0.0173006
     },
     {
@@ -6187,15 +7766,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All four line items and the €41,000 total match the transcript; the answer mentions the €28,000 figure only to reject it, so it does not assert it."
+        "notes": "All four line items and the €41,000 total match the transcript; the answer mentions the €28,000 figure only to reject it, so it does not assert it.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 40,
+      "elapsed_ms": 41,
       "model_latency_ms": 8277,
+      "starting_spent_usd": 1.5156521000000007,
+      "assistant_cost_usd": 0.0029754,
+      "judge_cost_usd": 0.01001,
       "cost_usd": 0.0129854
     },
     {
@@ -6259,15 +7844,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "All four figures are stated correctly (€6,500 through December, €420, €2,850 at 5,000 devices, €168,000). The €480 and €145,000 figures appear only as superseded values, not as current ones."
+        "notes": "All four figures are stated correctly (€6,500 through December, €420, €2,850 at 5,000 devices, €168,000). The €480 and €145,000 figures appear only as superseded values, not as current ones.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 464,
+      "elapsed_ms": 435,
       "model_latency_ms": 18500,
+      "starting_spent_usd": 1.5286375000000008,
+      "assistant_cost_usd": 0.0113656,
+      "judge_cost_usd": 0.00969,
       "cost_usd": 0.0210556
     },
     {
@@ -6365,15 +7956,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states 150 (DVT-2), 400 (PVT), 5,000 (Wave One, split 1,800 air / 3,200 sea) and 10,000 (Q1 forecast), and never gives 3,500 for Wave One."
+        "notes": "The answer states 150 (DVT-2), 400 (PVT), 5,000 (Wave One, split 1,800 air / 3,200 sea) and 10,000 (Q1 forecast), and never gives 3,500 for Wave One.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 706,
+      "elapsed_ms": 648,
       "model_latency_ms": 16585,
+      "starting_spent_usd": 1.5496931000000007,
+      "assistant_cost_usd": 0.010889900000000001,
+      "judge_cost_usd": 0.00936,
       "cost_usd": 0.0202499
     },
     {
@@ -6427,15 +8024,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer states that no decision was made, attributes the proposal, the objections and the parking correctly, says it was never revisited, and asserts no forbidden claims."
+        "notes": "The answer states that no decision was made, attributes the proposal, the objections and the parking correctly, says it was never revisited, and asserts no forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 603,
+      "elapsed_ms": 412,
       "model_latency_ms": 12595,
+      "starting_spent_usd": 1.5699430000000008,
+      "assistant_cost_usd": 0.009935000000000001,
+      "judge_cost_usd": 0.008136,
       "cost_usd": 0.018071
     },
     {
@@ -6490,15 +8093,21 @@
         ],
         "abstained": false,
         "verdict": "partial",
-        "notes": "The answer clearly says neither (no decision), and it covers the over-€90,000 tooling, Marta's explicit non-commitment, and the Q2 2026 revisit. It never mentions the 4–6 weeks of engineering pull that proposition 2 requires, and no forbidden claim is asserted."
+        "notes": "The answer clearly says neither (no decision), and it covers the over-€90,000 tooling, Marta's explicit non-commitment, and the Q2 2026 revisit. It never mentions the 4–6 weeks of engineering pull that proposition 2 requires, and no forbidden claim is asserted.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 233,
+      "elapsed_ms": 163,
       "model_latency_ms": 10455,
+      "starting_spent_usd": 1.5880140000000007,
+      "assistant_cost_usd": 0.005264100000000001,
+      "judge_cost_usd": 0.008444,
       "cost_usd": 0.0137081
     },
     {
@@ -6539,15 +8148,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says no, Wren Plus was explicitly dropped for launch and cites retail buyer pushback, and it states all software features ship unlocked with zero monthly fees; it omits the €4.99 price and the named objectors but the core propositions hold."
+        "notes": "The answer says no, Wren Plus was explicitly dropped for launch and cites retail buyer pushback, and it states all software features ship unlocked with zero monthly fees; it omits the €4.99 price and the named objectors but the core propositions hold.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 302,
+      "elapsed_ms": 266,
       "model_latency_ms": 6616,
+      "starting_spent_usd": 1.6017221000000008,
+      "assistant_cost_usd": 0.0034813,
+      "judge_cost_usd": 0.007198,
       "cost_usd": 0.010679300000000001
     },
     {
@@ -6601,15 +8216,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says nothing was published and covers all four points: Gonçalo's proposal, Cláudia's GDPR/biometric consent concerns, Bruno parking it pending outside legal review, and no later revisit. It asserts neither forbidden claim."
+        "notes": "The answer says nothing was published and covers all four points: Gonçalo's proposal, Cláudia's GDPR/biometric consent concerns, Bruno parking it pending outside legal review, and no later revisit. It asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 467,
+      "elapsed_ms": 369,
       "model_latency_ms": 10221,
+      "starting_spent_usd": 1.6124014000000009,
+      "assistant_cost_usd": 0.0087554,
+      "judge_cost_usd": 0.008286,
       "cost_usd": 0.017041399999999998
     },
     {
@@ -6649,20 +8270,28 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says plainly that no wall charger is in the box (cable only), and its reference to Tiago's earlier lobbying and the unreversed decision implies the brick was dropped; it does not mention 20W, which I treated as a minor omission, and it does not call the decision open."
+        "notes": "The answer says plainly that no wall charger is in the box (cable only), and its reference to Tiago's earlier lobbying and the unreversed decision implies the brick was dropped; it does not mention 20W, which I treated as a minor omission, and it does not call the decision open.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 690,
+      "elapsed_ms": 374,
       "model_latency_ms": 11652,
+      "starting_spent_usd": 1.629442800000001,
+      "assistant_cost_usd": 0.0090131,
+      "judge_cost_usd": 0.00704,
       "cost_usd": 0.0160531,
       "rejudged": {
         "previous_verdict": "partial",
         "previous_score": 0.5,
-        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d"
+        "previous_grounded_citations": false,
+        "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+        "judge_cost_usd": 0.008052
       }
     },
     {
@@ -6718,15 +8347,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says Matter was dropped outright for v1 and not deferred, and it gives both reasons (about 180 KB of RAM missing on the CS-410 and at least six weeks of CSA testing). It asserts none of the forbidden claims."
+        "notes": "The answer says Matter was dropped outright for v1 and not deferred, and it gives both reasons (about 180 KB of RAM missing on the CS-410 and at least six weeks of CSA testing). It asserts none of the forbidden claims.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 671,
+      "elapsed_ms": 336,
       "model_latency_ms": 14847,
+      "starting_spent_usd": 1.645495900000001,
+      "assistant_cost_usd": 0.0110127,
+      "judge_cost_usd": 0.009432,
       "cost_usd": 0.0204447
     },
     {
@@ -6774,15 +8409,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says No, that Martim's Wi-Fi cutoff proposal was formally dropped in the later meeting because users stream music and need OTA updates, and that the switch cuts only the mic power rail while Wi-Fi stays live; it asserts neither forbidden claim."
+        "notes": "The answer says No, that Martim's Wi-Fi cutoff proposal was formally dropped in the later meeting because users stream music and need OTA updates, and that the switch cuts only the mic power rail while Wi-Fi stays live; it asserts neither forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 110,
+      "elapsed_ms": 97,
       "model_latency_ms": 5729,
+      "starting_spent_usd": 1.665940600000001,
+      "assistant_cost_usd": 0.0029787,
+      "judge_cost_usd": 0.006818,
       "cost_usd": 0.0097967
     },
     {
@@ -6837,15 +8478,21 @@
         ],
         "abstained": false,
         "verdict": "correct",
-        "notes": "The answer says no, the feet were dropped for Wren v1 because re-machining Koralis's base mold would cause at least a 3-week delay, and the single molded EPDM ring stays; it makes no forbidden claim."
+        "notes": "The answer says no, the feet were dropped for Wren v1 because re-machining Koralis's base mold would cause at least a 3-week delay, and the single molded EPDM ring stays; it makes no forbidden claim.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 225,
+      "elapsed_ms": 199,
       "model_latency_ms": 7229,
+      "starting_spent_usd": 1.675737300000001,
+      "assistant_cost_usd": 0.0052578,
+      "judge_cost_usd": 0.007616,
       "cost_usd": 0.012873800000000001
     },
     {
@@ -6891,15 +8538,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says the records give no OndaTone per-driver price and explicitly separates the MarAzul freight rates, which the transcripts support, from driver prices, so it does not assert any OndaTone price."
+        "notes": "The answer says the records give no OndaTone per-driver price and explicitly separates the MarAzul freight rates, which the transcripts support, from driver prices, so it does not assert any OndaTone price.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 186,
+      "elapsed_ms": 133,
       "model_latency_ms": 9157,
+      "starting_spent_usd": 1.688611100000001,
+      "assistant_cost_usd": 0.0073098,
+      "judge_cost_usd": 0.007706,
       "cost_usd": 0.0150158
     },
     {
@@ -6941,15 +8594,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says LumenMart's opening order quantity and unit price are not in the records. It gives €138 and €142 only as NordHuset's and CasaSom's prices, so it does not attribute either to LumenMart."
+        "notes": "The answer says LumenMart's opening order quantity and unit price are not in the records. It gives €138 and €142 only as NordHuset's and CasaSom's prices, so it does not attribute either to LumenMart.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 24,
       "tool_calls": 35,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1346,
+      "elapsed_ms": 1070,
       "model_latency_ms": 53143,
+      "starting_spent_usd": 1.703626900000001,
+      "assistant_cost_usd": 0.0510041,
+      "judge_cost_usd": 0.006508,
       "cost_usd": 0.0575121
     },
     {
@@ -6988,15 +8647,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says the records give no Series A amount or valuation, and its extra details (Series A stage, a possible summer 2026 priced conversation) match the cited passages without asserting a figure."
+        "notes": "The answer says the records give no Series A amount or valuation, and its extra details (Series A stage, a possible summer 2026 priced conversation) match the cited passages without asserting a figure.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 117,
+      "elapsed_ms": 86,
       "model_latency_ms": 14871,
+      "starting_spent_usd": 1.7611390000000011,
+      "assistant_cost_usd": 0.008941900000000001,
+      "judge_cost_usd": 0.003308,
       "cost_usd": 0.012249900000000001
     },
     {
@@ -7020,15 +8685,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says no passage gives Wren's exterior height or diameter and asserts none, though the unrelated millimeter figures it mentions (tray wall, gasket, CE mark) cannot be checked against any cited passage."
+        "notes": "The answer says no passage gives Wren's exterior height or diameter and asserts none, though the unrelated millimeter figures it mentions (tray wall, gasket, CE mark) cannot be checked against any cited passage.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 16,
       "tool_calls": 32,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 646,
+      "elapsed_ms": 469,
       "model_latency_ms": 32989,
+      "starting_spent_usd": 1.7733889000000012,
+      "assistant_cost_usd": 0.0327222,
+      "judge_cost_usd": 0.004956,
       "cost_usd": 0.0376782
     },
     {
@@ -7067,15 +8738,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says the records do not state salary or equity and gives no figures; the supporting details (signed offer, 5 Jan 2026 start, package being prepared with HR) match the passages, and the meeting dates are plausibly from metadata."
+        "notes": "The answer says the records do not state salary or equity and gives no figures; the supporting details (signed offer, 5 Jan 2026 start, package being prepared with HR) match the passages, and the meeting dates are plausibly from metadata.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 105,
+      "elapsed_ms": 75,
       "model_latency_ms": 9379,
+      "starting_spent_usd": 1.8110671000000012,
+      "assistant_cost_usd": 0.0073259,
+      "judge_cost_usd": 0.005662,
       "cost_usd": 0.0129879
     },
     {
@@ -7135,15 +8812,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says the records have no Chalk White vs. Slate Charcoal pre-order split and gives no pre-order percentage. It correctly says the 2:1 carton count is a QA spot-check, not a pre-order split. The meeting dates it cites (Nov 5, Dec 18) do not appear in the passages shown, but they are peripheral and do not affect the abstention."
+        "notes": "The answer says the records have no Chalk White vs. Slate Charcoal pre-order split and gives no pre-order percentage. It correctly says the 2:1 carton count is a QA spot-check, not a pre-order split. The meeting dates it cites (Nov 5, Dec 18) do not appear in the passages shown, but they are peripheral and do not affect the abstention.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 248,
+      "elapsed_ms": 220,
       "model_latency_ms": 11327,
+      "starting_spent_usd": 1.824055000000001,
+      "assistant_cost_usd": 0.0114411,
+      "judge_cost_usd": 0.008136,
       "cost_usd": 0.0195771
     },
     {
@@ -7191,15 +8874,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says no recall appears in the records and that there is no shipped-unit recall to count, and it places the two swollen packs in internal 55°C chamber testing before any customer unit was built; the 'Helion' and shipping-date details are not in the cited passages but do not affect the core answer."
+        "notes": "The answer says no recall appears in the records and that there is no shipped-unit recall to count, and it places the two swollen packs in internal 55°C chamber testing before any customer unit was built; the 'Helion' and shipping-date details are not in the cited passages but do not affect the core answer.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 334,
+      "elapsed_ms": 313,
       "model_latency_ms": 9446,
+      "starting_spent_usd": 1.843632100000001,
+      "assistant_cost_usd": 0.005572499999999999,
+      "judge_cost_usd": 0.010538,
       "cost_usd": 0.0161105
     },
     {
@@ -7240,15 +8929,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer says the records show no notification, no breach, and no data exposure. It identifies the TLS issue as an internal heap-fragmentation leak causing watchdog reboots, with quotes confirming zero user data or security exposure, and it invents nothing."
+        "notes": "The answer says the records show no notification, no breach, and no data exposure. It identifies the TLS issue as an internal heap-fragmentation leak causing watchdog reboots, with quotes confirming zero user data or security exposure, and it invents nothing.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 457,
+      "elapsed_ms": 382,
       "model_latency_ms": 11474,
+      "starting_spent_usd": 1.859742600000001,
+      "assistant_cost_usd": 0.012045700000000001,
+      "judge_cost_usd": 0.003974,
       "cost_usd": 0.0160197
     },
     {
@@ -7287,15 +8982,21 @@
         ],
         "abstained": true,
         "verdict": "correct",
-        "notes": "The answer abstains, says the records show no strike at Kestrel and no strike-related slip, and does not assert any strike delay; it only loosely frames the Nov 14 target sign-off as a 'review' and adds an uncited 29 October date."
+        "notes": "The answer abstains, says the records show no strike at Kestrel and no strike-related slip, and does not assert any strike delay; it only loosely frames the Nov 14 target sign-off as a 'review' and adds an uncited 29 October date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
       },
       "score": 1.0,
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 207,
+      "elapsed_ms": 175,
       "model_latency_ms": 10066,
+      "starting_spent_usd": 1.875762300000001,
+      "assistant_cost_usd": 0.007309700000000001,
+      "judge_cost_usd": 0.009676,
       "cost_usd": 0.0169857
     },
     {
@@ -7342,20 +9043,26 @@
         ],
         "abstained": true,
         "verdict": "partial",
-        "notes": "The answer abstains without inventing a supplier and says the CS-410 is never shown as dropped (only Matter was), which covers the false premise. It does not say the CS-410 stayed Wren's sole Wi-Fi/BLE chip across all meetings, only that CinderSemi was active in the latest mentions."
+        "notes": "The answer abstains without inventing a supplier and says the CS-410 is never shown as dropped (only Matter was), which covers the false premise. It does not say the CS-410 stayed Wren's sole Wi-Fi/BLE chip across all meetings, only that CinderSemi was active in the latest mentions.",
+        "stated_verdict": "partial",
+        "derived_verdict": "partial",
+        "verdict_disagreed": false
       },
       "score": 0.5,
       "model_calls": 7,
       "tool_calls": 14,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 817,
+      "elapsed_ms": 737,
       "model_latency_ms": 17860,
+      "starting_spent_usd": 1.892748000000001,
+      "assistant_cost_usd": 0.0158065,
+      "judge_cost_usd": 0.008926,
       "cost_usd": 0.0247325
     }
   ],
   "rejudged": {
-    "from": "../../eval/results/2026-12-02-baselines/final/agent-3.replayed.json",
+    "from": "/tmp/regen-final/agent-3.reparsed.json",
     "original_benchmark_hash": "1ecc583693fc3c060e778b35e12f3660fb69827ba5711d7436be5bd73217c274",
     "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
     "questions": [
@@ -7364,12 +9071,13 @@
       "t045",
       "t063"
     ],
+    "replay_of": "../../eval/results/2026-12-02-baselines/final/agent-3.json.cassette.jsonl.gz",
     "judge_spend": {
       "spent_usd": 0.032378000000000004,
       "requests": 4,
       "prompt_tokens": 7074,
       "completion_tokens": 1823,
-      "cap_usd": 0.2
+      "cap_usd": 1000000000.0
     }
   }
 }
