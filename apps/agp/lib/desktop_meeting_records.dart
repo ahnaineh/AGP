@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agp_meeting_records/agp_meeting_records.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_meeting_records_controller.dart';
@@ -588,7 +589,10 @@ final class _DesktopMeetingRecordsPageState
 String _audioTrackName(RecordingAudioTrack track) {
   final name = switch (track.run.trackId) {
     'microphone' => 'Microphone',
-    'playbackStream' => 'App playback',
+    'playbackStream' =>
+      defaultTargetPlatform == TargetPlatform.windows
+          ? 'System audio'
+          : 'App playback',
     final id => id,
   };
   return track.run.epochId == 'initial' ? name : '$name (${track.run.epochId})';

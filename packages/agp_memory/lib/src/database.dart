@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 // ignore: experimental_member_use
 import 'package:drift/remote.dart' show DriftRemoteException;
 
+import 'arabic_search.dart';
 import 'chunking.dart';
 import 'models.dart';
 
@@ -20,15 +21,17 @@ part 'database.g.dart';
 ///   `embedding_manifests` and `embedding_chunks`.
 /// - Format 3: the same layout under new physical names (see
 ///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
+/// - Format 4: Arabic spelling folded in keyword index bodies and speakers.
 ///
 /// Opening an archive with a format newer than [archiveFormatVersion] fails
 /// closed so older binaries never overwrite or erase newer archives. Opening
 /// an older one drops every derived table, including older diagnostics, and
 /// rebuilds them from the canonical source text.
-const archiveFormatVersion = 3;
+const archiveFormatVersion = 4;
 
 /// Current derived-index marker version for [archiveFormatVersion].
-const derivedIndexVersion = '$chunkingVersion;embedding-parts-v1';
+const derivedIndexVersion =
+    '$chunkingVersion;embedding-parts-v1;arabic-fold-v1';
 
 /// Derived tables of earlier formats. Dropped whenever derived data is
 /// rebuilt, so nothing an older layout recorded (including diagnostics) can
@@ -153,7 +156,13 @@ class MemoryDatabase extends _$MemoryDatabase {
       if (indexed) {
         await customStatement(
           'INSERT INTO retrieval_fts(body,speakers,source_id,revision,chunk_index) VALUES (?,?,?,?,?)',
-          [c.text, c.speakers.join(' '), sourceId, revision, c.index],
+          [
+            foldArabicForSearch(c.text),
+            foldArabicForSearch(c.speakers.join(' ')),
+            sourceId,
+            revision,
+            c.index,
+          ],
         );
       }
     }

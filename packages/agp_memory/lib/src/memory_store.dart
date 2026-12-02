@@ -7,9 +7,10 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
-import 'database.dart';
+import 'arabic_search.dart';
 import 'chunk_search_models.dart';
 import 'chunking.dart';
+import 'database.dart';
 import 'models.dart';
 import 'synthesis_windows.dart';
 
@@ -329,6 +330,8 @@ class MemoryStore {
         open_end INTEGER NOT NULL,
         speakers TEXT NOT NULL,
         body TEXT NOT NULL,
+        folded_speakers TEXT,
+        folded_body TEXT,
         PRIMARY KEY (source_id, revision, chunk_index)
       )
     ''');
@@ -402,8 +405,11 @@ class MemoryStore {
       return;
     }
     for (final c in chunks) {
+      final speakers = encodeSpeakers(c.speakers);
+      final foldedSpeakers = foldArabicForSearch(speakers);
+      final foldedBody = foldArabicForSearch(c.text);
       await _sql(
-        'INSERT INTO temp._rebuild_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO temp._rebuild_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -413,8 +419,11 @@ class MemoryStore {
           c.offsetStartMs,
           c.offsetEndMs,
           c.openEnd ? 1 : 0,
-          encodeSpeakers(c.speakers),
+          speakers,
           c.text,
+          // Reuse the original strings when the fold left them unchanged.
+          foldedSpeakers == speakers ? null : foldedSpeakers,
+          foldedBody == c.text ? null : foldedBody,
         ],
       );
     }
@@ -430,15 +439,19 @@ class MemoryStore {
     // Generations stay; a current-profile generation catches up against the
     // new chunks.
     await _db.recreateDerivedTables();
-    await _sql(
-      'INSERT INTO retrieval_chunks SELECT * FROM temp._rebuild_chunks '
-      'ORDER BY source_id, revision, chunk_index',
-    );
+    await _sql('''
+      INSERT INTO retrieval_chunks
+      SELECT source_id, revision, chunk_index, start_char, end_char,
+             offset_start_ms, offset_end_ms, open_end, speakers, body
+      FROM temp._rebuild_chunks
+      ORDER BY source_id, revision, chunk_index
+    ''');
     await _sql('''
       INSERT INTO retrieval_fts(body, speakers, source_id, revision, chunk_index)
-      SELECT c.body, replace(trim(c.speakers, '|'), '|', ' '),
+      SELECT coalesce(c.folded_body, c.body),
+             replace(trim(coalesce(c.folded_speakers, c.speakers), '|'), '|', ' '),
              c.source_id, c.revision, c.chunk_index
-      FROM retrieval_chunks c
+      FROM temp._rebuild_chunks c
       JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision
       WHERE h.state = 'active'
     ''');
