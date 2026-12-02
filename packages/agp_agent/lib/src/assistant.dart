@@ -106,7 +106,19 @@ class AssistantAnswer {
       if (report.superseded.isNotEmpty)
         '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
     ],
-    presentation: report.superseded.isEmpty ? presentation : null,
+    // Every row quotes a cited span; a row whose span is no longer current
+    // (corrected, removed or unreadable) must not keep showing its quote.
+    presentation:
+        presentation != null &&
+            presentation!.rows.every(
+              (row) => report.current.any(
+                (ref) =>
+                    ref.sourceId == row.source.sourceId &&
+                    ref.revision == row.source.revision,
+              ),
+            )
+        ? presentation
+        : null,
   );
 
   /// Optional table, timeline or chart of cited evidence.
@@ -164,9 +176,10 @@ class AssistantOutcome {
   };
 }
 
-/// Scores of (source id, chunk index) for a query from a semantic index.
+/// Scores of `(source id, revision, chunk index)` for a query from a semantic
+/// index.
 typedef SemanticScores =
-    Future<Map<(String, int), double>?> Function(String query);
+    Future<Map<(String, int, int), double>?> Function(String query);
 typedef UserNotesReader = Future<List<UserNote>> Function(String meetingId);
 
 /// The meeting assistant: one tool-using loop over the user's meetings,
@@ -187,6 +200,7 @@ class AssistantAgent<C> {
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
+    this.singleRetrieval = false,
   }) : _clock = clock ?? DateTime.now;
   final Genkit ai;
   final ModelRef<C> model;
@@ -200,6 +214,17 @@ class AssistantAgent<C> {
   final bool readOnly;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
+
+  /// Retrieve once, answer without tools: the host runs one search with the
+  /// question and the model answers from those passages. Same search, prompt,
+  /// answer format and citation checks as the agent loop; only the model's own
+  /// search decisions are removed. Used as the simpler-design baseline, and for
+  /// models that cannot call tools.
+  ///
+  /// If a reply is malformed, truncated, or cites an unknown handle, the host
+  /// asks the model to repair it (up to [maxRecoverableErrors] and the
+  /// remaining model-call budget) without performing any new retrieval.
+  final bool singleRetrieval;
 
   Future<AssistantOutcome> answer({
     required AnswerRun run,
@@ -239,10 +264,13 @@ class AssistantAgent<C> {
       encodingAllowed: permitted.contains(semanticLocality),
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
-    _register(ai, names);
-    final toolSize = jsonEncode([
-      for (final n in names) {'n': n, 'd': _descriptions[n], 's': _schema(n)},
-    ]).length;
+    if (!singleRetrieval) _register(ai, names);
+    final toolSize = singleRetrieval
+        ? 0
+        : jsonEncode([
+            for (final n in names)
+              {'n': n, 'd': _descriptions[n], 's': _schema(n)},
+          ]).length;
 
     void check() {
       if (deadline != null && !DateTime.now().isBefore(deadline)) {
@@ -253,8 +281,9 @@ class AssistantAgent<C> {
       }
     }
 
-    int size() =>
-        jsonEncode(messages.map((m) => m.toJson()).toList()).length + toolSize;
+    int size({bool withTools = true}) =>
+        jsonEncode(messages.map((m) => m.toJson()).toList()).length +
+        (withTools ? toolSize : 0);
 
     AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
         AssistantOutcome(
@@ -274,7 +303,7 @@ class AssistantAgent<C> {
 
     try {
       check();
-      if (!capabilities.toolCalling ||
+      if ((!capabilities.toolCalling && !singleRetrieval) ||
           capabilities.modelName != model.name ||
           !permitted.contains(capabilities.locality)) {
         throw const AgentFailure('provider_policy');
@@ -330,15 +359,50 @@ class AssistantAgent<C> {
       final initialLength = messages.length;
       Message? pendingBatch;
       var forced = false, wantFinal = false;
+      if (singleRetrieval) {
+        // Plain text, not tool messages, so models without tool support can
+        // use this mode too. Size the retrieved passages against the remaining
+        // context (no tools are sent on the request).
+        forced = true;
+        budget.reserveTool();
+        tools++;
+        Message batch(String results) => Message(
+          role: Role.user,
+          content: [
+            TextPart(
+              text:
+                  'Search results for the question:\n$results\n\n'
+                  '$singleRetrievalNotice',
+            ),
+          ],
+        );
+        int sent(String results) => jsonEncode(batch(results).toJson()).length;
+        final wrapper = sent('');
+        final room = limit - size(withTools: false) - wrapper - 32;
+        final fit = room <= 0 ? 0 : (room * 0.8).floor();
+        toolbox
+          ..maxResultCharacters = fit.clamp(0, maxToolResultCharacters)
+          // Measured as sent: escaping a JSON-heavy result into the message
+          // text can make it much longer than the result itself.
+          ..fitsContext = (result) => sent(jsonEncode(result)) - wrapper <= fit;
+        final output = await toolbox.dispatch('agp_search', {
+          'query': question.trim(),
+          'limit': 15,
+        });
+        pendingBatch = batch(jsonEncode(output));
+        messages.add(pendingBatch);
+      }
       while (true) {
         check();
-        if (size() > limit * 0.85) _compact(messages);
-        if (size() > limit * 0.85) _compact(messages, keepLatest: false);
+        if (size(withTools: !forced) > limit * 0.85) _compact(messages);
+        if (size(withTools: !forced) > limit * 0.85) {
+          _compact(messages, keepLatest: false);
+        }
         final finalTurn =
             wantFinal ||
             budget.remainingModelCalls <= 1 ||
             budget.remainingToolCalls <= 2 ||
-            size() > limit * 0.85;
+            size(withTools: !forced) > limit * 0.85;
         if (finalTurn && !forced) {
           forced = true;
           messages.add(
@@ -348,7 +412,7 @@ class AssistantAgent<C> {
             ),
           );
         }
-        final current = size();
+        final current = size(withTools: !forced);
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
@@ -395,7 +459,9 @@ class AssistantAgent<C> {
           final parsed = parseFinalAnswer(text);
           final truncated = response.finishReason == FinishReason.length;
           if (parsed == null || truncated) {
-            if (!forced && errors < maxRecoverableErrors) {
+            if ((!forced ||
+                    (singleRetrieval && budget.remainingModelCalls > 0)) &&
+                errors < maxRecoverableErrors) {
               errors++;
               messages.add(
                 Message(
@@ -428,7 +494,10 @@ class AssistantAgent<C> {
           final unknown = parsed.citations
               .where((h) => !toolbox.shownHandles.contains(h))
               .toList();
-          if (unknown.isNotEmpty && !forced && errors < maxRecoverableErrors) {
+          if (unknown.isNotEmpty &&
+              (!forced ||
+                  (singleRetrieval && budget.remainingModelCalls > 0)) &&
+              errors < maxRecoverableErrors) {
             errors++;
             messages.add(
               Message(
@@ -436,7 +505,7 @@ class AssistantAgent<C> {
                 content: [
                   TextPart(
                     text:
-                        'You cited ${unknown.join(', ')}, which you were not given. '
+                        'Your reply included citation handles you were not given. '
                         'Cite only handles shown next to evidence (S…, N…, P…), or remove them. '
                         'Reply again with only the JSON object.',
                   ),
@@ -456,7 +525,7 @@ class AssistantAgent<C> {
               [
                 if (unknown.isNotEmpty)
                   'Removed ${unknown.length} citation(s) to evidence the assistant was not shown.',
-                if (forced)
+                if (forced && !singleRetrieval)
                   'The investigation was cut short by budget or context limits.',
               ],
             ),
@@ -508,7 +577,8 @@ class AssistantAgent<C> {
           } on MemoryException catch (e) {
             if (e.code == 'policy_denied' ||
                 e.code == 'cancelled' ||
-                e.code == 'evidence_withdrawn') {
+                e.code == 'evidence_withdrawn' ||
+                e.code == 'evidence_unavailable') {
               rethrow;
             }
             errors++;
@@ -592,6 +662,13 @@ class AssistantAgent<C> {
     final report = await run.release(refs);
     if (report.withdrawn.isNotEmpty) {
       throw const AgentFailure('evidence_withdrawn');
+    }
+    // Unreadable revisions are left out of the sources, never released.
+    if (report.unavailable.isNotEmpty) {
+      limitations = [
+        ...limitations,
+        'A cited passage could not be read from the archive and was left out.',
+      ];
     }
     return AssistantAnswer(
       text,

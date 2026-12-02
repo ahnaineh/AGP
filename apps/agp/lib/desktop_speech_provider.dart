@@ -74,6 +74,16 @@ List<SpeechOption> speechOptions(SpeechProvider provider, String model) =>
       ],
     };
 
+/// The language used until the user picks one for a provider and model.
+///
+/// Prefers Arabic + English where the model offers it. Meetings in Lebanon
+/// often mix both languages, and with English only a provider can drop the
+/// Arabic speech without any error.
+SpeechOption defaultSpeechOption(List<SpeechOption> options) {
+  if (options.contains(SpeechOption.bilingual)) return SpeechOption.bilingual;
+  return options.first;
+}
+
 class SpeechFailure implements Exception {
   const SpeechFailure(this.message);
   final String message;

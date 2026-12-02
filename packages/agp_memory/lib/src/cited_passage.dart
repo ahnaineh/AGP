@@ -45,26 +45,20 @@ extension CitedPassage on MemoryStore {
   }) async {
     final start = ref.startUtf16, end = ref.endUtf16;
     if (ref.historical || start == null || end == null) return null;
-    final heads = await _rows(
-      'SELECT revision, generation, state, meeting_id FROM source_heads WHERE id = ?',
-      [ref.sourceId],
-    );
-    // Only the current revision of an active source; a span cited before a
-    // correction is not reopened as if it were current.
-    if (heads.isEmpty ||
-        heads.single.read<String>('state') != 'active' ||
-        heads.single.read<int>('revision') != ref.revision) {
+    // Only the current revision of an active source, checked in the same
+    // statement that reads its text; a span cited before a correction is not
+    // reopened as if it were current.
+    final stored = await _storedRevision(ref.sourceId, revision: ref.revision);
+    if (stored == null ||
+        stored.$2 == null ||
+        stored.$1.read<int>('head_revision') != ref.revision) {
       return null;
     }
-    final rows = await _rows(
-      'SELECT content, recorded_at FROM source_versions WHERE source_id = ? AND revision = ?',
-      [ref.sourceId, ref.revision],
-    );
-    if (rows.isEmpty) return null;
-    final content = rows.single.read<String>('content');
+    final row = stored.$1;
+    final content = stored.$2!.content;
     if (end > content.length ||
-        !_scalarBoundary(content, start) ||
-        !_scalarBoundary(content, end)) {
+        !isScalarBoundary(content, start) ||
+        !isScalarBoundary(content, end)) {
       return null;
     }
     var from = start, to = end;
@@ -77,8 +71,8 @@ extension CitedPassage on MemoryStore {
       if (lineStart >= 0 && from - lineStart < 200) from = lineStart + 1;
       final lineEnd = content.indexOf('\n', to);
       if (lineEnd >= 0 && lineEnd - to < 200) to = lineEnd;
-      if (!_scalarBoundary(content, from)) from--;
-      if (!_scalarBoundary(content, to)) to++;
+      if (!isScalarBoundary(content, from)) from--;
+      if (!isScalarBoundary(content, to)) to++;
     }
     return SourcePassage(
       source: SourceRef(
@@ -87,10 +81,10 @@ extension CitedPassage on MemoryStore {
         startUtf16: from,
         endUtf16: to,
       ),
-      generation: heads.single.read<int>('generation'),
-      meetingId: heads.single.readNullable<String>('meeting_id'),
+      generation: row.read<int>('generation'),
+      meetingId: row.readNullable<String>('meeting_id'),
       recordedAt: DateTime.fromMicrosecondsSinceEpoch(
-        rows.single.read<int>('recorded_at'),
+        row.read<int>('recorded_at'),
         isUtc: true,
       ),
       start: from,
@@ -114,7 +108,8 @@ extension CitedPassage on MemoryStore {
     const finalized = r"json_extract(v.payload, '$.finalized')";
     final rows = await _rows(
       '''
-      SELECT h.id, h.revision, h.generation, h.meeting_id, v.content, v.recorded_at
+      SELECT h.id, h.revision, h.generation, h.kind, h.meeting_id,
+        v.payload, v.recorded_at, $_contentMatches
       FROM source_heads h JOIN source_versions v
         ON v.source_id = h.id AND v.revision = h.revision
       WHERE h.state = 'active' AND h.meeting_id = ? AND h.kind = 'transcript'
@@ -136,13 +131,15 @@ extension CitedPassage on MemoryStore {
     );
     final passages = <SourcePassage>[];
     for (final row in rows) {
-      final content = row.read<String>('content');
+      final input = _verifiedInput(row.read<String>('id'), row);
+      if (input == null) continue;
+      final content = input.content;
       if (content.isEmpty) continue;
       var cut = math.min(720, content.length);
       if (cut < content.length) {
         final space = content.lastIndexOf(' ', cut);
         if (space > 360) cut = space;
-        if (!_scalarBoundary(content, cut)) cut--;
+        if (!isScalarBoundary(content, cut)) cut--;
       }
       passages.add(
         SourcePassage(

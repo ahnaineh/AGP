@@ -80,6 +80,66 @@ void main() {
     limits: limits,
   );
 
+  test('short OpenRouter keys fail configuration before admission', () {
+    expect(
+      () => ProviderCredential(LiveProvider.openrouter, 'messages'),
+      throwsA(
+        isA<AgentFailure>().having(
+          (failure) => failure.code,
+          'code',
+          'provider_configuration',
+        ),
+      ),
+    );
+    expect(
+      ProviderCredential(LiveProvider.openrouter, '01234567890123456789'),
+      isA<ProviderCredential>(),
+    );
+  });
+
+  test(
+    'OpenRouter refuses a credential in request content before HTTP',
+    () async {
+      const key = 'sk-or-v1-offline-test-credential';
+      var sends = 0;
+      final client = MockClient((_) async {
+        sends++;
+        return http.Response('Unexpected request', 500);
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(LiveProvider.openrouter, key),
+        journal: journal,
+        modelName: 'offline/model',
+        upstream: 'offline',
+        client: client,
+      );
+      await expectLater(
+        registration.generate(
+          ModelRequest(
+            messages: [
+              Message(
+                role: Role.user,
+                content: [TextPart(text: 'A fixture contains $key.')],
+              ),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_credential_in_content',
+          ),
+        ),
+      );
+      expect(sends, 0);
+      expect(File('${dir.path}/journal').readAsStringSync(), isEmpty);
+    },
+  );
+
   for (final validSnapshot in [true, false]) {
     test(
       'explicit model alias accepts only its dated snapshot: $validSnapshot',

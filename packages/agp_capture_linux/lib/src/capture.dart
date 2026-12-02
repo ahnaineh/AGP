@@ -3,72 +3,23 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
 
-import 'meeting_evidence.dart';
 import 'pipewire_graph.dart';
 import 'pipewire_tools.dart';
 
-final class CaptureDiscovery {
-  CaptureDiscovery._(this.audioProbeAvailable, this.targets, this.meetings);
-
-  final bool audioProbeAvailable;
-  final List<CaptureTarget> targets;
-  final List<MeetingEvidence> meetings;
-}
-
-enum CaptureIssue {
-  unsupportedPlatform,
-  targetUnavailable,
-  pipeWireUnavailable,
-  routeUnverified,
-  recorderExited,
-  noAudio,
-  storageFailure,
-}
-
-final class CaptureException implements Exception {
-  const CaptureException(this.issue);
-  final CaptureIssue issue;
-
-  @override
-  String toString() => 'Linux capture: ${issue.name}';
-}
-
-enum CaptureEnd { stopped, frameLimit, interrupted }
-
-final class CaptureResult {
-  const CaptureResult._(
-    this.end, {
-    this.asset,
-    this.issue,
-    required this.savedSegments,
-    required this.savedFrames,
-  });
-
-  final CaptureEnd end;
-
-  /// The last finalized segment, if any. Reconcile the library for all segments.
-  final RecoveryEntry? asset;
-
-  final int savedSegments;
-  final int savedFrames;
-  final CaptureIssue? issue;
-}
-
-typedef CapturePcmTap = void Function(int startFrame, Uint8List pcm);
-
-final class CaptureRecording {
-  CaptureRecording._(this._run) : completed = _run.record();
+final class _PipeWireRecording implements CaptureRecording {
+  _PipeWireRecording(this._run) : completed = _run.record();
 
   final _CaptureRun _run;
+  @override
   final Future<CaptureResult> completed;
 
-  /// Frames accepted by the WAV writer in this epoch. The current segment
-  /// can still be lost if finalization fails.
+  @override
   int get capturedFrames => _run.capturedFrames;
 
-  /// Request a stop and await cleanup and media finalization.
+  @override
   Future<CaptureResult> stop() {
     _run.stopRequested = true;
     return completed;
@@ -77,13 +28,13 @@ final class CaptureRecording {
 
 /// Explicit, bounded PipeWire capture. All selected tracks may share one
 /// MediaLibrary owner. Await their completion before other library operations.
-final class LinuxCapture {
+final class LinuxCapture implements CaptureBackend {
   LinuxCapture({String? remote, String? runtimeDirectory})
     : _tools = PipeWireTools(remote, runtimeDirectory);
 
   final PipeWireTools _tools;
-  static final _mediaQueues = Expando<_MediaQueue>();
 
+  @override
   Future<CaptureDiscovery> discover({
     Iterable<String> applications = const [],
     Iterable<String> windowApplications = const [],
@@ -107,7 +58,7 @@ final class LinuxCapture {
         // A malformed or unsupported pw-dump payload is an unavailable probe.
       }
     }
-    return CaptureDiscovery._(
+    return CaptureDiscovery(
       available,
       targets,
       classifyMeetingSignals(
@@ -130,6 +81,7 @@ final class LinuxCapture {
 
   /// Record an explicitly selected track until stopped or interrupted. The
   /// recorder and links stay in place while each bounded WAV writer is replaced.
+  @override
   Future<CaptureRecording> startRolling({
     required MediaLibrary library,
     required CaptureTarget target,
@@ -141,21 +93,16 @@ final class LinuxCapture {
     int startFrame = 0,
     CapturePcmTap? onPcm,
   }) async {
-    final initial = SegmentSpec(
+    final initial = initialSegment(
       sessionId: sessionId,
       trackId: trackId,
       epochId: epochId,
-      segmentId: 'part-1',
-      relativePath: epochId == 'initial'
-          ? '$sessionId/$trackId/part-1.wav'
-          : '$sessionId/$trackId/$epochId/part-1.wav',
       format: format,
       startFrame: startFrame,
-      maxFrames: segmentFrames,
+      segmentFrames: segmentFrames,
     );
-    final queue = _mediaQueues[library] ??= _MediaQueue();
     try {
-      await queue.run(() => library.beginTrack(initial));
+      await serializeMedia(library, () => library.beginTrack(initial));
     } catch (_) {
       throw const CaptureException(CaptureIssue.storageFailure);
     }
@@ -169,7 +116,8 @@ final class LinuxCapture {
       );
     } catch (error) {
       try {
-        await queue.run(
+        await serializeMedia(
+          library,
           () => library.endTrack(
             initial,
             interruption: _captureIssue(error).name,
@@ -221,14 +169,12 @@ final class LinuxCapture {
       throw const CaptureException(CaptureIssue.pipeWireUnavailable);
     }
 
-    final queue = _mediaQueues[library] ??= _MediaQueue();
     final run = _CaptureRun(
       _tools,
       process,
       name,
       target,
       segment,
-      queue,
       library,
       rolling,
       onPcm,
@@ -237,7 +183,7 @@ final class LinuxCapture {
       await run.connect(sources);
       await run.reserve(segment);
       await run.verify();
-      return CaptureRecording._(run);
+      return _PipeWireRecording(run);
     } on TypeError {
       await run.closeRecorder();
       await run.abandon();
@@ -267,16 +213,6 @@ Future<PipeWireGraph> _readGraph(PipeWireTools tools) async {
   }
 }
 
-final class _MediaQueue {
-  Future<void> _tail = Future.value();
-
-  Future<T> run<T>(Future<T> Function() action) {
-    final operation = _tail.then((_) => action());
-    _tail = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return operation;
-  }
-}
-
 final class _CaptureRun {
   _CaptureRun(
     this.tools,
@@ -284,7 +220,6 @@ final class _CaptureRun {
     this.name,
     this.target,
     this.segment,
-    this.queue,
     this.library,
     this.rolling,
     this.onPcm,
@@ -307,7 +242,6 @@ final class _CaptureRun {
   final String name;
   final CaptureTarget target;
   final SegmentSpec segment;
-  final _MediaQueue queue;
   final MediaLibrary library;
   final bool rolling;
   final CapturePcmTap? onPcm;
@@ -359,7 +293,7 @@ final class _CaptureRun {
 
   Future<void> reserve(SegmentSpec spec) async {
     try {
-      _sink = await queue.run(() => library.begin(spec));
+      _sink = await serializeMedia(library, () => library.begin(spec));
     } catch (_) {
       throw const CaptureException(CaptureIssue.storageFailure);
     }
@@ -424,7 +358,7 @@ final class _CaptureRun {
       await routeCheck;
       if (_routeIssue case final lost?) throw CaptureException(lost);
       await verify();
-      final asset = await queue.run(() {
+      final asset = await serializeMedia(library, () {
         if (_routeIssue case final lost?) throw CaptureException(lost);
         return _sink!.finalize();
       });
@@ -467,20 +401,7 @@ final class _CaptureRun {
           if (_routeIssue case final lost?) throw CaptureException(lost);
           if (_sink == null) {
             if (stopRequested) break;
-            final id = 'part-${savedSegments + 1}';
-            await reserve(
-              SegmentSpec(
-                sessionId: segment.sessionId,
-                trackId: segment.trackId,
-                epochId: segment.epochId,
-                segmentId: id,
-                relativePath:
-                    '${segment.relativePath.substring(0, segment.relativePath.lastIndexOf('/') + 1)}$id.wav',
-                format: segment.format,
-                startFrame: segment.startFrame + savedFrames,
-                maxFrames: segment.maxFrames,
-              ),
-            );
+            await reserve(nextSegment(segment, savedSegments + 1, savedFrames));
           }
 
           final count = min(
@@ -488,7 +409,7 @@ final class _CaptureRun {
             1024 * 1024,
           );
           final pcm = Uint8List.sublistView(bytes, start, start + count);
-          await queue.run(() => _sink!.write(pcm));
+          await serializeMedia(library, () => _sink!.write(pcm));
           try {
             onPcm?.call(segment.startFrame + capturedFrames, pcm);
           } catch (_) {
@@ -543,14 +464,15 @@ final class _CaptureRun {
 
     if (rolling) {
       try {
-        await queue.run(
+        await serializeMedia(
+          library,
           () => library.endTrack(segment, interruption: issue?.name),
         );
       } catch (_) {
         issue = CaptureIssue.storageFailure;
       }
     }
-    return CaptureResult._(
+    return CaptureResult(
       issue == null ? end : CaptureEnd.interrupted,
       asset: lastAsset,
       issue: issue,
@@ -573,7 +495,7 @@ final class _CaptureRun {
 
   Future<void> abandon() async {
     if (_sink case final SegmentWriter sink) {
-      await queue.run(sink.abandon);
+      await serializeMedia(library, sink.abandon);
     }
   }
 }

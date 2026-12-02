@@ -3,7 +3,17 @@ library;
 
 export 'src/chunk_search_models.dart';
 export 'src/chunking.dart'
-    show SourceChunk, chunkSource, chunkingVersion, words;
+    show
+        SourceChunk,
+        chunkSource,
+        chunkingVersion,
+        e5MaxTokens,
+        e5PrefixTokenOverhead,
+        estimateE5Tokens,
+        maxChunkChars,
+        maxChunkEstimatedTokens,
+        words;
+export 'src/database.dart' show archiveExecutor, archiveFormatVersion;
 export 'src/memory_store.dart';
 export 'src/models.dart';
 export 'src/timestamps.dart' show isUtcOffset, parseTimestamp;
