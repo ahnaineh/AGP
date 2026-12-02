@@ -4,6 +4,7 @@ import 'desktop_heads_up.dart';
 import 'desktop_heads_up_calendar.dart';
 import 'desktop_integration_review.dart';
 import 'desktop_integrations.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 Future<void> showHeadsUp(
   BuildContext context,
@@ -47,6 +48,8 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.detector,
     builder: (context, _) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
       final detector = widget.detector;
       final meetings = detector.meetings;
       final meeting = widget.meetingId ?? _selected ?? meetings.firstOrNull;
@@ -60,119 +63,286 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
             shrinkWrap: true,
             children: [
               if (widget.meetingId == null && meetings.isNotEmpty)
-                DropdownButton<String>(
-                  isExpanded: true,
-                  value: meeting,
-                  onChanged: (value) => setState(() => _selected = value),
-                  items: [
-                    for (final id in meetings)
-                      DropdownMenuItem(
-                        value: id,
-                        child: Text(_recordingLabel(id)),
-                      ),
-                  ],
-                ),
-              if (widget.meetingId != null)
-                if (detector.issue case final issue?) Text(issue),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('No follow-ups to review yet.'),
-                ),
-              for (final item in visible)
-                ExpansionTile(
-                  key: ValueKey(item.id),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 4),
-                  leading: const Icon(Icons.flag_outlined, size: 18),
-                  title: Text(
-                    headsUpTitle(item),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  subtitle: Text(
-                    [
-                      _kind(item.history.last.kind),
-                      if (item.editedTitle != null) 'Edited',
-                      if (item.dismissed) 'Dismissed',
-                    ].join(' · '),
-                  ),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Revision(
-                      item.history.last,
-                      showTitle: item.editedTitle != null,
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Recording',
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12),
                     ),
-                    if (item.history.length > 1)
-                      ExpansionTile(
-                        key: ValueKey('${item.id}-history'),
-                        tilePadding: EdgeInsets.zero,
-                        title: const Text('Earlier versions'),
-                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final revision in item.history.reversed.skip(1))
-                            _Revision(revision, showTitle: true),
-                        ],
-                      ),
-                    if (_calendarReceipts[item.id] case final receipt?)
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const Text('Calendar event confirmed'),
-                          if (receipt.sourceUrl case final url?)
-                            TextButton(
-                              onPressed: () async {
-                                try {
-                                  await widget.integrations!.openUrl(url);
-                                } catch (_) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Could not open the event.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: const Text('Open event'),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: meeting,
+                        onChanged: (value) => setState(() => _selected = value),
+                        items: [
+                          for (final id in meetings)
+                            DropdownMenuItem(
+                              value: id,
+                              child: Text(_recordingLabel(id)),
                             ),
                         ],
                       ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        if (!item.dismissed)
-                          TextButton(
-                            onPressed: () => _edit(item),
-                            child: const Text('Edit title'),
-                          ),
-                        TextButton(
-                          onPressed: () => _change(
-                            () => detector.dismiss(item, !item.dismissed),
-                          ),
-                          child: Text(item.dismissed ? 'Restore' : 'Dismiss'),
-                        ),
-                        if (!item.dismissed &&
-                            const {
-                              HeadsUpKind.agreed,
-                              HeadsUpKind.corrected,
-                              HeadsUpKind.action,
-                            }.contains(item.history.last.kind))
-                          TextButton.icon(
-                            onPressed: () => _calendar(item),
-                            icon: const Icon(Icons.event_outlined),
-                            label: const Text('Calendar draft'),
-                          ),
-                      ],
                     ),
-                  ],
+                  ),
+                ),
+              if (widget.meetingId != null)
+                if (detector.issue case final issue?)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.warningSoft,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(
+                          color: tokens.warning.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.spaceSm + 2),
+                        child: Text(
+                          issue,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.warning,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              if (visible.isEmpty)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Text(
+                        'No follow-ups to review yet.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              for (final item in visible)
+                Builder(
+                  builder: (context) {
+                    final kind = item.history.last.kind;
+                    final (Color kindBg, Color kindFg) = switch (kind) {
+                      HeadsUpKind.agreed => (tokens.successSoft, tokens.success),
+                      HeadsUpKind.corrected => (tokens.infoSoft, tokens.info),
+                      HeadsUpKind.conflict => (
+                        tokens.warningSoft,
+                        tokens.warning,
+                      ),
+                      HeadsUpKind.action => (tokens.accentSoft, tokens.accent),
+                      HeadsUpKind.proposal => (
+                        tokens.surfaceSubtle,
+                        tokens.textSecondary,
+                      ),
+                    };
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                      child: Material(
+                        color: tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          side: BorderSide(color: tokens.borderSubtle),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: ExpansionTile(
+                          key: ValueKey(item.id),
+                          shape: const Border(),
+                          collapsedShape: const Border(),
+                          tilePadding: EdgeInsets.symmetric(
+                            horizontal: tokens.spaceMd,
+                            vertical: tokens.spaceXs,
+                          ),
+                          leading: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: kindBg,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusSm,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.flag_outlined,
+                                size: 17,
+                                color: kindFg,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            headsUpTitle(item),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: item.dismissed
+                                  ? tokens.textMuted
+                                  : tokens.textPrimary,
+                            ),
+                          ),
+                          subtitle: Text(
+                            [
+                              _kind(kind),
+                              if (item.editedTitle != null) 'Edited',
+                              if (item.dismissed) 'Dismissed',
+                            ].join(' · '),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: kindFg,
+                            ),
+                          ),
+                          childrenPadding: EdgeInsets.fromLTRB(
+                            tokens.spaceMd,
+                            0,
+                            tokens.spaceMd,
+                            tokens.spaceMd,
+                          ),
+                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _Revision(
+                              item.history.last,
+                              showTitle: item.editedTitle != null,
+                            ),
+                            if (item.history.length > 1)
+                              ExpansionTile(
+                                key: ValueKey('${item.id}-history'),
+                                shape: const Border(),
+                                collapsedShape: const Border(),
+                                tilePadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Earlier versions',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                                expandedCrossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  for (final revision
+                                      in item.history.reversed.skip(1))
+                                    _Revision(revision, showTitle: true),
+                                ],
+                              ),
+                            if (_calendarReceipts[item.id]
+                                case final receipt?)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: tokens.spaceSm,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: tokens.successSoft,
+                                    borderRadius: BorderRadius.circular(
+                                      tokens.radiusMd,
+                                    ),
+                                    border: Border.all(
+                                      color: tokens.success.withValues(
+                                        alpha: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: tokens.spaceMd,
+                                      vertical: tokens.spaceXs + 2,
+                                    ),
+                                    child: Wrap(
+                                      spacing: tokens.spaceSm,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          'Calendar event confirmed',
+                                          style: theme.textTheme.labelMedium
+                                              ?.copyWith(color: tokens.success),
+                                        ),
+                                        if (receipt.sourceUrl case final url?)
+                                          TextButton(
+                                            onPressed: () async {
+                                              try {
+                                                await widget.integrations!
+                                                    .openUrl(url);
+                                              } catch (_) {
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Could not open the event.',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            },
+                                            child: const Text('Open event'),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Wrap(
+                              spacing: tokens.spaceSm,
+                              runSpacing: tokens.spaceXs,
+                              children: [
+                                if (!item.dismissed)
+                                  TextButton(
+                                    onPressed: () => _edit(item),
+                                    child: const Text('Edit title'),
+                                  ),
+                                TextButton(
+                                  onPressed: () => _change(
+                                    () =>
+                                        detector.dismiss(item, !item.dismissed),
+                                  ),
+                                  child: Text(
+                                    item.dismissed ? 'Restore' : 'Dismiss',
+                                  ),
+                                ),
+                                if (!item.dismissed &&
+                                    const {
+                                      HeadsUpKind.agreed,
+                                      HeadsUpKind.corrected,
+                                      HeadsUpKind.action,
+                                    }.contains(kind))
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      backgroundColor: tokens.accentSoft,
+                                      foregroundColor: tokens.accent,
+                                    ),
+                                    onPressed: () => _calendar(item),
+                                    icon: const Icon(
+                                      Icons.event_outlined,
+                                      size: 17,
+                                    ),
+                                    label: const Text('Calendar draft'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               if (items.any((item) => item.dismissed))
                 CheckboxListTile(
                   value: _dismissed,
                   onChanged: (value) => setState(() => _dismissed = value!),
-                  title: const Text('Show dismissed'),
+                  title: Text(
+                    'Show dismissed',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
@@ -287,33 +457,52 @@ class _Revision extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: tokens.spaceSm),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (showTitle)
             Text(
               '${_kind(revision.kind)} · ${revision.title}',
-              style: textTheme.titleSmall,
+              style: textTheme.titleSmall?.copyWith(color: tokens.textPrimary),
             ),
           for (final source in revision.evidence)
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 0, 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${source.turn.speaker} · '
-                    '${source.turn.track == 'playbackStream' ? 'App playback' : 'Microphone'} · '
-                    '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
-                    '${source.turn.epoch == 'initial' ? 'Start' : 'Resume ${int.tryParse(source.turn.epoch.split('-').last) ?? source.turn.epoch}'}'
-                    ' · Connection ${source.turn.connection}',
-                    style: textTheme.labelSmall,
+              padding: const EdgeInsets.only(top: 4),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSubtle,
+                  border: Border(
+                    left: BorderSide(color: tokens.accent, width: 2.5),
                   ),
-                  SelectableText('“${source.quote}”'),
-                ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${source.turn.speaker} · '
+                        '${source.turn.track == 'playbackStream' ? 'App playback' : 'Microphone'} · '
+                        '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
+                        '${source.turn.epoch == 'initial' ? 'Start' : 'Resume ${int.tryParse(source.turn.epoch.split('-').last) ?? source.turn.epoch}'}'
+                        ' · Connection ${source.turn.connection}',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                      SelectableText(
+                        '“${source.quote}”',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
         ],
@@ -433,76 +622,121 @@ class _CalendarDraftState extends State<_CalendarDraft> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: AlertDialog(
-      title: const Text('Review calendar draft'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _form,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              TextFormField(
-                initialValue: _title,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Title'),
-                onChanged: (value) => _title = value,
-                validator: (text) =>
-                    text!.trim().isEmpty ? 'Enter a title.' : null,
-                maxLength: 140,
-              ),
-              _timeField('Start', _start, (value) => _start = value),
-              const SizedBox(height: 12),
-              _timeField('End', _end, (value) => _end = value),
-              const SizedBox(height: 12),
-              TextFormField(
-                enabled: !_busy,
-                initialValue: _zone,
-                maxLength: 80,
-                decoration: const InputDecoration(
-                  labelText: 'Timezone',
-                  hintText: 'Asia/Beirut',
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('Review calendar draft'),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                TextFormField(
+                  initialValue: _title,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                  onChanged: (value) => _title = value,
+                  validator: (text) =>
+                      text!.trim().isEmpty ? 'Enter a title.' : null,
+                  maxLength: 140,
                 ),
-                onChanged: (value) => _zone = value,
-                validator: (value) => validHeadsUpTimezone(value!.trim())
-                    ? null
-                    : 'Enter a timezone such as Asia/Beirut.',
-              ),
-              TextFormField(
-                enabled: !_busy,
-                initialValue: _attendees,
-                maxLength: 1000,
-                decoration: const InputDecoration(
-                  labelText: 'Attendee emails, separated by commas',
-                  helperText:
-                      'Verify each address. Add missing invitees by email.',
+                _timeField('Start', _start, (value) => _start = value),
+                SizedBox(height: tokens.spaceMd),
+                _timeField('End', _end, (value) => _end = value),
+                SizedBox(height: tokens.spaceMd),
+                TextFormField(
+                  enabled: !_busy,
+                  initialValue: _zone,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'Timezone',
+                    hintText: 'Asia/Beirut',
+                  ),
+                  onChanged: (value) => _zone = value,
+                  validator: (value) => validHeadsUpTimezone(value!.trim())
+                      ? null
+                      : 'Enter a timezone such as Asia/Beirut.',
                 ),
-                onChanged: (value) => _attendees = value,
-                validator: (_) => _emails.every(validHeadsUpEmail)
-                    ? null
-                    : 'Enter valid attendee emails.',
-              ),
-              if (_error != null) Text(_error!),
-              if (widget.onHandoff == null)
-                const Text('Calendar handoff is unavailable.'),
-            ],
+                TextFormField(
+                  enabled: !_busy,
+                  initialValue: _attendees,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                    labelText: 'Attendee emails, separated by commas',
+                    helperText:
+                        'Verify each address. Add missing invitees by email.',
+                  ),
+                  onChanged: (value) => _attendees = value,
+                  validator: (_) => _emails.every(validHeadsUpEmail)
+                      ? null
+                      : 'Enter valid attendee emails.',
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceSm),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.dangerSoft,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(
+                          color: tokens.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.spaceSm + 2),
+                        child: Text(
+                          _error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (widget.onHandoff == null)
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceSm),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.warningSoft,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(
+                          color: tokens.warning.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.spaceSm + 2),
+                        child: Text(
+                          'Calendar handoff is unavailable.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.warning,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _busy || widget.onHandoff == null ? null : _send,
+            child: Text(_busy ? 'Opening…' : 'Open in calendar review'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _busy || widget.onHandoff == null ? null : _send,
-          child: Text(_busy ? 'Opening…' : 'Open in calendar review'),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 
   Widget _timeField(
     String label,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'desktop_meeting_records_controller.dart';
 import 'desktop_recording_media.dart';
 import 'desktop_workspace.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 /// Opens the organizer using the host's reconciled media entries.
 final class DesktopMeetingRecordsButton extends StatelessWidget {
@@ -139,35 +140,64 @@ final class _DesktopMeetingRecordsPageState
     final recordings = _media.values.where((item) => item.canChoose).toList();
     final chosen = await showDialog<FinalizedMeetingRecording>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Choose a finalized recording'),
-        content: SizedBox(
-          width: 540,
-          height: 320,
-          child: ListView.builder(
-            itemCount: recordings.length,
-            itemBuilder: (context, index) {
-              final recording = recordings[index];
-              return ListTile(
-                title: Text(recording.name),
-                subtitle: Text(
-                  recording.isCapture
-                      ? '${_seconds(recording.durationMs)} s of known audio · '
-                            '${recording.tracks.length} track timelines'
-                      : '${_seconds(recording.durationMs)} s',
-                ),
-                onTap: () => Navigator.pop(context, recording),
-              );
-            },
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: const Text('Choose a finalized recording'),
+          content: SizedBox(
+            width: 540,
+            height: 320,
+            child: ListView.separated(
+              itemCount: recordings.length,
+              separatorBuilder: (_, _) =>
+                  Divider(height: 1, color: tokens.borderSubtle),
+              itemBuilder: (context, index) {
+                final recording = recordings[index];
+                return ListTile(
+                  hoverColor: tokens.surfaceHover,
+                  leading: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      borderRadius: BorderRadius.circular(tokens.radiusSm),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(7),
+                      child: Icon(
+                        Icons.graphic_eq_outlined,
+                        size: 17,
+                        color: tokens.accent,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    recording.name,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    recording.isCapture
+                        ? '${_seconds(recording.durationMs)} s of known audio · '
+                              '${recording.tracks.length} track timelines'
+                        : '${_seconds(recording.durationMs)} s',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  onTap: () => Navigator.pop(context, recording),
+                );
+              },
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
     );
     if (chosen != null && mounted) await _editIntervals(meeting, chosen);
   }
@@ -279,59 +309,160 @@ final class _DesktopMeetingRecordsPageState
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final meeting = _meeting;
     return Scaffold(
-      appBar: AppBar(title: const Text('Meeting records')),
+      backgroundColor: tokens.canvas,
+      appBar: AppBar(
+        title: Text(
+          'Meeting records',
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: tokens.textPrimary,
+          ),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: tokens.borderSubtle),
+        ),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1100),
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: tokens.pagePadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _busy ? null : _newMeeting,
-                      icon: const Icon(Icons.add),
-                      label: const Text('New meeting'),
+                Material(
+                  color: tokens.surfaceElevated,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusLg),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: tokens.spaceSm,
+                          runSpacing: tokens.spaceSm,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _busy ? null : _newMeeting,
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('New meeting'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : () => _run(_refresh),
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Refresh'),
+                            ),
+                          ],
+                        ),
+                        if (_busy) ...[
+                          SizedBox(height: tokens.spaceSm),
+                          const LinearProgressIndicator(),
+                        ],
+                        if (_error case final error?) ...[
+                          SizedBox(height: tokens.spaceSm),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: tokens.dangerSoft,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusMd,
+                              ),
+                              border: Border.all(
+                                color: tokens.danger.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                                vertical: tokens.spaceSm,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.error_outline,
+                                    size: 16,
+                                    color: tokens.danger,
+                                  ),
+                                  SizedBox(width: tokens.spaceSm),
+                                  Expanded(
+                                    child: Text(
+                                      error,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: tokens.danger),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_mediaUnavailable) ...[
+                          SizedBox(height: tokens.spaceSm),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: tokens.warningSoft,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusMd,
+                              ),
+                              border: Border.all(
+                                color: tokens.warning.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                                vertical: tokens.spaceSm,
+                              ),
+                              child: Text(
+                                'Saved media could not be inspected. Stop capture if it is active, then refresh.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tokens.warning,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (meeting != null) ...[
+                          SizedBox(height: tokens.spaceMd),
+                          _picker(
+                            label: 'Meeting',
+                            value: meeting.meetingId,
+                            options: {for (final id in _meetings) id: id},
+                            onChanged: (id) => _run(() => _select(id)),
+                          ),
+                        ],
+                      ],
                     ),
-                    TextButton.icon(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Refresh'),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                if (_busy) const LinearProgressIndicator(),
-                if (_error case final error?)
-                  Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                if (_mediaUnavailable)
-                  const Text(
-                    'Saved media could not be inspected. Stop capture if it is active, then refresh.',
-                  ),
-                if (meeting != null) ...[
-                  _picker(
-                    label: 'Meeting',
-                    value: meeting.meetingId,
-                    options: {for (final id in _meetings) id: id},
-                    onChanged: (id) => _run(() => _select(id)),
-                  ),
-                  Expanded(child: _timeline(meeting)),
-                ] else if (!_busy && _error == null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      'Create a meeting to group finalized recordings and review their transcripts.',
+                if (meeting != null)
+                  Expanded(child: _timeline(context, meeting))
+                else if (!_busy && _error == null)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.spaceMd),
+                        child: Text(
+                          'Create a meeting to group finalized recordings and review their transcripts.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -372,7 +503,9 @@ final class _DesktopMeetingRecordsPageState
     ),
   );
 
-  Widget _timeline(MeetingSnapshot meeting) {
+  Widget _timeline(BuildContext context, MeetingSnapshot meeting) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final recordings = {
       for (final slice in meeting.recordings)
         slice.recordingId: _media[slice.recordingId]?.name ?? slice.recordingId,
@@ -401,20 +534,20 @@ final class _DesktopMeetingRecordsPageState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
+        SizedBox(height: tokens.spaceMd),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: tokens.spaceSm,
+          runSpacing: tokens.spaceSm,
           children: [
             OutlinedButton.icon(
               onPressed: _busy || !hasChoices
                   ? null
                   : () => _chooseRecording(meeting),
-              icon: const Icon(Icons.add_link),
+              icon: const Icon(Icons.add_link, size: 18),
               label: const Text('Choose recording'),
             ),
             if (recording != null)
-              TextButton(
+              OutlinedButton(
                 onPressed: _busy
                     ? null
                     : () => _editIntervals(meeting, recording),
@@ -422,6 +555,7 @@ final class _DesktopMeetingRecordsPageState
               ),
             if (intervals.isNotEmpty)
               TextButton(
+                style: TextButton.styleFrom(foregroundColor: tokens.danger),
                 onPressed: _busy
                     ? null
                     : () => _remove(meeting, intervals.first),
@@ -429,11 +563,27 @@ final class _DesktopMeetingRecordsPageState
               ),
           ],
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: tokens.spaceSm),
         if (!_mediaUnavailable && !hasChoices)
-          const Text('No finalized recordings are available.'),
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spaceXs),
+            child: Text(
+              'No finalized recordings are available.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textMuted,
+              ),
+            ),
+          ),
         if (recordingId == null)
-          const Text('This meeting has no recordings yet.')
+          Padding(
+            padding: EdgeInsets.only(top: tokens.spaceXs),
+            child: Text(
+              'This meeting has no recordings yet.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+          )
         else ...[
           _picker(
             label: 'Recording timeline',
@@ -442,34 +592,79 @@ final class _DesktopMeetingRecordsPageState
             onChanged: (id) => setState(() => _recordingId = id),
           ),
           if (recording == null && !_mediaUnavailable)
-            const Text(
-              'Audio is unavailable. Saved intervals and transcript are shown below.',
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spaceSm),
+              child: Text(
+                'Audio is unavailable. Saved intervals and transcript are shown below.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.warning,
+                ),
+              ),
             ),
-          const SizedBox(height: 8),
+          SizedBox(height: tokens.spaceMd),
           Expanded(
             child: ListView.builder(
               key: ValueKey((meeting.meetingId, recordingId)),
               itemCount: rows.length,
               itemBuilder: (context, index) => switch (rows[index]) {
-                final RecordingAudioTrack track => _audioTrackTile(track),
+                final RecordingAudioTrack track => _audioTrackTile(
+                  context,
+                  track,
+                ),
                 (
                   slice: final RecordingSlice slice,
                   hasSegments: final bool hasSegments,
                 ) =>
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.av_timer_outlined, size: 19),
-                    title: Text(
-                      'Interval ${_range(slice.interval)}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    subtitle: _intervalDetails(
-                      recording,
-                      slice.interval,
-                      hasSegments: hasSegments,
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceXs + 2),
+                    child: Material(
+                      color: tokens.surfaceSubtle,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        side: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceMd,
+                          vertical: tokens.spaceXs,
+                        ),
+                        leading: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tokens.accentSoft,
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusSm,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.av_timer_outlined,
+                              size: 18,
+                              color: tokens.accent,
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          'Interval ${_range(slice.interval)}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        subtitle: _intervalDetails(
+                          context,
+                          recording,
+                          slice.interval,
+                          hasSegments: hasSegments,
+                        ),
+                      ),
                     ),
                   ),
-                final MeetingSegment segment => _segmentTile(meeting, segment),
+                final MeetingSegment segment => _segmentTile(
+                  context,
+                  meeting,
+                  segment,
+                ),
                 _ => throw StateError('Unexpected timeline row'),
               },
             ),
@@ -479,34 +674,66 @@ final class _DesktopMeetingRecordsPageState
     );
   }
 
-  Widget _audioTrackTile(RecordingAudioTrack track) {
+  Widget _audioTrackTile(BuildContext context, RecordingAudioTrack track) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final end = track.endFrame;
     final gap = track.gap;
     final coverage = end == 0
         ? 'No known audio'
         : '${_frameRange(0, end)} across ${_wavs(track.ranges.length)}';
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(_audioTrackName(track)),
-      subtitle: Text(
-        [
-          coverage,
-          if (gap?.reason == 'epochUnmapped')
-            'This epoch has no position on the recording timeline.'
-          else if (gap != null)
-            gap.durationMicroseconds == null
-                ? 'Unknown-length gap from frame ${gap.beforeFrame}.'
-                : 'Gap from frame ${gap.beforeFrame} (${gap.durationMicroseconds} µs).',
-        ].join('\n'),
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spaceXs + 2),
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: tokens.spaceMd,
+            vertical: 2,
+          ),
+          leading: Icon(
+            Icons.audiotrack_outlined,
+            size: 18,
+            color: tokens.textSecondary,
+          ),
+          title: Text(
+            _audioTrackName(track),
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: tokens.textPrimary,
+            ),
+          ),
+          subtitle: Text(
+            [
+              coverage,
+              if (gap?.reason == 'epochUnmapped')
+                'This epoch has no position on the recording timeline.'
+              else if (gap != null)
+                gap.durationMicroseconds == null
+                    ? 'Unknown-length gap from frame ${gap.beforeFrame}.'
+                    : 'Gap from frame ${gap.beforeFrame} (${gap.durationMicroseconds} µs).',
+            ].join('\n'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: gap != null ? tokens.warning : tokens.textSecondary,
+            ),
+          ),
+        ),
       ),
     );
   }
 
   Widget? _intervalDetails(
+    BuildContext context,
     FinalizedMeetingRecording? recording,
     RecordingInterval interval, {
     required bool hasSegments,
   }) {
+    final tokens = AgpThemeTokens.of(context);
     final lines = <String>[
       if (!hasSegments) 'No transcript segments in this interval.',
       if (recording != null && interval.endMs > recording.durationMs)
@@ -521,10 +748,23 @@ final class _DesktopMeetingRecordsPageState
         'across ${_wavs(ranges.length)}',
       );
     }
-    return lines.isEmpty ? null : Text(lines.join('\n'));
+    return lines.isEmpty
+        ? null
+        : Text(
+            lines.join('\n'),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
+          );
   }
 
-  Widget _segmentTile(MeetingSnapshot meeting, MeetingSegment segment) {
+  Widget _segmentTile(
+    BuildContext context,
+    MeetingSnapshot meeting,
+    MeetingSegment segment,
+  ) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final track = segment.track;
     final speaker = switch (track) {
       (
@@ -541,44 +781,77 @@ final class _DesktopMeetingRecordsPageState
     };
     return TimelineLane(
       label: _range(segment.coverage),
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(speaker, style: Theme.of(context).textTheme.titleSmall),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (segment.coverage != segment.source.interval)
-                Text('Full source span ${_range(segment.source.interval)}'),
-              SelectableText(segment.source.text),
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: EdgeInsets.fromLTRB(
+            tokens.spaceMd,
+            tokens.spaceXs,
+            tokens.spaceXs,
+            tokens.spaceXs,
+          ),
+          title: Text(
+            speaker,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: track?.personId != null
+                  ? tokens.accent
+                  : tokens.textPrimary,
+            ),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (segment.coverage != segment.source.interval)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      'Full source span ${_range(segment.source.interval)}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                  ),
+                SelectableText(
+                  segment.source.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          trailing: PopupMenuButton<_SpeakerAction>(
+            tooltip: 'Speaker actions',
+            enabled: !_busy,
+            onSelected: (action) => switch (action) {
+              _SpeakerAction.span => _correctSpan(meeting, segment),
+              _SpeakerAction.confirm => _confirmCluster(meeting, track!),
+              _SpeakerAction.clear => _clearCluster(meeting, track!),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: _SpeakerAction.span,
+                child: Text('Correct this span'),
+              ),
+              if (track != null)
+                const PopupMenuItem(
+                  value: _SpeakerAction.confirm,
+                  child: Text('Confirm speaker for cluster'),
+                ),
+              if (track?.personId != null)
+                const PopupMenuItem(
+                  value: _SpeakerAction.clear,
+                  child: Text('Clear cluster confirmation'),
+                ),
             ],
           ),
-        ),
-        trailing: PopupMenuButton<_SpeakerAction>(
-          tooltip: 'Speaker actions',
-          enabled: !_busy,
-          onSelected: (action) => switch (action) {
-            _SpeakerAction.span => _correctSpan(meeting, segment),
-            _SpeakerAction.confirm => _confirmCluster(meeting, track!),
-            _SpeakerAction.clear => _clearCluster(meeting, track!),
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(
-              value: _SpeakerAction.span,
-              child: Text('Correct this span'),
-            ),
-            if (track != null)
-              const PopupMenuItem(
-                value: _SpeakerAction.confirm,
-                child: Text('Confirm speaker for cluster'),
-              ),
-            if (track?.personId != null)
-              const PopupMenuItem(
-                value: _SpeakerAction.clear,
-                child: Text('Clear cluster confirmation'),
-              ),
-          ],
         ),
       ),
     );
@@ -654,111 +927,143 @@ final class _IntervalsDialogState extends State<_IntervalsDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Recording intervals'),
-    content: SizedBox(
-      width: 540,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            widget.recording.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            widget.recording.isCapture
-                ? 'Use up to three decimal places, through '
-                      '${_seconds(widget.recording.durationMs)} s of known audio. '
-                      'Tracks start at their own frame 0 and may end at different times.'
-                : 'Times start at 0 s for this WAV. Duration '
-                      '${_seconds(widget.recording.durationMs)} s. Use up to three decimal places.',
-          ),
-          const SizedBox(height: 12),
-          Flexible(
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: _drafts.length,
-              itemBuilder: (context, index) {
-                final draft = _drafts[index];
-                return Padding(
-                  key: ObjectKey(draft),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: draft.start,
-                          decoration: const InputDecoration(
-                            labelText: 'Start (s)',
-                            border: OutlineInputBorder(),
-                          ),
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (value) => draft.start = value,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: draft.end,
-                          decoration: const InputDecoration(
-                            labelText: 'End (s)',
-                            border: OutlineInputBorder(),
-                          ),
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (value) => draft.end = value,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Remove interval',
-                        icon: const Icon(Icons.remove_circle_outline),
-                        onPressed: _drafts.length == 1
-                            ? null
-                            : () => setState(() => _drafts.remove(draft)),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-          Wrap(
-            children: [
-              TextButton(
-                onPressed: () =>
-                    setState(() => _drafts.add(_IntervalDraft('', ''))),
-                child: const Text('Add interval'),
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Recording intervals'),
+      content: SizedBox(
+        width: 540,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.recording.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: tokens.textPrimary,
               ),
-              TextButton(
-                onPressed: () => setState(() {
-                  _drafts = [_fullRecording()];
-                  _error = null;
-                }),
-                child: const Text('Use full recording'),
+            ),
+            SizedBox(height: tokens.spaceXs),
+            Text(
+              widget.recording.isCapture
+                  ? 'Use up to three decimal places, through '
+                        '${_seconds(widget.recording.durationMs)} s of known audio. '
+                        'Tracks start at their own frame 0 and may end at different times.'
+                  : 'Times start at 0 s for this WAV. Duration '
+                        '${_seconds(widget.recording.durationMs)} s. Use up to three decimal places.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: _drafts.length,
+                itemBuilder: (context, index) {
+                  final draft = _drafts[index];
+                  return Padding(
+                    key: ObjectKey(draft),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: draft.start,
+                            decoration: const InputDecoration(
+                              labelText: 'Start (s)',
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (value) => draft.start = value,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: draft.end,
+                            decoration: const InputDecoration(
+                              labelText: 'End (s)',
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (value) => draft.end = value,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove interval',
+                          icon: Icon(
+                            Icons.remove_circle_outline,
+                            color: _drafts.length == 1
+                                ? tokens.textMuted
+                                : tokens.danger,
+                          ),
+                          onPressed: _drafts.length == 1
+                              ? null
+                              : () => setState(() => _drafts.remove(draft)),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            SizedBox(height: tokens.spaceXs),
+            Wrap(
+              spacing: tokens.spaceSm,
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _drafts.add(_IntervalDraft('', ''))),
+                  child: const Text('Add interval'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _drafts = [_fullRecording()];
+                    _error = null;
+                  }),
+                  child: const Text('Use full recording'),
+                ),
+              ],
+            ),
+            if (_error case final error?) ...[
+              SizedBox(height: tokens.spaceSm),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.dangerSoft,
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  border: Border.all(
+                    color: tokens.danger.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.spaceSm + 2),
+                  child: Text(
+                    error,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.danger,
+                    ),
+                  ),
+                ),
               ),
             ],
-          ),
-          if (_error case final error?)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-        ],
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Save intervals')),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save intervals')),
+      ],
+    );
+  }
 }
 
 final class _IntervalDraft {
@@ -816,85 +1121,105 @@ final class _SpanDialogState extends State<_SpanDialog> {
   String _exactTrack = '';
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Correct this span'),
-    scrollable: true,
-    content: SizedBox(
-      width: 520,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '${_range(widget.source.interval)} · ${widget.source.text}',
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Change the speaker cluster for this source span. Any meeting that includes the same span will show the correction.',
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<Object>(
-            initialValue: _choice,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Recording-local cluster',
-            ),
-            items: [
-              const DropdownMenuItem(
-                value: _SpanChoice.unassigned,
-                child: Text('Unassigned speaker'),
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Correct this span'),
+      scrollable: true,
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(color: tokens.borderSubtle),
               ),
-              for (final track in widget.suggestedTracks.entries)
-                DropdownMenuItem(
-                  value: track.key,
-                  child: Text(
-                    '${track.value} (${track.key})',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: Text(
+                  '${_range(widget.source.interval)} · ${widget.source.text}',
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
                   ),
                 ),
-              const DropdownMenuItem(
-                value: _SpanChoice.exact,
-                child: Text('Enter existing cluster ID'),
+              ),
+            ),
+            SizedBox(height: tokens.spaceSm + 2),
+            Text(
+              'Change the speaker cluster for this source span. Any meeting that includes the same span will show the correction.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            DropdownButtonFormField<Object>(
+              initialValue: _choice,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Recording-local cluster',
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: _SpanChoice.unassigned,
+                  child: Text('Unassigned speaker'),
+                ),
+                for (final track in widget.suggestedTracks.entries)
+                  DropdownMenuItem(
+                    value: track.key,
+                    child: Text(
+                      '${track.value} (${track.key})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                const DropdownMenuItem(
+                  value: _SpanChoice.exact,
+                  child: Text('Enter existing cluster ID'),
+                ),
+              ],
+              onChanged: (value) => setState(() => _choice = value!),
+            ),
+            if (_choice == _SpanChoice.exact) ...[
+              SizedBox(height: tokens.spaceSm + 2),
+              TextFormField(
+                initialValue: _exactTrack,
+                decoration: const InputDecoration(
+                  labelText: 'Existing cluster ID in this recording',
+                ),
+                onChanged: (value) => setState(() => _exactTrack = value),
               ),
             ],
-            onChanged: (value) => setState(() => _choice = value!),
-          ),
-          if (_choice == _SpanChoice.exact) ...[
-            const SizedBox(height: 8),
-            TextFormField(
-              initialValue: _exactTrack,
-              decoration: const InputDecoration(
-                labelText: 'Existing cluster ID in this recording',
-              ),
-              onChanged: (value) => setState(() => _exactTrack = value),
-            ),
           ],
-        ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _choice == _SpanChoice.exact && _exactTrack.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, (
-                trackId: switch (_choice) {
-                  _SpanChoice.unassigned => null,
-                  _SpanChoice.exact => _exactTrack,
-                  final String id => id,
-                  _ => throw StateError('Unexpected speaker choice'),
-                },
-              )),
-        child: const Text('Save span correction'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _choice == _SpanChoice.exact && _exactTrack.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, (
+                  trackId: switch (_choice) {
+                    _SpanChoice.unassigned => null,
+                    _SpanChoice.exact => _exactTrack,
+                    final String id => id,
+                    _ => throw StateError('Unexpected speaker choice'),
+                  },
+                )),
+          child: const Text('Save span correction'),
+        ),
+      ],
+    );
+  }
 }
 
 Future<String?> _askForName(
@@ -910,6 +1235,8 @@ Future<String?> _askForName(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
+        final tokens = AgpThemeTokens.of(context);
+        final theme = Theme.of(context);
         void submit() {
           if (name.isNotEmpty && name.length <= 100) {
             Navigator.pop(context, name);
@@ -923,11 +1250,16 @@ Future<String?> _askForName(
             width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (description != null) ...[
-                  Text(description),
-                  const SizedBox(height: 12),
+                  Text(
+                    description,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceMd),
                 ],
                 TextFormField(
                   autofocus: true,
@@ -964,20 +1296,37 @@ Future<bool> _confirm(
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        scrollable: true,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        return AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Text(
+              body,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
+          scrollable: true,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.danger,
+                foregroundColor: AgpThemeTokens.contrastingForeground(
+                  tokens.danger,
+                ),
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action),
+            ),
+          ],
+        );
+      },
     ) ??
     false;

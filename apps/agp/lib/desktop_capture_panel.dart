@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 /// In-app manual controls and the automatic-capture preference. Provides the
 /// same offer actions if a Linux compositor does not surface the overlay.
@@ -26,7 +27,7 @@ final class DesktopCapturePanel extends StatelessWidget {
     listenable: Listenable.merge([controller, host, host?.speech]),
     builder: (context, _) {
       final theme = Theme.of(context);
-      final colors = theme.colorScheme;
+      final tokens = AgpThemeTokens.of(context);
       final offer = controller.offer;
       final state = controller.state;
       final status = switch (state) {
@@ -39,32 +40,72 @@ final class DesktopCapturePanel extends StatelessWidget {
         DesktopCaptureState.resuming => 'Resuming capture…',
         DesktopCaptureState.stopping => 'Stopping capture…',
       };
+      final isRecording = state == DesktopCaptureState.recording;
+      final isPaused = state == DesktopCaptureState.paused;
+      final (Color cardBg, Color cardBorder, Color iconBg, Color iconFg) =
+          isRecording
+          ? (
+              tokens.recordingSoft,
+              tokens.recording.withValues(alpha: 0.4),
+              tokens.recording.withValues(alpha: 0.16),
+              tokens.recording,
+            )
+          : isPaused
+          ? (
+              tokens.warningSoft,
+              tokens.warning.withValues(alpha: 0.4),
+              tokens.warning.withValues(alpha: 0.16),
+              tokens.warning,
+            )
+          : offer != null
+          ? (
+              tokens.accentSoft,
+              tokens.accent.withValues(alpha: 0.35),
+              tokens.accent.withValues(alpha: 0.16),
+              tokens.accent,
+            )
+          : (
+              tokens.surfaceSubtle,
+              tokens.borderSubtle,
+              tokens.surface,
+              tokens.accent,
+            );
 
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
+                color: cardBg,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(color: cardBorder),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: EdgeInsets.all(tokens.spaceMd),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      state == DesktopCaptureState.recording
-                          ? Icons.fiber_manual_record
-                          : Icons.mic_none,
-                      color: state == DesktopCaptureState.recording
-                          ? colors.error
-                          : colors.primary,
-                      size: 18,
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: iconBg,
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          isRecording
+                              ? Icons.fiber_manual_record
+                              : isPaused
+                              ? Icons.pause_circle_outline
+                              : Icons.mic_none,
+                          color: iconFg,
+                          size: 18,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: tokens.spaceSm + 2),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -73,22 +114,33 @@ final class DesktopCapturePanel extends StatelessWidget {
                             liveRegion: true,
                             child: Text(
                               status,
-                              style: theme.textTheme.titleSmall,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: tokens.textPrimary,
+                              ),
                             ),
                           ),
-                          if (offer != null)
+                          if (offer != null) ...[
+                            const SizedBox(height: 2),
                             Text(
                               offer.verifiedJoined
                                   ? 'Meeting joined in ${offer.application}.'
                                   : '${offer.application} may be in a meeting.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textSecondary,
+                              ),
                             ),
-                          if (host case final host?)
+                          ],
+                          if (host case final host?) ...[
+                            const SizedBox(height: 2),
                             Text(
                               _routeSummary(host),
                               style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
+                                color: host.needsReselection
+                                    ? tokens.warning
+                                    : tokens.textSecondary,
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ),
@@ -96,10 +148,10 @@ final class DesktopCapturePanel extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spaceSm + 2),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: tokens.spaceSm,
+              runSpacing: tokens.spaceSm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (offer != null) ...[
@@ -123,6 +175,12 @@ final class DesktopCapturePanel extends StatelessWidget {
                   )
                 else if (controller.canStop)
                   FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.recording,
+                      foregroundColor: AgpThemeTokens.contrastingForeground(
+                        tokens.recording,
+                      ),
+                    ),
                     onPressed: controller.stop,
                     child: const Text('Stop capture'),
                   ),
@@ -136,7 +194,7 @@ final class DesktopCapturePanel extends StatelessWidget {
                     ),
                   ),
                 if (host case final host?) ...[
-                  TextButton(
+                  OutlinedButton(
                     onPressed: host.canConfigure
                         ? () => showDialog<void>(
                             context: context,
@@ -158,28 +216,82 @@ final class DesktopCapturePanel extends StatelessWidget {
               ],
             ),
             if (headsUpSetting case final setting?) ...[
-              const Divider(height: 20),
+              Divider(height: tokens.spaceXl, color: tokens.borderSubtle),
               setting,
             ],
             if (host case final host?) ...[
-              if (host.lastSaved case final saved?) Text(saved),
-              if (host.speech?.status case final status?)
-                Semantics(liveRegion: true, child: Text(status)),
-              for (final text in host.speech?.liveText ?? const <String>[])
-                Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
-              if (host.selectionError case final error?) _CaptureError(error),
-            ] else
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Automatically start capture'),
-                subtitle: const Text(
-                  'Starts recording when AGP verifies you joined a meeting.',
+              if (host.lastSaved case final saved?)
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spaceSm),
+                  child: Text(
+                    saved,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
                 ),
-                value: controller.autoStart,
-                onChanged: controller.savingPreference
-                    ? null
-                    : controller.setAutoStart,
+              if (host.speech?.status case final status?)
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spaceSm),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      status,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.info,
+                      ),
+                    ),
+                  ),
+                ),
+              for (final text in host.speech?.liveText ?? const <String>[])
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spaceXs),
+                  child: Text(
+                    text,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+              if (host.selectionError case final error?) _CaptureError(error),
+            ] else ...[
+              SizedBox(height: tokens.spaceSm),
+              Material(
+                color: tokens.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  side: BorderSide(color: tokens.borderSubtle),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: tokens.spaceXs,
+                  ),
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Automatically start capture',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Starts recording when AGP verifies you joined a meeting.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    value: controller.autoStart,
+                    onChanged: controller.savingPreference
+                        ? null
+                        : controller.setAutoStart,
+                  ),
+                ),
               ),
+            ],
             if (controller.captureError case final error?) _CaptureError(error),
             if (host == null && controller.preferenceError != null)
               _CaptureError(controller.preferenceError!),
@@ -196,13 +308,50 @@ class _CaptureError extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Text(
-      message,
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: tokens.spaceSm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.dangerSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          border: Border.all(color: tokens.danger.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spaceMd,
+            vertical: tokens.spaceSm,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 16,
+                  color: tokens.danger,
+                ),
+              ),
+              SizedBox(width: tokens.spaceSm),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: tokens.danger),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String _routeSummary(DesktopCaptureHost host) {
@@ -265,6 +414,8 @@ final class _RouteDialogState extends State<_RouteDialog> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.host,
     builder: (context, _) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
       final host = widget.host;
       return AlertDialog(
         title: const Text('Audio routes'),
@@ -272,11 +423,14 @@ final class _RouteDialogState extends State<_RouteDialog> {
           width: 520,
           child: SingleChildScrollView(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 ),
                 if (host.needsReselection)
                   const _CaptureError(
@@ -284,7 +438,7 @@ final class _RouteDialogState extends State<_RouteDialog> {
                   ),
                 if (_error case final error?) _CaptureError(error),
                 for (final kind in CaptureTargetKind.values) ...[
-                  const SizedBox(height: 16),
+                  SizedBox(height: tokens.spaceLg),
                   Builder(
                     builder: (context) {
                       final targets = host.targets
@@ -411,15 +565,39 @@ final class _MediaDialogState extends State<_MediaDialog> {
           }
           return ListView.separated(
             itemCount: rows.length,
-            separatorBuilder: (_, _) => const Divider(),
+            separatorBuilder: (context, _) =>
+                Divider(height: 1, color: AgpThemeTokens.of(context).borderSubtle),
             itemBuilder: (context, index) => switch (rows[index]) {
-              String id => ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Recording'),
-                subtitle: SelectableText(id),
+              String id => Material(
+                color: AgpThemeTokens.of(context).surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AgpThemeTokens.of(context).radiusSm,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
+                  title: Text(
+                    'Recording',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AgpThemeTokens.of(context).accent,
+                    ),
+                  ),
+                  subtitle: SelectableText(
+                    id,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AgpThemeTokens.of(context).textPrimary,
+                    ),
+                  ),
+                ),
               ),
               RecoveryEntry entry => _segmentTile(context, entry),
-              RecoveryTrack track => _gapTile(track),
+              RecoveryTrack track => _gapTile(context, track),
               _ => throw StateError('Unknown media row'),
             },
           );
@@ -469,7 +647,9 @@ final class _MediaDialogState extends State<_MediaDialog> {
     return kind == null ? track : _routeName(kind);
   }
 
-  Widget _gapTile(RecoveryTrack track) {
+  Widget _gapTile(BuildContext context, RecoveryTrack track) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final gap = track.gap!;
     final reason = switch (gap.reason) {
       'captureUnclosed' => 'Capture did not close cleanly.',
@@ -483,15 +663,21 @@ final class _MediaDialogState extends State<_MediaDialog> {
     };
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text('${_trackLabel(track.trackId)} interruption'),
+      title: Text(
+        '${_trackLabel(track.trackId)} interruption',
+        style: theme.textTheme.titleSmall?.copyWith(color: tokens.warning),
+      ),
       subtitle: Text(
         '$reason Audio is unavailable from frame ${gap.beforeFrame}. '
         'The length of the gap is unknown.',
+        style: theme.textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
       ),
     );
   }
 
   Widget _segmentTile(BuildContext context, RecoveryEntry entry) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final spec = entry.spec;
     final frames = entry.frames ?? 0;
     final status = switch (entry.state) {
@@ -501,23 +687,38 @@ final class _MediaDialogState extends State<_MediaDialog> {
       RecoveryState.missing => 'Missing',
       RecoveryState.corrupt => 'Corrupt',
     };
+    final statusColor = switch (entry.state) {
+      RecoveryState.ready || RecoveryState.recovered => tokens.success,
+      RecoveryState.interrupted => tokens.warning,
+      RecoveryState.missing || RecoveryState.corrupt => tokens.danger,
+    };
     final path = p.join(widget.host.mediaRoot.path, spec.relativePath);
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text('${_trackLabel(spec.trackId)} · ${spec.segmentId}'),
+      title: Text(
+        '${_trackLabel(spec.trackId)} · ${spec.segmentId}',
+        style: theme.textTheme.titleSmall?.copyWith(color: tokens.textPrimary),
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '$status${entry.isPlayable ? ' • ${spec.format.channels == 1 ? 'mono' : 'stereo'}'
                       ' • ${(frames / spec.format.sampleRate).toStringAsFixed(2)} s' : ''}',
+            style: theme.textTheme.labelSmall?.copyWith(color: statusColor),
           ),
           Text(
             entry.isPlayable
                 ? 'Track frames ${spec.startFrame}–${spec.startFrame + frames - 1}'
                 : 'From frame ${spec.startFrame}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: tokens.textSecondary,
+            ),
           ),
-          SelectableText(entry.isPlayable ? path : spec.relativePath),
+          SelectableText(
+            entry.isPlayable ? path : spec.relativePath,
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+          ),
         ],
       ),
       trailing: entry.isPlayable
@@ -531,7 +732,7 @@ final class _MediaDialogState extends State<_MediaDialog> {
                   );
                 }
               },
-              icon: const Icon(Icons.copy),
+              icon: const Icon(Icons.copy, size: 18),
             )
           : null,
     );

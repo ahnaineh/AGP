@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_integrations.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 class DesktopIntegrationSettings extends StatefulWidget {
   const DesktopIntegrationSettings(this.integrations, {super.key});
@@ -70,73 +71,199 @@ class _DesktopIntegrationSettingsState
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: integrations,
-    builder: (context, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Connected apps', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 5),
-        const Text(
-          'Choose what AGP can access in this session. Every write needs its own review.',
-        ),
-        const SizedBox(height: 14),
-        if (_busy) const LinearProgressIndicator(),
-        if (_notice case final notice?) Text(notice),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+    builder: (context, _) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: tokens.surfaceElevated,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusLg),
+              side: BorderSide(color: tokens.borderSubtle),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: tokens.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Connected apps',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceXs),
+                  Text(
+                    'Choose what AGP can access in this session. Every write needs its own review.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceMd),
+                  if (_busy)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                      child: const LinearProgressIndicator(),
+                    ),
+                  if (_notice case final notice?)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.infoSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.info.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spaceMd,
+                            vertical: tokens.spaceSm,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                size: 16,
+                                color: tokens.info,
+                              ),
+                              SizedBox(width: tokens.spaceSm),
+                              Expanded(
+                                child: Text(
+                                  notice,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: tokens.info,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_error case final error?)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.dangerSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.danger.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spaceMd,
+                            vertical: tokens.spaceSm,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.error_outline,
+                                size: 16,
+                                color: tokens.danger,
+                              ),
+                              SizedBox(width: tokens.spaceSm),
+                              Expanded(
+                                child: Text(
+                                  error,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: tokens.danger,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  for (final provider in IntegrationProvider.values)
+                    _provider(context, provider),
+                ],
+              ),
             ),
           ),
-        for (final provider in IntegrationProvider.values) _provider(provider),
-        const Divider(height: 30),
-        Text(
-          'Custom extensions',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 5),
-        const Text(
-          'Import a manifest that requests specific Calendar or Slack permissions.',
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _run(_importZip),
-              icon: const Icon(Icons.folder_zip_outlined),
-              label: const Text('Import ZIP'),
+          SizedBox(height: tokens.spaceMd),
+          Material(
+            color: tokens.surfaceElevated,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusLg),
+              side: BorderSide(color: tokens.borderSubtle),
             ),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _run(_importGitHub),
-              icon: const Icon(Icons.link),
-              label: const Text('Import from GitHub'),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: tokens.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Custom extensions',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceXs),
+                  Text(
+                    'Import a manifest that requests specific Calendar or Slack permissions.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceMd),
+                  Wrap(
+                    spacing: tokens.spaceSm,
+                    runSpacing: tokens.spaceSm,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _run(_importZip),
+                        icon: const Icon(Icons.folder_zip_outlined, size: 17),
+                        label: const Text('Import ZIP'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _run(_importGitHub),
+                        icon: const Icon(Icons.link, size: 17),
+                        label: const Text('Import from GitHub'),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: tokens.spaceSm),
+                  for (final extension in integrations.installedExtensions)
+                    _extension(context, extension),
+                ],
+              ),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (final extension in integrations.installedExtensions)
-          _extension(extension),
-      ],
-    ),
+          ),
+        ],
+      );
+    },
   );
 
-  Widget _provider(IntegrationProvider provider) {
+  Widget _provider(BuildContext context, IntegrationProvider provider) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final account = integrations.connectedAccount(provider);
     final available = integrations.permissions(provider);
     final registration = integrations.oauthClient(provider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(),
+        Divider(height: tokens.spaceLg, color: tokens.borderSubtle),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: DecoratedBox(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(7),
+              color: account != null
+                  ? tokens.accentSoft
+                  : tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
+              border: Border.all(color: tokens.borderSubtle),
             ),
             child: Padding(
               padding: const EdgeInsets.all(8),
@@ -145,19 +272,24 @@ class _DesktopIntegrationSettingsState
                     ? Icons.calendar_month_outlined
                     : Icons.forum_outlined,
                 size: 20,
-                color: Theme.of(context).colorScheme.onSecondaryContainer,
+                color: account != null ? tokens.accent : tokens.textSecondary,
               ),
             ),
           ),
           title: Text(
             provider.label,
-            style: Theme.of(context).textTheme.titleSmall,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: tokens.textPrimary,
+            ),
           ),
           subtitle: Text(
             account ??
                 (registration != null
                     ? 'Sign in with your browser'
                     : 'Unavailable in this build'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: account != null ? tokens.success : tokens.textMuted,
+            ),
           ),
           trailing: account == null && registration?.write == true
               ? PopupMenuButton<bool>(
@@ -177,9 +309,24 @@ class _DesktopIntegrationSettingsState
                       ),
                     ),
                   ],
-                  child: const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('Connect in browser'),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        'Connect in browser',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: _busy ? tokens.textMuted : tokens.textPrimary,
+                        ),
+                      ),
+                    ),
                   ),
                 )
               : OutlinedButton(
@@ -197,17 +344,17 @@ class _DesktopIntegrationSettingsState
         ),
         if (account != null && provider == IntegrationProvider.calendar)
           for (final operation in available)
-            _access((operation: operation, target: 'primary')),
+            _access(context, (operation: operation, target: 'primary')),
         if (account != null && provider == IntegrationProvider.slack) ...[
           for (final destination in integrations.grants().where(
             (destination) => destination.operation.provider == provider,
           ))
-            _access(destination),
+            _access(context, destination),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: _busy ? null : () => _run(_addChannel),
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add, size: 17),
               label: const Text('Allow a channel'),
             ),
           ),
@@ -216,38 +363,70 @@ class _DesktopIntegrationSettingsState
             when destination.operation.provider == provider &&
                 integrations.allows(destination))
           Padding(
-            padding: const EdgeInsets.only(left: 12, bottom: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_preview.isEmpty)
-                  const Text('No items with source links in this preview.'),
-                for (final source in _preview)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      source.text,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: source.time == null ? null : Text(source.time!),
-                    trailing: IconButton(
-                      tooltip: 'Open original',
-                      icon: const Icon(Icons.open_in_new),
-                      onPressed: _busy
-                          ? null
-                          : () => _run(() => integrations.openUrl(source.url)),
-                    ),
-                  ),
-              ],
+            padding: EdgeInsets.only(top: tokens.spaceXs, bottom: tokens.spaceSm),
+            child: Material(
+              color: tokens.surfaceSubtle,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                side: BorderSide(color: tokens.borderSubtle),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spaceMd,
+                  vertical: tokens.spaceSm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_preview.isEmpty)
+                      Text(
+                        'No items with source links in this preview.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    for (final source in _preview)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          source.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        subtitle: source.time == null
+                            ? null
+                            : Text(
+                                source.time!,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                        trailing: IconButton(
+                          tooltip: 'Open original',
+                          icon: const Icon(Icons.open_in_new, size: 17),
+                          onPressed: _busy
+                              ? null
+                              : () =>
+                                    _run(() => integrations.openUrl(source.url)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
       ],
     );
   }
 
-  Widget _access(IntegrationDestination destination) {
+  Widget _access(BuildContext context, IntegrationDestination destination) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final granted = integrations.allows(destination);
     final label = destination.operation.provider == IntegrationProvider.calendar
         ? destination.operation.label
@@ -255,9 +434,18 @@ class _DesktopIntegrationSettingsState
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: 46),
-      title: Text(label),
-      subtitle: Text(granted ? 'Allowed for this session' : 'Permission off'),
+      title: Text(
+        label,
+        style: theme.textTheme.bodyMedium?.copyWith(color: tokens.textPrimary),
+      ),
+      subtitle: Text(
+        granted ? 'Allowed for this session' : 'Permission off',
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: granted ? tokens.success : tokens.textMuted,
+        ),
+      ),
       trailing: Wrap(
+        spacing: 4,
         children: [
           if (granted && !destination.operation.writes)
             TextButton(
@@ -265,6 +453,9 @@ class _DesktopIntegrationSettingsState
               child: const Text('Preview'),
             ),
           TextButton(
+            style: granted
+                ? TextButton.styleFrom(foregroundColor: tokens.danger)
+                : null,
             onPressed: _busy
                 ? null
                 : () => _run(() async {
@@ -302,22 +493,37 @@ class _DesktopIntegrationSettingsState
   Future<void> _disconnect(IntegrationProvider provider) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Disconnect ${provider.label}?'),
-        content: const Text(
-          'AGP will remove its credentials and revoke local access to this app and its extensions.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        return AlertDialog(
+          title: Text('Disconnect ${provider.label}?'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Text(
+              'AGP will remove its credentials and revoke local access to this app and its extensions.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Disconnect'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.danger,
+                foregroundColor: AgpThemeTokens.contrastingForeground(
+                  tokens.danger,
+                ),
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Disconnect'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
     final revoked = await integrations.disconnect(provider);
@@ -392,80 +598,149 @@ class _DesktopIntegrationSettingsState
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Install ${extension.name}?'),
-        scrollable: true,
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SelectableText(extension.origin),
-              const SizedBox(height: 12),
-              const Text('Requested permissions'),
-              for (final request in extension.requests)
-                Text('${request.operation.label} · ${request.target}'),
-              const SizedBox(height: 12),
-              const Text(
-                'After installation you can allow each permission separately.',
-              ),
-            ],
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: Text('Install ${extension.name}?'),
+          scrollable: true,
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText(
+                          extension.origin,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        SizedBox(height: tokens.spaceMd),
+                        Text(
+                          'Requested permissions',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                        SizedBox(height: tokens.spaceXs),
+                        for (final request in extension.requests)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 3),
+                            child: Text(
+                              '${request.operation.label} · ${request.target}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: tokens.spaceMd),
+                Text(
+                  'After installation you can allow each permission separately.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Install extension'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Install extension'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed == true && mounted) integrations.install(extension);
   }
 
-  Widget _extension(IntegrationExtension extension) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Divider(),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(extension.name),
-        subtitle: SelectableText(extension.origin),
-        trailing: TextButton(
-          onPressed: _busy
-              ? null
-              : () => _run(
-                  () async => integrations.removeExtension(extension.id),
-                ),
-          child: const Text('Remove'),
-        ),
-      ),
-      for (final permission in extension.requests)
-        CheckboxListTile(
-          dense: true,
+  Widget _extension(BuildContext context, IntegrationExtension extension) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Divider(height: tokens.spaceLg, color: tokens.borderSubtle),
+        ListTile(
           contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          title: Text('${permission.operation.label} · ${permission.target}'),
-          subtitle: integrations.allows(permission)
-              ? null
-              : const Text('Allow this destination in Connected apps first'),
-          value: integrations.allows(permission, extensionId: extension.id),
-          onChanged: _busy || !integrations.allows(permission)
-              ? null
-              : (enabled) => _run(() async {
-                  if (enabled == true) {
-                    integrations.grant(permission, extensionId: extension.id);
-                  } else {
-                    integrations.revoke(permission, extensionId: extension.id);
-                  }
-                }),
+          title: Text(
+            extension.name,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: tokens.textPrimary,
+            ),
+          ),
+          subtitle: SelectableText(
+            extension.origin,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: tokens.textSecondary,
+            ),
+          ),
+          trailing: TextButton(
+            style: TextButton.styleFrom(foregroundColor: tokens.danger),
+            onPressed: _busy
+                ? null
+                : () => _run(
+                    () async => integrations.removeExtension(extension.id),
+                  ),
+            child: const Text('Remove'),
+          ),
         ),
-    ],
-  );
+        for (final permission in extension.requests)
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(
+              '${permission.operation.label} · ${permission.target}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: tokens.textPrimary,
+              ),
+            ),
+            subtitle: integrations.allows(permission)
+                ? null
+                : Text(
+                    'Allow this destination in Connected apps first',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+            value: integrations.allows(permission, extensionId: extension.id),
+            onChanged: _busy || !integrations.allows(permission)
+                ? null
+                : (enabled) => _run(() async {
+                    if (enabled == true) {
+                      integrations.grant(permission, extensionId: extension.id);
+                    } else {
+                      integrations.revoke(
+                        permission,
+                        extensionId: extension.id,
+                      );
+                    }
+                  }),
+          ),
+      ],
+    );
+  }
 }
 
 class _InputDialog extends StatefulWidget {
@@ -535,48 +810,62 @@ class _ChannelDialogState extends State<_ChannelDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Allow a Slack channel'),
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _channel,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Channel ID',
-              hintText: 'C0123456789',
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return AlertDialog(
+      title: const Text('Allow a Slack channel'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _channel,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Channel ID',
+                hintText: 'C0123456789',
+              ),
             ),
-          ),
-          DropdownButton<IntegrationOperation>(
-            isExpanded: true,
-            value: _operation,
-            onChanged: (operation) => setState(() => _operation = operation!),
-            items: [
-              for (final operation in widget.operations)
-                DropdownMenuItem(
-                  value: operation,
-                  child: Text(operation.label),
+            SizedBox(height: tokens.spaceMd),
+            InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Permission',
+                contentPadding: EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<IntegrationOperation>(
+                  isExpanded: true,
+                  value: _operation,
+                  onChanged: (operation) =>
+                      setState(() => _operation = operation!),
+                  items: [
+                    for (final operation in widget.operations)
+                      DropdownMenuItem(
+                        value: operation,
+                        child: Text(operation.label),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-        ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, (
-          operation: _operation,
-          target: _channel.text.trim(),
-        )),
-        child: const Text('Allow channel'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            operation: _operation,
+            target: _channel.text.trim(),
+          )),
+          child: const Text('Allow channel'),
+        ),
+      ],
+    );
+  }
 }

@@ -5,6 +5,7 @@ import 'desktop_evidence.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 Future<void> showMeetingNotes(
   BuildContext context,
@@ -129,21 +130,58 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cited transcript passage'),
-        content: SingleChildScrollView(child: SelectableText(text)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: const Text('Cited transcript passage'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd - 1),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: tokens.accent, width: 3),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: SelectableText(
+                        text,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: tokens.textPrimary,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final captures = widget.notes.captures;
     final notes = selected == null
         ? <MeetingNote>[]
@@ -158,13 +196,28 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
       content: SizedBox(
         width: 520,
         child: selected == null
-            ? const Text('No recordings yet.')
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.spaceMd),
+                  child: Text(
+                    'No recordings yet.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
+              )
             : SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (widget.meetingId == null)
+                    if (widget.meetingId == null) ...[
                       DropdownButtonFormField<String>(
                         key: ValueKey(selected),
                         initialValue: selected,
@@ -191,7 +244,8 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
                           error = null;
                         }),
                       ),
-                    const SizedBox(height: 12),
+                      SizedBox(height: tokens.spaceMd),
+                    ],
                     TextField(
                       controller: editor,
                       onChanged: (text) {
@@ -214,20 +268,63 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
                       maxLength: maxMeetingNoteLength,
                     ),
                     if (editing == null && draftAnchor != null)
-                      const Text('Recording time attached.'),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: tokens.infoSoft,
+                              borderRadius: BorderRadius.circular(
+                                tokens.radiusSm,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.schedule,
+                                    size: 13,
+                                    color: tokens.info,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Recording time attached.',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: tokens.info,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (editing == null &&
                         draftAnchor == null &&
                         widget.selectedPassage != null)
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Attach selected transcript segment'),
+                        dense: true,
+                        title: Text(
+                          'Attach selected transcript segment',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
                         value: attachPassage,
                         onChanged: (value) =>
                             setState(() => attachPassage = value ?? false),
                       ),
                     Wrap(
                       alignment: WrapAlignment.end,
-                      spacing: 8,
+                      spacing: tokens.spaceSm,
+                      runSpacing: tokens.spaceXs,
                       children: [
                         if (editing != null)
                           TextButton(
@@ -249,74 +346,185 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
                         ),
                       ],
                     ),
-                    ExpansionTile(
-                      key: ValueKey((selected, notes.isNotEmpty)),
-                      title: Text('Prior notes (${notes.length})'),
-                      initiallyExpanded: notes.isNotEmpty,
-                      children: [
-                        for (final note in notes)
-                          ListTile(
-                            selected: note.id == widget.noteId,
-                            title: SelectableText(note.text),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(note.label),
-                                if (widget.suggestions?.status(note.link)
-                                    case final status?)
-                                  Text(status),
-                                if (note.id == widget.noteId)
-                                  SelectableText('Note ID ${note.id}'),
-                                if (note.correctedAt case final correctedAt?)
-                                  Text(
-                                    'Corrected by you in chat · ${formatRecordingTime(context, correctedAt)}',
-                                  ),
-                                if (note.citation case final ref?)
-                                  TextButton(
-                                    onPressed: () => openPassage(ref),
-                                    child: const Text('Open cited passage'),
-                                  ),
-                                for (final ref
-                                    in widget.notes.suggestionContext(note))
-                                  TextButton(
-                                    onPressed: () => openPassage(ref),
-                                    child: const Text(
-                                      'Open accepted transcript context',
-                                    ),
-                                  ),
-                                if (widget.suggestions case final suggestions?
-                                    when note.author == 'user')
-                                  TextButton(
-                                    onPressed: () async {
-                                      await showNoteSuggestion(
-                                        context,
-                                        suggestions,
-                                        note.link,
-                                      );
-                                      if (mounted) setState(() {});
-                                    },
-                                    child: Text(
-                                      suggestions.ready(note.link) != null
-                                          ? 'Review suggestion…'
-                                          : 'Review wording…',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            trailing: IconButton(
-                              tooltip: 'Edit note',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => setState(() {
-                                editing = note.id;
-                                editor.text = note.text;
-                                draftStarted = false;
-                                draftAnchor = null;
-                                attachPassage = false;
-                                error = null;
-                              }),
-                            ),
+                    SizedBox(height: tokens.spaceMd),
+                    Material(
+                      color: tokens.surfaceSubtle,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        side: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ExpansionTile(
+                        key: ValueKey((selected, notes.isNotEmpty)),
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        tilePadding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceMd,
+                        ),
+                        childrenPadding: EdgeInsets.fromLTRB(
+                          tokens.spaceSm + 2,
+                          0,
+                          tokens.spaceSm + 2,
+                          tokens.spaceSm + 2,
+                        ),
+                        title: Text(
+                          'Prior notes (${notes.length})',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: tokens.textPrimary,
                           ),
-                      ],
+                        ),
+                        initiallyExpanded: notes.isNotEmpty,
+                        children: [
+                          for (final note in notes)
+                            Padding(
+                              padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                              child: Material(
+                                color: note.id == widget.noteId
+                                    ? tokens.surfaceSelected
+                                    : tokens.surface,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.radiusMd,
+                                  ),
+                                  side: BorderSide(
+                                    color: note.id == widget.noteId
+                                        ? tokens.accent
+                                        : tokens.borderSubtle,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: ListTile(
+                                  selected: note.id == widget.noteId,
+                                  contentPadding: EdgeInsets.fromLTRB(
+                                    tokens.spaceMd,
+                                    tokens.spaceXs,
+                                    tokens.spaceXs,
+                                    tokens.spaceXs,
+                                  ),
+                                  title: SelectableText(
+                                    note.text,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          note.label,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: tokens.textMuted,
+                                              ),
+                                        ),
+                                        if (widget.suggestions?.status(
+                                              note.link,
+                                            )
+                                            case final status?)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Text(
+                                              status,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: tokens.accent,
+                                                  ),
+                                            ),
+                                          ),
+                                        if (note.id == widget.noteId)
+                                          SelectableText(
+                                            'Note ID ${note.id}',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: tokens.textMuted,
+                                                ),
+                                          ),
+                                        if (note.correctedAt
+                                            case final correctedAt?)
+                                          Text(
+                                            'Corrected by you in chat · ${formatRecordingTime(context, correctedAt)}',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: tokens.info,
+                                                ),
+                                          ),
+                                        Wrap(
+                                          spacing: 4,
+                                          runSpacing: 2,
+                                          children: [
+                                            if (note.citation case final ref?)
+                                              TextButton(
+                                                onPressed: () =>
+                                                    openPassage(ref),
+                                                child: const Text(
+                                                  'Open cited passage',
+                                                ),
+                                              ),
+                                            for (final ref
+                                                in widget.notes
+                                                    .suggestionContext(note))
+                                              TextButton(
+                                                onPressed: () =>
+                                                    openPassage(ref),
+                                                child: const Text(
+                                                  'Open accepted transcript context',
+                                                ),
+                                              ),
+                                            if (widget.suggestions
+                                                case final suggestions?
+                                                when note.author == 'user')
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                  foregroundColor:
+                                                      tokens.accent,
+                                                ),
+                                                onPressed: () async {
+                                                  await showNoteSuggestion(
+                                                    context,
+                                                    suggestions,
+                                                    note.link,
+                                                  );
+                                                  if (mounted) setState(() {});
+                                                },
+                                                child: Text(
+                                                  suggestions.ready(
+                                                            note.link,
+                                                          ) !=
+                                                          null
+                                                      ? 'Review suggestion…'
+                                                      : 'Review wording…',
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  trailing: IconButton(
+                                    tooltip: 'Edit note',
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => setState(() {
+                                      editing = note.id;
+                                      editor.text = note.text;
+                                      draftStarted = false;
+                                      draftAnchor = null;
+                                      attachPassage = false;
+                                      error = null;
+                                    }),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

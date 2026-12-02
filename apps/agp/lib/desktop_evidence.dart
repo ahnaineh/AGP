@@ -7,6 +7,7 @@ import 'desktop_note_evidence.dart';
 import 'desktop_notes.dart';
 import 'desktop_meeting_picker.dart';
 import 'desktop_speech_run.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 /// The exact text a saved citation points to.
 typedef SavedExcerpt = ({String text});
@@ -50,31 +51,94 @@ class EvidenceExcerptView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          preview.label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+        Row(
+          children: [
+            Icon(Icons.source_outlined, size: 15, color: tokens.citationText),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                preview.label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          ],
         ),
-        const Divider(height: 22),
+        SizedBox(height: tokens.spaceMd),
+        Divider(height: 1, color: tokens.borderSubtle),
+        SizedBox(height: tokens.spaceMd),
         if (preview.newerRevision)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text(_historicalNotice),
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spaceMd),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.historicalNoticeBg,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(
+                  color: tokens.warning.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spaceMd,
+                  vertical: tokens.spaceSm,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.history_outlined,
+                        size: 16,
+                        color: tokens.historicalNoticeText,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spaceSm),
+                    Expanded(
+                      child: Text(
+                        _historicalNotice,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.historicalNoticeText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: theme.colorScheme.primary, width: 2),
-            ),
+            color: tokens.surfaceSubtle,
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
+            border: Border.all(color: tokens.borderSubtle),
           ),
-          child: Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: SelectableText(preview.text),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.radiusMd - 1),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: tokens.accent, width: 3),
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: SelectableText(
+                  preview.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    height: 1.55,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -92,36 +156,60 @@ Future<void> showEvidenceDialog(
   EvidencePreview preview,
 ) => showDialog<void>(
   context: context,
-  builder: (context) => AlertDialog(
-    title: const Text('Transcript evidence'),
-    content: SizedBox(
-      width: 560,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            EvidenceExcerptView(preview),
-            if (preview.save != null) ...[
-              const SizedBox(height: 16),
-              const Text(assistantNoteExplanation),
+  builder: (context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Transcript evidence'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EvidenceExcerptView(preview),
+              if (preview.save != null) ...[
+                SizedBox(height: tokens.spaceLg),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.infoSoft,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(
+                      color: tokens.info.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd),
+                    child: Text(
+                      assistantNoteExplanation,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
-    ),
-    actions: [
-      if (preview.save != null)
+      actions: [
+        if (preview.save != null)
+          TextButton(
+            onPressed: () => saveEvidenceNote(
+              context,
+              preview,
+              () => Navigator.pop(context),
+            ),
+            child: const Text(saveAssistantNoteLabel),
+          ),
         TextButton(
-          onPressed: () =>
-              saveEvidenceNote(context, preview, () => Navigator.pop(context)),
-          child: const Text(saveAssistantNoteLabel),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
         ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-    ],
-  ),
+      ],
+    );
+  },
 );
 
 Future<void> saveEvidenceNote(
@@ -233,18 +321,35 @@ class SavedEvidence extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 4,
-    runSpacing: 2,
-    children: [
-      for (final (index, ref) in evidence.indexed)
-        TextButton.icon(
-          icon: const Icon(Icons.source_outlined, size: 15),
-          label: Text('Transcript passage ${index + 1}'),
-          onPressed: () => act(() => open(context, ref)),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final (index, ref) in evidence.indexed)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              backgroundColor: tokens.citationBg,
+              foregroundColor: tokens.citationText,
+              side: BorderSide(color: tokens.citationBorder),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 32),
+            ),
+            icon: Icon(
+              Icons.source_outlined,
+              size: 14,
+              color: tokens.citationText,
+            ),
+            label: Text('Transcript passage ${index + 1}'),
+            onPressed: () => act(() => open(context, ref)),
+          ),
+      ],
+    );
+  }
 }
 
 const _historicalNotice =
@@ -269,93 +374,176 @@ Future<Object?> showReplySources(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 560),
-    builder: (context) => SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .65,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Sources',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close sources',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: FutureBuilder(
-                future: sources,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final originals = snapshot.data;
-                  return ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.only(bottom: 12),
-                    children: [
-                      if (evidence.isNotEmpty)
-                        const _SourceSection('Transcript evidence'),
-                      for (final (index, ref) in evidence.indexed)
-                        ListTile(
-                          leading: const Icon(Icons.source_outlined),
-                          title: Text(switch (originals?[index]?.input) {
-                            final input? => transcriptLabel(
-                              context,
-                              controller,
-                              input,
-                            ),
-                            null => 'Transcript passage unavailable',
-                          }),
-                          subtitle: Text(
-                            ref.startUtf16 == null
-                                ? 'Full transcript ${index + 1}'
-                                : 'Excerpt ${index + 1}',
-                          ),
-                          onTap: () => Navigator.pop(context, ref),
-                        ),
-                      if (notes.isNotEmpty) const _SourceSection('User notes'),
-                      for (final (index, citation) in notes.indexed)
-                        ListTile(
-                          leading: const Icon(Icons.notes_outlined),
-                          title: Text(
-                            notes.length == 1
-                                ? 'User note'
-                                : 'User note ${index + 1}',
-                          ),
-                          subtitle: switch (meetings[citation.meetingId]) {
-                            final meeting? => Text(
-                              meetingDisplayTitle(context, meeting),
-                            ),
-                            null => null,
-                          },
-                          onTap: () => Navigator.pop(context, citation),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
+    backgroundColor: AgpThemeTokens.of(context).surfaceElevated,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AgpThemeTokens.of(context).radiusXl),
       ),
+      side: BorderSide(color: AgpThemeTokens.of(context).borderSubtle),
     ),
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (context) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
+      return SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .65,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: tokens.borderStrong,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Sources',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close sources',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: tokens.borderSubtle),
+              Flexible(
+                child: FutureBuilder(
+                  future: sources,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return Padding(
+                        padding: EdgeInsets.all(tokens.spaceXl),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: tokens.accent,
+                          ),
+                        ),
+                      );
+                    }
+                    final originals = snapshot.data;
+                    return ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 16),
+                      children: [
+                        if (evidence.isNotEmpty)
+                          const _SourceSection('Transcript evidence'),
+                        for (final (index, ref) in evidence.indexed)
+                          ListTile(
+                            hoverColor: tokens.surfaceHover,
+                            leading: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tokens.citationBg,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
+                                border: Border.all(
+                                  color: tokens.citationBorder,
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Icon(
+                                  Icons.source_outlined,
+                                  size: 16,
+                                  color: tokens.citationText,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              switch (originals?[index]?.input) {
+                                final input? => transcriptLabel(
+                                  context,
+                                  controller,
+                                  input,
+                                ),
+                                null => 'Transcript passage unavailable',
+                              },
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              ref.startUtf16 == null
+                                  ? 'Full transcript ${index + 1}'
+                                  : 'Excerpt ${index + 1}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                            onTap: () => Navigator.pop(context, ref),
+                          ),
+                        if (notes.isNotEmpty)
+                          const _SourceSection('User notes'),
+                        for (final (index, citation) in notes.indexed)
+                          ListTile(
+                            hoverColor: tokens.surfaceHover,
+                            leading: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tokens.accentSoft,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: Icon(
+                                  Icons.notes_outlined,
+                                  size: 16,
+                                  color: tokens.accent,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              notes.length == 1
+                                  ? 'User note'
+                                  : 'User note ${index + 1}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: switch (meetings[citation.meetingId]) {
+                              final meeting? => Text(
+                                meetingDisplayTitle(context, meeting),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                              null => null,
+                            },
+                            onTap: () => Navigator.pop(context, citation),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -365,10 +553,19 @@ class _SourceSection extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-    child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-  );
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: tokens.textMuted,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showSavedNoteEvidence(
@@ -379,20 +576,45 @@ Future<void> showSavedNoteEvidence(
   final result = readSavedNote(notes, citation);
   return showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('User note citation'),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: SelectableText(result.text ?? result.unavailable!),
+    builder: (context) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
+      final unavailable = result.text == null;
+      return AlertDialog(
+        title: const Text('User note citation'),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: unavailable ? tokens.warningSoft : tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(
+                  color: unavailable
+                      ? tokens.warning.withValues(alpha: 0.35)
+                      : tokens.borderSubtle,
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: SelectableText(
+                  result.text ?? result.unavailable!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: unavailable ? tokens.warning : tokens.textPrimary,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
-    ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    },
   );
 }

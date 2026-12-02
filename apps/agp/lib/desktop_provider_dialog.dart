@@ -11,6 +11,7 @@ import 'desktop_controller.dart';
 import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 String _providerError(Object error) => switch (error) {
   ProviderProfileException(:final message) => message,
@@ -52,101 +53,221 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final enabled = !c.busy && !c.changingProvider;
     final writable = enabled && c.providerProfilesError == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Connections', style: Theme.of(context).textTheme.titleLarge),
-        const Text(
-          'Save keys and models here. Use a saved model in any compatible role.',
+        Text(
+          'Connections',
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: tokens.textPrimary,
+          ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: tokens.spaceXs),
+        Text(
+          'Save keys and models here. Use a saved model in any compatible role.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: tokens.textSecondary,
+          ),
+        ),
+        SizedBox(height: tokens.spaceMd),
         if (_error case final message?) _Notice(message),
         if (c.providerProfilesError case final message?) _Notice(message),
         for (final profile in c.providerProfiles)
-          Card(
+          Builder(
             key: ValueKey(profile.id),
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    profile.name,
-                    style: Theme.of(context).textTheme.titleMedium,
+            builder: (context) {
+              final authorized = c.connectionAuthorized(profile.id);
+              final statusText = authorized
+                  ? (profile.provider == LiveProvider.local
+                        ? 'Enabled for this session'
+                        : 'Key available for this session')
+                  : profile.remembersKey
+                  ? 'Key in system keyring'
+                  : 'Disconnected';
+              final (Color statusBg, Color statusFg) = authorized
+                  ? (tokens.successSoft, tokens.success)
+                  : profile.remembersKey
+                  ? (tokens.infoSoft, tokens.info)
+                  : (tokens.surfaceSubtle, tokens.textMuted);
+              return Padding(
+                padding: EdgeInsets.only(bottom: tokens.spaceSm + 2),
+                child: Material(
+                  color: tokens.surfaceElevated,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusLg),
+                    side: BorderSide(color: tokens.borderSubtle),
                   ),
-                  Text(providerName(profile.provider)),
-                  Text(
-                    c.connectionAuthorized(profile.id)
-                        ? (profile.provider == LiveProvider.local
-                              ? 'Enabled for this session'
-                              : 'Key available for this session')
-                        : profile.remembersKey
-                        ? 'Key in system keyring'
-                        : 'Disconnected',
-                  ),
-                  if (_editing == profile.id)
-                    _ConnectionEditor(c, profile: profile, close: _close)
-                  else
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd + 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ConnectionAuth(c, profile),
-                        TextButton(
-                          onPressed: !writable
-                              ? null
-                              : () => setState(() {
-                                  _adding = false;
-                                  _editing = profile.id;
-                                }),
-                          child: const Text('Edit'),
-                        ),
-                        TextButton(
-                          onPressed: !writable
-                              ? null
-                              : () async {
-                                  final confirmed = await showDialog<bool>(
-                                    context: context,
-                                    builder: (context) => AlertDialog(
-                                      title: const Text('Remove connection?'),
-                                      content: Text(profile.name),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        FilledButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context, true),
-                                          child: const Text('Remove'),
-                                        ),
-                                      ],
+                        Wrap(
+                          spacing: tokens.spaceSm,
+                          runSpacing: tokens.spaceXs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              profile.name,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
+                                border: Border.all(color: tokens.borderSubtle),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  providerName(profile.provider),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
+                                border: Border.all(
+                                  color: statusFg.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: statusFg,
+                                      ),
                                     ),
-                                  );
-                                  if (mounted && confirmed == true) {
-                                    await _run(
-                                      () => c.deleteProviderProfile(profile.id),
-                                    );
-                                  }
-                                },
-                          child: const Text('Remove'),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      statusText,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: statusFg),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: tokens.spaceSm),
+                        if (_editing == profile.id)
+                          _ConnectionEditor(c, profile: profile, close: _close)
+                        else
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: tokens.spaceSm,
+                            runSpacing: tokens.spaceXs,
+                            children: [
+                              ConnectionAuth(c, profile),
+                              TextButton(
+                                onPressed: !writable
+                                    ? null
+                                    : () => setState(() {
+                                        _adding = false;
+                                        _editing = profile.id;
+                                      }),
+                                child: const Text('Edit'),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: tokens.danger,
+                                ),
+                                onPressed: !writable
+                                    ? null
+                                    : () async {
+                                        final confirmed = await showDialog<bool>(
+                                          context: context,
+                                          builder: (context) => AlertDialog(
+                                            title: const Text(
+                                              'Remove connection?',
+                                            ),
+                                            content: Text(
+                                              profile.name,
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    color: tokens.textSecondary,
+                                                  ),
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () =>
+                                                    Navigator.pop(context),
+                                                child: const Text('Cancel'),
+                                              ),
+                                              FilledButton(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      tokens.danger,
+                                                  foregroundColor:
+                                                      AgpThemeTokens.contrastingForeground(
+                                                        tokens.danger,
+                                                      ),
+                                                ),
+                                                onPressed: () => Navigator.pop(
+                                                  context,
+                                                  true,
+                                                ),
+                                                child: const Text('Remove'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (mounted && confirmed == true) {
+                                          await _run(
+                                            () => c.deleteProviderProfile(
+                                              profile.id,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                child: const Text('Remove'),
+                              ),
+                            ],
+                          ),
+                        SizedBox(height: tokens.spaceXs),
+                        Divider(height: 1, color: tokens.borderSubtle),
+                        SizedBox(height: tokens.spaceXs),
+                        _ConnectionModels(
+                          key: ValueKey((profile.id, profile.provider)),
+                          c,
+                          profile,
+                          autofocus: _newConnection == profile.id,
+                          catalogClient: widget.catalogClient,
                         ),
                       ],
                     ),
-                  _ConnectionModels(
-                    key: ValueKey((profile.id, profile.provider)),
-                    c,
-                    profile,
-                    autofocus: _newConnection == profile.id,
-                    catalogClient: widget.catalogClient,
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         if (_adding)
           _ConnectionEditor(
@@ -167,13 +288,17 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.accentSoft,
+                foregroundColor: tokens.accent,
+              ),
               onPressed: !writable
                   ? null
                   : () => setState(() {
                       _editing = null;
                       _adding = true;
                     }),
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add, size: 18),
               label: const Text('Add connection'),
             ),
           ),
@@ -273,81 +398,109 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DropdownButtonFormField<LiveProvider>(
-          initialValue: _provider,
-          decoration: const InputDecoration(labelText: 'Service'),
-          isExpanded: true,
-          items: [
-            for (final value in LiveProvider.values)
-              if (!widget.recovery ||
-                  (value != LiveProvider.openrouter && !value.speechOnly))
-                DropdownMenuItem(
-                  value: value,
-                  child: Text(providerName(value)),
-                ),
-          ],
-          onChanged: _working || widget.profile != null
-              ? null
-              : (value) {
-                  setState(() {
-                    _provider = value!;
-                    _key.clear();
-                    _remember = false;
-                  });
-                },
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+      child: Material(
+        color: tokens.surfaceSubtle,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
         ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _name,
-          enabled: !_working,
-          decoration: InputDecoration(
-            labelText: widget.recovery ? 'Model ID' : 'Connection name',
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.all(tokens.spaceMd),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<LiveProvider>(
+                initialValue: _provider,
+                decoration: const InputDecoration(labelText: 'Service'),
+                isExpanded: true,
+                items: [
+                  for (final value in LiveProvider.values)
+                    if (!widget.recovery ||
+                        (value != LiveProvider.openrouter && !value.speechOnly))
+                      DropdownMenuItem(
+                        value: value,
+                        child: Text(providerName(value)),
+                      ),
+                ],
+                onChanged: _working || widget.profile != null
+                    ? null
+                    : (value) {
+                        setState(() {
+                          _provider = value!;
+                          _key.clear();
+                          _remember = false;
+                        });
+                      },
+              ),
+              SizedBox(height: tokens.spaceSm + 2),
+              TextField(
+                controller: _name,
+                enabled: !_working,
+                decoration: InputDecoration(
+                  labelText: widget.recovery ? 'Model ID' : 'Connection name',
+                ),
+              ),
+              if (_provider == LiveProvider.local)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+                  child: Text(
+                    'Uses a tool-capable Ollama model at 127.0.0.1:11434.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                )
+              else ...[
+                SizedBox(height: tokens.spaceSm + 2),
+                _KeyField(_key, enabled: !_working),
+                if (!widget.recovery)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _remember,
+                    onChanged: _working
+                        ? null
+                        : (value) => setState(() => _remember = value!),
+                    title: Text(
+                      'Remember in the system keyring',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+              ],
+              if (_error case final error?) _Notice(error),
+              SizedBox(height: tokens.spaceSm),
+              Wrap(
+                spacing: tokens.spaceSm,
+                runSpacing: tokens.spaceXs,
+                children: [
+                  FilledButton(
+                    onPressed: _working ? null : _save,
+                    child: Text(
+                      widget.recovery
+                          ? 'Connect for this session'
+                          : 'Save connection',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _working ? null : widget.close,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        if (_provider == LiveProvider.local)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('Uses a tool-capable Ollama model at 127.0.0.1:11434.'),
-          )
-        else ...[
-          const SizedBox(height: 8),
-          _KeyField(_key, enabled: !_working),
-          if (!widget.recovery)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _remember,
-              onChanged: _working
-                  ? null
-                  : (value) => setState(() => _remember = value!),
-              title: const Text('Remember in the system keyring'),
-            ),
-        ],
-        if (_error case final error?) _Notice(error),
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton(
-              onPressed: _working ? null : _save,
-              child: Text(
-                widget.recovery
-                    ? 'Connect for this session'
-                    : 'Save connection',
-              ),
-            ),
-            TextButton(
-              onPressed: _working ? null : widget.close,
-              child: const Text('Cancel'),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class ConnectionAuth extends StatefulWidget {
@@ -422,7 +575,12 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
           ],
         ),
         if (_open) ...[
-          SizedBox(width: 280, child: _KeyField(_key, enabled: enabled)),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280),
+            child: _KeyField(_key, enabled: enabled),
+          ),
+          const SizedBox(height: 6),
           TextButton(
             onPressed: enabled
                 ? () => _run(
@@ -462,6 +620,8 @@ class ProviderRolePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final assigned = c.providerRoute(role);
     final effective = c.providerForRole(role);
     final choices = c.configuredRoutes(role);
@@ -471,27 +631,75 @@ class ProviderRolePanel extends StatelessWidget {
       ProviderRole.transcription => 'Local speech engine',
       _ => 'Inherit chat model',
     };
+    final routeSummary = effective != null
+        ? '${inherited ? "Inherits chat · " : ""}${effective.routeLabel}'
+        : assigned != null
+        ? '${c.routeLabel(assigned)} · Unlock in Connections'
+        : inherited
+        ? 'Inherits chat · no chat model connected'
+        : fallback;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(role.label, style: Theme.of(context).textTheme.titleMedium),
-        Text(
-          effective != null
-              ? '${inherited ? "Inherits chat · " : ""}${effective.routeLabel}'
-              : assigned != null
-              ? '${c.routeLabel(assigned)} · Unlock in Connections'
-              : inherited
-              ? 'Inherits chat · no chat model connected'
-              : fallback,
-        ),
-        if (choices.isEmpty)
-          const Text('Add a compatible model in Connections.')
-        else ...[
-          if (role == ProviderRole.chat)
-            const Text(
-              'Sending may share recent chat and relevant meeting evidence with this model.',
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                role.label,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: tokens.textPrimary,
+                ),
+              ),
             ),
-          const SizedBox(height: 8),
+            if (effective != null)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.successSoft,
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    'Active',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: tokens.success,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        SizedBox(height: tokens.spaceXs),
+        Text(
+          routeSummary,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: effective != null
+                ? tokens.textSecondary
+                : assigned != null
+                ? tokens.warning
+                : tokens.textMuted,
+          ),
+        ),
+        if (choices.isEmpty) ...[
+          SizedBox(height: tokens.spaceXs),
+          Text(
+            'Add a compatible model in Connections.',
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+          ),
+        ] else ...[
+          if (role == ProviderRole.chat) ...[
+            SizedBox(height: tokens.spaceXs),
+            Text(
+              'Sending may share recent chat and relevant meeting evidence with this model.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
+          SizedBox(height: tokens.spaceSm + 2),
           DropdownButtonFormField<ProviderRoute>(
             key: ValueKey((role, assigned)),
             initialValue: assigned,
@@ -746,6 +954,8 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final profile = widget.profile;
     final discovery = _router || _ollama;
     final enabled = !_working && !widget.c.busy && !widget.c.changingProvider;
@@ -772,35 +982,73 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextButton.icon(
-          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          style: TextButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            foregroundColor: tokens.textPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          ),
           onPressed: () => setState(() => _open = !_open),
-          icon: Icon(_open ? Icons.expand_less : Icons.expand_more),
+          icon: Icon(
+            _open ? Icons.expand_less : Icons.expand_more,
+            size: 18,
+            color: tokens.textSecondary,
+          ),
           label: Text('Models (${profile.models.length})'),
         ),
         if (_open) ...[
+          SizedBox(height: tokens.spaceXs),
           for (final model in profile.models)
-            ListTile(
-              dense: true,
-              title: Text(
-                '${model.id}${model.upstream == null ? "" : " via ${model.upstream}"}',
-              ),
-              subtitle: Text(model.capability.label),
-              trailing: IconButton(
-                tooltip: 'Remove ${model.id}',
-                onPressed: enabled
-                    ? () => _run(
-                        () => widget.c.setConnectionModels(
-                          profile.id,
-                          profile.models
-                              .where((item) => item != model)
-                              .toList(),
-                        ),
-                      )
-                    : null,
-                icon: const Icon(Icons.remove_circle_outline, size: 17),
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.spaceXs + 2),
+              child: Material(
+                color: tokens.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  side: BorderSide(color: tokens.borderSubtle),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: 2,
+                  ),
+                  title: Text(
+                    '${model.id}${model.upstream == null ? "" : " via ${model.upstream}"}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    model.capability.label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Remove ${model.id}',
+                    onPressed: enabled
+                        ? () => _run(
+                            () => widget.c.setConnectionModels(
+                              profile.id,
+                              profile.models
+                                  .where((item) => item != model)
+                                  .toList(),
+                            ),
+                          )
+                        : null,
+                    icon: Icon(
+                      Icons.remove_circle_outline,
+                      size: 17,
+                      color: tokens.danger,
+                    ),
+                  ),
+                ),
               ),
             ),
-          if (_router)
+          if (_router) ...[
+            SizedBox(height: tokens.spaceXs),
             DropdownButtonFormField<ModelCapability>(
               initialValue: _capability,
               decoration: const InputDecoration(labelText: 'Model use'),
@@ -820,31 +1068,60 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
                     })
                   : null,
             ),
+          ],
           if (discovery) ...[
-            TextButton.icon(
-              onPressed: enabled && (_ollama || _credential != null)
-                  ? _refresh
-                  : null,
-              icon: const Icon(Icons.refresh, size: 17),
-              label: const Text('Refresh catalog'),
+            SizedBox(height: tokens.spaceXs),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: enabled && (_ollama || _credential != null)
+                    ? _refresh
+                    : null,
+                icon: const Icon(Icons.refresh, size: 17),
+                label: const Text('Refresh catalog'),
+              ),
             ),
             if (_router && _credential == null)
-              const Text('Unlock the connection to refresh the catalog.'),
-            if (models != null)
+              Padding(
+                padding: EdgeInsets.only(bottom: tokens.spaceXs),
+                child: Text(
+                  'Unlock the connection to refresh the catalog.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ),
+            if (models != null) ...[
+              SizedBox(height: tokens.spaceXs),
               TextField(
                 controller: _search,
                 decoration: const InputDecoration(labelText: 'Search catalog'),
                 onChanged: (_) => setState(() {}),
               ),
+            ],
             for (final model in catalogMatches ?? <RouterModel>[])
               ListTile(
                 dense: true,
+                hoverColor: tokens.surfaceHover,
                 enabled: enabled,
-                title: Text(model.name),
-                subtitle: model.name == model.id ? null : Text(model.id),
+                title: Text(
+                  model.name,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                subtitle: model.name == model.id
+                    ? null
+                    : Text(
+                        model.id,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
                 onTap: enabled ? () => _choose(model) : null,
               ),
           ],
+          SizedBox(height: tokens.spaceSm),
           if (speechModels.isNotEmpty)
             DropdownButtonFormField<String>(
               key: ValueKey(_model.text),
@@ -865,9 +1142,20 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
               onChanged: (_) => setState(() {}),
             )
           else if (_model.text.isNotEmpty) ...[
-            Text(_model.text),
+            Text(
+              _model.text,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: tokens.textPrimary,
+              ),
+            ),
+            SizedBox(height: tokens.spaceXs),
             if (upstreams?.isEmpty == true)
-              const Text('No compatible upstream is available for this model.')
+              Text(
+                'No compatible upstream is available for this model.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.warning,
+                ),
+              )
             else if (upstreams != null)
               DropdownButtonFormField<String>(
                 key: ValueKey((_model.text, _pin)),
@@ -887,29 +1175,52 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
                     : null,
               ),
           ],
-          if (_working) const Text('Working…'),
-          if (_notice case final message?) Text(message),
-          TextButton(
-            onPressed:
-                enabled &&
-                    !_working &&
-                    validProviderModel(profile.provider, candidate.id) &&
-                    (!_router ||
-                        (upstreams?.any((item) => item.id == _pin) ?? false)) &&
-                    !profile.models.contains(candidate)
-                ? () => _run(() async {
-                    await widget.c.setConnectionModels(profile.id, [
-                      ...profile.models,
-                      candidate,
-                    ]);
-                    if (!mounted) return;
-                    setState(() {
-                      _model.clear();
-                      _pin = null;
-                    });
-                  })
-                : null,
-            child: const Text('Save model'),
+          if (_working)
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spaceSm),
+              child: Text(
+                'Working…',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
+            ),
+          if (_notice case final message?)
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spaceSm),
+              child: Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          SizedBox(height: tokens.spaceXs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed:
+                  enabled &&
+                      !_working &&
+                      validProviderModel(profile.provider, candidate.id) &&
+                      (!_router ||
+                          (upstreams?.any((item) => item.id == _pin) ??
+                              false)) &&
+                      !profile.models.contains(candidate)
+                  ? () => _run(() async {
+                      await widget.c.setConnectionModels(profile.id, [
+                        ...profile.models,
+                        candidate,
+                      ]);
+                      if (!mounted) return;
+                      setState(() {
+                        _model.clear();
+                        _pin = null;
+                      });
+                    })
+                  : null,
+              child: const Text('Save model'),
+            ),
           ),
         ],
       ],
@@ -922,11 +1233,45 @@ class _Notice extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(
-      message,
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.dangerSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          border: Border.all(color: tokens.danger.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spaceMd,
+            vertical: tokens.spaceSm,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 16,
+                  color: tokens.danger,
+                ),
+              ),
+              SizedBox(width: tokens.spaceSm),
+              Expanded(
+                child: Text(
+                  message,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.danger),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
