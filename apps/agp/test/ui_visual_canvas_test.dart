@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:agp/ui/chat/answer_blocks.dart';
+import 'package:agp/ui/chat/mermaid_renderer.dart';
 import 'package:agp/ui/chat/visual_canvas_renderer.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
@@ -436,6 +437,329 @@ Closing prose.
       expect(b4.format, 'HTML Visual');
       expect(b4.title, 'Status Card');
     });
+
+    test('parses ```mermaid blocks with format "mermaid" and optional titles', () {
+      const md = '''
+Pipeline overview:
+
+```mermaid Release Pipeline
+flowchart LR
+  A[Build] --> B{Tests Pass?}
+  B -->|Yes| C([Deploy])
+  B -.->|No| D((Fix))
+```
+
+```mermaid
+---
+title: Auth Handshake
+---
+sequenceDiagram
+  actor U as User
+  participant S as Server
+  U->>S: Sign in
+  S-->>U: Session token
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Active : start
+  Active --> [*]
+```
+''';
+
+      final blocks = parseAnswerBlocks(md);
+      expect(blocks, hasLength(4));
+      expect(blocks[0], isA<MarkdownBlock>());
+
+      final b1 = blocks[1] as VisualCanvasBlock;
+      expect(b1.format, 'mermaid');
+      expect(b1.title, 'Release Pipeline');
+      expect(b1.metadata['diagram'], 'flowchart');
+
+      final b2 = blocks[2] as VisualCanvasBlock;
+      expect(b2.format, 'mermaid');
+      expect(b2.title, 'Auth Handshake');
+      expect(b2.metadata['diagram'], 'sequence');
+
+      final b3 = blocks[3] as VisualCanvasBlock;
+      expect(b3.format, 'mermaid');
+      expect(b3.title, 'State diagram');
+      expect(b3.metadata['diagram'], 'state');
+    });
+  });
+
+  group('Native Flutter Mermaid Diagram Renderer', () {
+    test('parses flowchart TD/LR, shapes, labeled edges, subgraphs, and cycles', () {
+      const src = '''
+flowchart TD
+  %% Comment line
+  subgraph ingest [Capture Pipeline]
+    A[Mic Audio] --> B(Transcribe)
+    B ==>|Finalized| C([Index])
+  end
+  C --> D{Grounded?}
+  D -->|Yes| E((Publish))
+  D -.->|Retry| B
+  E ---|Audit| F[Log]
+''';
+      final parsed = parseMermaidDiagram(src);
+      expect(parsed, isA<MermaidFlowchartDiagram>());
+      final flow = parsed as MermaidFlowchartDiagram;
+      expect(flow.direction, MermaidDirection.td);
+      expect(flow.subgraphs, hasLength(1));
+      expect(flow.subgraphs.single.title, 'Capture Pipeline');
+      expect(flow.subgraphs.single.nodeIds, containsAll(['A', 'B', 'C']));
+
+      final byId = {for (final n in flow.nodes) n.id: n};
+      expect(byId['A']!.shape, MermaidNodeShape.rect);
+      expect(byId['B']!.shape, MermaidNodeShape.rounded);
+      expect(byId['C']!.shape, MermaidNodeShape.stadium);
+      expect(byId['D']!.shape, MermaidNodeShape.diamond);
+      expect(byId['E']!.shape, MermaidNodeShape.circle);
+
+      expect(flow.edges, hasLength(6));
+      expect(flow.edges[1].style, MermaidEdgeStyle.thick);
+      expect(flow.edges[1].label, 'Finalized');
+      expect(flow.edges[3].label, 'Yes');
+      expect(flow.edges[4].style, MermaidEdgeStyle.dashed);
+      expect(flow.edges[4].label, 'Retry');
+      expect(flow.edges[5].hasArrow, isFalse);
+      expect(flow.edges[5].label, 'Audit');
+
+      final lrParsed = parseMermaidDiagram('graph LR\n  X[One] --> Y[Two]');
+      expect((lrParsed as MermaidFlowchartDiagram).direction, MermaidDirection.lr);
+    });
+
+    test('parses sequenceDiagram participants, actors, arrows, and notes', () {
+      const src = '''
+sequenceDiagram
+  actor U as User
+  participant A as Assistant
+  participant M as MemoryStore
+  U->>A: Ask about Q3 budget
+  Note right of A: Search transcripts
+  A->M: agp_search("budget")
+  M-->>A: Cited passages
+  Note over A,M: Verify citations
+  A-->>U: Grounded answer
+  Note left of U: Reads response
+''';
+      final parsed = parseMermaidDiagram(src);
+      expect(parsed, isA<MermaidSequenceDiagram>());
+      final seq = parsed as MermaidSequenceDiagram;
+      expect(seq.participants, hasLength(3));
+      expect(seq.participants[0].isActor, isTrue);
+      expect(seq.participants[0].label, 'User');
+      expect(seq.participants[1].label, 'Assistant');
+      expect(seq.participants[2].label, 'MemoryStore');
+
+      final messages = seq.items.whereType<MermaidSequenceMessage>().toList();
+      final notes = seq.items.whereType<MermaidSequenceNote>().toList();
+      expect(messages, hasLength(4));
+      expect(messages[0].dashed, isFalse);
+      expect(messages[2].dashed, isTrue);
+      expect(notes, hasLength(3));
+      expect(notes[0].position, MermaidNotePosition.rightOf);
+      expect(notes[1].position, MermaidNotePosition.over);
+      expect(notes[1].participants, ['A', 'M']);
+      expect(notes[2].position, MermaidNotePosition.leftOf);
+    });
+
+    test('parses stateDiagram-v2 start/end dots, aliases, descriptions, and transitions', () {
+      const src = '''
+stateDiagram-v2
+  state "Ready to Record" as Idle
+  [*] --> Idle
+  Idle --> Recording : press start
+  Recording : Capturing audio chunks
+  Recording --> Transcribing : stop
+  Transcribing --> [*]
+''';
+      final parsed = parseMermaidDiagram(src);
+      expect(parsed, isA<MermaidStateDiagram>());
+      final state = parsed as MermaidStateDiagram;
+      expect(state.states.any((s) => s.isStart), isTrue);
+      expect(state.states.any((s) => s.isEnd), isTrue);
+      final idle = state.states.firstWhere((s) => s.id == 'Idle');
+      expect(idle.label, 'Ready to Record');
+      final rec = state.states.firstWhere((s) => s.id == 'Recording');
+      expect(rec.descriptions, ['Capturing audio chunks']);
+      expect(state.transitions, hasLength(4));
+      expect(state.transitions[1].label, 'press start');
+    });
+
+    test('gracefully returns MermaidUnsupportedDiagram for unsupported syntax', () {
+      const src = '''
+pie title Meeting Topics
+  "Engineering" : 45
+  "Product" : 35
+  "Ops" : 20
+''';
+      final parsed = parseMermaidDiagram(src);
+      expect(parsed, isA<MermaidUnsupportedDiagram>());
+      final unsupported = parsed as MermaidUnsupportedDiagram;
+      expect(unsupported.detectedHeader, 'pie');
+      expect(unsupported.reason, contains('not yet rendered natively'));
+    });
+
+    testWidgets(
+      'renders flowcharts (TD & LR), sequence, state, and fallback cleanly in Light & Dark',
+      (tester) async {
+        const samples = <String>[
+          '''
+flowchart TD
+  subgraph core [Core Flow]
+    A[Start] --> B{Valid?}
+    B -->|Yes| C([Ship])
+  end
+  B -.->|No| D((Fix))
+  D --> A
+''',
+          '''
+flowchart LR
+  A[Capture] ==>|Stream| B(Transcribe) --> C[Summary]
+''',
+          '''
+sequenceDiagram
+  actor U as User
+  participant App as Desktop App
+  U->>App: Ask question
+  Note over U,App: Local search
+  App-->>U: Cited reply
+''',
+          '''
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Running : start
+  Running --> [*] : finish
+''',
+        ];
+
+        for (final tokens in const [
+          AgpThemeTokens.warmEditorialLight(),
+          AgpThemeTokens.warmEditorialDark(),
+        ]) {
+          for (final sample in samples) {
+            await tester.pumpWidget(
+              _wrapWithTokens(AgpMermaidCanvas(source: sample), tokens),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(AgpMermaidCanvas), findsOneWidget);
+            expect(
+              find.descendant(
+                of: find.byType(AgpMermaidCanvas),
+                matching: find.byType(CustomPaint),
+              ),
+              findsOneWidget,
+            );
+            expect(tester.takeException(), isNull);
+          }
+
+          // Fallback widget for unsupported Mermaid diagram type
+          await tester.pumpWidget(
+            _wrapWithTokens(
+              const AgpMermaidCanvas(source: 'gantt\n  title Schedule'),
+              tokens,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('not yet rendered natively'), findsOneWidget);
+          expect(find.textContaining('title Schedule'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'AgpVisualCanvasCard renders Mermaid badge, Inspect/Rendered toggle, Copy, and Expand modal',
+      (tester) async {
+        tester.view.physicalSize = const Size(1024, 768);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String? copiedText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedText = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        const mermaidMd = '''
+```mermaid Architecture Flow
+flowchart LR
+  A[Recorder] --> B{Indexed?}
+  B -->|Yes| C[Search]
+```
+''';
+        final blocks = parseAnswerBlocks(mermaidMd);
+        final block = blocks.single as VisualCanvasBlock;
+        expect(block.format, 'mermaid');
+
+        await tester.pumpWidget(
+          _wrapWithTokens(
+            AgpVisualCanvasCard(block: block),
+            const AgpThemeTokens.warmEditorialLight(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Mermaid'), findsOneWidget);
+        expect(find.text('Architecture Flow'), findsOneWidget);
+        expect(find.byType(AgpMermaidCanvas), findsOneWidget);
+        // Mermaid syntax must not trigger HTML sanitizer warning badge.
+        expect(find.textContaining('Sanitized'), findsNothing);
+
+        // Toggle Inspect -> source view
+        await tester.tap(find.text('Inspect'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rendered'), findsOneWidget);
+        expect(find.textContaining('flowchart LR'), findsOneWidget);
+        expect(find.byType(AgpMermaidCanvas), findsNothing);
+
+        // Toggle back to Rendered
+        await tester.tap(find.text('Rendered'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AgpMermaidCanvas), findsOneWidget);
+
+        // Copy source
+        await tester.tap(find.text('Copy'));
+        await tester.pump();
+        expect(copiedText, block.source);
+        expect(find.text('Copied'), findsOneWidget);
+
+        // Expand fullscreen pan/zoom InteractiveViewer modal
+        await tester.tap(find.text('Expand'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byType(InteractiveViewer), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(AgpMermaidCanvas),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byTooltip('Close preview'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing);
+
+        await tester.pump(const Duration(seconds: 3));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Responsive viewport sweep (360px..1280px)', () {
@@ -485,6 +809,37 @@ Closing prose.
     <tr><td>Review</td><td>Mia</td><td>GA Launch</td><td>Medium</td><td>2031-05-14</td></tr>
   </tbody>
 </table>
+```
+
+```mermaid Wide Release Flowchart Diagram
+flowchart LR
+  subgraph prep [Preparation Phase]
+    A[Collect Notes] --> B(Review Decisions)
+    B --> C{Approved?}
+  end
+  C -->|Yes| D([Ship Release])
+  C -.->|Revise| B
+  D ==>|Notify| E((Team))
+```
+
+```mermaid Sequence Interaction Overview
+sequenceDiagram
+  actor U as User
+  participant A as Assistant
+  participant DB as Local Memory
+  U->>A: Summarize Q3 commitments
+  A->>DB: Search transcripts
+  DB-->>A: Grounded excerpts
+  Note over A,DB: Evidence verified
+  A-->>U: Structured response
+```
+
+```mermaid Recording Lifecycle
+stateDiagram-v2
+  [*] --> Ready
+  Ready --> Recording : start capture
+  Recording --> Indexed : finalize
+  Indexed --> [*]
 ```
 ''';
 

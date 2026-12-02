@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../desktop_workspace.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'markdown_block_view.dart';
+import 'mermaid_renderer.dart';
 import 'visual_canvas_renderer.dart';
 
 /// Optional custom renderer hook for [VisualCanvasBlock]s (e.g., future
@@ -129,7 +130,7 @@ final class VisualCanvasBlock extends AnswerBlock {
 }
 
 final _canvasFenceStartRe = RegExp(
-  r'^(`{3,}|~{3,})\s*(svg|visual-canvas|visual|html-visual|html-canvas|agp-visual|canvas)(?:\s+(.*))?$',
+  r'^(`{3,}|~{3,})\s*(svg|mermaid|visual-canvas|visual|html-visual|html-canvas|agp-visual|canvas)(?:\s+(.*))?$',
   caseSensitive: false,
 );
 final _anyFenceStartRe = RegExp(r'^(`{3,}|~{3,})');
@@ -229,16 +230,43 @@ VisualCanvasBlock _buildVisualCanvasBlock(
   String source,
   String? explicitTitle,
 ) {
+  final metadata = <String, Object?>{
+    'lines': source.isEmpty ? 0 : source.split('\n').length,
+    'bytes': source.length,
+  };
+
+  if (rawFormat == 'mermaid') {
+    final parsed = parseMermaidDiagram(source);
+    final extractedTitle = parsed.title ?? extractMermaidTitle(source);
+    final defaultTitle = switch (parsed.kind) {
+      MermaidDiagramKind.flowchart => 'Flowchart diagram',
+      MermaidDiagramKind.sequence => 'Sequence diagram',
+      MermaidDiagramKind.state => 'State diagram',
+      MermaidDiagramKind.unsupported => 'Mermaid diagram',
+    };
+    if (parsed.kind != MermaidDiagramKind.unsupported) {
+      metadata['diagram'] = parsed.kind.name;
+    }
+    final title = (explicitTitle != null && explicitTitle.isNotEmpty)
+        ? explicitTitle
+        : (extractedTitle != null && extractedTitle.isNotEmpty)
+        ? extractedTitle
+        : defaultTitle;
+    return VisualCanvasBlock(
+      title: title,
+      format: 'mermaid',
+      source: source,
+      summary: 'Native Mermaid diagram rendered locally.',
+      metadata: metadata,
+    );
+  }
+
   final leading = source.trimLeft().toLowerCase();
   final looksLikePureSvg =
       leading.startsWith('<svg') ||
       (leading.startsWith('<?xml') && leading.contains('<svg'));
   final isSvg = rawFormat == 'svg' || looksLikePureSvg;
   final format = isSvg ? 'SVG' : 'HTML Visual';
-  final metadata = <String, Object?>{
-    'lines': source.isEmpty ? 0 : source.split('\n').length,
-    'bytes': source.length,
-  };
 
   String? extractedTitle;
   final titleMatch = RegExp(

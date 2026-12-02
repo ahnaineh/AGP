@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
+import 'mermaid_renderer.dart';
 
 // ---------------------------------------------------------------------------
 // 1. Strict Sandbox Sanitizer
@@ -3645,24 +3646,29 @@ WrapCrossAlignment _toWrapCrossAlignment(CrossAxisAlignment align) =>
 // 6. Unified Rendered Content Widget & Interactive Canvas Chrome
 // ---------------------------------------------------------------------------
 
-/// Renders either a native SVG canvas or a declarative HTML micro-canvas from
-/// raw untrusted [source] markup, strictly sandboxed and theme-aware.
+/// Renders a native SVG canvas, native Mermaid diagram, or declarative HTML
+/// micro-canvas from raw untrusted [source], strictly sandboxed and theme-aware.
 class AgpVisualCanvasContent extends StatelessWidget {
   const AgpVisualCanvasContent({
     super.key,
     required this.source,
     this.isSvgHint = false,
+    this.isMermaidHint = false,
     this.expanded = false,
     this.document,
   });
 
   final String source;
   final bool isSvgHint;
+  final bool isMermaidHint;
   final bool expanded;
   final ParsedCanvasDocument? document;
 
   @override
   Widget build(BuildContext context) {
+    if (isMermaidHint) {
+      return AgpMermaidCanvas(source: source, expanded: expanded);
+    }
     final doc = document ?? parseCanvasDocument(source);
     final svgRoot = doc.rootSvg;
     if (svgRoot != null) {
@@ -3699,22 +3705,33 @@ class AgpVisualCanvasCard extends StatefulWidget {
 }
 
 class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
+  static const _emptyDoc = ParsedCanvasDocument(
+    sanitized: SanitizedCanvasResult(source: '', strippedCount: 0),
+    roots: <CanvasNode>[],
+    styleRules: <CanvasCssRule>[],
+  );
+
   late ParsedCanvasDocument _doc;
   bool _showSource = false;
   bool _copied = false;
   Timer? _resetTimer;
 
+  bool get _isMermaid => widget.block.format.toLowerCase() == 'mermaid';
+
+  String get _formatBadgeLabel => _isMermaid ? 'Mermaid' : widget.block.format;
+
   @override
   void initState() {
     super.initState();
-    _doc = parseCanvasDocument(widget.block.source);
+    _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
   }
 
   @override
   void didUpdateWidget(covariant AgpVisualCanvasCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.block.source != widget.block.source) {
-      _doc = parseCanvasDocument(widget.block.source);
+    if (oldWidget.block.source != widget.block.source ||
+        oldWidget.block.format != widget.block.format) {
+      _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
       _showSource = false;
     }
     if ((oldWidget.customBuilder == null) != (widget.customBuilder == null)) {
@@ -3803,7 +3820,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                           borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
-                          block.format,
+                          _formatBadgeLabel,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: tokens.accent,
                             fontWeight: FontWeight.w700,
@@ -3911,7 +3928,8 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
               child: AgpVisualCanvasContent(
                 source: block.source,
                 isSvgHint: block.format.toUpperCase() == 'SVG',
-                document: _doc,
+                isMermaidHint: _isMermaid,
+                document: _isMermaid ? null : _doc,
               ),
             ),
 
@@ -4074,7 +4092,9 @@ class _VisualCanvasExpandedDialogState
                           borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
-                          widget.block.format,
+                          widget.block.format.toLowerCase() == 'mermaid'
+                              ? 'Mermaid'
+                              : widget.block.format,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: tokens.accent,
                             fontWeight: FontWeight.w700,
@@ -4154,8 +4174,13 @@ class _VisualCanvasExpandedDialogState
                         child: AgpVisualCanvasContent(
                           source: widget.block.source,
                           isSvgHint: widget.block.format.toUpperCase() == 'SVG',
+                          isMermaidHint:
+                              widget.block.format.toLowerCase() == 'mermaid',
                           expanded: true,
-                          document: widget.document,
+                          document:
+                              widget.block.format.toLowerCase() == 'mermaid'
+                              ? null
+                              : widget.document,
                         ),
                       ),
                     ),

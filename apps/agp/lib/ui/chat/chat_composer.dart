@@ -135,9 +135,11 @@ class _ChatComposerState extends State<ChatComposer> {
             : 'Ctrl+Enter to send';
 
         return Padding(
-          padding: EdgeInsets.only(
-            top: tokens.spaceSm,
-            bottom: tokens.spaceLg,
+          padding: EdgeInsets.fromLTRB(
+            2,
+            tokens.spaceSm,
+            2,
+            tokens.spaceLg + 4,
           ),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
@@ -146,20 +148,27 @@ class _ChatComposerState extends State<ChatComposer> {
               color: tokens.surfaceElevated,
               borderRadius: BorderRadius.circular(tokens.radiusLg + 2),
               border: Border.all(
-                color: _focused ? tokens.accent : tokens.borderSubtle,
-                width: _focused ? 1.4 : 1.0,
+                color: _focused
+                    ? tokens.accent.withValues(alpha: tokens.isDark ? 0.65 : 0.55)
+                    : tokens.borderSubtle,
+                width: _focused ? 1.25 : 1.0,
               ),
-              boxShadow: tokens.isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: _focused ? 0.08 : 0.04,
-                        ),
-                        blurRadius: _focused ? 16 : 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+              boxShadow: [
+                if (_focused)
+                  BoxShadow(
+                    color: tokens.accent.withValues(alpha: 0.14),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                if (!tokens.isDark)
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: _focused ? 0.06 : 0.04,
+                    ),
+                    blurRadius: _focused ? 14 : 10,
+                    offset: const Offset(0, 3),
+                  ),
+              ],
             ),
             clipBehavior: Clip.antiAlias,
             child: Material(
