@@ -8,14 +8,19 @@
 // and each model exchange, for replay) and OUT.traces.jsonl.gz (each
 // question's full trajectory). Replay a recorded run offline, with no key, and
 // check it reproduces strictly (requests, roles, question set, benchmark hash,
-// and deterministic result fields):
+// and deterministic result fields, including the failure code and grader):
 //
 //   dart run tool/eval_answers.dart --benchmark ... --split all \
 //     --replay out.json.cassette.jsonl.gz --output replay.json
 //
-// Pass --reparse with --replay to deliberately re-derive results from saved
-// responses with the current parser/validator and report which fields changed
-// (without claiming exact reproduction).
+// Strict replay needs a complete current-format cassette: a header with the
+// benchmark hash, splits, cap and question list, a result record for every
+// listed question, nothing recorded for unlisted questions, and a role on
+// every exchange. Pass --reparse with --replay to deliberately re-derive
+// results from an older cassette's saved responses with the current
+// parser/validator and report which fields changed (without claiming exact
+// reproduction). Costs are null (shown as n/a) when a response did not report
+// its price; a subset replay reports only its own exchanges' spend.
 //
 // --system single-retrieval runs the simpler design: one host search with
 // the question, then the model answers with no tools (using repair turns up to
@@ -138,6 +143,10 @@ Future<int> runEvalAnswers(
       if (splits.contains(q.split) && (only == null || only.contains(q.id))) q,
   ];
   final selectedIds = {for (final q in selectedQuestions) q.id};
+  if (only != null && only.isEmpty) {
+    errLog.writeln('--only must name at least one question id.');
+    return 64;
+  }
   if (only != null) {
     final unknown = only.difference(selectedIds).toList()..sort();
     if (unknown.isNotEmpty) {
@@ -154,7 +163,13 @@ Future<int> runEvalAnswers(
       }
     }
   }
+  if (selectedQuestions.isEmpty) {
+    // Nothing to run is never a reproduction.
+    errLog.writeln('No benchmark question selected for split "$split".');
+    return 64;
+  }
   if (replay != null) {
+    if (!reparse) divergences.addAll(strictFormatProblems(replay.cassette));
     final recordedIdSet = replay.questionIds.toSet();
     final Set<String> expectedIds;
     if (only != null) {
@@ -219,9 +234,11 @@ Future<int> runEvalAnswers(
     for (final q in selectedQuestions) {
       final expected = replay?.expectedQuestions[q.id];
       if (replay != null && expected?.startingSpentUsd != null) {
-        ledger.spentUsd = expected!.startingSpentUsd!;
+        // Restore the recorded spend for the cap only; the report's spend
+        // stays this run's own exchanges.
+        ledger.restoredUsd = expected!.startingSpentUsd! - ledger.spentUsd;
       }
-      final startingSpentUsd = ledger.spentUsd;
+      final startingSpentUsd = ledger.capSpentUsd;
       final watch = Stopwatch()..start();
       final tape = replay == null
           ? QuestionTape.record(q.id, live!)
@@ -285,9 +302,15 @@ Future<int> runEvalAnswers(
       }
       final answer = outcome?.answer;
       final cited = <String>[];
+      // Each citation with the passage text the judge sees for it, so a
+      // re-grade can check the evidence it is given.
+      final citedPassages = <Map<String, Object?>>[];
       for (final ref in answer?.sources ?? const <SourceRef>[]) {
         final passage = await store.readCitedPassage(ref);
-        if (passage != null) cited.add(passage.text);
+        if (passage != null) {
+          cited.add(passage.text);
+          citedPassages.add({'citation': ref.toJson(), 'text': passage.text});
+        }
       }
       Map<String, Object?>? judgement;
       String? judgeError;
@@ -311,12 +334,14 @@ Future<int> runEvalAnswers(
           ? firstSatisfiedRank(cited, q.evidence) != null
           : null;
       final verdict = judgement?['verdict'] as String?;
-      final assistantCost = tape.exchanges
-          .where((e) => e.role == 'agent')
-          .fold<double>(0, (sum, e) => sum + exchangeCost(e));
-      final judgeCost = tape.exchanges
-          .where((e) => e.role == 'judge')
-          .fold<double>(0, (sum, e) => sum + exchangeCost(e));
+      // Null when any response lacked a reported cost.
+      final assistantCost = sumExchangeCosts(
+        tape.exchanges.where((e) => e.role == 'agent'),
+      );
+      final judgeCost = sumExchangeCosts(
+        tape.exchanges.where((e) => e.role == 'judge'),
+      );
+      final grading = gradingFor(judgeId);
       final citationsJson = answer?.sources.map((r) => r.toJson()).toList();
       final row = <String, Object?>{
         'id': q.id,
@@ -335,6 +360,7 @@ Future<int> runEvalAnswers(
         'judgement': judgement,
         'judge_error': ?judgeError,
         'score': scoreForVerdict(verdict),
+        'grading': grading,
         'model_calls': outcome?.modelCalls,
         'tool_calls': outcome?.toolCalls,
         'encoding_calls': outcome?.encodingCalls,
@@ -346,7 +372,9 @@ Future<int> runEvalAnswers(
         'starting_spent_usd': startingSpentUsd,
         'assistant_cost_usd': assistantCost,
         'judge_cost_usd': judgeCost,
-        'cost_usd': assistantCost + judgeCost,
+        'cost_usd': assistantCost == null || judgeCost == null
+            ? null
+            : assistantCost + judgeCost,
       };
       final rowDivergences = <String>[];
       try {
@@ -362,7 +390,13 @@ Future<int> runEvalAnswers(
             );
           }
         } else {
-          final changedFields = _diffResultFields(row, expected);
+          final changedFields = _diffResultFields(
+            row,
+            expected,
+            // Recordings older than grading metadata have none to compare;
+            // a strict replay still requires it.
+            compareGrading: !reparse || expected.grading != null,
+          );
           if (changedFields.isNotEmpty) {
             if (reparse) {
               reparseChanges.add({
@@ -371,6 +405,10 @@ Future<int> runEvalAnswers(
                 if (changedFields.contains('score')) ...{
                   'previous_score': expected.score,
                   'score': row['score'],
+                },
+                if (changedFields.contains('failure')) ...{
+                  'previous_failure': expected.failure,
+                  'failure': row['failure'],
                 },
                 if (changedFields.contains('judgement')) ...{
                   'previous_verdict': expected.judgement?['verdict'],
@@ -404,8 +442,10 @@ Future<int> runEvalAnswers(
           'answer_status': row['answer_status'],
           'citations': row['citations'],
           'cited_text': cited,
+          'cited_passages': citedPassages,
           'judgement': judgement,
           'score': row['score'],
+          'grading': grading,
           ...tape.trace(),
         })
         ..addQuestion(
@@ -422,11 +462,12 @@ Future<int> runEvalAnswers(
             judgeError: judgeError,
             score: row['score'] as double?,
             groundedCitations: grounded,
+            grading: grading,
           ),
         );
       outLog.writeln(
         '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
-        ' \$${ledger.spentUsd.toStringAsFixed(3)}  ${q.query}',
+        ' ${ledger.spentLabel}  ${q.query}',
       );
     }
   } finally {
@@ -452,6 +493,7 @@ Future<int> runEvalAnswers(
     'system':
         '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}',
     'judge_model': judgeId,
+    'grading': gradingFor(judgeId),
     'config': {
       'system': system,
       'model': modelId,
@@ -512,14 +554,16 @@ Future<int> runEvalAnswers(
 
 List<String> _diffResultFields(
   Map<String, Object?> row,
-  RecordedQuestion expected,
-) {
+  RecordedQuestion expected, {
+  required bool compareGrading,
+}) {
   final changed = <String>[];
   void check(String field, Object? actual, Object? exp) {
     if (!jsonDeepEquals(actual, exp)) changed.add(field);
   }
 
   check('status', row['status'], expected.status);
+  check('failure', row['failure'], expected.failure);
   check('answer', row['answer'], expected.answer);
   check('citations', row['citations'], expected.citations);
   check('answer_status', row['answer_status'], expected.answerStatus);
@@ -531,6 +575,7 @@ List<String> _diffResultFields(
     row['grounded_citations'],
     expected.groundedCitations,
   );
+  if (compareGrading) check('grading', row['grading'], expected.grading);
   return changed;
 }
 

@@ -368,9 +368,11 @@ class AssistantAgent<C> {
             ).length +
             32;
         final room = limit - size(withTools: false) - wrapperOverhead;
-        toolbox.maxResultCharacters = room <= 0
-            ? 0
-            : (room * 0.8).floor().clamp(0, maxToolResultCharacters);
+        toolbox
+          ..maxResultCharacters = room <= 0
+              ? 0
+              : (room * 0.8).floor().clamp(0, maxToolResultCharacters)
+          ..dropUnfittingPassage = true;
         final output = await toolbox.dispatch('agp_search', {
           'query': question.trim(),
           'limit': 15,

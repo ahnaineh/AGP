@@ -148,6 +148,11 @@ class _Tools {
   final CancellationToken cancel;
   final bool encodingAllowed;
   int maxResultCharacters = 7000;
+
+  /// Drop a search's last passage when it alone exceeds
+  /// [maxResultCharacters]. The agent keeps it (compaction makes room later);
+  /// single retrieval cannot, so it sets this.
+  bool dropUnfittingPassage = false;
   int encodings = 0;
   final sources = <String, SourceRef>{};
   final sourceTexts = <String, String>{};
@@ -352,6 +357,14 @@ class _Tools {
       passages.removeLast();
       out['truncated'] =
           'Lower-ranked passages omitted; narrow the search to see more.';
+    }
+    // A host search sends its result as-is, so a last passage that still
+    // does not fit is dropped before its handle is issued.
+    if (dropUnfittingPassage &&
+        passages.isNotEmpty &&
+        jsonEncode(out).length > maxResultCharacters) {
+      passages.clear();
+      out['truncated'] = 'No passage fit in the remaining context.';
     }
     // Queue the retained passages for the next dispatch.
     final kept = result.passages.take(passages.length).toList();

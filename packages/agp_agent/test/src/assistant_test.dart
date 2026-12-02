@@ -1312,4 +1312,70 @@ void main() {
       expect(outcome.answer!.text, 'Two dollars flat.');
     },
   );
+  test(
+    'singleRetrieval drops a last passage that does not fit instead of overflowing',
+    () async {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-long',
+          sourceId: 'sr-long',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(
+            36,
+            'delivery fee quote is two dollars flat.',
+          ).join(' '),
+          recordedAt: DateTime.utc(2026, 10, 2),
+          ingestedAt: DateTime.utc(2026, 10, 2),
+          finalized: true,
+        ),
+      );
+      const limit = 5000;
+      final sizes = <int>[];
+      Map<String, Object?>? shown;
+      final model = ai.defineModel(
+        name: 'sr-fit-${n++}',
+        fn: (r, _) async {
+          sizes.add(
+            jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+          );
+          shown = hostResults(r);
+          final passages = shown!['passages']! as List;
+          return answer(
+            'I could not find that in the records.',
+            status: 'not_found',
+            citations: [
+              if (passages.isNotEmpty)
+                (passages.first as Map)['cite'] as String,
+            ],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: limit,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-fit'),
+            question: 'What is the delivery fee quote?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: limit,
+          );
+      expect(sizes, isNotEmpty, reason: '${outcome.failure}');
+      for (final s in sizes) {
+        expect(s, lessThanOrEqualTo(limit));
+      }
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(limit));
+      expect(shown!['passages'], isEmpty);
+      expect(shown!['truncated'], contains('No passage fit'));
+    },
+  );
 }

@@ -11,10 +11,14 @@
 //
 // The judge sees exactly what it saw before (question, labels, the saved
 // answer and the cited passages from the run's traces); only the labels can
-// differ. Each selected question's trace is validated against the report row
-// (id, answer, citations) before calling the judge, and grounded_citations is
-// recomputed against the benchmark's current evidence groups. Each re-graded
-// row keeps its previous verdict and rejudge judge cost under "rejudged".
+// differ. Before any judge call, each selected question is checked: the trace
+// matches the report row (id, answer, citations), the benchmark question has
+// the query the run answered, and each cited passage's recorded text belongs
+// to its citation and equals the span re-read from the benchmark transcripts.
+// grounded_citations is recomputed against the benchmark's current evidence
+// groups. Each re-graded row keeps its previous verdict under "rejudged" and
+// its new grader under "grading"; every attempt's judge charge, failed ones
+// included, accumulates under "rejudge_attempts" across repeated re-grades.
 // The judge's exchanges are recorded to OUTPUT.cassette.jsonl.gz.
 import 'dart:convert';
 import 'dart:io';
@@ -153,6 +157,35 @@ Future<int> runRejudge(
       );
       return 65;
     }
+    // The benchmark question must be the one the run answered.
+    final query = questions[id]!.query;
+    if (row['query'] != query ||
+        (trace.containsKey('query') && trace['query'] != query)) {
+      errLog.writeln(
+        'Question mismatch for $id: the report answered "${row['query']}", '
+        'but the benchmark asks "$query".',
+      );
+      return 65;
+    }
+  }
+
+  // The judge must see the passages the answer cited: each recorded passage
+  // text belongs to its citation and matches the benchmark transcript span.
+  final store = await benchmark.materialize();
+  try {
+    for (final id in only.toList()..sort()) {
+      final problem = await _checkCitedEvidence(
+        store,
+        traces[id]!,
+        rowsById[id]!,
+      );
+      if (problem != null) {
+        errLog.writeln('Cited evidence mismatch for $id: $problem');
+        return 65;
+      }
+    }
+  } finally {
+    await store.close();
   }
 
   // Before any paid call, so the results always have somewhere to go.
@@ -171,6 +204,14 @@ Future<int> runRejudge(
   final files = RunFiles(out.path);
   final regraded = <String>[];
   final errors = <String, String>{};
+  // Every row names its grader, so rows re-graded here never pass for rows
+  // graded under the report's original rules.
+  final reportGrading =
+      (report['grading'] as Map?)?.cast<String, Object?>() ??
+      {'judge_model': judgeId, 'rules_version': null};
+  for (final row in rows) {
+    row['grading'] ??= reportGrading;
+  }
   for (final row in rows) {
     final id = row['id']! as String;
     if (!only.contains(id)) continue;
@@ -189,6 +230,18 @@ Future<int> runRejudge(
     final ai = Genkit(isDevEnv: false, promptDir: null);
     var succeeded = false;
     String? error;
+    // Paid attempts accumulate across failures and repeated re-grades. A row
+    // re-graded before attempts were recorded keeps that earlier charge.
+    final attempts = [
+      ...?(row['rejudge_attempts'] as List?),
+      if (row['rejudge_attempts'] == null)
+        if (row['rejudged'] case final Map<String, Object?> earlier)
+          {
+            'benchmark_hash': earlier['benchmark_hash'],
+            'judge_cost_usd': earlier['judge_cost_usd'],
+            'succeeded': true,
+          },
+    ];
     try {
       final model = replay == null
           ? defineOpenRouterModel(
@@ -212,23 +265,21 @@ Future<int> runRejudge(
         cited[id] ?? const [],
       );
       tape.checkComplete();
-      final judgeCost = tape.exchanges.fold<double>(
-        0,
-        (sum, e) => sum + exchangeCost(e),
-      );
       final before = row['judgement'] as Map?;
       row
         ..['rejudged'] = {
           'previous_verdict': before?['verdict'],
           'previous_score': row['score'],
           'previous_grounded_citations': row['grounded_citations'],
+          'previous_grading': row['grading'],
           'benchmark_hash': benchmark.hash,
-          'judge_cost_usd': judgeCost,
+          'judge_cost_usd': sumExchangeCosts(tape.exchanges),
         }
         ..remove('judge_error')
         ..['grounded_citations'] = grounded
         ..['judgement'] = judgement
-        ..['score'] = scoreForVerdict(judgement['verdict'] as String?);
+        ..['score'] = scoreForVerdict(judgement['verdict'] as String?)
+        ..['grading'] = gradingFor(judgeId);
       regraded.add(id);
       succeeded = true;
       outLog.writeln(
@@ -243,6 +294,17 @@ Future<int> runRejudge(
     } finally {
       await ai.shutdown();
     }
+    row['rejudge_attempts'] = [
+      ...attempts,
+      {
+        'benchmark_hash': benchmark.hash,
+        'grading': gradingFor(judgeId),
+        // Charged whether or not the reply passed validation.
+        'judge_cost_usd': sumExchangeCosts(tape.exchanges),
+        'succeeded': succeeded,
+        'error': ?error,
+      },
+    ];
     files.addExchanges(tape);
     traces[id] = {
       ...?traces[id],
@@ -268,6 +330,7 @@ Future<int> runRejudge(
         'grounded_citations': row['grounded_citations'],
         'judgement': row['judgement'],
         'score': row['score'],
+        'grading': row['grading'],
       });
     }
   }
@@ -295,6 +358,8 @@ Future<int> runRejudge(
       'replay_of': ?replayPath,
       if (errors.isNotEmpty) 'errors': errors,
       'judge_spend': ledger.toJson(),
+      // An earlier re-grade of the input report, kept with its spend.
+      'previous': ?previousRejudged,
     }
     ..['summary'] = summarizeRows(rows)
     ..['by_category'] = {
@@ -310,4 +375,63 @@ Future<int> runRejudge(
     return 1;
   }
   return 0;
+}
+
+/// Why the passages [trace] gives the judge are not the ones [row] cites, or
+/// null when they are. The text recorded for each citation must be the text
+/// the judge is given, and must equal the span re-read from the benchmark's
+/// transcripts.
+Future<String?> _checkCitedEvidence(
+  MemoryStore store,
+  Map<String, Object?> trace,
+  Map<String, Object?> row,
+) async {
+  final citations = (row['citations'] as List?) ?? const [];
+  final citedText = (trace['cited_text'] as List?) ?? const [];
+  final List<String> texts;
+  if (trace['cited_passages'] case final List<Object?> pairs) {
+    if (pairs.length != citations.length) {
+      return 'trace records ${pairs.length} cited passage(s) for '
+          '${citations.length} citation(s).';
+    }
+    texts = [];
+    for (final (i, raw) in pairs.indexed) {
+      final pair = raw is Map ? raw : const <String, Object?>{};
+      if (!jsonDeepEquals(pair['citation'], citations[i])) {
+        return 'cited passage ${i + 1} is recorded for a different citation.';
+      }
+      if (pair['text'] is! String) {
+        return 'cited passage ${i + 1} has no text.';
+      }
+      texts.add(pair['text']! as String);
+    }
+    if (!jsonDeepEquals(texts, citedText)) {
+      return 'cited_text differs from the passages recorded per citation.';
+    }
+  } else {
+    // Traces older than cited_passages: cited_text follows citation order.
+    if (citedText.length != citations.length) {
+      return 'trace has ${citedText.length} cited passage(s) for '
+          '${citations.length} citation(s).';
+    }
+    texts = [for (final t in citedText) '$t'];
+  }
+  for (final (i, raw) in citations.indexed) {
+    final SourceRef ref;
+    try {
+      ref = SourceRef.fromJson(Map<String, dynamic>.from(raw as Map));
+    } on Object {
+      return 'citation ${i + 1} is not a source reference.';
+    }
+    final passage = await store.readCitedPassage(ref);
+    if (passage == null) {
+      return 'citation ${i + 1} cannot be re-read from the benchmark '
+          'transcripts.';
+    }
+    if (passage.text != texts[i]) {
+      return 'the text recorded for citation ${i + 1} differs from the '
+          'benchmark transcript span.';
+    }
+  }
+  return null;
 }

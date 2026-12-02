@@ -32,11 +32,14 @@ dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --spl
 # The simpler design: one host search, model answers without tools (may repair malformed replies).
 dart run tool/eval_answers.dart ... --system single-retrieval --output .../single-1.json
 # Offline replay of a recorded run: no key, no network. Strictly verifies requests,
-# roles, question set, benchmark hash and deterministic result fields (exits 1 on any
-# mismatch). Pass --reparse to deliberately re-derive results with the current parser.
+# roles, question set, benchmark hash and deterministic result fields, including the
+# failure code and grader (exits 1 on any mismatch). Strict replay needs a complete
+# current-format cassette; pass --reparse to deliberately re-derive results from an
+# older one with the current parser.
 dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
   --replay ../../eval/results/RUN/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
 # Repeat runs, confidence intervals, paired differences, assistant cost per correct answer.
+# Refuses runs graded by different judges or rule versions unless --allow-mixed-grading.
 dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json \
   --run single=s1.json,s2.json,s3.json --baseline single
 # One question's trajectory as Markdown.

@@ -107,7 +107,9 @@ class Exchange {
   };
 }
 
-/// A transport failure replayed from a recording.
+/// A transport failure (no HTTP response). Thrown in place of the original
+/// exception both when recording and when replaying, so a recorded failure
+/// reads the same either way.
 class RecordedTransportError implements Exception {
   RecordedTransportError(this.message);
   final String message;
@@ -201,10 +203,11 @@ class QuestionTape {
       fail('timeout');
       rethrow;
     } catch (e) {
-      // Network failures are part of the run; record them so a replay fails
-      // the same request the same way.
-      fail('${e.runtimeType}: $e');
-      rethrow;
+      // Network failures are part of the run; record them, and throw what a
+      // replay will throw, so both runs fail the request the same way.
+      final error = '${e.runtimeType}: $e';
+      fail(error);
+      throw RecordedTransportError(error);
     }
   };
 
@@ -272,15 +275,28 @@ class QuestionTape {
   }
 }
 
-/// Provider-reported cost of one exchange; zero when absent or unreadable.
-double exchangeCost(Exchange e) {
+/// Provider-reported cost of one exchange. Zero when no 200 response came
+/// back (nothing to bill); null when a 200 response has no readable
+/// `usage.cost`, because the price is then unknown, not free.
+double? exchangeCost(Exchange e) {
   if (e.status != 200 || e.body == null) return 0;
   try {
     final usage = (jsonDecode(e.body!) as Map)['usage'] as Map?;
-    return (usage?['cost'] as num?)?.toDouble() ?? 0;
+    return (usage?['cost'] as num?)?.toDouble();
   } on Object {
-    return 0;
+    return null;
   }
+}
+
+/// Total cost of [exchanges]; null if any one's cost is unknown.
+double? sumExchangeCosts(Iterable<Exchange> exchanges) {
+  var total = 0.0;
+  for (final e in exchanges) {
+    final cost = exchangeCost(e);
+    if (cost == null) return null;
+    total += cost;
+  }
+  return total;
 }
 
 /// Optional cassette-level metadata recorded alongside exchanges.
@@ -330,6 +346,7 @@ class RecordedQuestion {
     this.judgeError,
     this.score,
     this.groundedCitations,
+    this.grading,
   });
   factory RecordedQuestion.fromJson(Map<String, Object?> j) => RecordedQuestion(
     id: (j['question'] ?? j['id'])! as String,
@@ -344,6 +361,7 @@ class RecordedQuestion {
     judgeError: j['judge_error'] as String?,
     score: (j['score'] as num?)?.toDouble(),
     groundedCitations: j['grounded_citations'] as bool?,
+    grading: (j['grading'] as Map?)?.cast<String, Object?>(),
   );
 
   final String id;
@@ -359,6 +377,9 @@ class RecordedQuestion {
   final double? score;
   final bool? groundedCitations;
 
+  /// Judge model and scoring-rule version that produced [score].
+  final Map<String, Object?>? grading;
+
   Map<String, Object?> toJson() => {
     'type': 'question',
     'question': id,
@@ -373,6 +394,7 @@ class RecordedQuestion {
     if (judgeError != null) 'judge_error': judgeError,
     'score': score,
     'grounded_citations': groundedCitations,
+    'grading': ?grading,
   };
 }
 
@@ -461,6 +483,58 @@ CassetteData readCassetteData(File file) {
     exchanges: byQuestion,
     questions: questions,
   );
+}
+
+/// Why [data] cannot be replayed strictly: a missing or incomplete header,
+/// exchanges without a role, or exchanges and results outside the recorded
+/// question list. Empty for a complete current-format cassette. Older
+/// cassettes can still be re-derived with --reparse.
+List<String> strictFormatProblems(CassetteData data) {
+  final header = data.header;
+  if (header == null) {
+    return [
+      'LegacyFormat(no cassette header; replay with --reparse to re-derive)',
+    ];
+  }
+  final problems = <String>[
+    if (header.benchmarkHash == null) 'MissingMetadata(benchmark_hash)',
+    if (header.splits == null) 'MissingMetadata(splits)',
+    if (header.capUsd == null) 'MissingMetadata(cap_usd)',
+  ];
+  final listed = header.questionIds?.toSet();
+  if (listed == null) {
+    problems.add('MissingMetadata(question_ids)');
+  } else {
+    for (final id
+        in data.exchanges.keys.toSet().difference(listed).toList()..sort()) {
+      problems.add(
+        'UnlistedQuestion($id: ${data.exchanges[id]!.length} exchange(s) '
+        'for a question not in question_ids)',
+      );
+    }
+    for (final id
+        in data.questions.keys.toSet().difference(listed).toList()..sort()) {
+      problems.add(
+        'UnlistedQuestion($id: result for a question not in question_ids)',
+      );
+    }
+    for (final id in header.questionIds!) {
+      if (!data.questions.containsKey(id)) {
+        problems.add('MissingQuestionRecord($id: no recorded result)');
+      }
+    }
+  }
+  final roleless = data.exchanges.values
+      .expand((list) => list)
+      .where((e) => !e.hasExplicitRole)
+      .length;
+  if (roleless > 0) {
+    problems.add(
+      'LegacyFormat($roleless exchange(s) have no role; replay with '
+      '--reparse to re-derive)',
+    );
+  }
+  return problems;
 }
 
 /// Recorded exchanges per question from a cassette file.

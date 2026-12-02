@@ -3,6 +3,10 @@
   "benchmark_hash": "1ecc583693fc3c060e778b35e12f3660fb69827ba5711d7436be5bd73217c274",
   "system": "assistant-agent/openrouter/anthropic/claude-haiku-5.5",
   "judge_model": "anthropic/claude-sonnet-5.5",
+  "grading": {
+    "judge_model": "anthropic/claude-sonnet-5.5",
+    "rules_version": 2
+  },
   "config": {
     "system": "agent",
     "model": "anthropic/claude-haiku-5.5",
@@ -11,7 +15,7 @@
     "max_model_calls": 24,
     "max_tool_calls": 120,
     "now": "2026-12-01T09:00:00.000Z",
-    "replay_of": "../../eval/results/2026-12-02-baselines/agent-2.json.cassette.jsonl.gz",
+    "replay_of": "eval/results/2026-12-02-baselines/agent-2.json.cassette.jsonl.gz",
     "reparse": true
   },
   "replay": {
@@ -1256,7 +1260,7 @@
     }
   },
   "spend": {
-    "spent_usd": 1.9288147000000004,
+    "spent_usd": 1.9288147000000007,
     "requests": 698,
     "prompt_tokens": 9261715,
     "completion_tokens": 255698,
@@ -1320,11 +1324,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 457,
+      "elapsed_ms": 1286,
       "model_latency_ms": 9728,
       "starting_spent_usd": 0.0,
       "assistant_cost_usd": 0.006158200000000001,
@@ -1403,11 +1411,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 285,
+      "elapsed_ms": 621,
       "model_latency_ms": 8228,
       "starting_spent_usd": 0.0136462,
       "assistant_cost_usd": 0.0040078,
@@ -1472,11 +1484,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 399,
+      "elapsed_ms": 696,
       "model_latency_ms": 11187,
       "starting_spent_usd": 0.027856,
       "assistant_cost_usd": 0.0082459,
@@ -1541,11 +1557,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 272,
+      "elapsed_ms": 593,
       "model_latency_ms": 10072,
       "starting_spent_usd": 0.0442619,
       "assistant_cost_usd": 0.005221,
@@ -1602,11 +1622,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 590,
+      "elapsed_ms": 774,
       "model_latency_ms": 15358,
       "starting_spent_usd": 0.0543329,
       "assistant_cost_usd": 0.0123155,
@@ -1662,11 +1686,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 155,
+      "elapsed_ms": 182,
       "model_latency_ms": 10268,
       "starting_spent_usd": 0.0752144,
       "assistant_cost_usd": 0.0052837,
@@ -1724,11 +1752,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 685,
+      "elapsed_ms": 665,
       "model_latency_ms": 15335,
       "starting_spent_usd": 0.08652409999999999,
       "assistant_cost_usd": 0.0123439,
@@ -1800,11 +1832,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 435,
+      "elapsed_ms": 536,
       "model_latency_ms": 11555,
       "starting_spent_usd": 0.10672599999999999,
       "assistant_cost_usd": 0.0087956,
@@ -1862,11 +1898,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 34,
+      "elapsed_ms": 43,
       "model_latency_ms": 5114,
       "starting_spent_usd": 0.12307959999999998,
       "assistant_cost_usd": 0.0016985,
@@ -1876,9 +1916,24 @@
         "previous_verdict": "partial",
         "previous_score": 0.5,
         "previous_grounded_citations": true,
+        "previous_grading": {
+          "judge_model": "anthropic/claude-sonnet-5.5",
+          "rules_version": 2
+        },
         "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
         "judge_cost_usd": 0.00408
-      }
+      },
+      "rejudge_attempts": [
+        {
+          "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+          "grading": {
+            "judge_model": "anthropic/claude-sonnet-5.5",
+            "rules_version": 2
+          },
+          "judge_cost_usd": 0.00408,
+          "succeeded": true
+        }
+      ]
     },
     {
       "id": "t004",
@@ -1931,11 +1986,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 7,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 357,
+      "elapsed_ms": 455,
       "model_latency_ms": 17754,
       "starting_spent_usd": 0.13219209999999998,
       "assistant_cost_usd": 0.0138798,
@@ -1992,11 +2051,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 14,
       "tool_calls": 21,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 674,
+      "elapsed_ms": 1164,
       "model_latency_ms": 36455,
       "starting_spent_usd": 0.1502739,
       "assistant_cost_usd": 0.029719199999999998,
@@ -2083,11 +2146,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 139,
+      "elapsed_ms": 167,
       "model_latency_ms": 8960,
       "starting_spent_usd": 0.1889091,
       "assistant_cost_usd": 0.003673,
@@ -2159,11 +2226,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 95,
+      "elapsed_ms": 109,
       "model_latency_ms": 7895,
       "starting_spent_usd": 0.1993721,
       "assistant_cost_usd": 0.002116,
@@ -2173,9 +2244,24 @@
         "previous_verdict": "correct",
         "previous_score": 1.0,
         "previous_grounded_citations": true,
+        "previous_grading": {
+          "judge_model": "anthropic/claude-sonnet-5.5",
+          "rules_version": 2
+        },
         "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
         "judge_cost_usd": 0.008516
-      }
+      },
+      "rejudge_attempts": [
+        {
+          "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+          "grading": {
+            "judge_model": "anthropic/claude-sonnet-5.5",
+            "rules_version": 2
+          },
+          "judge_cost_usd": 0.008516,
+          "succeeded": true
+        }
+      ]
     },
     {
       "id": "t008",
@@ -2236,11 +2322,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 383,
+      "elapsed_ms": 437,
       "model_latency_ms": 16131,
       "starting_spent_usd": 0.2121201,
       "assistant_cost_usd": 0.0092903,
@@ -2298,11 +2388,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 111,
+      "elapsed_ms": 123,
       "model_latency_ms": 7478,
       "starting_spent_usd": 0.2294484,
       "assistant_cost_usd": 0.0037161,
@@ -2354,11 +2448,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 236,
+      "elapsed_ms": 277,
       "model_latency_ms": 7624,
       "starting_spent_usd": 0.2375425,
       "assistant_cost_usd": 0.0034214,
@@ -2409,11 +2507,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 288,
+      "elapsed_ms": 332,
       "model_latency_ms": 14251,
       "starting_spent_usd": 0.24845589999999998,
       "assistant_cost_usd": 0.007661900000000001,
@@ -2464,11 +2566,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 38,
+      "elapsed_ms": 37,
       "model_latency_ms": 6480,
       "starting_spent_usd": 0.2629878,
       "assistant_cost_usd": 0.0016086,
@@ -2525,11 +2631,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 121,
+      "elapsed_ms": 150,
       "model_latency_ms": 6387,
       "starting_spent_usd": 0.26843839999999997,
       "assistant_cost_usd": 0.0035738000000000002,
@@ -2593,11 +2703,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 162,
+      "elapsed_ms": 176,
       "model_latency_ms": 8602,
       "starting_spent_usd": 0.2779442,
       "assistant_cost_usd": 0.0046047,
@@ -2641,11 +2755,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 204,
+      "elapsed_ms": 217,
       "model_latency_ms": 9759,
       "starting_spent_usd": 0.2874229,
       "assistant_cost_usd": 0.0051774,
@@ -2695,11 +2813,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 197,
+      "elapsed_ms": 204,
       "model_latency_ms": 13253,
       "starting_spent_usd": 0.2954483,
       "assistant_cost_usd": 0.0081628,
@@ -2757,11 +2879,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 393,
+      "elapsed_ms": 357,
       "model_latency_ms": 10808,
       "starting_spent_usd": 0.3097851,
       "assistant_cost_usd": 0.0082076,
@@ -2817,11 +2943,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 159,
+      "elapsed_ms": 111,
       "model_latency_ms": 6530,
       "starting_spent_usd": 0.3255667,
       "assistant_cost_usd": 0.0031713,
@@ -2861,11 +2991,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 180,
+      "elapsed_ms": 123,
       "model_latency_ms": 5308,
       "starting_spent_usd": 0.333654,
       "assistant_cost_usd": 0.0029001,
@@ -2915,11 +3049,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 268,
+      "elapsed_ms": 188,
       "model_latency_ms": 7084,
       "starting_spent_usd": 0.3411101,
       "assistant_cost_usd": 0.0034943,
@@ -2984,11 +3122,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 8,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 869,
+      "elapsed_ms": 558,
       "model_latency_ms": 21299,
       "starting_spent_usd": 0.34788440000000004,
       "assistant_cost_usd": 0.016677400000000002,
@@ -3041,11 +3183,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 193,
+      "elapsed_ms": 167,
       "model_latency_ms": 4488,
       "starting_spent_usd": 0.37194180000000004,
       "assistant_cost_usd": 0.0016359,
@@ -3105,11 +3251,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 307,
+      "elapsed_ms": 284,
       "model_latency_ms": 5556,
       "starting_spent_usd": 0.37977770000000005,
       "assistant_cost_usd": 0.0032012000000000004,
@@ -3161,11 +3311,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 187,
+      "elapsed_ms": 160,
       "model_latency_ms": 3949,
       "starting_spent_usd": 0.38962090000000005,
       "assistant_cost_usd": 0.0016262,
@@ -3231,11 +3385,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 250,
+      "elapsed_ms": 169,
       "model_latency_ms": 8722,
       "starting_spent_usd": 0.39615510000000004,
       "assistant_cost_usd": 0.0045444000000000005,
@@ -3308,11 +3466,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 598,
+      "elapsed_ms": 413,
       "model_latency_ms": 11773,
       "starting_spent_usd": 0.40841550000000004,
       "assistant_cost_usd": 0.0059504,
@@ -3378,11 +3540,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 469,
+      "elapsed_ms": 348,
       "model_latency_ms": 12880,
       "starting_spent_usd": 0.42334190000000005,
       "assistant_cost_usd": 0.0073707,
@@ -3461,11 +3627,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 632,
+      "elapsed_ms": 451,
       "model_latency_ms": 17499,
       "starting_spent_usd": 0.4372306,
       "assistant_cost_usd": 0.0103805,
@@ -3516,11 +3686,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 264,
+      "elapsed_ms": 339,
       "model_latency_ms": 4981,
       "starting_spent_usd": 0.45553710000000003,
       "assistant_cost_usd": 0.0016569,
@@ -3587,11 +3761,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 428,
+      "elapsed_ms": 1129,
       "model_latency_ms": 13588,
       "starting_spent_usd": 0.465548,
       "assistant_cost_usd": 0.0085181,
@@ -3657,11 +3835,15 @@
         "verdict_disagreed": false
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 7,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1234,
+      "elapsed_ms": 2663,
       "model_latency_ms": 17514,
       "starting_spent_usd": 0.48266810000000004,
       "assistant_cost_usd": 0.0144933,
@@ -3704,11 +3886,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 860,
+      "elapsed_ms": 1496,
       "model_latency_ms": 10517,
       "starting_spent_usd": 0.5041074000000001,
       "assistant_cost_usd": 0.0084209,
@@ -3781,11 +3967,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 371,
+      "elapsed_ms": 604,
       "model_latency_ms": 9622,
       "starting_spent_usd": 0.5154463000000001,
       "assistant_cost_usd": 0.0058674,
@@ -3843,11 +4033,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 251,
+      "elapsed_ms": 356,
       "model_latency_ms": 16103,
       "starting_spent_usd": 0.5324997000000001,
       "assistant_cost_usd": 0.0088574,
@@ -3948,11 +4142,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 835,
+      "elapsed_ms": 939,
       "model_latency_ms": 15468,
       "starting_spent_usd": 0.5485651000000001,
       "assistant_cost_usd": 0.011689300000000001,
@@ -4040,11 +4238,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 771,
+      "elapsed_ms": 900,
       "model_latency_ms": 20795,
       "starting_spent_usd": 0.5749424000000002,
       "assistant_cost_usd": 0.010019100000000001,
@@ -4102,11 +4304,15 @@
         "verdict_disagreed": false
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 17,
       "tool_calls": 36,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 3775,
+      "elapsed_ms": 3374,
       "model_latency_ms": 50849,
       "starting_spent_usd": 0.5967295000000001,
       "assistant_cost_usd": 0.035612700000000004,
@@ -4178,11 +4384,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 10,
       "tool_calls": 17,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1491,
+      "elapsed_ms": 795,
       "model_latency_ms": 25756,
       "starting_spent_usd": 0.6371142000000002,
       "assistant_cost_usd": 0.0179972,
@@ -4262,11 +4472,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 9,
       "tool_calls": 22,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1189,
+      "elapsed_ms": 819,
       "model_latency_ms": 29578,
       "starting_spent_usd": 0.6646094000000002,
       "assistant_cost_usd": 0.0169776,
@@ -4355,11 +4569,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1018,
+      "elapsed_ms": 1004,
       "model_latency_ms": 17684,
       "starting_spent_usd": 0.6947530000000003,
       "assistant_cost_usd": 0.010598100000000001,
@@ -4491,11 +4709,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 24,
       "tool_calls": 48,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2579,
+      "elapsed_ms": 2768,
       "model_latency_ms": 61461,
       "starting_spent_usd": 0.7178011000000003,
       "assistant_cost_usd": 0.054497500000000004,
@@ -4574,11 +4796,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 12,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1598,
+      "elapsed_ms": 1096,
       "model_latency_ms": 31027,
       "starting_spent_usd": 0.7942646000000003,
       "assistant_cost_usd": 0.022758500000000004,
@@ -4678,11 +4904,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1110,
+      "elapsed_ms": 508,
       "model_latency_ms": 20736,
       "starting_spent_usd": 0.8259231000000004,
       "assistant_cost_usd": 0.0107994,
@@ -4769,11 +4999,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1242,
+      "elapsed_ms": 674,
       "model_latency_ms": 13559,
       "starting_spent_usd": 0.8510285000000004,
       "assistant_cost_usd": 0.0099716,
@@ -4852,11 +5086,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 675,
+      "elapsed_ms": 351,
       "model_latency_ms": 8775,
       "starting_spent_usd": 0.8686441000000004,
       "assistant_cost_usd": 0.0037644,
@@ -4929,11 +5167,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 525,
+      "elapsed_ms": 197,
       "model_latency_ms": 7835,
       "starting_spent_usd": 0.8835305000000003,
       "assistant_cost_usd": 0.0035128,
@@ -5019,11 +5261,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 469,
+      "elapsed_ms": 267,
       "model_latency_ms": 10770,
       "starting_spent_usd": 0.9014213000000003,
       "assistant_cost_usd": 0.0058587,
@@ -5083,11 +5329,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 485,
+      "elapsed_ms": 251,
       "model_latency_ms": 7161,
       "starting_spent_usd": 0.9191740000000003,
       "assistant_cost_usd": 0.0037208,
@@ -5167,11 +5417,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 471,
+      "elapsed_ms": 231,
       "model_latency_ms": 13010,
       "starting_spent_usd": 0.9313208000000003,
       "assistant_cost_usd": 0.0081041,
@@ -5243,11 +5497,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 9,
       "tool_calls": 21,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 3032,
+      "elapsed_ms": 1243,
       "model_latency_ms": 22554,
       "starting_spent_usd": 0.9539249000000003,
       "assistant_cost_usd": 0.0171622,
@@ -5327,11 +5585,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 426,
+      "elapsed_ms": 186,
       "model_latency_ms": 6827,
       "starting_spent_usd": 0.9873331000000003,
       "assistant_cost_usd": 0.0037448,
@@ -5404,11 +5666,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 320,
+      "elapsed_ms": 111,
       "model_latency_ms": 7852,
       "starting_spent_usd": 1.0001979000000003,
       "assistant_cost_usd": 0.0032018999999999997,
@@ -5474,11 +5740,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 102,
+      "elapsed_ms": 37,
       "model_latency_ms": 5102,
       "starting_spent_usd": 1.0094478000000002,
       "assistant_cost_usd": 0.002127,
@@ -5543,11 +5813,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1023,
+      "elapsed_ms": 359,
       "model_latency_ms": 16133,
       "starting_spent_usd": 1.0170688000000003,
       "assistant_cost_usd": 0.0089315,
@@ -5633,11 +5907,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 218,
+      "elapsed_ms": 54,
       "model_latency_ms": 8476,
       "starting_spent_usd": 1.0406323000000004,
       "assistant_cost_usd": 0.0036738000000000005,
@@ -5709,11 +5987,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 11,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2179,
+      "elapsed_ms": 1126,
       "model_latency_ms": 27405,
       "starting_spent_usd": 1.0520821000000005,
       "assistant_cost_usd": 0.020421799999999997,
@@ -5799,11 +6081,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 562,
+      "elapsed_ms": 320,
       "model_latency_ms": 8371,
       "starting_spent_usd": 1.0809219000000005,
       "assistant_cost_usd": 0.0053113,
@@ -5868,11 +6154,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 746,
+      "elapsed_ms": 368,
       "model_latency_ms": 11881,
       "starting_spent_usd": 1.0960912000000005,
       "assistant_cost_usd": 0.0085247,
@@ -5930,11 +6220,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 477,
+      "elapsed_ms": 223,
       "model_latency_ms": 8946,
       "starting_spent_usd": 1.1127159000000004,
       "assistant_cost_usd": 0.0035008,
@@ -5993,11 +6287,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 572,
+      "elapsed_ms": 298,
       "model_latency_ms": 11357,
       "starting_spent_usd": 1.1229407000000005,
       "assistant_cost_usd": 0.005588,
@@ -6069,11 +6367,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 16,
       "tool_calls": 29,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 3598,
+      "elapsed_ms": 1836,
       "model_latency_ms": 41565,
       "starting_spent_usd": 1.1393187000000005,
       "assistant_cost_usd": 0.0330328,
@@ -6145,11 +6447,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 110,
+      "elapsed_ms": 52,
       "model_latency_ms": 4279,
       "starting_spent_usd": 1.1857715000000004,
       "assistant_cost_usd": 0.0016129,
@@ -6206,11 +6512,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 95,
+      "elapsed_ms": 52,
       "model_latency_ms": 8779,
       "starting_spent_usd": 1.1990444000000005,
       "assistant_cost_usd": 0.005558,
@@ -6274,11 +6584,15 @@
         "verdict_disagreed": false
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 96,
+      "elapsed_ms": 58,
       "model_latency_ms": 9666,
       "starting_spent_usd": 1.2147824000000005,
       "assistant_cost_usd": 0.0038827,
@@ -6288,9 +6602,24 @@
         "previous_verdict": null,
         "previous_score": 0.0,
         "previous_grounded_citations": false,
+        "previous_grading": {
+          "judge_model": "anthropic/claude-sonnet-5.5",
+          "rules_version": 2
+        },
         "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
         "judge_cost_usd": 0.01014
-      }
+      },
+      "rejudge_attempts": [
+        {
+          "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+          "grading": {
+            "judge_model": "anthropic/claude-sonnet-5.5",
+            "rules_version": 2
+          },
+          "judge_cost_usd": 0.01014,
+          "succeeded": true
+        }
+      ]
     },
     {
       "id": "t046",
@@ -6351,11 +6680,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 481,
+      "elapsed_ms": 215,
       "model_latency_ms": 7443,
       "starting_spent_usd": 1.2260731000000005,
       "assistant_cost_usd": 0.0033584,
@@ -6420,11 +6753,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 273,
+      "elapsed_ms": 116,
       "model_latency_ms": 5962,
       "starting_spent_usd": 1.2366555000000006,
       "assistant_cost_usd": 0.0028999,
@@ -6510,11 +6847,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 79,
+      "elapsed_ms": 34,
       "model_latency_ms": 9726,
       "starting_spent_usd": 1.2517814000000005,
       "assistant_cost_usd": 0.0017586,
@@ -6586,11 +6927,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 9,
       "tool_calls": 16,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1879,
+      "elapsed_ms": 807,
       "model_latency_ms": 18049,
       "starting_spent_usd": 1.2645700000000004,
       "assistant_cost_usd": 0.0165584,
@@ -6647,11 +6992,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 346,
+      "elapsed_ms": 136,
       "model_latency_ms": 11445,
       "starting_spent_usd": 1.2910964000000005,
       "assistant_cost_usd": 0.0049148,
@@ -6708,11 +7057,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 249,
+      "elapsed_ms": 111,
       "model_latency_ms": 4197,
       "starting_spent_usd": 1.3024072000000004,
       "assistant_cost_usd": 0.0016404,
@@ -6770,11 +7123,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 330,
+      "elapsed_ms": 158,
       "model_latency_ms": 4137,
       "starting_spent_usd": 1.3106356000000003,
       "assistant_cost_usd": 0.0017366999999999999,
@@ -6832,11 +7189,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 236,
+      "elapsed_ms": 97,
       "model_latency_ms": 15149,
       "starting_spent_usd": 1.3183783000000004,
       "assistant_cost_usd": 0.0090614,
@@ -6893,11 +7254,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 153,
+      "elapsed_ms": 86,
       "model_latency_ms": 4708,
       "starting_spent_usd": 1.3346577000000004,
       "assistant_cost_usd": 0.0016351999999999998,
@@ -6956,11 +7321,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 960,
+      "elapsed_ms": 511,
       "model_latency_ms": 13765,
       "starting_spent_usd": 1.3433669000000004,
       "assistant_cost_usd": 0.0074825,
@@ -7017,11 +7386,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 3,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 132,
+      "elapsed_ms": 47,
       "model_latency_ms": 10036,
       "starting_spent_usd": 1.3583914000000004,
       "assistant_cost_usd": 0.0026216,
@@ -7078,11 +7451,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 3,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 74,
+      "elapsed_ms": 21,
       "model_latency_ms": 4379,
       "starting_spent_usd": 1.3652350000000004,
       "assistant_cost_usd": 0.0016485000000000002,
@@ -7161,11 +7538,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 9,
       "tool_calls": 21,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2289,
+      "elapsed_ms": 928,
       "model_latency_ms": 21953,
       "starting_spent_usd": 1.3714175000000004,
       "assistant_cost_usd": 0.0172804,
@@ -7232,11 +7613,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 575,
+      "elapsed_ms": 164,
       "model_latency_ms": 17099,
       "starting_spent_usd": 1.3987759000000004,
       "assistant_cost_usd": 0.010217500000000001,
@@ -7324,11 +7709,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 8,
       "tool_calls": 19,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1940,
+      "elapsed_ms": 751,
       "model_latency_ms": 21789,
       "starting_spent_usd": 1.4137854000000003,
       "assistant_cost_usd": 0.0152546,
@@ -7401,11 +7790,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 6,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 476,
+      "elapsed_ms": 131,
       "model_latency_ms": 10595,
       "starting_spent_usd": 1.4418000000000002,
       "assistant_cost_usd": 0.0054563,
@@ -7477,11 +7870,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 923,
+      "elapsed_ms": 413,
       "model_latency_ms": 7765,
       "starting_spent_usd": 1.4563303000000003,
       "assistant_cost_usd": 0.005915,
@@ -7569,11 +7966,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 8,
       "tool_calls": 23,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2752,
+      "elapsed_ms": 1240,
       "model_latency_ms": 24618,
       "starting_spent_usd": 1.4706613000000004,
       "assistant_cost_usd": 0.0162069,
@@ -7640,11 +8041,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1180,
+      "elapsed_ms": 551,
       "model_latency_ms": 12333,
       "starting_spent_usd": 1.4965762000000005,
       "assistant_cost_usd": 0.0075101000000000005,
@@ -7710,11 +8115,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 115,
+      "elapsed_ms": 56,
       "model_latency_ms": 9182,
       "starting_spent_usd": 1.5134963000000006,
       "assistant_cost_usd": 0.0044998,
@@ -7802,11 +8211,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 821,
+      "elapsed_ms": 390,
       "model_latency_ms": 13941,
       "starting_spent_usd": 1.5283361000000006,
       "assistant_cost_usd": 0.010327099999999999,
@@ -7914,11 +8327,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 11,
       "tool_calls": 27,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 2505,
+      "elapsed_ms": 1211,
       "model_latency_ms": 33822,
       "starting_spent_usd": 1.5483532000000007,
       "assistant_cost_usd": 0.0247989,
@@ -7989,11 +8406,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 605,
+      "elapsed_ms": 320,
       "model_latency_ms": 10663,
       "starting_spent_usd": 1.5848981000000006,
       "assistant_cost_usd": 0.0080272,
@@ -8058,11 +8479,15 @@
         "verdict_disagreed": false
       },
       "score": 0.5,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 801,
+      "elapsed_ms": 400,
       "model_latency_ms": 13705,
       "starting_spent_usd": 1.6024113000000006,
       "assistant_cost_usd": 0.010726200000000002,
@@ -8127,11 +8552,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 2,
       "tool_calls": 4,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 177,
+      "elapsed_ms": 95,
       "model_latency_ms": 4169,
       "starting_spent_usd": 1.6221195000000006,
       "assistant_cost_usd": 0.0017534999999999999,
@@ -8181,11 +8610,15 @@
         "verdict_disagreed": true
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1324,
+      "elapsed_ms": 538,
       "model_latency_ms": 14655,
       "starting_spent_usd": 1.6325610000000006,
       "assistant_cost_usd": 0.0121992,
@@ -8270,11 +8703,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 5,
       "tool_calls": 10,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 919,
+      "elapsed_ms": 504,
       "model_latency_ms": 12007,
       "starting_spent_usd": 1.6539002000000007,
       "assistant_cost_usd": 0.0090148,
@@ -8284,9 +8721,24 @@
         "previous_verdict": "partial",
         "previous_score": 0.5,
         "previous_grounded_citations": false,
+        "previous_grading": {
+          "judge_model": "anthropic/claude-sonnet-5.5",
+          "rules_version": 2
+        },
         "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
         "judge_cost_usd": 0.011086
-      }
+      },
+      "rejudge_attempts": [
+        {
+          "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
+          "grading": {
+            "judge_model": "anthropic/claude-sonnet-5.5",
+            "rules_version": 2
+          },
+          "judge_cost_usd": 0.011086,
+          "succeeded": true
+        }
+      ]
     },
     {
       "id": "t064",
@@ -8340,11 +8792,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 7,
       "tool_calls": 9,
       "encoding_calls": 0,
       "recovered_errors": 1,
-      "elapsed_ms": 720,
+      "elapsed_ms": 447,
       "model_latency_ms": 14274,
       "starting_spent_usd": 1.6739990000000007,
       "assistant_cost_usd": 0.012613599999999999,
@@ -8409,11 +8865,15 @@
         "verdict_disagreed": false
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 7,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 797,
+      "elapsed_ms": 376,
       "model_latency_ms": 8025,
       "starting_spent_usd": 1.6951666000000007,
       "assistant_cost_usd": 0.0051234,
@@ -8464,11 +8924,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 5,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 228,
+      "elapsed_ms": 138,
       "model_latency_ms": 7005,
       "starting_spent_usd": 1.7065940000000008,
       "assistant_cost_usd": 0.0045204,
@@ -8524,11 +8988,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 266,
+      "elapsed_ms": 156,
       "model_latency_ms": 7992,
       "starting_spent_usd": 1.7150004000000008,
       "assistant_cost_usd": 0.0054378,
@@ -8592,11 +9060,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 22,
       "tool_calls": 36,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1920,
+      "elapsed_ms": 1016,
       "model_latency_ms": 50988,
       "starting_spent_usd": 1.7291522000000008,
       "assistant_cost_usd": 0.04483580000000001,
@@ -8638,11 +9110,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 8,
       "tool_calls": 14,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 387,
+      "elapsed_ms": 213,
       "model_latency_ms": 18159,
       "starting_spent_usd": 1.7837380000000007,
       "assistant_cost_usd": 0.014116999999999998,
@@ -8705,11 +9181,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 341,
+      "elapsed_ms": 174,
       "model_latency_ms": 9309,
       "starting_spent_usd": 1.8007610000000007,
       "assistant_cost_usd": 0.010997,
@@ -8765,11 +9245,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 11,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 195,
+      "elapsed_ms": 113,
       "model_latency_ms": 9686,
       "starting_spent_usd": 1.8158900000000007,
       "assistant_cost_usd": 0.011063900000000002,
@@ -8832,11 +9316,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 7,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 587,
+      "elapsed_ms": 323,
       "model_latency_ms": 14633,
       "starting_spent_usd": 1.8339579000000006,
       "assistant_cost_usd": 0.0143882,
@@ -8894,11 +9382,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 12,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 782,
+      "elapsed_ms": 393,
       "model_latency_ms": 13983,
       "starting_spent_usd": 1.8535481000000007,
       "assistant_cost_usd": 0.011618299999999998,
@@ -8949,11 +9441,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 4,
       "tool_calls": 8,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 395,
+      "elapsed_ms": 227,
       "model_latency_ms": 6929,
       "starting_spent_usd": 1.8750984000000006,
       "assistant_cost_usd": 0.0057611,
@@ -8995,11 +9491,15 @@
         "verdict_disagreed": true
       },
       "score": 0.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 354,
+      "elapsed_ms": 199,
       "model_latency_ms": 11412,
       "starting_spent_usd": 1.8876215000000005,
       "assistant_cost_usd": 0.0111448,
@@ -9063,11 +9563,15 @@
         "verdict_disagreed": false
       },
       "score": 1.0,
+      "grading": {
+        "judge_model": "anthropic/claude-sonnet-5.5",
+        "rules_version": 2
+      },
       "model_calls": 6,
       "tool_calls": 13,
       "encoding_calls": 0,
       "recovered_errors": 0,
-      "elapsed_ms": 1078,
+      "elapsed_ms": 511,
       "model_latency_ms": 14475,
       "starting_spent_usd": 1.9065023000000005,
       "assistant_cost_usd": 0.0120484,
@@ -9076,7 +9580,7 @@
     }
   ],
   "rejudged": {
-    "from": "/tmp/regen-final/agent-2.reparsed.json",
+    "from": "/tmp/claude-1000/-home-ahnaineh--t3-worktrees-AGP-t3-236e81eb-66b81f8fb434e8c3/6c8e5080-3840-4e60-9e99-f4a4855b90e0/scratchpad/repro/agent-2.reparsed.json",
     "original_benchmark_hash": "1ecc583693fc3c060e778b35e12f3660fb69827ba5711d7436be5bd73217c274",
     "benchmark_hash": "357d7c08e44f91fda9785a247946b2807fb78301eb2d51aa2248c3b2395be68d",
     "questions": [
@@ -9085,7 +9589,7 @@
       "t045",
       "t063"
     ],
-    "replay_of": "../../eval/results/2026-12-02-baselines/final/agent-2.json.cassette.jsonl.gz",
+    "replay_of": "eval/results/2026-12-02-baselines/final/agent-2.json.cassette.jsonl.gz",
     "judge_spend": {
       "spent_usd": 0.033822,
       "requests": 4,

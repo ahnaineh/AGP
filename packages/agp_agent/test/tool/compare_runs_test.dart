@@ -12,12 +12,16 @@ File _writeReport(
   String? benchmarkHash = 'hash-v1',
   Map<String, Object?>? spend,
   Map<String, Object?>? rejudged,
+  String? judgeModel,
+  Map<String, Object?>? grading,
 }) {
   final file = File('${dir.path}/$name');
   file.writeAsStringSync(
     jsonEncode({
       'benchmark': 'mini',
       'benchmark_hash': ?benchmarkHash,
+      'judge_model': ?judgeModel,
+      'grading': ?grading,
       'spend': ?spend,
       'rejudged': ?rejudged,
       'questions': rows,
@@ -298,4 +302,91 @@ void main() {
       );
     },
   );
+
+  test('refuses to compare or pool runs with different graders', () {
+    const judge = 'anthropic/claude-sonnet-5.5';
+    final rows = [_row('t1'), _row('t2', verdict: 'partial')];
+    // The same answers graded before grading metadata, and after a rules
+    // change: only the grader differs.
+    final original = _writeReport(
+      dir,
+      'original.json',
+      rows: rows,
+      judgeModel: judge,
+    );
+    final regraded = _writeReport(
+      dir,
+      'regraded.json',
+      rows: rows,
+      judgeModel: judge,
+      grading: {'judge_model': judge, 'rules_version': 2},
+    );
+    for (final runs in [
+      ['--run', 'a=${original.path}', '--run', 'b=${regraded.path}'],
+      ['--run', 'a=${original.path},${regraded.path}'],
+    ]) {
+      final err = StringBuffer();
+      expect(
+        runCompareRuns(
+          ['--split', 'test', ...runs],
+          outSink: StringBuffer(),
+          errSink: err,
+        ),
+        65,
+      );
+      expect(err.toString(), contains('graded differently'));
+      expect(err.toString(), contains('unversioned rules'));
+      expect(err.toString(), contains('rules v2'));
+    }
+
+    final out = StringBuffer();
+    expect(
+      runCompareRuns(
+        [
+          '--split',
+          'test',
+          '--run',
+          'a=${original.path}',
+          '--run',
+          'b=${regraded.path}',
+          '--allow-mixed-grading',
+        ],
+        outSink: out,
+        errSink: StringBuffer(),
+      ),
+      0,
+    );
+    expect(out.toString(), contains('--allow-mixed-grading enabled'));
+
+    // A row-level grader overrides the report's.
+    final rowGraded = _writeReport(
+      dir,
+      'row-graded.json',
+      rows: [
+        for (final r in rows)
+          {
+            ...r,
+            'grading': {'judge_model': judge, 'rules_version': 2},
+          },
+      ],
+      judgeModel: judge,
+    );
+    final same = StringBuffer();
+    expect(
+      runCompareRuns(
+        [
+          '--split',
+          'test',
+          '--run',
+          'a=${regraded.path}',
+          '--run',
+          'b=${rowGraded.path}',
+        ],
+        outSink: same,
+        errSink: StringBuffer(),
+      ),
+      0,
+    );
+    expect(same.toString(), contains('Grader: $judge, rules v2.'));
+  });
 }

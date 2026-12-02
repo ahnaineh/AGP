@@ -85,7 +85,17 @@ dart run packages/agp_agent/tool/compare_runs.dart --split all \
   --baseline single-retrieval
 ```
 
-**Replay check (done).** All 6 recorded runs re-parsed offline against `b55ff38` with **0 request/role/question divergences**, and all 6 `rejudge --replay` passes against `d044e20` completed with **0 divergences**. Strict `--replay` (without `--reparse`) fails on the legacy recordings because the new rubric validator changes 15 derived verdicts and rejects 3 malformed judge shapes; strict `--replay` passes on runs written by the current code.
+**Replay check (done).** The committed raw cassettes (`agent-N`, `single-text-N`) **fail strict `--replay`** under the current harness. They predate its cassette format: they have no header or per-question result records, and the 3 raw agent cassettes record no role on any of their 2,084 exchanges. Their saved results do not match either. Of the 660 recorded rows, 659 differ from what the current judge validation derives. 638 of those differ only by the fields the validated judge adds to each judgement (`stated_verdict`, `derived_verdict`, `verdict_disagreed`). The other 21 change a verdict, score or judge error:
+
+- 15 answers the judge called `"partial"` with every required proposition false now derive `"incorrect"`.
+- 2 earlier `"correct"` grades (`agent-1` `t017`, `agent-3` `t024`) now fail shape validation.
+- 4 replies the old parser could not read now parse. `agent-2` `t045` and `single-text-2` `t027` then fail shape validation. `single-text-2` `d015` derives `"incorrect"`, and `single-text-2` `t039` derives `"partial"`.
+
+The raw rows also have no grader record.
+
+So the published reports in `final/` are re-derived, not strictly replayed. Step 1 re-parses each recording against `b55ff38` with `--reparse`: 0 request, role or question divergences on all 6 runs. Step 2 replays the saved `d044e20` re-grade judge exchanges offline with `rejudge --replay`: 0 divergences and 0 errors on all 6 runs. The current-format cassettes that step 1 writes pass strict `--replay` (exit 0, `exact_reproduction: true`) on all 6 runs. Those regenerated cassettes are not committed (0.4–1 MB each); step 1 rebuilds them. To check one, replay `/tmp/repro/agent-1.reparsed.json.cassette.jsonl.gz` with the step 1 command, without `--reparse`.
+
+Every row in `final/` records its grader (`grading: {judge_model: anthropic/claude-sonnet-5.5, rules_version: 2}`). `compare_runs` refuses to compare or pool rows graded under different judges or rule versions unless `--allow-mixed-grading` is passed. For example, it refuses to compare the raw `single-text-1.json` (unversioned rules) with `final/single-text-1.json` (rules v2).
 
 ## Files
 

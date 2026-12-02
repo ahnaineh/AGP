@@ -177,7 +177,8 @@ void main() {
       );
     final call = (tape.trace()['calls']! as List).single as Map;
     expect(call['response'], {'unparseable_body': 'not json'});
-    expect(exchangeCost(tape.exchanges.single), 0);
+    // A 200 response with no readable cost has an unknown price, not zero.
+    expect(exchangeCost(tape.exchanges.single), isNull);
   });
 
   test('a replay that stops early is incomplete', () async {
@@ -243,5 +244,91 @@ void main() {
     expect(data.questions['q1']?.startingSpentUsd, 0.0);
     expect(data.questions['q1']?.answer, 'Two dollars.');
     expect(data.questions['q1']?.groundedCitations, isTrue);
+  });
+
+  test(
+    'a transport error is thrown identically when recorded and replayed',
+    () async {
+      final record = QuestionTape.record(
+        'q1',
+        (_) async => throw const SocketException('connection reset'),
+      );
+      Object? live, replayed;
+      try {
+        await record.transportFor('judge')('{}');
+      } on Object catch (e) {
+        live = e;
+      }
+      final replay = QuestionTape.replay('q1', record.exchanges);
+      try {
+        await replay.transportFor('judge')('{}');
+      } on Object catch (e) {
+        replayed = e;
+      }
+      expect(live, isA<RecordedTransportError>());
+      expect(replayed, isA<RecordedTransportError>());
+      expect('$replayed', '$live');
+      expect(replay.divergence, isNull);
+    },
+  );
+
+  test('a response without a reported cost has an unknown price', () async {
+    Exchange exchange(int? status, String? body) => Exchange(
+      sequence: 0,
+      hash: 'x',
+      role: 'agent',
+      status: status,
+      body: body,
+      latencyMs: 1,
+    );
+    final unpriced = jsonEncode({
+      'choices': [
+        {
+          'message': {'role': 'assistant', 'content': 'hi'},
+          'finish_reason': 'stop',
+        },
+      ],
+      'usage': {'prompt_tokens': 10, 'completion_tokens': 2},
+    });
+    expect(exchangeCost(exchange(200, unpriced)), isNull);
+    expect(exchangeCost(exchange(200, _completion('x', cost: 0.5))), 0.5);
+    // No response, nothing billed.
+    expect(exchangeCost(exchange(null, null)), 0);
+    expect(
+      sumExchangeCosts([
+        exchange(200, _completion('x')),
+        exchange(200, unpriced),
+      ]),
+      isNull,
+    );
+
+    final ledger = SpendLedger(capUsd: 1);
+    await _ask((_) async => (status: 200, body: unpriced), ledger, 'q');
+    expect(ledger.toJson()['spent_usd'], isNull);
+    expect(ledger.spentLabel, 'n/a');
+  });
+
+  test('restored replay spend counts toward the cap, not the run', () async {
+    final ledger = SpendLedger(capUsd: 1)..restoredUsd = 0.9;
+    await _ask(
+      (_) async => (status: 200, body: _completion('x', cost: 0.2)),
+      ledger,
+      'q',
+    );
+    expect(ledger.spentUsd, closeTo(0.2, 1e-9));
+    expect(ledger.toJson()['spent_usd'], closeTo(0.2, 1e-9));
+    // 0.9 restored + 0.2 spent is over the cap: the next call is refused
+    // before it is sent.
+    var sent = 0;
+    final reply = await _ask(
+      (_) async {
+        sent++;
+        return (status: 200, body: _completion('x'));
+      },
+      ledger,
+      'q',
+    );
+    expect(reply, '');
+    expect(sent, 0);
   });
 }

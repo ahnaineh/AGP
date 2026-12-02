@@ -10,7 +10,10 @@
 // correct answer (all attempts' assistant cost, failed and partial included),
 // judge cost separately, and model latency. Repeat runs pooled into one
 // configuration must share the same question IDs, and compared runs must share
-// effective label hashes unless --allow-mixed-labels is passed.
+// effective label hashes unless --allow-mixed-labels is passed. Every compared
+// or pooled row must also share one grader (judge model and scoring-rule
+// version) unless --allow-mixed-grading is passed, which the output notes.
+// Rejudge cost includes every recorded re-grade attempt, failed ones too.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -34,12 +37,23 @@ class Run {
           (((json['rejudged'] as Map?)?['judge_spend'] as Map?)?['spent_usd']
                   as num?)
               ?.toDouble(),
+      reportGrading =
+          (json['grading'] as Map?)?.cast<String, Object?>() ??
+          {
+            'judge_model':
+                json['judge_model'] ?? (json['config'] as Map?)?['judge_model'],
+            'rules_version': null,
+          },
       rows = {
         for (final r
             in (json['questions']! as List).cast<Map<String, Object?>>())
           r['id']! as String: r.cast<String, Object?>(),
       };
   final String path;
+
+  /// The report's grader; reports written before grading metadata get their
+  /// judge model and no rules version.
+  final Map<String, Object?> reportGrading;
   final double? totalSpend;
   final String? benchmarkHash;
   final String? originalBenchmarkHash;
@@ -59,6 +73,34 @@ class Run {
       return rejudgedBenchmarkHash;
     }
     return originalBenchmarkHash ?? benchmarkHash;
+  }
+
+  /// Who graded [id] and under which rules, e.g.
+  /// `anthropic/claude-sonnet-5.5, rules v2`.
+  String grader(String id) {
+    final g = (rows[id]?['grading'] as Map?) ?? reportGrading;
+    final version = g['rules_version'];
+    return '${g['judge_model'] ?? 'unknown judge'}, '
+        '${version == null ? 'unversioned rules' : 'rules v$version'}';
+  }
+
+  /// Judge cost of re-grading [id]: every recorded attempt, failed ones
+  /// included. Zero if never re-graded; null if a charge is unknown.
+  double? rejudgeCost(String id) {
+    final row = rows[id]!;
+    if (row['rejudge_attempts'] case final List<Object?> attempts) {
+      var total = 0.0;
+      for (final a in attempts) {
+        final cost = (a as Map)['judge_cost_usd'];
+        if (cost is! num) return null;
+        total += cost.toDouble();
+      }
+      return total;
+    }
+    if (row['rejudged'] case final Map<String, Object?> rejudged) {
+      return (rejudged['judge_cost_usd'] as num?)?.toDouble();
+    }
+    return 0;
   }
 }
 
@@ -91,7 +133,8 @@ int runCompareRuns(
     ..addOption('baseline')
     ..addOption('samples', defaultsTo: '10000')
     ..addOption('seed', defaultsTo: '503')
-    ..addFlag('allow-mixed-labels', negatable: false);
+    ..addFlag('allow-mixed-labels', negatable: false)
+    ..addFlag('allow-mixed-grading', negatable: false);
   final ArgResults o;
   try {
     o = parser.parse(args);
@@ -134,6 +177,7 @@ int runCompareRuns(
   final samples = int.parse(o.option('samples')!);
   final random = Random(int.parse(o.option('seed')!));
   final allowMixedLabels = o.flag('allow-mixed-labels');
+  final allowMixedGrading = o.flag('allow-mixed-grading');
 
   bool inSplit(Map<String, Object?> r) => split == 'all' || r['split'] == split;
   Set<String> splitIdsOf(Run r) => {
@@ -198,6 +242,30 @@ int runCompareRuns(
     return 65;
   }
 
+  // A different judge or scoring rule changes scores without any change in
+  // the answers, so every compared or pooled row must share one grader.
+  final graderRuns = <String, Set<String>>{};
+  for (final c in configs) {
+    for (final r in c.runs) {
+      for (final id in configIds[c]!) {
+        (graderRuns[r.grader(id)] ??= {}).add(r.path);
+      }
+    }
+  }
+  final graders = graderRuns.keys.toList()..sort();
+  String describeGraders() => [
+    for (final g in graders)
+      '$g (${(graderRuns[g]!.toList()..sort()).join(', ')})',
+  ].join('; ');
+  if (graders.length > 1 && !allowMixedGrading) {
+    errLog.writeln(
+      'Refusing to compare or pool runs graded differently: '
+      '${describeGraders()}. Re-grade with one judge and rule version, or '
+      'pass --allow-mixed-grading.',
+    );
+    return 65;
+  }
+
   final baseline = o.option('baseline') == null
       ? null
       : configs.where((c) => c.label == o.option('baseline')).firstOrNull ??
@@ -237,6 +305,14 @@ int runCompareRuns(
     ..writeln(
       'Split: $split. Score: 1 correct, 0.5 partial, 0 incorrect or failed.',
     );
+  if (graders.length > 1) {
+    out.writeln(
+      'Note: --allow-mixed-grading enabled; scores come from different '
+      'graders: ${describeGraders()}.',
+    );
+  } else {
+    out.writeln('Grader: ${graders.single}.');
+  }
   if (allowMixedLabels) {
     if (labelMismatches.isNotEmpty) {
       final sampleIds = (labelMismatches.keys.toList()..sort())
@@ -315,22 +391,20 @@ int runCompareRuns(
       } else {
         judgeCost = null;
       }
-      // Rejudge charges live under row['rejudged']['judge_cost_usd'] or top-level
-      // rejudged.judge_spend (when selection covers all rejudged questions).
+      // Rejudge charges live per row (every attempt under rejudge_attempts,
+      // or the last success under rejudged), or else in the top-level
+      // rejudged.judge_spend when the selection covers all rejudged rows.
       final selectedRejudged = [
         for (final id in qs)
-          if (r.rows[id]!['rejudged'] is Map) id,
+          if (r.rows[id]!['rejudged'] is Map ||
+              r.rows[id]!['rejudge_attempts'] is List)
+            id,
       ];
       if (selectedRejudged.isNotEmpty && rejudgeCost != null) {
-        final allHaveRowRejudge = selectedRejudged.every(
-          (id) => (r.rows[id]!['rejudged']! as Map)['judge_cost_usd'] is num,
-        );
-        if (allHaveRowRejudge) {
-          for (final id in selectedRejudged) {
-            rejudgeCost =
-                rejudgeCost! +
-                ((r.rows[id]!['rejudged']! as Map)['judge_cost_usd']! as num)
-                    .toDouble();
+        final rowCosts = [for (final id in selectedRejudged) r.rejudgeCost(id)];
+        if (!rowCosts.contains(null)) {
+          for (final cost in rowCosts) {
+            rejudgeCost = rejudgeCost! + cost!;
           }
         } else if (r.rejudgeTotalSpend != null &&
             r.rejudgedQuestions.isNotEmpty &&

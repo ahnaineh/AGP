@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import '../../tool/compare_runs.dart';
 import '../../tool/eval_answers.dart';
+import '../../tool/judge.dart';
 import '../../tool/openrouter_model.dart';
 import '../../tool/rejudge.dart';
 import '../../tool/show_trace.dart';
@@ -808,5 +810,483 @@ void main() {
         expect(errors['t001'], isNot(contains('Judge returned no JSON')));
       },
     );
+  });
+
+  group('review fixes', () {
+    const base = [
+      '--split',
+      'all',
+      '--system',
+      'single-retrieval',
+      '--model',
+      'test/assistant',
+      '--judge-model',
+      'test/judge',
+    ];
+    Future<({int code, Map<String, Object?>? report, String err})> run(
+      Directory bench,
+      String output,
+      List<String> extra, {
+      ChatTransport? live,
+    }) async {
+      final err = StringBuffer();
+      final code = await runEvalAnswers(
+        ['--benchmark', bench.path, ...base, ...extra, '--output', output],
+        liveTransport: live,
+        outSink: StringBuffer(),
+        errSink: err,
+      );
+      final file = File(output);
+      return (
+        code: code,
+        report: file.existsSync()
+            ? jsonDecode(file.readAsStringSync()) as Map<String, Object?>
+            : null,
+        err: '$err',
+      );
+    }
+
+    List<Map<String, Object?>> readLines(String path) => [
+      for (final line in const LineSplitter().convert(
+        utf8.decode(gzip.decode(File(path).readAsBytesSync())),
+      ))
+        if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, Object?>,
+    ];
+    void writeLines(String path, List<Map<String, Object?>> lines) =>
+        File(path).writeAsBytesSync(
+          gzip.encode(utf8.encode('${lines.map(jsonEncode).join('\n')}\n')),
+        );
+
+    /// Records the default benchmark, rewrites its cassette with [edit], and
+    /// replays it strictly.
+    Future<Map<String, Object?>> tamperAndReplay(
+      List<Map<String, Object?>> Function(List<Map<String, Object?>>) edit,
+    ) async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/orig.json';
+      expect((await run(bench, orig, [], live: _fakeTransport())).code, 0);
+      final cassette = '$orig.cassette.jsonl.gz';
+      writeLines(cassette, edit(readLines(cassette)));
+      final replay = await run(bench, '${dir.path}/replay.json', [
+        '--replay',
+        cassette,
+      ]);
+      expect(replay.code, 1, reason: 'strict replay must not pass');
+      final meta = replay.report!['replay']! as Map;
+      expect(meta['exact_reproduction'], isFalse);
+      return replay.report!;
+    }
+
+    List<String> divergences(Map<String, Object?> report) => [
+      for (final d in (report['replay']! as Map)['divergences'] as List) '$d',
+    ];
+
+    test(
+      'strict replay rejects an exchange for an unlisted question',
+      () async {
+        final report = await tamperAndReplay(
+          (lines) => [
+            ...lines,
+            {
+              ...lines.firstWhere((l) => l['question'] == 'd001'),
+              'question': 'x999',
+            },
+          ],
+        );
+        expect(
+          divergences(report),
+          contains(startsWith('UnlistedQuestion(x999')),
+        );
+      },
+    );
+
+    test('strict replay rejects a cassette without a benchmark hash', () async {
+      final report = await tamperAndReplay(
+        (lines) => [
+          for (final l in lines)
+            l['type'] == 'header' ? ({...l}..remove('benchmark_hash')) : l,
+        ],
+      );
+      expect(divergences(report), contains('MissingMetadata(benchmark_hash)'));
+    });
+
+    test('strict replay rejects exchanges without a recorded role', () async {
+      final report = await tamperAndReplay(
+        (lines) => [
+          for (final l in lines)
+            l['role'] == 'judge' ? ({...l}..remove('role')) : l,
+        ],
+      );
+      expect(divergences(report), contains(startsWith('LegacyFormat(2 ')));
+    });
+
+    test('an empty --only selection is rejected, not certified', () async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/orig.json';
+      expect((await run(bench, orig, [], live: _fakeTransport())).code, 0);
+      final replay = await run(bench, '${dir.path}/empty.json', [
+        '--only',
+        ' , ',
+        '--replay',
+        '$orig.cassette.jsonl.gz',
+      ]);
+      expect(replay.code, 64);
+      expect(replay.report, isNull);
+    });
+
+    test(
+      'strict replay compares the recorded assistant failure code',
+      () async {
+        final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+        final orig = '${dir.path}/capped.json';
+        // d001 spends 0.60 >= cap 0.50, so t001 fails without any exchange.
+        expect(
+          (await run(bench, orig, [
+            '--spend-cap',
+            '0.5',
+          ], live: _fakeTransport(assistantCost: 0.3, judgeCost: 0.3))).code,
+          0,
+        );
+        // A one-call tool budget fails t001 differently, still with no
+        // exchange.
+        final replay = await run(bench, '${dir.path}/budget.json', [
+          '--only',
+          't001',
+          '--max-tool-calls',
+          '1',
+          '--replay',
+          '$orig.cassette.jsonl.gz',
+        ]);
+        final row =
+            (replay.report!['questions']! as List).single
+                as Map<String, Object?>;
+        expect(row['status'], 'failed');
+        expect(replay.code, 1);
+        expect(divergences(replay.report!), [
+          contains('ResultMismatch(t001: failure'),
+        ]);
+      },
+    );
+
+    test('a recorded judge transport error replays strictly', () async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/socket.json';
+      final fake = _fakeTransport();
+      final recorded = await run(
+        bench,
+        orig,
+        [],
+        live: (body) async {
+          if ((jsonDecode(body) as Map)['model'] == 'test/judge') {
+            throw const SocketException('connection reset');
+          }
+          return fake(body);
+        },
+      );
+      expect(recorded.code, 0);
+      final rows = (recorded.report!['questions']! as List)
+          .cast<Map<String, Object?>>();
+      expect(rows.first['judge_error'], contains('SocketException'));
+      final replay = await run(bench, '${dir.path}/socket-replay.json', [
+        '--replay',
+        '$orig.cassette.jsonl.gz',
+      ]);
+      expect(replay.code, 0, reason: replay.err);
+      expect((replay.report!['replay']! as Map)['exact_reproduction'], isTrue);
+    });
+
+    test('a response without a reported cost makes costs unknown', () async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/unpriced.json';
+      final fake = _fakeTransport();
+      final recorded = await run(
+        bench,
+        orig,
+        [],
+        live: (body) async {
+          final r = await fake(body);
+          final data = jsonDecode(r.body) as Map<String, Object?>;
+          if ((jsonDecode(body) as Map)['model'] == 'test/assistant') {
+            (data['usage']! as Map).remove('cost');
+          }
+          return (status: r.status, body: jsonEncode(data));
+        },
+      );
+      expect(recorded.code, 0);
+      final report = recorded.report!;
+      for (final row
+          in (report['questions']! as List).cast<Map<String, Object?>>()) {
+        expect(row['assistant_cost_usd'], isNull);
+        expect(row['judge_cost_usd'], closeTo(0.05, 1e-9));
+        expect(row['cost_usd'], isNull);
+      }
+      expect((report['summary']! as Map)['assistant_cost_usd'], isNull);
+      expect((report['spend']! as Map)['spent_usd'], isNull);
+      final out = StringBuffer();
+      expect(
+        runCompareRuns(
+          ['--split', 'all', '--run', 'x=$orig'],
+          outSink: out,
+          errSink: StringBuffer(),
+        ),
+        0,
+      );
+      final row = out
+          .toString()
+          .split('\n')
+          .firstWhere((l) => l.startsWith('| x '));
+      expect(row, contains('| n/a |'));
+      expect(row, isNot(contains(r'$0.0000')));
+    });
+
+    test('a subset replay reports only its own spend', () async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/capped.json';
+      expect(
+        (await run(bench, orig, [
+          '--spend-cap',
+          '0.5',
+        ], live: _fakeTransport(assistantCost: 0.3, judgeCost: 0.3))).code,
+        0,
+      );
+      final t001 = await run(bench, '${dir.path}/t001.json', [
+        '--only',
+        't001',
+        '--replay',
+        '$orig.cassette.jsonl.gz',
+      ]);
+      expect(t001.code, 0, reason: t001.err);
+      final row =
+          (t001.report!['questions']! as List).single as Map<String, Object?>;
+      // The cap refusal still reproduces from the restored 0.60 ...
+      expect(row['status'], 'failed');
+      expect(row['starting_spent_usd'], closeTo(0.6, 1e-9));
+      // ... but t001 itself spent nothing.
+      expect((t001.report!['spend']! as Map)['spent_usd'], 0);
+    });
+
+    group('rejudge', () {
+      Future<({Directory bench, String report})> recordBase() async {
+        final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+        final report = '${dir.path}/base.json';
+        expect((await run(bench, report, [], live: _fakeTransport())).code, 0);
+        return (bench: bench, report: report);
+      }
+
+      Future<int> rejudge(
+        Directory bench,
+        String report,
+        String output, {
+        String? traces,
+        ChatTransport? live,
+      }) => runRejudge(
+        [
+          '--benchmark',
+          bench.path,
+          '--report',
+          report,
+          if (traces != null) ...['--traces', traces],
+          '--only',
+          'd001',
+          '--output',
+          output,
+        ],
+        liveTransport: live,
+        outSink: StringBuffer(),
+        errSink: StringBuffer(),
+      );
+
+      test('refuses a trace whose cited passage text was replaced', () async {
+        final b = await recordBase();
+        final traces = '${dir.path}/swapped.traces.jsonl.gz';
+        writeLines(traces, [
+          for (final t in readLines('${b.report}.traces.jsonl.gz'))
+            if (t['id'] == 'd001')
+              {
+                ...t,
+                'cited_text': ['The delivery fee is ten dollars.'],
+                'cited_passages': [
+                  {
+                    'citation': (t['citations']! as List).single,
+                    'text': 'The delivery fee is ten dollars.',
+                  },
+                ],
+              }
+            else
+              t,
+        ]);
+        var calls = 0;
+        final code = await rejudge(
+          b.bench,
+          b.report,
+          '${dir.path}/swapped.json',
+          traces: traces,
+          live: (_) async {
+            calls++;
+            throw StateError('must not call');
+          },
+        );
+        expect(code, 65);
+        expect(calls, 0);
+      });
+
+      test('refuses a legacy trace whose cited text was replaced', () async {
+        final b = await recordBase();
+        final traces = '${dir.path}/legacy.traces.jsonl.gz';
+        writeLines(traces, [
+          for (final t in readLines('${b.report}.traces.jsonl.gz'))
+            if (t['id'] == 'd001')
+              ({
+                ...t,
+                'cited_text': ['The delivery fee is ten dollars.'],
+              }..remove('cited_passages'))
+            else
+              t,
+        ]);
+        final code = await rejudge(
+          b.bench,
+          b.report,
+          '${dir.path}/legacy.json',
+          traces: traces,
+          live: (_) async => throw StateError('must not call'),
+        );
+        expect(code, 65);
+      });
+
+      test(
+        'refuses when the benchmark reuses the id for a new question',
+        () async {
+          final b = await recordBase();
+          final changed = _defaultQuestions();
+          changed[0]['query'] = 'What is the cancellation fee?';
+          final bench = _writeBenchmark(
+            dir,
+            name: 'bench-new-query',
+            questions: changed,
+          );
+          var calls = 0;
+          final code = await rejudge(
+            bench,
+            b.report,
+            '${dir.path}/new-query.json',
+            live: (_) async {
+              calls++;
+              throw StateError('must not call');
+            },
+          );
+          expect(code, 65);
+          expect(calls, 0);
+        },
+      );
+
+      test(
+        'charges failed and repeated re-grades, and compare_runs sums them',
+        () async {
+          final b = await recordBase();
+          // First re-grade: the reply fails validation but is still paid.
+          final first = '${dir.path}/rejudge-1.json';
+          expect(
+            await rejudge(
+              b.bench,
+              b.report,
+              first,
+              live: _fakeTransport(
+                judgeCost: 0.03,
+                judgeReply: (_) => jsonEncode({'verdict': 'correct'}),
+              ),
+            ),
+            1,
+          );
+          // Second and third re-grades succeed.
+          final second = '${dir.path}/rejudge-2.json';
+          expect(
+            await rejudge(
+              b.bench,
+              first,
+              second,
+              traces: '$first.traces.jsonl.gz',
+              live: _fakeTransport(judgeCost: 0.02),
+            ),
+            0,
+          );
+          final third = '${dir.path}/rejudge-3.json';
+          expect(
+            await rejudge(
+              b.bench,
+              second,
+              third,
+              traces: '$second.traces.jsonl.gz',
+              live: _fakeTransport(judgeCost: 0.01),
+            ),
+            0,
+          );
+          final report = jsonDecode(File(third).readAsStringSync()) as Map;
+          final d001 = (report['questions'] as List)
+              .cast<Map<String, Object?>>()
+              .firstWhere((r) => r['id'] == 'd001');
+          final attempts = (d001['rejudge_attempts']! as List)
+              .cast<Map<String, Object?>>();
+          expect(
+            [for (final a in attempts) a['succeeded']],
+            [false, true, true],
+          );
+          expect(
+            [for (final a in attempts) a['judge_cost_usd']],
+            [closeTo(0.03, 1e-9), closeTo(0.02, 1e-9), closeTo(0.01, 1e-9)],
+          );
+          final out = StringBuffer();
+          expect(
+            runCompareRuns(
+              ['--split', 'all', '--run', 'x=$third'],
+              outSink: out,
+              errSink: StringBuffer(),
+            ),
+            0,
+          );
+          // Judge cost per run: 0.10 original + 0.06 across three re-grades.
+          expect(out.toString(), contains(r'$0.1000 (+$0.0600 rejudge)'));
+        },
+      );
+
+      test('records the grader on re-graded and original rows', () async {
+        final b = await recordBase();
+        final out = '${dir.path}/graded.json';
+        expect(
+          await rejudge(b.bench, b.report, out, live: _fakeTransport()),
+          0,
+        );
+        final rows =
+            ((jsonDecode(File(out).readAsStringSync()) as Map)['questions']
+                    as List)
+                .cast<Map<String, Object?>>();
+        for (final row in rows) {
+          expect(row['grading'], {
+            'judge_model': 'test/judge',
+            'rules_version': judgeRulesVersion,
+          });
+        }
+      });
+    });
+
+    test('show_trace does not credit a legacy re-grade with no outcome', () {
+      final md = renderTrace({
+        'id': 'd001',
+        'calls': [
+          {'seq': 0, 'role': 'agent', 'status': 200},
+          {'seq': 1, 'role': 'judge', 'status': 200},
+        ],
+        'rejudge_calls': [
+          {
+            'calls': [
+              {'seq': 0, 'role': 'judge', 'status': 200},
+            ],
+          },
+        ],
+        'judgement': {'verdict': 'correct'},
+      });
+      expect(md, contains('Verdict source: unknown'));
+      expect(md, contains('outcome not recorded'));
+      expect(md, isNot(contains('Verdict source: rejudge')));
+    });
   });
 }

@@ -114,15 +114,17 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
           .toList();
       final hash = rc['benchmark_hash'] as String?;
       final error = rc['error'] as String?;
-      final succeeded = rc['succeeded'] is bool
-          ? rc['succeeded']! as bool
-          : (error == null && subCalls.any((c) => c['status'] == 200));
+      // Older traces did not record whether a re-grade succeeded; a 200
+      // response says nothing about whether its reply passed validation.
+      final succeeded = rc['succeeded'] as bool?;
       final hashNote = hash == null
           ? ''
           : ' (labels ${hash.length > 8 ? hash.substring(0, 8) : hash})';
-      final statusNote = succeeded
-          ? 'succeeded'
-          : 'failed${error == null ? '' : ': $error'}';
+      final statusNote = switch (succeeded) {
+        true => 'succeeded',
+        false => 'failed${error == null ? '' : ': $error'}',
+        null => 'outcome not recorded${error == null ? '' : ': $error'}',
+      };
       out.writeln('- **Rejudge #$passNum**$hashNote — $statusNote');
       for (final c in subCalls) {
         out.writeln(
@@ -130,10 +132,14 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
           '${c['latency_ms']} ms, ${(c['usage'] as Map?)?['prompt_tokens'] ?? '?'} prompt tokens',
         );
       }
-      if (succeeded && subCalls.isNotEmpty) {
+      if (succeeded == true && subCalls.isNotEmpty) {
         final lastCall = subCalls.last;
         verdictSource =
             'rejudge #$passNum call #${lastCall['seq']} (${lastCall['model'] ?? lastCall['role'] ?? 'judge'})';
+      } else if (succeeded == null) {
+        // It may or may not have replaced the earlier verdict.
+        verdictSource =
+            'unknown (rejudge #$passNum has no success metadata in this trace)';
       }
     }
   }

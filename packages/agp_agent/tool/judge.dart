@@ -4,6 +4,18 @@ import 'dart:convert';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 
+/// Version of the grading rules: the judge prompt, the reply validation and
+/// the verdict derivation below, and [scoreForVerdict]. Bump it whenever any
+/// of them changes, so a grader change is never read as a system change.
+/// Version 1 was the unvalidated parser that trusted the stated verdict.
+const judgeRulesVersion = 2;
+
+/// Who graded a row and under which rules; recorded with every grade.
+Map<String, Object?> gradingFor(String judgeModel) => {
+  'judge_model': judgeModel,
+  'rules_version': judgeRulesVersion,
+};
+
 double scoreForVerdict(String? verdict) => switch (verdict) {
   'correct' => 1.0,
   'partial' => 0.5,

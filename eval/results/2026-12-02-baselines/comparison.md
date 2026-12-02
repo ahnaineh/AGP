@@ -1,6 +1,7 @@
 ## Split: all
 
 Split: all. Score: 1 correct, 0.5 partial, 0 incorrect or failed.
+Grader: anthropic/claude-sonnet-5.5, rules v2.
 
 | Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -32,6 +33,7 @@ Mean score by category:
 ## Split: test
 
 Split: test. Score: 1 correct, 0.5 partial, 0 incorrect or failed.
+Grader: anthropic/claude-sonnet-5.5, rules v2.
 
 | Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -63,6 +65,7 @@ Mean score by category:
 ## Split: dev
 
 Split: dev. Score: 1 correct, 0.5 partial, 0 incorrect or failed.
+Grader: anthropic/claude-sonnet-5.5, rules v2.
 
 | Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|

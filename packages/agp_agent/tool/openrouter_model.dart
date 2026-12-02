@@ -11,8 +11,31 @@ class SpendLedger {
   SpendLedger({required this.capUsd, this.journalPath});
   final double capUsd;
   final String? journalPath;
+
+  /// Provider-reported cost of this process's own responses.
   double spentUsd = 0;
+
+  /// Spend restored from a recording so a replay refuses calls exactly where
+  /// the recorded run hit its cap. It counts toward the cap, never toward
+  /// [spentUsd].
+  double restoredUsd = 0;
+
+  /// 200 responses without a reported cost. While any exist, the true spend
+  /// is unknown.
+  int unpricedResponses = 0;
   int requests = 0, promptTokens = 0, completionTokens = 0;
+
+  /// The spend the cap is checked against.
+  double get capSpentUsd => restoredUsd + spentUsd;
+
+  /// [spentUsd], or null when some response had no reported cost.
+  double? get knownSpentUsd => unpricedResponses > 0 ? null : spentUsd;
+
+  /// [knownSpentUsd] for display: dollars, or `n/a` when unknown.
+  String get spentLabel => switch (knownSpentUsd) {
+    final v? => '\$${v.toStringAsFixed(3)}',
+    null => 'n/a',
+  };
 
   void _record(Map<String, Object?> event) {
     if (journalPath == null) return;
@@ -24,7 +47,12 @@ class SpendLedger {
   }
 
   Map<String, Object?> toJson() => {
-    'spent_usd': spentUsd,
+    'spent_usd': knownSpentUsd,
+    if (unpricedResponses > 0) ...{
+      'priced_spent_usd': spentUsd,
+      'unpriced_responses': unpricedResponses,
+    },
+    if (restoredUsd.abs() > 1e-9) 'restored_spent_usd': restoredUsd,
     'requests': requests,
     'prompt_tokens': promptTokens,
     'completion_tokens': completionTokens,
@@ -113,10 +141,10 @@ ModelRef<dynamic> defineOpenRouterModel(
       {
         for (var attempt = 0; ; attempt++) {
           // Checked before every paid attempt, retries included.
-          if (ledger.spentUsd >= ledger.capUsd) {
+          if (ledger.capSpentUsd >= ledger.capUsd) {
             throw OpenRouterFailure(
               'spend_cap',
-              '${ledger.spentUsd} >= ${ledger.capUsd}',
+              '${ledger.capSpentUsd} >= ${ledger.capUsd}',
             );
           }
           ledger.requests++;
@@ -153,7 +181,9 @@ ModelRef<dynamic> defineOpenRouterModel(
             throw OpenRouterFailure('provider_error', '${data['error']}');
           }
           final usage = data['usage'] as Map<String, dynamic>?;
-          final cost = (usage?['cost'] as num?)?.toDouble() ?? 0;
+          final reportedCost = (usage?['cost'] as num?)?.toDouble();
+          if (reportedCost == null) ledger.unpricedResponses++;
+          final cost = reportedCost ?? 0;
           final prompt = (usage?['prompt_tokens'] as num?)?.toInt() ?? 0;
           final completion =
               (usage?['completion_tokens'] as num?)?.toInt() ?? 0;
@@ -166,8 +196,8 @@ ModelRef<dynamic> defineOpenRouterModel(
             'model': modelId,
             'prompt_tokens': prompt,
             'completion_tokens': completion,
-            'cost_usd': cost,
-            'spent_usd': ledger.spentUsd,
+            'cost_usd': reportedCost,
+            'spent_usd': ledger.knownSpentUsd,
           });
           final choice =
               (data['choices'] as List).first as Map<String, dynamic>;
