@@ -394,6 +394,15 @@ class AssistantAgent<C> {
       }
       while (true) {
         check();
+        // Shorten old results first: handles, meetings, dates, speakers and
+        // an extract of each text stay, so the model keeps what it found.
+        // Remove them entirely only if that is still not enough.
+        if (size(withTools: !forced) > limit * 0.85) {
+          _compact(messages, shorten: true);
+        }
+        if (size(withTools: !forced) > limit * 0.85) {
+          _compact(messages, shorten: true, keepLatest: false);
+        }
         if (size(withTools: !forced) > limit * 0.85) _compact(messages);
         if (size(withTools: !forced) > limit * 0.85) {
           _compact(messages, keepLatest: false);
@@ -748,7 +757,18 @@ class AssistantAgent<C> {
 
 /// Replace earlier tool results with a short placeholder. Their citation
 /// handles stay valid.
-void _compact(List<Message> messages, {bool keepLatest = true}) {
+/// Characters of each text kept when an old tool result is shortened.
+const compactedExtractCharacters = 300;
+
+/// Frees context by rewriting earlier tool results. With [shorten], each
+/// result keeps its structure (citation handles, ids, meetings, dates,
+/// speakers) and every long text becomes a short extract; otherwise the
+/// result is replaced by a placeholder. Handles stay valid either way.
+void _compact(
+  List<Message> messages, {
+  bool keepLatest = true,
+  bool shorten = false,
+}) {
   final indexes = [
     for (final (i, m) in messages.indexed)
       if (m.role == Role.tool) i,
@@ -765,10 +785,12 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
               toolResponse: ToolResponse(
                 name: p.toolResponse!.name,
                 ref: p.toolResponse!.ref,
-                output: const {
-                  'elided':
-                      'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
-                },
+                output: shorten
+                    ? _shortened(p.toolResponse!.output)
+                    : const {
+                        'elided':
+                            'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+                      },
               ),
             )
           else
@@ -776,6 +798,27 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
       ],
     );
   }
+}
+
+Object? _shortened(Object? output) {
+  if (output is Map && output.containsKey('shortened')) return output;
+  Object? shorten(Object? v) => switch (v) {
+    final String s when s.length > compactedExtractCharacters =>
+      '${s.substring(0, compactedExtractCharacters)}…',
+    final Map<Object?, Object?> m => {
+      for (final e in m.entries) e.key: shorten(e.value),
+    },
+    final List<Object?> l => [for (final x in l) shorten(x)],
+    _ => v,
+  };
+  return switch (output) {
+    final Map<Object?, Object?> m => {
+      ...(shorten(m)! as Map),
+      'shortened':
+          'Earlier result shortened to save space: texts are cut to their first $compactedExtractCharacters characters. Handles still work; read the source again for the full text.',
+    },
+    _ => shorten(output),
+  };
 }
 
 class ParsedAnswer {

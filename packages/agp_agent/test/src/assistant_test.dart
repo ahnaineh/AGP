@@ -495,7 +495,10 @@ void main() {
     final outcome = await ask(model, maxModelCalls: 2);
     expect(calls, 2);
     expect(outputs, hasLength(6));
-    expect(outputs, everyElement(contains('elided')));
+    expect(
+      outputs,
+      everyElement(anyOf(contains('elided'), contains('shortened'))),
+    );
     expect(outcome.failure, isNull);
     expect(outcome.answer!.sources, isEmpty);
   });
@@ -859,6 +862,58 @@ void main() {
     // The writer rejects a stale expected revision; the second call must not
     // silently inherit the first call's unseen result.
     expect(writer.expected, ['r1', 'r1']);
+  });
+
+  test('compaction shortens old results but keeps their handles', () async {
+    final long = [
+      for (var i = 0; i < 40; i++)
+        '[00:${(i + 10).toString().padLeft(2, '0')}:00] Rania: The delivery fee '
+            'discussion, part $i: ${'we compared couriers and zones again ' * 12}',
+    ].join('\n');
+    await store.ingestMeetingSource(
+      Meeting(
+        id: 'm2',
+        title: 'Courier review',
+        startedAt: DateTime.utc(2026, 10, 12),
+        timezone: 'UTC',
+      ),
+      SourceInput(
+        eventId: 'e2',
+        sourceId: 'src-m2',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: long,
+        recordedAt: DateTime.utc(2026, 10, 12),
+        ingestedAt: DateTime.utc(2026, 10, 12),
+        finalized: true,
+        meetingId: 'm2',
+      ),
+    );
+    Object? first;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.length < 4) {
+          return toolCall('agp_search', {'query': 'delivery fee', 'limit': 15});
+        }
+        first = outputs.first;
+        return answer(
+          'Two dollars flat.',
+          citations: [firstCite(outputs.last)],
+        );
+      }, context: 20000),
+      maxModelCalls: 8,
+    );
+    expect(outcome.failure, isNull);
+    final shortened = first! as Map;
+    expect(shortened, contains('shortened'));
+    final passage = (shortened['passages'] as List).first as Map;
+    expect(passage['cite'], startsWith('S'));
+    expect(passage['meeting_id'], isNotNull);
+    expect(
+      (passage['text'] as String).length,
+      lessThanOrEqualTo(301), // 300 characters and an ellipsis
+    );
   });
 
   test('an elided result cannot authorize a guessed memory id', () async {
