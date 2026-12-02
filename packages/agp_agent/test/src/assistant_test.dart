@@ -17,6 +17,7 @@ const _kickoff = '''
 
 class _Notes implements MeetingNotesWriter {
   final added = <(String, String, SourceAnchor?)>[];
+  final expected = <String>[];
   @override
   Future<UserNote> add({
     required String meetingId,
@@ -38,12 +39,15 @@ class _Notes implements MeetingNotesWriter {
     required String noteId,
     required String expectedRevision,
     required String text,
-  }) async => UserNote(
-    meetingId: meetingId,
-    noteId: noteId,
-    revision: 'r2',
-    text: text,
-  );
+  }) async {
+    expected.add(expectedRevision);
+    return UserNote(
+      meetingId: meetingId,
+      noteId: noteId,
+      revision: 'r2',
+      text: text,
+    );
+  }
 }
 
 class _Personal implements PersonalMemoryStore {
@@ -287,7 +291,6 @@ void main() {
               finalized: true,
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),
@@ -392,6 +395,51 @@ void main() {
     );
   });
 
+  test('compaction before first dispatch cannot authorize a passage', () async {
+    await store.ingest(
+      SourceInput(
+        eventId: 'long',
+        sourceId: 'long',
+        revision: 1,
+        kind: SourceKind.userMessage,
+        content: 'Shuttle schedule. ' * 140,
+        recordedAt: DateTime.utc(2031),
+        ingestedAt: DateTime.utc(2031),
+        finalized: true,
+      ),
+    );
+    var calls = 0;
+    List<Object?> outputs = [];
+    final model = agent((r) {
+      if (++calls == 1) {
+        return ModelResponse(
+          finishReason: FinishReason.stop,
+          message: Message(
+            role: Role.model,
+            content: [
+              for (var i = 0; i < 6; i++)
+                ToolRequestPart(
+                  toolRequest: ToolRequest(
+                    name: 'agp_search',
+                    ref: 'search$i',
+                    input: {'query': 'shuttle'},
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+      outputs = toolOutputs(r);
+      return answer('Result.', citations: ['S1']);
+    }, context: 13500);
+    final outcome = await ask(model, maxModelCalls: 2);
+    expect(calls, 2);
+    expect(outputs, hasLength(6));
+    expect(outputs, everyElement(contains('elided')));
+    expect(outcome.failure, isNull);
+    expect(outcome.answer!.sources, isEmpty);
+  });
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(
@@ -435,7 +483,6 @@ void main() {
               replaces: [SourceRef(sourceId: 'src-m1', revision: 1)],
             ),
           );
-          return toolCall('agp_list_meetings', {});
         }
         return answer('Two dollars.', citations: [firstCite(outputs.first)]);
       }),
@@ -644,6 +691,51 @@ void main() {
     }
     expect(outcome.notesWritten.single.text, 'Authorized revision');
     expect(personal.items.single, same(entry));
+  });
+
+  test('revisions in one batch expect the revision the model saw', () async {
+    final writer = _Notes();
+    await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          if (outputs.length == 1) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (final (i, text) in ['First', 'Second'].indexed)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: 'agp_note_revise',
+                        input: {'note': 'N1', 'text': text},
+                        ref: 'revise-$i',
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          return answer('Done.');
+        },
+        notes: (_) async => [
+          const UserNote(
+            meetingId: 'm1',
+            noteId: 'note',
+            revision: 'r1',
+            text: 'Original note',
+          ),
+        ],
+        writer: writer,
+      ),
+    );
+    // The writer rejects a stale expected revision; the second call must not
+    // silently inherit the first call's unseen result.
+    expect(writer.expected, ['r1', 'r1']);
   });
 
   test('an elided result cannot authorize a guessed memory id', () async {

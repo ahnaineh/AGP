@@ -395,6 +395,7 @@ void main() {
         await c.chat.completeText(writer, 'saved-run', [
           jsonEncode({
             'version': 2,
+            'automaticContext': true,
             'text': 'Prior evidence-based answer',
             'provider': 'gemini',
             'model': 'prior-model',

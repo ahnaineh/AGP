@@ -1,6 +1,15 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart' show words;
 import 'package:sqlite3/sqlite3.dart';
+
+typedef PersonalEvidence = ({int id, String? fingerprint});
+
+String personalFingerprint(PersonalMemoryItem item) => sha256
+    .convert(utf8.encode(jsonEncode([item.statement, item.topic])))
+    .toString();
 
 enum PersonalMemoryStatus { current, replaced }
 
@@ -290,7 +299,6 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   final bool canSave;
   final String? sourceRunId;
   final _delivered = <int, (String, String?, bool)>{};
-  final _forgottenHere = <int>{};
 
   PersonalMemoryItem _deliver(PersonalMemoryEntry e) {
     _delivered.putIfAbsent(e.id, () => (e.statement, e.topic, e.current));
@@ -309,7 +317,6 @@ class PersonalMemoryTools implements PersonalMemoryStore {
   bool get deliveredUnchanged {
     for (final MapEntry(key: id, value: (statement, topic, current))
         in _delivered.entries) {
-      if (_forgottenHere.contains(id)) continue;
       final now = store.entry(id);
       if (now == null ||
           now.statement != statement ||
@@ -353,7 +360,7 @@ class PersonalMemoryTools implements PersonalMemoryStore {
       throw const AgentFailure('personal_memory_changed');
     }
     final removed = store.forget(id, sourceRunId: sourceRunId);
-    if (removed) _forgottenHere.add(id);
+    if (removed) _delivered.remove(id);
     return removed;
   }
 }
