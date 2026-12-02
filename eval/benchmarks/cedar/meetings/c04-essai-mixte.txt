@@ -14,7 +14,7 @@ timezone: Asia/Beirut
 [00:03:18] Tala: The sun visor? منيح. When you photocopy it don't copy the border, the size of the box matters because people have to put a small check in without hitting the next field.
 [00:03:45] Maëlle: J'ai apporté le rouleau gris mais il est mat d'un côté, من الجنب التاني بيلمع. If you write on the gloss it looks dry and then you can wipe the whole number off.
 [00:04:10] Rami: لحظة عم فرجي الحساس. The seal reader took seventeen seconds avant d'afficher le numéro، هيدي قراءة الباب مش قراءة المي. My first capture included the video player buffer.
-[00:04:36] Dina: The actual wet test will be different. نحنا عم نسجل قديش بيتأخر الجهاز بعد ما تحطو حد الدرفة، بس بدنا نعرف إذا في طريقة تقول للشخص انطر شوي.
+[00:04:36] Dina: The actual wet test will be different. اكتبوا ١٧ ثانية عورقة الباب، بس بدنا نعرف إذا في طريقة تقول للشخص انطر شوي بعد ما يحط الجهاز حد الدرفة.
 [00:05:08] Maëlle: Chez nous on écrit « lecture en cours », بس ما بعرف إذا عندكن نفس الرقم عالشاشة. Si on peut réduire le texte on gagne de la place pour le bouton.
 [00:05:34] Tala: 3am jarreb, yalla. إذا كبيّرت الخط بيختفي اسم المسار، I can still read it on the phone when it's in portrait but that's with the demo name.
 [00:05:59] Rami: بدّي نقطّع الكرتون قبل ما يروح خليل. If we tape it while it's still clean we can put the dolly against it and see where a real corner would hit.

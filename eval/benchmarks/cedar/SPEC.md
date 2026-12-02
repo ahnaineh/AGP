@@ -15,7 +15,7 @@ Nacre Loom is a 31-person Beirut company working with a Paris partner office to 
 
 The twelve transcripts use the shared AGP meeting format. Nine shorter calls run about 10–12 minutes and three workshops run 31–34 minutes. Meeting length comes from the timestamped dialogue, including setup, interruptions, and unrelated work. The corpus is about 89,000 transcript characters including timestamps and speaker names.
 
-The transcripts carry spelling variation that a recorder might introduce. For example, vibration is written as `الاهتزاز` and `الإهتزاز`, the cradle as `الحاضنة` and `الحاضنه`, and the Arjawan card as `أُرجوان` and `ارجوان`. Arabic-Indic and ASCII digits both appear, and words carry attached definite articles and conjunctions. Rami appears as رامي in Arabic turns and Salomé as سالومي or Salomé. A few informal turns use Arabizi. Names, narrow date gaps, and similar numbers can confuse retrieval even when the question and evidence share a language.
+The transcripts carry spelling variation that a recorder might introduce. For example, vibration is written as `الاهتزاز` and `الإهتزاز`, the cradle as `الحاضنة` and `الحاضنه`, and the Arjawan card as `أُرجوان` and `ارجوان`. Salma is rendered as `سلمى` and `سلمي`. Arabic-Indic and ASCII digits both appear, and words carry attached definite articles and conjunctions. Rami appears as رامي in Arabic turns and Salomé as سالومي or Salomé. A few informal turns use Arabizi. Names, narrow date gaps, and similar numbers can confuse retrieval even when the question and evidence share a language.
 
 ## Questions and labels
 
