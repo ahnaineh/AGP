@@ -99,8 +99,7 @@ class SavedTurn {
 
   String get failureDescription => switch (reason) {
     'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
-    'provider_credential_in_content' ||
-    'provider_credential_in_model_content' => 'The answer was blocked because a message contained the provider credential.',
+    'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
     'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
     'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
     'provider_rate_limit' =>
@@ -501,8 +500,6 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   Duration? investigationTimeout;
 
-  Set<String> _credentialBlockedRuns = const {};
-
   bool _hasWritesFromTurn(String runId) =>
       notes.hasCorrectionsFromTurn(runId) ||
       personalMemory.hasWritesFromTurn(runId);
@@ -512,7 +509,6 @@ class DesktopController extends ChangeNotifier {
   bool canRetry(String runId) {
     final turn = turns.where((t) => t.runId == runId).firstOrNull;
     return turn != null &&
-        !_credentialBlockedRuns.contains(runId) &&
         !_hasWritesFromTurn(runId) &&
         const {
           RunStatus.failed,
@@ -599,12 +595,6 @@ class DesktopController extends ChangeNotifier {
         controller.notes.deleteMeeting(id);
         await controller.chat.retireMeetingActivity(controller._writer, id);
       }
-      controller._credentialBlockedRuns = await controller.chat
-          .withholdFailedSubmissions(
-            controller._writer,
-            branchId: branch,
-            reason: 'provider_credential_in_content',
-          );
       controller.notes.recoverInterruptedCaptures();
       await controller._syncRecordingTimeline(project: false);
       await controller.refresh();
@@ -1535,13 +1525,6 @@ class DesktopController extends ChangeNotifier {
     ];
   }
 
-  // Questions are screened before submission. Keep model-content failures
-  // distinct from legacy failures that may have stored an unsafe question.
-  static String? _savedProviderFailure(String? reason) =>
-      reason == 'provider_credential_in_content'
-      ? 'provider_credential_in_model_content'
-      : reason;
-
   Future<void> ask(
     String question, {
     http.Client? client,
@@ -1962,15 +1945,14 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           RunStatus.failed,
-          reason: _savedProviderFailure(outcome.failure) ?? 'execution_failed',
+          reason: outcome.failure ?? 'execution_failed',
         );
       }
     } catch (e) {
       // Never expose provider bodies, headers, credentials or raw exceptions.
       final cancelled = isCancelled();
-      final failure = _savedProviderFailure(
-        _askContextFailure(e) ?? (e is AgentFailure ? e.code : null),
-      );
+      final failure =
+          _askContextFailure(e) ?? (e is AgentFailure ? e.code : null);
       if (!cancelled && failure == null) {
         error = 'The answer failed. Check provider settings, network and local disk. No automatic retry was made.';
       }

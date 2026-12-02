@@ -235,49 +235,6 @@ void main() {
   );
 
   test(
-    'a legacy blocked submission stays out of a different provider',
-    () async {
-      await controller.close();
-      final chat = ChatStore.open(File('${directory.path}/chat.sqlite'));
-      final writer = await chat.acquireWriter('legacy-fixture');
-      const branch = DesktopController.branch;
-      await chat.submit(
-        writer,
-        branchId: branch,
-        expectedVersion: (await chat.branchHead(branch)).version,
-        submissionId: 'legacy-submission',
-        runId: 'legacy-run',
-        text: 'Previously blocked $_key',
-      );
-      await chat.startRun(writer, 'legacy-run');
-      await chat.finish(
-        writer,
-        'legacy-run',
-        RunStatus.failed,
-        reason: 'provider_credential_in_content',
-      );
-      await chat.close();
-
-      controller = await DesktopController.open(directory);
-      controller.configure(offlineProvider());
-      expect(controller.canRetry('legacy-run'), isFalse);
-      final outgoing = <String>[];
-      final client = MockClient((request) async {
-        outgoing.add(request.body);
-        return openAiResponse(
-          message('{"answer":"Safe reply.","citations":[]}'),
-        );
-      });
-      addTearDown(client.close);
-      await controller.retry('legacy-run', client: client);
-      await controller.ask('What did we decide?', client: client);
-      expect(outgoing, hasLength(1));
-      expect(outgoing.single, isNot(contains(_key)));
-      expect(controller.turns.last.status, RunStatus.succeeded);
-    },
-  );
-
-  test(
     'OpenRouter key stays in the header and echoed content is withheld',
     () async {
       await controller.seedSynthetic();
@@ -333,7 +290,7 @@ void main() {
       expect(controller.turns.first.answer!['text'], 'A normal reply.');
       for (final turn in controller.turns.skip(1)) {
         expect(turn.status, RunStatus.failed);
-        expect(turn.reason, 'provider_credential_in_model_content');
+        expect(turn.reason, 'provider_credential_in_content');
         expect(turn.encodedAnswer, isEmpty);
       }
       expect(output.join('\n'), isNot(contains(_key)));
