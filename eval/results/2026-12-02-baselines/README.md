@@ -118,7 +118,7 @@ Every row in `final/` records its grader (`grading: {judge_model: anthropic/clau
 ## Limits
 
 - One model (Haiku 5.5) and one benchmark. Larkspur is synthetic. Fresh, independently written cases are still to come.
-- Recorded with the search passages from before PR #68 (unified chunking). #68 left offline keyword ranking identical on Larkspur, but the agent and single-retrieval numbers here have not been re-run on the new passages.
+- Recorded with the search passages from before PR #68 (unified chunking). The agent and single-retrieval numbers here have not been re-run on the new passages.
 - The judge is a single LLM. Across the 660 grades in `final/`, the judge's stated verdict disagreed with its own boolean checklist **15 times** (3 agent, 12 single retrieval — all cases where the judge stated `"partial"` with every required proposition `false`; the harness scores from the derived verdict `"incorrect"`). Another **3** judge replies had invalid array shapes (`agent-1` `t017`, `agent-3` `t024`, `single-text-2` `t027`) and are counted as judge errors (score 0).
 - `single-text-3` has one failed run (`t067`: the connection closed before any response), counted as incorrect. Whether that request was billed is unknown, so the single-retrieval cost figures are known charges (`unknown_charges` in the report).
 - 28 of 110 questions changed score between agent runs (18 of 110 for single retrieval). That is why every score here is a mean over 3 runs with a bootstrap interval.
