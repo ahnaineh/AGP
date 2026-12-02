@@ -17,6 +17,7 @@ const _kickoff = '''
 
 class _Notes implements MeetingNotesWriter {
   final added = <(String, String, SourceAnchor?)>[];
+  final expected = <String>[];
   @override
   Future<UserNote> add({
     required String meetingId,
@@ -38,12 +39,15 @@ class _Notes implements MeetingNotesWriter {
     required String noteId,
     required String expectedRevision,
     required String text,
-  }) async => UserNote(
-    meetingId: meetingId,
-    noteId: noteId,
-    revision: 'r2',
-    text: text,
-  );
+  }) async {
+    expected.add(expectedRevision);
+    return UserNote(
+      meetingId: meetingId,
+      noteId: noteId,
+      revision: 'r2',
+      text: text,
+    );
+  }
 }
 
 class _Personal implements PersonalMemoryStore {
@@ -687,6 +691,51 @@ void main() {
     }
     expect(outcome.notesWritten.single.text, 'Authorized revision');
     expect(personal.items.single, same(entry));
+  });
+
+  test('revisions in one batch expect the revision the model saw', () async {
+    final writer = _Notes();
+    await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          if (outputs.length == 1) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (final (i, text) in ['First', 'Second'].indexed)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: 'agp_note_revise',
+                        input: {'note': 'N1', 'text': text},
+                        ref: 'revise-$i',
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          return answer('Done.');
+        },
+        notes: (_) async => [
+          const UserNote(
+            meetingId: 'm1',
+            noteId: 'note',
+            revision: 'r1',
+            text: 'Original note',
+          ),
+        ],
+        writer: writer,
+      ),
+    );
+    // The writer rejects a stale expected revision; the second call must not
+    // silently inherit the first call's unseen result.
+    expect(writer.expected, ['r1', 'r1']);
   });
 
   test('an elided result cannot authorize a guessed memory id', () async {

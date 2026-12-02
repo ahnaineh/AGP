@@ -1872,15 +1872,24 @@ class DesktopController extends ChangeNotifier {
                   historical: ref.historical,
                 ),
             };
-            final inheritedRefs = {
-              ...context.checkedReferences,
-              for (final ref in run.deliveredRevisions)
-                (
-                  sourceId: ref.sourceId,
-                  revision: ref.revision,
-                  historical: false,
-                ),
-            }..removeAll(directRefs);
+            final inheritedRefs =
+                {
+                  ...context.checkedReferences,
+                  for (final ref in run.deliveredRevisions)
+                    (
+                      sourceId: ref.sourceId,
+                      revision: ref.revision,
+                      historical: ref.historical,
+                    ),
+                }..removeWhere(
+                  // A direct citation already covers its revision, whichever
+                  // way it is marked.
+                  (ref) => directRefs.any(
+                    (d) =>
+                        d.sourceId == ref.sourceId &&
+                        d.revision == ref.revision,
+                  ),
+                );
             // Sourced answers rejoin later context through source revalidation.
             // Notes and personal memory cannot be revalidated the same way, and
             // ChatContext checks at most 64 references per answer, so withhold

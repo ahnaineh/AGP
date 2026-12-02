@@ -162,6 +162,9 @@ class _Tools {
   final pendingRefs = <SourceRef>[];
   final pendingHandles = <String>{};
   final shownHandles = <String>{};
+  // The note revision each N… handle showed the model; revisions must match
+  // it, not a newer revision written earlier in the same batch.
+  final shownNotes = <String, NoteCitation>{};
   final pendingNotes = <UserNote>[];
   int _personalCount = 0;
   bool usedPrivateEvidence = false;
@@ -170,6 +173,9 @@ class _Tools {
     if (shown) {
       run.recordShown(pendingRefs);
       shownHandles.addAll(pendingHandles);
+      for (final h in pendingHandles) {
+        if (notes[h] case final note?) shownNotes[h] = note;
+      }
       if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
       usedPrivateEvidence |= pendingHandles.any(
         (h) => h.startsWith('P') || h.startsWith('N'),
@@ -537,7 +543,7 @@ class _Tools {
 
   Future<Object?> _noteRevise(Map<String, dynamic> a) async {
     final handle = _required(a, 'note');
-    final target = shownHandles.contains(handle) ? notes[handle] : null;
+    final target = shownNotes[handle];
     if (target == null) {
       throw _ToolError(
         'invalid_arguments',

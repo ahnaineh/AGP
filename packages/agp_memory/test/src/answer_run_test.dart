@@ -71,4 +71,23 @@ void main() {
       );
     },
   );
+
+  test(
+    'an explicitly requested older revision survives the checkpoint',
+    () async {
+      await store.ingest(f.source());
+      await store.ingest(
+        f.source(event: 'monday', revision: 2, content: 'Launch on Monday'),
+      );
+      final run = await AnswerRun.start(store, runId: 'history');
+      expect(await run.readSource('source', revision: 1), isNotNull);
+      expect(run.deliveredRevisions.single.historical, isTrue);
+      await run.checkpoint(requireCurrent: true);
+      final current = await AnswerRun.start(store, runId: 'current');
+      expect(await current.readSource('source', revision: 2), isNotNull);
+      expect(current.deliveredRevisions.single.historical, isFalse);
+      await store.deleteSource('source', operationId: 'gone');
+      await expectLater(run.checkpoint(), f.error('evidence_withdrawn'));
+    },
+  );
 }

@@ -27,6 +27,9 @@ class AnswerRun {
   bool _cancelled = false, _released = false;
   final _delivered = <(String, int), SourceRef>{};
   final _spans = <(String, int, int?, int?)>{};
+  // Older revisions the model asked for by number. A later correction cannot
+  // make them stale, so they are delivered as historical.
+  final _requestedHistory = <(String, int)>{};
 
   List<SourceRef> get deliveredRevisions =>
       List.unmodifiable(_delivered.values);
@@ -112,6 +115,7 @@ class AnswerRun {
       _delivered[(ref.sourceId, ref.revision)] = SourceRef(
         sourceId: ref.sourceId,
         revision: ref.revision,
+        historical: _requestedHistory.contains((ref.sourceId, ref.revision)),
       );
       if (ref.startUtf16 != null) {
         _spans.add((ref.sourceId, ref.revision, ref.startUtf16, ref.endUtf16));
@@ -151,6 +155,16 @@ class AnswerRun {
       offsetToMs: offsetToMs,
       maxChars: maxChars,
     );
+    // Text already shown as current stays current: its correction still
+    // conflicts.
+    if (window != null &&
+        revision != null &&
+        !_delivered.containsKey((id, window.ref.revision))) {
+      final head = await store.readSource(id);
+      if (head != null && head.input.revision != window.ref.revision) {
+        _requestedHistory.add((id, window.ref.revision));
+      }
+    }
     if (window != null && recordDelivered) recordShown([window.ref]);
     return window;
   });
