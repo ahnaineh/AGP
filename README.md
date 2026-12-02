@@ -1,6 +1,6 @@
 # AGP
 
-AGP is a local meeting-memory assistant for Linux and Windows x64. Import a transcript or record a meeting on Linux, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
+AGP is a local meeting-memory assistant for Linux and Windows x64. Import a transcript or record a meeting on Linux or Windows, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
 
 ## Build and run
 
