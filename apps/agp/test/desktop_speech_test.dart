@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
@@ -20,6 +21,32 @@ class _ValidationCloud extends SpeechCloud {
   @override
   Future<void> validate(SpeechProfile profile, String key) async =>
       seen.add(key);
+}
+
+class _Keyring implements ProviderKeyring {
+  final data = <String, String>{};
+  bool locked = false;
+  void _check() {
+    if (locked) throw ProviderKeyringException(KeyringProblem.locked);
+  }
+
+  @override
+  Future<String> read(String id) async {
+    _check();
+    return data[id] ?? (throw ProviderKeyringException(KeyringProblem.missing));
+  }
+
+  @override
+  Future<void> write(String id, String key) async {
+    _check();
+    data[id] = key;
+  }
+
+  @override
+  Future<void> remove(String id) async {
+    _check();
+    data.remove(id);
+  }
 }
 
 Future<void> _until(bool Function() ready) async {
@@ -43,6 +70,7 @@ void main() {
   late DesktopSpeechRun run;
   late MemoryStore memory;
   var memoryClosed = false;
+  late _Keyring keyring;
   final format = PcmFormat(sampleRate: rate, channels: 2);
 
   SpeechProfile profile(SpeechProvider provider) {
@@ -61,7 +89,12 @@ void main() {
     root = await Directory.systemTemp.createTemp('agp-speech-test-');
     media = Directory('${root.path}/media');
     fixture = await SpeechFixture.open();
-    profiles = DesktopSpeechProfiles(root, cloud: fixture.cloud);
+    keyring = _Keyring();
+    profiles = DesktopSpeechProfiles(
+      root,
+      cloud: fixture.cloud,
+      keyring: keyring,
+    );
     memoryClosed = false;
     memory = MemoryStore.open(File('${root.path}/archive.sqlite'));
     run = DesktopSpeechRun(
@@ -145,28 +178,87 @@ void main() {
     }
   }
 
-  test('speech key parsing enforces its ASCII bounds', () async {
-    final p = profile(SpeechProvider.speechmatics);
-    final cloud = _ValidationCloud();
-    final saved = DesktopSpeechProfiles(root, cloud: cloud);
-    addTearDown(saved.dispose);
-    final key = '!${'a' * 1022}~';
-    await saved.validateAndSave(p, ' $key ');
-    expect(cloud.seen, [key]);
-    for (final invalid in ['a' * 1025, 'a b', 'a\tb', 'aéb', 'a\x7f']) {
-      await expectLater(
-        saved.validateAndSave(p, invalid),
-        throwsA(
-          isA<SpeechFailure>().having(
-            (failure) => failure.message,
-            'message',
-            'Enter a valid API key without spaces.',
-          ),
-        ),
-        reason: invalid,
-      );
-    }
-    expect(cloud.seen, [key]);
+  test(
+    'speech key and saved slot parsing enforce their ASCII bounds',
+    () async {
+      final p = profile(SpeechProvider.speechmatics);
+      final cloud = _ValidationCloud();
+      final slot = 'transcription-${'b9' * 16}';
+      final file = File('${root.path}/transcription-profiles-v1.json');
+      for (final (stored, valid) in [
+        (slot, true),
+        (slot.toUpperCase(), false),
+        ('${slot}0', false),
+        ('$slot\n', false),
+      ]) {
+        await file.writeAsString(
+          jsonEncode({
+            'version': 1,
+            'profiles': [
+              {
+                'provider': p.provider.name,
+                'model': p.model,
+                'language': p.language.name,
+                'python': p.python,
+                'whisper': p.whisper,
+                'diarizer': p.diarizer,
+                'slot': stored,
+              },
+            ],
+          }),
+        );
+        final saved = DesktopSpeechProfiles(
+          root,
+          cloud: cloud,
+          keyring: keyring,
+        );
+        addTearDown(saved.dispose);
+        await saved.load();
+        expect(saved.loadError, valid ? isNull : isNotNull, reason: stored);
+        if (valid) {
+          final key = '!${'a' * 1022}~';
+          await saved.validateAndSave(p, ' $key ', remember: false);
+          expect(cloud.seen, [key]);
+          for (final invalid in ['a' * 1025, 'a b', 'a\tb', 'aéb', 'a\x7f']) {
+            await expectLater(
+              saved.validateAndSave(p, invalid, remember: false),
+              throwsA(
+                isA<SpeechFailure>().having(
+                  (failure) => failure.message,
+                  'message',
+                  'Enter a valid API key without spaces.',
+                ),
+              ),
+              reason: invalid,
+            );
+          }
+          expect(cloud.seen, [key]);
+        }
+      }
+    },
+  );
+
+  test('Arabic + English is the default where the model offers it', () {
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.deepgram, 'nova-3')),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'enhanced'),
+      ),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'standard'),
+      ),
+      SpeechOption.english,
+    );
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.local, '')),
+      SpeechOption.detect,
+    );
   });
 
   test('Speechmatics polls jobs only for valid returned IDs', () async {
@@ -244,7 +336,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       whisper: models.path,
       diarizer: models.path,
     );
-    await profiles.validateAndSave(local, '');
+    await profiles.validateAndSave(local, '', remember: false);
     await saveAudio(gap: true);
     await run.batch(id, local);
     final source = (await memory.findSources('Gap mapped passage'))
@@ -264,7 +356,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       '${provider.label} batch uploads one whole track across two WAVs',
       () async {
         final p = profile(provider);
-        await profiles.validateAndSave(p, key);
+        await profiles.validateAndSave(p, key, remember: false);
         expect(profiles.dispatch, SpeechDispatch.manual);
         await saveAudio();
         await run.batch(id, p);
@@ -279,7 +371,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       '${provider.label} live separates interim/final and archives both speakers on stop',
       () async {
         final p = profile(provider);
-        await profiles.validateAndSave(p, key);
+        await profiles.validateAndSave(p, key, remember: false);
         profiles.setDispatch(SpeechDispatch.live);
         run.startCapture(id);
         run.addPcm(
@@ -311,7 +403,7 @@ Path(sys.argv[7]).write_text(json.dumps([
   test('network gap reconnects, preserves WAVs and permits explicit batch recovery', () async {
     fixture.disconnectFirst = true;
     final p = profile(SpeechProvider.deepgram);
-    await profiles.validateAndSave(p, 'fixture-dg');
+    await profiles.validateAndSave(p, 'fixture-dg', remember: false);
     profiles.setDispatch(SpeechDispatch.live);
     await saveAudio();
     run.startCapture(id);
@@ -346,7 +438,7 @@ Path(sys.argv[7]).write_text(json.dumps([
     'speech with missing diarization is rejected and never indexed',
     () async {
       final p = profile(SpeechProvider.deepgram);
-      await profiles.validateAndSave(p, 'fixture-dg');
+      await profiles.validateAndSave(p, 'fixture-dg', remember: false);
       fixture.omitDiarization = true;
       await saveAudio();
       await expectLater(run.batch(id, p), throwsA(isA<SpeechFailure>()));
@@ -354,61 +446,46 @@ Path(sys.argv[7]).write_text(json.dumps([
     },
   );
 
-  test(
-    'a saved profile carrying an old key slot is refused, not loaded',
-    () async {
-      await profiles.validateAndSave(
-        profile(SpeechProvider.deepgram),
-        'fixture-dg',
+  test('a remembered key uses a separate namespace and a locked vault permits session-only access', () async {
+    final dg = profile(SpeechProvider.deepgram);
+    final sm = profile(SpeechProvider.speechmatics);
+    await profiles.validateAndSave(dg, 'fixture-dg', remember: true);
+    await profiles.validateAndSave(sm, 'fixture-sm', remember: false);
+    profiles.setDispatch(SpeechDispatch.live);
+    expect(keyring.data.keys.single, startsWith('transcription-'));
+    final data = await File('${root.path}/transcription-profiles-v1.json')
+        .readAsString();
+    expect(data, isNot(contains('fixture-')));
+    final restart = DesktopSpeechProfiles(
+      root,
+      cloud: fixture.cloud,
+      keyring: keyring,
+    );
+    try {
+      await restart.load();
+      expect(restart.automatic, isNull);
+      expect(restart.ready(SpeechProvider.deepgram), isFalse);
+      keyring.locked = true;
+      await expectLater(
+        restart.validateAndSave(dg, '', remember: true),
+        throwsA(isA<ProviderKeyringException>()),
       );
-      final file = File('${root.path}/transcription-profiles-v1.json');
-      final data =
-          jsonDecode(await file.readAsString()) as Map<String, Object?>;
-      ((data['profiles']! as List).single as Map)
-        ..['slot'] = 'transcription-${'ab' * 16}'
-        ..['remembered'] = true;
-      await file.writeAsString(jsonEncode(data));
-      final restart = DesktopSpeechProfiles(root, cloud: fixture.cloud);
-      try {
-        await restart.load();
-        expect(restart.loadError, isNotNull);
-      } finally {
-        restart.dispose();
-      }
-    },
-  );
-
-  test(
-    'a session key is not saved and is required again after restart',
-    () async {
-      final dg = profile(SpeechProvider.deepgram);
-      await profiles.validateAndSave(dg, 'fixture-dg');
-      profiles.setDispatch(SpeechDispatch.live);
-      final data = await File('${root.path}/transcription-profiles-v1.json')
-          .readAsString();
-      expect(data, isNot(contains('fixture-')));
-      final restart = DesktopSpeechProfiles(root, cloud: fixture.cloud);
-      try {
-        await restart.load();
-        expect(restart.automatic, isNull);
-        expect(restart.ready(SpeechProvider.deepgram), isFalse);
-        await expectLater(
-          restart.validateAndSave(dg, ''),
-          throwsA(isA<SpeechFailure>()),
-        );
-        await restart.validateAndSave(dg, 'fixture-dg');
-        expect(restart.ready(SpeechProvider.deepgram), isTrue);
-      } finally {
-        restart.dispose();
-      }
-    },
-  );
+      await restart.validateAndSave(dg, 'fixture-dg', remember: false);
+      expect(restart.ready(SpeechProvider.deepgram), isTrue);
+      await expectLater(
+        restart.validateAndSave(sm, '', remember: false),
+        throwsA(isA<SpeechFailure>()),
+      );
+    } finally {
+      restart.dispose();
+    }
+  });
 
   test(
     'after-recording automatic mode dispatches only after an opted-in stop',
     () async {
       final p = profile(SpeechProvider.deepgram);
-      await profiles.validateAndSave(p, 'fixture-dg');
+      await profiles.validateAndSave(p, 'fixture-dg', remember: false);
       await saveAudio();
       run.startCapture(id);
       run.endCapture(id, false);
