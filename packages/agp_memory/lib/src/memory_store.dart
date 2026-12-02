@@ -529,7 +529,7 @@ ORDER BY v.page_id LIMIT ?
       _fail('source_unavailable', 'Page content is unavailable');
     }
     final rows = await _rows(
-      'SELECT DISTINCT s.id,d.source_revision AS revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
+      'SELECT DISTINCT s.id,s.revision,s.generation FROM source_dependencies d JOIN source_heads s ON s.id=d.source_id WHERE d.page_id=? AND d.page_revision=?',
       [id, snapshot.revision],
     );
     return rows
@@ -541,6 +541,30 @@ ORDER BY v.page_id LIMIT ?
           ),
         )
         .toList(growable: false);
+  });
+
+  /// The exact source revisions a page revision was written from. Unlike
+  /// [pageReadSet], which a writer revalidates against current heads, this is
+  /// provenance: what text the page actually reflects.
+  Future<List<SourceRef>> pageDependencies(
+    String id, {
+    int? revision,
+  }) => _db.transaction(() async {
+    final snapshot = await readPage(id, revision: revision);
+    if (snapshot == null || snapshot.page == null) {
+      _fail('source_unavailable', 'Page content is unavailable');
+    }
+    final rows = await _rows(
+      'SELECT DISTINCT source_id,source_revision FROM source_dependencies WHERE page_id=? AND page_revision=?',
+      [id, snapshot.revision],
+    );
+    return [
+      for (final r in rows)
+        SourceRef(
+          sourceId: r.read<String>('source_id'),
+          revision: r.read<int>('source_revision'),
+        ),
+    ];
   });
 
   Future<void> revalidate(List<SourceRead> reads) =>

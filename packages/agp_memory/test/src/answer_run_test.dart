@@ -62,7 +62,9 @@ void main() {
         f.source(event: 'monday', revision: 2, content: 'Launch on Monday'),
       );
       final run = await AnswerRun.start(store, runId: 'correction');
-      expect((await store.pageReadSet('launch')).single.revision, 1);
+      expect((await store.pageDependencies('launch')).single.revision, 1);
+      // The writer's read set still tracks the current head.
+      expect((await store.pageReadSet('launch')).single.revision, 2);
       expect(await run.readNotesPage('launch'), isNull);
       expect(await run.findNotes('Launch'), isEmpty);
       expect(
@@ -88,6 +90,59 @@ void main() {
       expect(current.deliveredRevisions.single.historical, isFalse);
       await store.deleteSource('source', operationId: 'gone');
       await expectLater(run.checkpoint(), f.error('evidence_withdrawn'));
+    },
+  );
+
+  test(
+    'stale summaries do not crowd a supported one out of the limit',
+    () async {
+      await store.ingest(f.source());
+      await store.commit(
+        f.change('stale', [for (final id in 'abcdef'.split('')) f.page(id)]),
+      );
+      await store.ingest(
+        f.source(event: 'monday', revision: 2, content: 'Launch on Monday'),
+      );
+      final other = SourceInput(
+        eventId: 'other-1',
+        sourceId: 'other',
+        revision: 1,
+        kind: SourceKind.userMessage,
+        content: 'Launch on Friday',
+        recordedAt: DateTime.utc(2026, 11, 10),
+        ingestedAt: DateTime.utc(2026, 11, 10),
+        finalized: true,
+      );
+      await store.ingest(other);
+      final base = f.page('z');
+      await store.commit(
+        ChangeSet(
+          operationId: 'supported',
+          runId: 'run',
+          expectedPageRevisions: {'z': 0},
+          sourceReads: [
+            SourceRead(sourceId: 'other', revision: 1, generation: 1),
+          ],
+          pages: [
+            PageDraft(
+              id: 'z',
+              title: base.title,
+              reason: base.reason,
+              blocks: [
+                MemoryBlock(
+                  id: 'block',
+                  heading: 'Schedule',
+                  body: 'Friday',
+                  evidence: [SourceRef(sourceId: 'other', revision: 1)],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final run = await AnswerRun.start(store, runId: 'limit');
+      final hits = await run.findNotes('Launch schedule');
+      expect(hits.map((h) => h.pageId), ['z']);
     },
   );
 }

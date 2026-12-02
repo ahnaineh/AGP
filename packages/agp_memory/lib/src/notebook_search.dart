@@ -12,10 +12,12 @@ const _notebookScanLimit = 500;
 
 extension NotebookSearch on MemoryStore {
   /// Current readable notebook pages ranked by how many of the query's
-  /// content words their title and blocks share.
+  /// content words their title and blocks share. With [supportedOnly], pages
+  /// whose evidence is not supported are skipped before [limit] applies.
   Future<({List<NotebookPageHit> hits, bool scanLimited})> searchNotebook(
     String query, {
     int limit = 5,
+    bool supportedOnly = false,
   }) async {
     final wanted = words(query).where((w) => !_stopwords.contains(w)).toSet();
     if (wanted.isEmpty) return (hits: <NotebookPageHit>[], scanLimited: false);
@@ -28,6 +30,9 @@ extension NotebookSearch on MemoryStore {
       final snapshot = await readPage(id);
       final page = snapshot?.page;
       if (snapshot == null || page == null) continue;
+      if (supportedOnly && snapshot.health != EvidenceHealth.supported) {
+        continue;
+      }
       int overlap(String text) =>
           words(text).toSet().intersection(wanted).length;
       var score = overlap(page.title) * 2;

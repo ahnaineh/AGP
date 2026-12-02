@@ -174,11 +174,7 @@ class AnswerRun {
     int revision,
     void Function(Iterable<SourceRef>) collect,
   ) async {
-    final reads = await store.pageReadSet(id, revision: revision);
-    collect([
-      for (final r in reads)
-        SourceRef(sourceId: r.sourceId, revision: r.revision),
-    ]);
+    collect(await store.pageDependencies(id, revision: revision));
   }
 
   Future<List<NotebookPageHit>> findNotes(
@@ -189,7 +185,8 @@ class AnswerRun {
     final hits = (await store.searchNotebook(
       query,
       limit: limit,
-    )).hits.where((hit) => hit.health == EvidenceHealth.supported).toList();
+      supportedOnly: true,
+    )).hits;
     for (final hit in hits) {
       await _pageDependencies(hit.pageId, hit.revision, collect ?? recordShown);
     }
