@@ -16,7 +16,7 @@ Future<E5EncodingQueue> openNativeE5(
   int maxPending = 32,
 }) async {
   if (maxPending < 1) throw ArgumentError.value(maxPending, 'maxPending');
-  final bundle = await LinuxX64E5Bundle.verifyInstalled(appModelDirectory);
+  final bundle = await DesktopX64E5Bundle.verifyInstalled(appModelDirectory);
   return E5EncodingQueue.open(_NativeTransport(bundle), maxPending: maxPending);
 }
 

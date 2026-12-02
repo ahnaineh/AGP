@@ -1,6 +1,6 @@
 # AGP desktop
 
-The Flutter Linux desktop app records audio, imports or transcribes meetings, and answers questions with citations to the local archive. `AgpApp` is the Flutter shell. `DesktopController` owns the workspace and handles Send, `DesktopPersonalMemory` stores user preferences, and `DesktopEmbeddings` manages the bundled E5 index.
+The Flutter desktop app imports meeting transcripts and answers questions with citations to the local archive on Windows and Linux x64. Linux also supports recording and transcription. `AgpApp` is the Flutter shell. `DesktopController` owns the workspace and handles Send, `DesktopPersonalMemory` stores user preferences, and `DesktopEmbeddings` manages the bundled E5 index.
 
 ## Run
 
@@ -13,7 +13,19 @@ flutter build linux --release
 ./build/linux/x64/release/bundle/agp
 ```
 
-Keep the full release bundle together. Linux x64 builds bundle the pinned E5 CPU model under `data/embedding-models` and its notices under `licenses/e5`. For an offline build with cached Flutter and pub dependencies, set `AGP_E5_PACKAGE_SOURCE` to the absolute path of a verified bundle or its parent and use `flutter build linux --release --no-pub`.
+On Windows x64, install Flutter 3.47.6 and Visual Studio with the **Desktop development with C++** workload. Enable Windows Developer Mode so Flutter can create plugin symlinks. From `apps/agp` in PowerShell:
+
+```powershell
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter run -d windows
+flutter build windows --release
+.\build\windows\x64\runner\Release\agp.exe
+```
+
+For a prebuilt copy, download **agp-windows-x64** from the Desktop validation run, extract all files to one folder, and launch **agp.exe** there. Windows saves remembered keys in Credential Manager and keeps the workspace under your user’s AppData directory. Use **Import text** to add transcripts. Recording is available on Linux.
+
+Keep the full release bundle together. Windows and Linux x64 builds bundle the pinned E5 CPU model under `data/embedding-models` and its notices under `licenses/e5`. For an offline build with cached Flutter and pub dependencies, set `AGP_E5_PACKAGE_SOURCE` to the absolute path of a verified bundle or its parent for your platform and pass `--no-pub` to its build command.
 
 1. Import transcript text in **Meetings**, or record from the Linux capture controls and transcribe the saved audio. [Capture guide](../../docs/subsystems/capture/desktop-tray.md), [transcription guide](../../docs/subsystems/transcription/README.md).
 2. Configure a connection in **Settings** and choose a chat model. Sending a question allows that model to process relevant transcript text and conversation context. [Provider settings](../../docs/platform/live-providers.md).

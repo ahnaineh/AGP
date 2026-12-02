@@ -1,7 +1,8 @@
-// ONNX Runtime C API table (MIT), pinned to the 1.24.4 Linux x64 runtime.
+// ONNX Runtime C API table (MIT), pinned to the 1.24.4 desktop x64 runtime.
 // The C API gains entries by appending them. The slots below are in the
 // original table prefix, in the order specified by onnxruntime_c_api.h.
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
@@ -107,14 +108,16 @@ final class OrtSession {
             ).asFunction<_Handle Function(_Handle, int)>()(options, 2),
           );
           _check(
-            _slot<_Handle Function(_Handle, Pointer<Utf8>, _Handle, _Out)>(
+            _slot<_Handle Function(_Handle, Pointer<Void>, _Handle, _Out)>(
                   _OrtSlot.createSession,
                 )
                 .asFunction<
-                  _Handle Function(_Handle, Pointer<Utf8>, _Handle, _Out)
+                  _Handle Function(_Handle, Pointer<Void>, _Handle, _Out)
                 >()(
               _environment,
-              model.toNativeUtf8(allocator: arena),
+              Platform.isWindows
+                  ? model.toNativeUtf16(allocator: arena).cast<Void>()
+                  : model.toNativeUtf8(allocator: arena).cast<Void>(),
               options,
               out,
             ),

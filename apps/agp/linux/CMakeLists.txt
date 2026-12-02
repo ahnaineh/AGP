@@ -129,23 +129,7 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
 if(FLUTTER_TARGET_PLATFORM STREQUAL "linux-x64")
-  get_directory_property(AGP_FLUTTER_ROOT DIRECTORY flutter
-    DEFINITION FLUTTER_ROOT)
-  set(AGP_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
-  install(CODE "
-    execute_process(
-      COMMAND \"${AGP_FLUTTER_ROOT}/bin/cache/dart-sdk/bin/dart\"
-        --packages=.dart_tool/package_config.json tool/package_linux_e5.dart
-        \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/data/embedding-models\"
-        \"${CMAKE_BINARY_DIR}/e5-cache\"
-      WORKING_DIRECTORY \"${AGP_APP_DIR}\"
-      RESULT_VARIABLE AGP_E5_RESULT)
-    if(NOT AGP_E5_RESULT STREQUAL \"0\")
-      message(FATAL_ERROR \"Failed to package the pinned E5 bundle\")
-    endif()
-  " COMPONENT Runtime)
-  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/licenses/e5"
-    DESTINATION "licenses" COMPONENT Runtime)
+  include("../tool/package_e5.cmake")
 endif()
 
 # Install the AOT library on non-Debug builds only.

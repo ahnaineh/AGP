@@ -9,16 +9,27 @@ import 'models.dart';
 
 typedef OpenIntegrationUrl = Future<void> Function(Uri uri);
 
-Future<void> openIntegrationUrl(Uri uri) async {
+(String, List<String>) integrationBrowserCommand(Uri uri, String platform) {
   if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
     throw const IntegrationFailure('The browser link is invalid.');
   }
-  // Flutter's current desktop runner is Linux.
-  if (!Platform.isLinux) {
-    throw const IntegrationFailure('Open the link in your browser.');
-  }
+  return switch (platform) {
+    'linux' => ('xdg-open', [uri.toString()]),
+    'windows' => (
+      'rundll32.exe',
+      ['url.dll,FileProtocolHandler', uri.toString()],
+    ),
+    _ => throw const IntegrationFailure('Open the link in your browser.'),
+  };
+}
+
+Future<void> openIntegrationUrl(Uri uri) async {
+  final (executable, arguments) = integrationBrowserCommand(
+    uri,
+    Platform.operatingSystem,
+  );
   try {
-    final process = await Process.start('xdg-open', [uri.toString()]);
+    final process = await Process.start(executable, arguments);
     unawaited(process.stdout.drain<void>());
     unawaited(process.stderr.drain<void>());
     final immediateExit = await Future.any<int?>([
@@ -27,7 +38,7 @@ Future<void> openIntegrationUrl(Uri uri) async {
     ]);
     if (immediateExit == null || immediateExit == 0) return;
   } on ProcessException {
-    // Some minimal desktop environments do not ship xdg-open.
+    // The desktop browser launcher may be unavailable.
   }
   throw const IntegrationFailure('The desktop could not open your browser.');
 }

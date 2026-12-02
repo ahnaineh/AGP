@@ -1,6 +1,6 @@
 # AGP
 
-AGP is a local meeting-memory assistant for Linux desktop. Record a meeting or import a transcript, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
+AGP is a local meeting-memory assistant for Linux and Windows x64. Import a transcript or record a meeting on Linux, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
 
 ## Build and run
 
@@ -14,6 +14,19 @@ flutter run -d linux
 flutter build linux --release
 ./build/linux/x64/release/bundle/agp
 ```
+
+On Windows x64, install Visual Studio with the **Desktop development with C++** workload and enable Developer Mode for Flutter plugin symlinks. Run these commands from the repository root in PowerShell:
+
+```powershell
+cd apps/agp
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter run -d windows
+flutter build windows --release
+.\build\windows\x64\runner\Release\agp.exe
+```
+
+The first build downloads and verifies the local E5 model and native libraries. To run a prebuilt copy, download **agp-windows-x64** from a successful **Desktop validation** workflow run, extract the whole ZIP, and open **agp.exe**. [Desktop validation builds](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml).
 
 Keep the whole release bundle together. Import a transcript in **Meetings**, choose a chat model in **Settings**, then ask a question in **Chat**. See the [desktop guide](apps/agp/README.md) for setup and testing.
 
@@ -38,7 +51,7 @@ Background synthesis uses a separate writer to maintain meeting summaries. The a
 | [agp_agent](packages/agp_agent/README.md) | Genkit answering loop, model adapters, citation validation, and synthesis adapters. |
 | [agp_chat](packages/agp_chat/README.md) | Durable chat journal, run state, and bounded prompt assembly. |
 | [agp_memory](packages/agp_memory/README.md) | Drift/SQLite source revisions, chunk search, evidence checks, synthesis, and retrieval benchmarks. |
-| [agp_local_embeddings](packages/agp_local_embeddings/README.md) | Verified Linux x64 E5 artifacts and local CPU inference. |
+| [agp_local_embeddings](packages/agp_local_embeddings/README.md) | Verified Linux and Windows x64 E5 artifacts and local CPU inference. |
 | [agp_memory_embeddings](packages/agp_memory_embeddings/README.md) | E5 encoder implementation for the memory index. |
 | [agp_capture_linux](packages/agp_capture_linux/README.md) | PipeWire route discovery, presence signals, and audio capture. |
 | [agp_transcription](packages/agp_transcription/README.md) | Timestamped transcription contracts and a local whisper.cpp adapter. |

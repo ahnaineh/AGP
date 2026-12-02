@@ -161,7 +161,7 @@ class ProviderKeyringException extends ProviderProfileException {
   ProviderKeyringException(this.problem)
     : super(switch (problem) {
         KeyringProblem.locked => 'The system keyring is locked. Unlock it in your desktop keyring app and retry, or use a session-only key.',
-        KeyringProblem.unavailable => 'The system keyring is unavailable. Check that Secret Service and a default keyring are set up, or use a session-only key.',
+        KeyringProblem.unavailable => 'The system keyring is unavailable. Check your desktop credential store, or use a session-only key.',
         KeyringProblem.missing => 'The remembered key is missing. Edit this connection to replace it, or use a session-only key.',
         KeyringProblem.writeUnconfirmed => 'The keyring could not confirm the write. Retry keyring cleanup to remove any copy it saved.',
       });
@@ -175,8 +175,8 @@ abstract interface class ProviderKeyring {
   Future<void> remove(String id);
 }
 
-class LinuxProviderKeyring implements ProviderKeyring {
-  const LinuxProviderKeyring();
+class DesktopProviderKeyring implements ProviderKeyring {
+  const DesktopProviderKeyring();
 
   static const _channel = MethodChannel('org.agp.notebook/provider_keyring');
 
