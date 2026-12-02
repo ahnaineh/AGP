@@ -1583,12 +1583,12 @@ void main() {
           'toolCalls': 3,
           'recoveredErrors': 1,
         }),
-      SavedTurn('legacy', 'Legacy question')
+      SavedTurn('earlier', 'Earlier question')
         ..status = RunStatus.succeeded
         ..encodedAnswer = jsonEncode({
           ...common,
           'version': 2,
-          'model': 'legacy-model',
+          'model': 'earlier-model',
           'toolCalls': 11,
         }),
     ];
@@ -1603,18 +1603,19 @@ void main() {
     await tester.tap(copy);
     expect(copied, 'Example reply');
 
-    final legacy = find.text('legacy-model');
+    final earlier = find.text('earlier-model');
     final current = find.text('current-offline-model-with-a-long-identifier');
-    expect(Theme.of(tester.element(legacy)).brightness, Brightness.dark);
-    const legacyDetails = 'openai / legacy-model\n2 model calls\n11 tool calls';
+    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
+    const earlierDetails =
+        'openai / earlier-model\n2 model calls\n11 tool calls';
     const currentDetails =
         'openai / current-offline-model-with-a-long-identifier'
         '\n2 model calls\n3 tool calls\n1 recovered mistake';
-    expect(find.text(legacyDetails), findsNothing);
-    await tester.ensureVisible(legacy);
-    await tester.tap(legacy);
+    expect(find.text(earlierDetails), findsNothing);
+    await tester.ensureVisible(earlier);
+    await tester.tap(earlier);
     await tester.pumpAndSettle();
-    expect(find.text(legacyDetails), findsOneWidget);
+    expect(find.text(earlierDetails), findsOneWidget);
     Tooltip.dismissAllToolTips();
     await tester.pumpAndSettle();
 
@@ -1629,7 +1630,7 @@ void main() {
   });
 
   testWidgets(
-    'sources sheet opens distinct pinned spans and legacy originals',
+    'sources sheet opens distinct pinned spans and whole-source originals',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
