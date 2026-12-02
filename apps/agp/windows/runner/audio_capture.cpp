@@ -51,14 +51,14 @@ struct Event {
 };
 
 std::mutex queue_mutex;
-std::deque<Event> queue;
+std::deque<Event> event_queue;
 size_t queued_bytes = 0;
-HWND window = nullptr;
+HWND capture_window = nullptr;
 
 // Window-thread state.
-std::unique_ptr<flutter::EventSink<EncodableValue>> sink;
-std::unique_ptr<flutter::MethodChannel<EncodableValue>> methods;
-std::unique_ptr<flutter::EventChannel<EncodableValue>> events;
+std::unique_ptr<flutter::EventSink<EncodableValue>> capture_sink;
+std::unique_ptr<flutter::MethodChannel<EncodableValue>> capture_methods;
+std::unique_ptr<flutter::EventChannel<EncodableValue>> capture_events;
 
 // Queues one event. PCM is refused when the window thread falls behind.
 bool Push(Event event) {
@@ -67,9 +67,9 @@ bool Push(Event event) {
     if (queued_bytes + event.pcm.size() > kMaxQueuedBytes) return false;
     queued_bytes += event.pcm.size();
   }
-  const bool idle = queue.empty();
-  queue.push_back(std::move(event));
-  if (idle && window) PostMessage(window, kAudioCaptureMessage, 0, 0);
+  const bool idle = event_queue.empty();
+  event_queue.push_back(std::move(event));
+  if (idle && capture_window) PostMessage(capture_window, kAudioCaptureMessage, 0, 0);
   return true;
 }
 
@@ -254,7 +254,7 @@ class Stream {
   std::thread thread_;
 };
 
-std::map<int64_t, std::unique_ptr<Stream>> streams;
+std::map<int64_t, std::unique_ptr<Stream>> capture_streams;
 
 std::string FriendlyName(IMMDevice* device) {
   ComPtr<IPropertyStore> properties;
@@ -350,10 +350,10 @@ void HandleCall(const flutter::MethodCall<EncodableValue>& call,
     return;
   }
   if (method == "stop") {
-    const auto it = streams.find(*id);
-    if (it != streams.end()) {
+    const auto it = capture_streams.find(*id);
+    if (it != capture_streams.end()) {
       it->second->Stop();
-      streams.erase(it);
+      capture_streams.erase(it);
     }
     result->Success();
     return;
@@ -369,7 +369,7 @@ void HandleCall(const flutter::MethodCall<EncodableValue>& call,
   const auto channels = IntArgument(*args, "channels");
   if (!name || (*name != "microphone" && *name != "playbackStream") ||
       IntArgument(*args, "sampleRate") != kSampleRate || !channels ||
-      (*channels != 1 && *channels != 2) || streams.count(*id)) {
+      (*channels != 1 && *channels != 2) || capture_streams.count(*id)) {
     result->Error("failed", "Unsupported capture request.");
     return;
   }
@@ -380,7 +380,7 @@ void HandleCall(const flutter::MethodCall<EncodableValue>& call,
     result->Error(error);
     return;
   }
-  streams[*id] = std::move(stream);
+  capture_streams[*id] = std::move(stream);
   result->Success();
 }
 }  // namespace
@@ -388,25 +388,25 @@ void HandleCall(const flutter::MethodCall<EncodableValue>& call,
 void RegisterAudioCapture(flutter::BinaryMessenger* messenger, HWND target) {
   {
     std::lock_guard lock(queue_mutex);
-    window = target;
+    capture_window = target;
   }
   const auto& codec = flutter::StandardMethodCodec::GetInstance();
-  methods = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+  capture_methods = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "org.agp.notebook/windows_capture", &codec);
-  methods->SetMethodCallHandler(HandleCall);
-  events = std::make_unique<flutter::EventChannel<EncodableValue>>(
+  capture_methods->SetMethodCallHandler(HandleCall);
+  capture_events = std::make_unique<flutter::EventChannel<EncodableValue>>(
       messenger, "org.agp.notebook/windows_capture/events", &codec);
-  events->SetStreamHandler(
+  capture_events->SetStreamHandler(
       std::make_unique<flutter::StreamHandlerFunctions<EncodableValue>>(
           [](const EncodableValue*,
              std::unique_ptr<flutter::EventSink<EncodableValue>>&& next)
               -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
-            sink = std::move(next);
+            capture_sink = std::move(next);
             return nullptr;
           },
           [](const EncodableValue*)
               -> std::unique_ptr<flutter::StreamHandlerError<EncodableValue>> {
-            sink.reset();
+            capture_sink.reset();
             return nullptr;
           }));
 }
@@ -415,11 +415,11 @@ void DrainAudioCapture() {
   std::deque<Event> pending;
   {
     std::lock_guard lock(queue_mutex);
-    pending.swap(queue);
+    pending.swap(event_queue);
     queued_bytes = 0;
   }
   for (auto& event : pending) {
-    if (!sink) continue;
+    if (!capture_sink) continue;
     EncodableMap message{{EncodableValue("stream"), EncodableValue(event.stream)}};
     if (!event.pcm.empty()) {
       message[EncodableValue("pcm")] = EncodableValue(std::move(event.pcm));
@@ -428,21 +428,21 @@ void DrainAudioCapture() {
     } else {
       message[EncodableValue("error")] = EncodableValue(event.error);
     }
-    sink->Success(EncodableValue(message));
+    capture_sink->Success(EncodableValue(message));
   }
 }
 
 void ShutdownAudioCapture() {
-  streams.clear();
+  capture_streams.clear();
   {
     std::lock_guard lock(queue_mutex);
-    window = nullptr;
-    queue.clear();
+    capture_window = nullptr;
+    event_queue.clear();
     queued_bytes = 0;
   }
-  sink.reset();
-  events.reset();
-  methods.reset();
+  capture_sink.reset();
+  capture_events.reset();
+  capture_methods.reset();
 }
 
 std::string ProbeAudioCapture(bool loopback) {
