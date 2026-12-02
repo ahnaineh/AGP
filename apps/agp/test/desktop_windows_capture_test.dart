@@ -35,6 +35,7 @@ final class _FakeRunner {
     'applications': ['ms-teams', 'explorer'],
   };
   String? startError;
+  void Function(int stream)? onStart;
   final calls = <MethodCall>[];
   final started = <int>[];
   MockStreamHandlerEventSink? _sink;
@@ -47,7 +48,9 @@ final class _FakeRunner {
         return discovery;
       case 'start':
         if (startError case final code?) throw PlatformException(code: code);
-        started.add((call.arguments as Map<Object?, Object?>)['stream'] as int);
+        final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
+        started.add(id);
+        onStart?.call(id);
         return null;
       case 'stop':
         final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
@@ -186,9 +189,13 @@ void main() {
           ),
         );
       }
-      final start = runner.calls.lastWhere((call) => call.method == 'start');
-      expect(start.arguments, {
-        'stream': 4,
+      final starts = [
+        for (final call in runner.calls)
+          if (call.method == 'start') call.arguments as Map<Object?, Object?>,
+      ];
+      final ids = [for (final s in starts) s['stream'] as int];
+      expect(ids.toSet(), hasLength(4));
+      expect(Map.of(starts.last)..remove('stream'), {
         'kind': 'microphone',
         'sampleRate': 48000,
         'channels': 1,
@@ -267,6 +274,38 @@ void main() {
     final result = await recording.completed;
     expect(result.issue, CaptureIssue.noAudio);
     expect(result.savedSegments, 0);
+    expect(runner.calls.last.method, 'stop');
+  });
+
+  test(
+    'a failure while the start is reserving storage stops the worker',
+    () async {
+      final microphone = (await capture.discover()).targets.first;
+      // An odd byte count is malformed 16-bit PCM; it arrives before begin().
+      runner.onStart = (id) => scheduleMicrotask(
+        () => runner._sink!.success({'stream': id, 'pcm': Uint8List(3)}),
+      );
+      final recording = await start(microphone);
+      final result = await recording.completed;
+      expect(result.issue, CaptureIssue.recorderExited);
+      final stream = runner.started.single;
+      expect(
+        runner.calls.where(
+          (c) =>
+              c.method == 'stop' &&
+              (c.arguments as Map<Object?, Object?>)['stream'] == stream,
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('audio that falls 20 s behind the disk stops the track', () async {
+    final microphone = (await capture.discover()).targets.first;
+    final recording = await start(microphone, segmentFrames: 48000 * 30);
+    runner.pcm(runner.started.single, 48000 * 21, 1);
+    final result = await recording.completed;
+    expect(result.issue, CaptureIssue.recorderExited);
     expect(runner.calls.last.method, 'stop');
   });
 

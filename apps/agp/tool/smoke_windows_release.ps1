@@ -6,7 +6,7 @@ $release = (Resolve-Path 'build/windows/x64/runner/Release').Path
 # Open the default microphone and output loopback through the native capture
 # code. A runner without audio hardware must fail cleanly with noDevice.
 $probe = "$PWD/capture-probe.txt"
-$check = Start-Process "$release/agp.exe" -ArgumentList '--probe-audio-capture', $probe -Wait -PassThru
+$check = Start-Process "$release/agp.exe" -ArgumentList "--probe-audio-capture `"$probe`"" -Wait -PassThru
 if ($check.ExitCode -ne 0) { throw "Audio capture probe failed ($($check.ExitCode))." }
 $codes = @{}
 foreach ($line in Get-Content $probe) {

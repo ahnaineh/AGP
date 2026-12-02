@@ -27,7 +27,9 @@ final class WindowsCapture implements CaptureBackend {
   final MethodChannel methods;
   final EventChannel events;
 
-  /// A track without audio for this long ends as [CaptureIssue.noAudio].
+  /// A track without audio for this long ends as [CaptureIssue.noAudio]. The
+  /// first packet gets three times as long, since some devices (a Bluetooth
+  /// headset switching profiles) take seconds to deliver it.
   final Duration silenceTimeout;
 
   static const sampleRate = 48000;
@@ -36,7 +38,9 @@ final class WindowsCapture implements CaptureBackend {
 
   final _tracks = <int, _WindowsTrack>{};
   StreamSubscription<Object?>? _subscription;
-  var _nextStream = 0;
+  // Native streams are process-wide and outlive a Dart hot restart, so ids
+  // start at a random point instead of reusing 1, 2, ... per instance.
+  static var _nextStream = Random().nextInt(1 << 30);
 
   @override
   Future<CaptureDiscovery> discover() async {
@@ -145,6 +149,7 @@ final class WindowsCapture implements CaptureBackend {
       return track;
     } catch (error) {
       _tracks.remove(id);
+      track.cancelStart();
       await track.abandon();
       try {
         await serializeMedia(
@@ -203,6 +208,14 @@ final class _WindowsTrack implements CaptureRecording {
   // PCM that arrives before [begin] waits for the first segment's writer.
   final _ready = Completer<void>();
   late Future<void> _writes = _ready.future;
+  bool _startCancelled = false;
+  // Bytes received but not yet on disk. Past [_maxPendingBytes] the writer
+  // has fallen about 20 s behind and the track stops instead of buffering
+  // without limit.
+  int _pendingBytes = 0;
+  late final int _maxPendingBytes =
+      20 * _first.format.sampleRate * _first.format.bytesPerFrame;
+  int _chunks = 0;
   Future<void>? _finishing;
   Timer? _watchdog;
   SegmentWriter? _sink;
@@ -231,12 +244,30 @@ final class _WindowsTrack implements CaptureRecording {
   void begin(Future<void> Function() stopNative) {
     _stopNative = stopNative;
     _ready.complete();
-    _arm();
+    // A failure during start is already closing; [_close] waited for this
+    // and now stops the worker.
+    if (_finishing == null && _chunks == 0) _arm(_silence * 3);
   }
 
-  void _arm() {
+  /// The native start failed or was undone; nothing waits on this track.
+  void cancelStart() {
+    _startCancelled = true;
+    if (!_ready.isCompleted) _ready.complete();
+  }
+
+  void _arm([Duration? timeout]) {
     _watchdog?.cancel();
-    _watchdog = Timer(_silence, () => fail(CaptureIssue.noAudio));
+    _watchdog = Timer(timeout ?? _silence, () {
+      // If the isolate was blocked, this timer and queued audio are both
+      // due. Look again shortly, after queued audio has been handled.
+      final seen = _chunks;
+      final recheck = _silence < const Duration(milliseconds: 500)
+          ? _silence
+          : const Duration(milliseconds: 500);
+      _watchdog = Timer(recheck, () {
+        if (_chunks == seen) fail(CaptureIssue.noAudio);
+      });
+    });
   }
 
   void add(Uint8List pcm) {
@@ -245,12 +276,23 @@ final class _WindowsTrack implements CaptureRecording {
       fail(CaptureIssue.recorderExited);
       return;
     }
+    _chunks++;
     if (_finishing == null) _arm();
-    _writes = _writes.then((_) => _write(pcm)).catchError((Object error) {
-      fail(
-        error is CaptureException ? error.issue : CaptureIssue.storageFailure,
-      );
-    });
+    _pendingBytes += pcm.length;
+    if (_pendingBytes > _maxPendingBytes) {
+      fail(CaptureIssue.recorderExited);
+      return;
+    }
+    _writes = _writes
+        .then((_) => _write(pcm))
+        .catchError((Object error) {
+          fail(
+            error is CaptureException
+                ? error.issue
+                : CaptureIssue.storageFailure,
+          );
+        })
+        .whenComplete(() => _pendingBytes -= pcm.length);
   }
 
   void fail(CaptureIssue issue) {
@@ -313,6 +355,10 @@ final class _WindowsTrack implements CaptureRecording {
 
   Future<void> _close() async {
     _watchdog?.cancel();
+    // A failure can arrive while the start is still reserving storage; wait
+    // until the native stop function is known so the worker is not leaked.
+    await _ready.future;
+    if (_startCancelled) return;
     try {
       await _stopNative?.call();
     } catch (_) {

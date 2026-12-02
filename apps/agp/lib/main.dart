@@ -746,10 +746,16 @@ class _DesktopShellState extends State<DesktopShell>
               if (!p.isWithin(root, file)) {
                 throw StateError('Audio unavailable');
               }
+              // rundll32's FileProtocolHandler exits 0 even when the open
+              // fails; a shell-executed Process.Start throws, so PowerShell
+              // exits nonzero.
+              final quoted = file.replaceAll("'", "''");
               final result = Platform.isWindows
-                  ? await Process.run('rundll32.exe', [
-                      'url.dll,FileProtocolHandler',
-                      file,
+                  ? await Process.run('powershell.exe', [
+                      '-NoProfile',
+                      '-NonInteractive',
+                      '-Command',
+                      "[Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{FileName='$quoted';UseShellExecute=\$true}) | Out-Null",
                     ])
                   : await Process.run('xdg-open', [Uri.file(file).toString()]);
               if (result.exitCode != 0) {

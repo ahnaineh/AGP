@@ -27,7 +27,7 @@ Real-device recording has not been verified yet. CI has no audio hardware. See
 | Track format | 16-bit PCM, 48 kHz; mic mono or stereo, playback stereo | 16-bit PCM, 48 kHz; mic mono, system audio stereo |
 | Media layout | `session/track[/epoch]/part-N.wav`, 30 s segments | Same |
 | Rate and channel conversion | PipeWire | Windows audio engine (`AUTOCONVERTPCM`) |
-| Meeting offers | Native app playback streams | Processes with an active audio session on the default devices (Zoom, Teams, Webex) |
+| Meeting offers | Native app playback streams | Processes with an active audio session on the default devices (Zoom, Teams). Webex's Windows process names are not yet confirmed, so Webex gets no offer |
 | Route loss | Graph check every 250 ms | Device removal ends the track; audio received before it is kept |
 | Tray / overlay | GTK tray and overlay | None; use the in-app controls |
 
@@ -54,8 +54,8 @@ segment, and the next start recovers the partial file. Both platforms implement
 | Device unplugged while recording | Recording stops with the same message | Audio up to the loss is saved; gap `deviceUnavailable` |
 | Another app holds the device in exclusive mode | "Another app is using the audio device in exclusive mode…" | Gap `deviceBusy` |
 | Microphone privacy setting blocks desktop apps | "Windows blocked microphone access…" | Gap `accessDenied` |
-| No audio packets for 3 s | "No audio frames were saved…" | Gap `noAudio` |
-| The window thread falls about 20 s behind | "The audio recorder disconnected." | Gap `recorderExited` |
+| No audio packets for 3 s (9 s before the first packet) | "No audio frames were saved…" | Gap `noAudio` |
+| The window thread or disk writes fall about 20 s behind | "The audio recorder disconnected." | Gap `recorderExited` |
 
 ## Limits
 
