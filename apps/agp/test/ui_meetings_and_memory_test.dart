@@ -1,0 +1,923 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/ui/meetings/meeting_import_sheet.dart';
+import 'package:agp/ui/meetings/meetings_workspace.dart';
+import 'package:agp/ui/memory/memory_view.dart';
+import 'package:agp/ui/theme/agp_palettes.dart';
+import 'package:agp/ui/theme/agp_theme_tokens.dart';
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'support/heads_up_fixture.dart';
+
+Widget _themedScaffold(
+  Widget child, {
+  Brightness brightness = Brightness.light,
+  AgpPalette palette = AgpPalettes.warmEditorial,
+}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  theme: buildAgpThemeData(tokens: palette.tokensFor(brightness)),
+  home: Scaffold(body: child),
+);
+
+Future<void> _setSize(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _waitFor(
+  WidgetTester tester,
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final limit = DateTime.now().add(timeout);
+  while (!condition() && DateTime.now().isBefore(limit)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 15)),
+    );
+    await tester.pump();
+  }
+  expect(condition(), isTrue);
+}
+
+void main() {
+  late Directory dir;
+  late DesktopController controller;
+
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('agp-ui-meetings-memory-');
+    controller = await DesktopController.open(dir);
+  });
+
+  tearDown(() async {
+    await controller.close();
+    if (dir.existsSync()) {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedTwoMeetings() async {
+    final m1 = Meeting(
+      id: 'meeting-aurora',
+      title: 'Project Aurora Kickoff',
+      startedAt: DateTime.utc(2026, 10, 10, 9, 0),
+      timezone: 'UTC',
+    );
+    final m2 = Meeting(
+      id: 'meeting-hiring',
+      title: 'Q4 Hiring Sync',
+      startedAt: DateTime.utc(2026, 10, 12, 14, 0),
+      timezone: 'UTC',
+    );
+    await controller.memory.ingestMeetingSource(
+      m1,
+      SourceInput(
+        eventId: 'ev-aurora-1',
+        sourceId: 'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'We approved the Project Aurora budget for Q1.',
+        recordedAt: DateTime.utc(2026, 10, 10, 9, 1),
+        ingestedAt: DateTime.utc(2026, 10, 10, 9, 1),
+        meetingId: m1.id,
+        finalized: true,
+        startMs: 4000,
+        endMs: 7200,
+        speakerLabel: 'Speaker 1',
+        attribution: 'provider_attributed',
+      ),
+    );
+    await controller.memory.ingestMeetingSource(
+      m1,
+      SourceInput(
+        eventId: 'ev-aurora-2',
+        sourceId: 'asr/meeting-aurora/microphone/initial/batch/mono/2-0',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'Design review is scheduled for Thursday morning.',
+        recordedAt: DateTime.utc(2026, 10, 10, 9, 2),
+        ingestedAt: DateTime.utc(2026, 10, 10, 9, 2),
+        meetingId: m1.id,
+        finalized: true,
+        startMs: 12000,
+        endMs: 18500,
+        speakerLabel: 'Speaker 2',
+        attribution: 'provider_attributed',
+      ),
+    );
+    await controller.memory.ingestMeetingSource(
+      m2,
+      SourceInput(
+        eventId: 'ev-hiring-1',
+        sourceId: 'asr/meeting-hiring/microphone/initial/batch/mono/1-0',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'Let us open two backend engineering roles next week.',
+        recordedAt: DateTime.utc(2026, 10, 12, 14, 1),
+        ingestedAt: DateTime.utc(2026, 10, 12, 14, 1),
+        meetingId: m2.id,
+        finalized: true,
+        startMs: 2000,
+        endMs: 6500,
+        speakerLabel: 'Speaker 1',
+        attribution: 'provider_attributed',
+      ),
+    );
+    await controller.refresh();
+    await controller.selectMeeting(m2);
+  }
+
+  group('MeetingsWorkspace', () {
+    testWidgets(
+      'Windows notice shown with capture == null and no Record button',
+      (tester) async {
+        await _setSize(tester, const Size(1024, 720));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Meetings library'), findsOneWidget);
+        expect(
+          find.textContaining('Recording is not available on Windows yet.'),
+          findsOneWidget,
+        );
+        expect(find.text('Record'), findsNothing);
+        expect(find.text('Import text'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      'responsive MeetingPicker uses AlertDialog on narrow (<850) and inline list on wide (>=850)',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+
+        // Narrow viewport (< 850px): selector opens AlertDialog with ListTiles
+        await _setSize(tester, const Size(390, 740));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.widgetWithText(TextField, 'Search meeting titles'),
+          findsNothing,
+        );
+
+        await tester.tap(find.text('Q4 Hiring Sync').first);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        final narrowSearch = find.widgetWithText(
+          TextField,
+          'Search meeting titles',
+        );
+        expect(narrowSearch, findsOneWidget);
+        await tester.enterText(narrowSearch, 'no-such-meeting');
+        await tester.pumpAndSettle();
+        expect(find.text('No matching meeting titles.'), findsOneWidget);
+
+        await tester.enterText(narrowSearch, 'Aurora');
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(ListTile, 'Project Aurora Kickoff'),
+          ),
+        );
+        await _waitFor(
+          tester,
+          () => controller.selectedMeeting?.id == 'meeting-aurora',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+
+        // Wide viewport (>= 850px): inline master list with no AlertDialog
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.widgetWithText(TextField, 'Search meeting titles'),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'cross-meeting transcript search jumps directly to matching meeting and turn',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.selectedMeeting?.id, 'meeting-hiring');
+
+        final searchBox = find.widgetWithText(
+          TextField,
+          'Find exact words across transcripts',
+        );
+        await tester.enterText(searchBox, 'Aurora');
+        await tester.tap(find.byTooltip('Search transcripts'));
+        await _waitFor(
+          tester,
+          () => find.textContaining('1 transcript match').evaluate().isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('1 transcript match'), findsOneWidget);
+        expect(
+          find.textContaining('approved the Project Aurora budget'),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.textContaining('approved the Project Aurora budget'),
+        );
+        await _waitFor(
+          tester,
+          () =>
+              controller.selectedMeeting?.id == 'meeting-aurora' &&
+              controller.selectedSource?.input.sourceId ==
+                  'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('4.0–7.2 s'), findsOneWidget);
+        expect(find.text('Speaker 1'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'transcript reader uses CustomScrollView, avoids cluttering unselected turns, edits/deletes text, scopes in chat, and deletes meeting',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await tester.runAsync(
+          () => controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-aurora'),
+          ),
+        );
+        String? scopedMeetingId;
+
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingsWorkspace(
+              controller: controller,
+              onScopeInChat: (id) => scopedMeetingId = id,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        expect(find.text('Speaker 1'), findsOneWidget);
+        expect(find.text('4.0–7.2 s'), findsOneWidget);
+
+        // Only the active turn shows inline Edit text / Delete text buttons
+        // (second turn stays clean behind its overflow menu).
+        expect(find.text('Edit text'), findsOneWidget);
+        expect(find.text('Delete text'), findsOneWidget);
+
+        // Ask in Chat callback
+        await tester.tap(find.text('Ask in Chat'));
+        await tester.pump();
+        expect(scopedMeetingId, 'meeting-aurora');
+
+        // Edit text flow
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit transcript text'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Transcript text'),
+          'We approved the Project Aurora budget for Q2.',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Correction reason'),
+          'Updated quarter.',
+        );
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save revision'));
+        await _waitFor(tester, () => controller.selectedSource?.input.revision == 2);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('We approved the Project Aurora budget for Q2.'),
+          findsOneWidget,
+        );
+
+        // Delete text flow
+        await tester.tap(find.text('Delete text'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete text'));
+        await _waitFor(tester, () => controller.sources.length == 1);
+        await tester.pumpAndSettle();
+
+        // Delete meeting confirmation flow
+        await tester.tap(find.text('Delete meeting'));
+        await tester.pumpAndSettle();
+        expect(find.text('Permanently delete meeting?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete meeting'));
+        await _waitFor(
+          tester,
+          () =>
+              controller.deletedMeetings.contains('meeting-aurora') &&
+              !controller.deletingMeeting,
+        );
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'Meeting account tab gates synthesis offline, discloses charges online, and citation click jumps to transcript',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await tester.runAsync(
+          () => controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-aurora'),
+          ),
+        );
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Meeting account inline tab (offline)
+        await tester.tap(find.text('Meeting account'));
+        await tester.runAsync(() async {
+          await tester.pump();
+          final fb = tester.widget<
+            FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
+          >(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>,
+            ),
+          );
+          await fb.future;
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.text('Connect a provider to synthesize this meeting.'),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Synthesize once'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Run next window step'),
+              )
+              .onPressed,
+          isNull,
+        );
+
+        // Close returns to Transcript tab
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(CustomScrollView), findsOneWidget);
+
+        // Configure provider and synthesize an evidence-linked account
+        controller.configure(
+          SessionProvider(LiveProvider.openai, 'offline-model', 'OFFLINE-ONLY'),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.runAsync(() async {
+          final client = MockClient((request) async {
+            return http.Response(
+              jsonEncode({
+                'model': 'offline-model',
+                'status': 'completed',
+                'usage': {
+                  'input_tokens': 100,
+                  'output_tokens': 40,
+                  'total_tokens': 140,
+                },
+                'output': [
+                  {
+                    'type': 'message',
+                    'status': 'completed',
+                    'role': 'assistant',
+                    'content': [
+                      {
+                        'type': 'output_text',
+                        'text': jsonEncode({
+                          'blocks': [
+                            {
+                              'id': 'budget',
+                              'heading': 'Budget Decision',
+                              'body': 'Project Aurora Q1 budget was approved.',
+                              'sources': [1],
+                            },
+                          ],
+                        }),
+                      },
+                    ],
+                  },
+                ],
+              }),
+              200,
+            );
+          });
+          addTearDown(client.close);
+          await controller.synthesizeMeeting(
+            'meeting-aurora',
+            client: client,
+          );
+        });
+
+        await tester.tap(find.text('Meeting account'));
+        await tester.runAsync(() async {
+          await tester.pump();
+          final fb = tester.widget<
+            FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
+          >(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>,
+            ),
+          );
+          await fb.future;
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('can incur charges'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Synthesize once'),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        expect(find.text('Budget Decision'), findsOneWidget);
+        expect(
+          find.text('Project Aurora Q1 budget was approved.'),
+          findsOneWidget,
+        );
+
+        // Click citation -> jumps to Transcript tab & selects that source
+        await tester.tap(find.byType(ActionChip).first);
+        await _waitFor(
+          tester,
+          () => find.byType(CustomScrollView).evaluate().isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        expect(
+          controller.selectedSource?.input.sourceId,
+          'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'inline notes margin saves locally first, supports edit/delete, and preserves session-only Terra consent',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await tester.runAsync(
+          () => controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-aurora'),
+          ),
+        );
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Add a meeting note'),
+          'Confirm budget sign-off with finance.',
+        );
+        await tester.tap(find.text('Attach selected transcript segment'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save note'));
+        await tester.pumpAndSettle();
+
+        final notes = controller.notes.list('meeting-aurora');
+        expect(notes, hasLength(1));
+        expect(notes.single.text, 'Confirm budget sign-off with finance.');
+        expect(
+          notes.single.citation?.sourceId,
+          'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
+        );
+
+        // Review wording opens session-only Terra consent dialog
+        await tester.tap(find.text('Review wording…'));
+        await tester.pumpAndSettle();
+        expect(find.text('Allow Terra for this session'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Suggest wording'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Keep original'));
+        await tester.pumpAndSettle();
+
+        // Inline edit note
+        await tester.tap(find.byTooltip('Edit note'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Edit meeting note'),
+          'Finance signed off on Aurora Q1 budget.',
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Save edit'));
+        await tester.pumpAndSettle();
+        expect(
+          controller.notes.list('meeting-aurora').single.text,
+          'Finance signed off on Aurora Q1 budget.',
+        );
+
+        // Delete note with confirmation
+        await tester.tap(find.byTooltip('Delete note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete note'));
+        await tester.pumpAndSettle();
+        expect(controller.notes.list('meeting-aurora'), isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'inline Follow-ups / Heads-up reviews items and enforces Calendar draft validation & confirmation',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await tester.runAsync(
+          () => controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-aurora'),
+          ),
+        );
+        controller.configure(
+          SessionProvider(LiveProvider.openai, 'gpt-6.1-terra', 'OFFLINE-ONLY'),
+        );
+        final headsUpClient = MockClient(
+          (request) async => replyToHeadsUp(request),
+        );
+        addTearDown(headsUpClient.close);
+
+        final headsUp = DesktopHeadsUp(
+          dir,
+          connection: () => controller.headsUpProvider,
+          client: headsUpClient,
+          interval: Duration.zero,
+        );
+        addTearDown(headsUp.dispose);
+
+        await tester.runAsync(() async {
+          headsUp.setEnabled(true);
+          headsUp.acceptFinalizedTurns([
+            (
+              meetingId: 'meeting-aurora',
+              track: 'microphone',
+              epoch: 'initial',
+              connection: 1,
+              speaker: 'Speaker 2',
+              startMs: 12000,
+              endMs: 18500,
+              text: headsUpScript[3].text,
+            ),
+          ]);
+          await headsUp.drain();
+        });
+        expect(headsUp.items('meeting-aurora'), isNotEmpty);
+
+        var handoffCalls = 0;
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingsWorkspace(
+              controller: controller,
+              headsUp: headsUp,
+              onCalendarDraft: (_) async {
+                handoffCalls++;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Meeting heads-up'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Send the agenda'), findsOneWidget);
+        await tester.tap(find.text('Calendar draft'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Review calendar draft'), findsOneWidget);
+        // Cancel executes 0 writes
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(handoffCalls, 0);
+
+        // Reopen and validate End must be after start
+        await tester.tap(find.text('Calendar draft'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Start'),
+          '2026-12-03T11:00+02:00',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'End'),
+          '2026-12-03T10:00+02:00',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Timezone'),
+          'Asia/Beirut',
+        );
+        await tester.tap(find.text('Open in calendar review'));
+        await tester.pumpAndSettle();
+        expect(find.text('End must be after start.'), findsOneWidget);
+        expect(handoffCalls, 0);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'showMeetingImportDialog hides advanced fields by default and imports cleanly',
+      (tester) async {
+        await _setSize(tester, const Size(1024, 768));
+        await tester.pumpWidget(
+          _themedScaffold(
+            Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  onPressed: () => showMeetingImportDialog(context, controller),
+                  child: const Text('Open import'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open import'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Import transcript text'), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Meeting title'), findsOneWidget);
+        expect(
+          find.widgetWithText(TextField, 'Transcript text'),
+          findsOneWidget,
+        );
+        // Advanced UUID clutter is tucked behind collapsed disclosure
+        expect(find.text('Meeting ID'), findsNothing);
+        expect(find.text('Advanced identities & revision'), findsOneWidget);
+
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Meeting title'),
+          'Streamlined Import Meeting',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Transcript text'),
+          'Agreed to launch in November.',
+        );
+        final submit = tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Import'))
+            .onPressed!;
+        await tester.runAsync(() async {
+          await (Function.apply(submit, const []) as Future<void>);
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.text('Import transcript text'), findsNothing);
+        expect(controller.meetings.single.title, 'Streamlined Import Meeting');
+        expect(
+          controller.selectedSource?.input.content,
+          'Agreed to launch in November.',
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  });
+
+  group('MemoryView', () {
+    testWidgets(
+      'inline add, search, topic filter, inline edit, restore, confirmed forget, and session toggle reset on disconnect',
+      (tester) async {
+        await _setSize(tester, const Size(1024, 768));
+        // Seed a replaced chain so history & restore can be verified
+        final older = controller.personalMemory.save(
+          statement: 'Prefer morning standups.',
+          topic: 'Schedule',
+        );
+        controller.personalMemory.save(
+          statement: 'Prefer afternoon standups.',
+          topic: 'Schedule',
+          replaces: older.id,
+        );
+
+        await tester.pumpWidget(
+          _themedScaffold(MemoryView(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Personal memory'), findsOneWidget);
+        expect(find.text('Prefer afternoon standups.'), findsOneWidget);
+
+        // Session toggle disabled when disconnected
+        final toggleFinder = find.byType(SwitchListTile);
+        expect(tester.widget<SwitchListTile>(toggleFinder).onChanged, isNull);
+        expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
+
+        // Connect provider -> toggle can enable -> disconnect resets to false (#5 invariant)
+        controller.configure(
+          SessionProvider(LiveProvider.openai, 'offline-model', 'OFFLINE-ONLY'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SwitchListTile>(toggleFinder).onChanged,
+          isNotNull,
+        );
+        await tester.tap(toggleFinder);
+        await tester.pumpAndSettle();
+        expect(controller.personalMemoryEnabled, isTrue);
+        expect(tester.widget<SwitchListTile>(toggleFinder).value, isTrue);
+
+        controller.configure(null);
+        await tester.pumpAndSettle();
+        expect(controller.personalMemoryEnabled, isFalse);
+        expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
+
+        // Inline add memory
+        await tester.tap(find.text('Add memory'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Statement'),
+          'Use concise bullet lists in recaps.',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Project or topic (optional)'),
+          'Writing',
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Save memory'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Use concise bullet lists in recaps.'),
+          findsOneWidget,
+        );
+
+        // Search filter
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Search personal memories'),
+          'bullet',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Use concise bullet lists in recaps.'),
+          findsOneWidget,
+        );
+        expect(find.text('Prefer afternoon standups.'), findsNothing);
+
+        await tester.tap(find.byTooltip('Clear search'));
+        await tester.pumpAndSettle();
+        expect(find.text('Prefer afternoon standups.'), findsOneWidget);
+
+        // Topic filter chip
+        await tester.tap(find.widgetWithText(FilterChip, 'Writing'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Use concise bullet lists in recaps.'),
+          findsOneWidget,
+        );
+        expect(find.text('Prefer afternoon standups.'), findsNothing);
+        await tester.tap(find.widgetWithText(FilterChip, 'All'));
+        await tester.pumpAndSettle();
+
+        // Inline edit on the Writing entry
+        final editButtons = find.byTooltip('Edit');
+        await tester.tap(editButtons.last);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Statement'),
+          'Use concise numbered lists in recaps.',
+        );
+        final saveChanges = find.widgetWithText(FilledButton, 'Save changes');
+        await tester.ensureVisible(saveChanges);
+        await tester.tap(saveChanges);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Use concise numbered lists in recaps.'),
+          findsOneWidget,
+        );
+
+        // Expand replaced history and restore older entry
+        await tester.tap(find.text('Earlier: 1 replaced'));
+        await tester.pumpAndSettle();
+        expect(find.text('Prefer morning standups.'), findsOneWidget);
+        await tester.tap(find.byTooltip('Make current again').first);
+        await tester.pumpAndSettle();
+        expect(controller.personalMemory.entry(older.id)?.current, isTrue);
+
+        // Confirmed forget
+        await tester.tap(find.byTooltip('Forget').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Forget this?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+        await tester.pumpAndSettle();
+        expect(controller.personalMemory.entry(older.id), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  });
+
+  group('Viewport sweep (360px to 1280px, zero overflow)', () {
+    const viewports = <Size>[
+      Size(360, 640),
+      Size(390, 700),
+      Size(720, 700),
+      Size(850, 700),
+      Size(1024, 768),
+      Size(1280, 900),
+    ];
+
+    testWidgets('MeetingsWorkspace has zero overflows across all viewports', (
+      tester,
+    ) async {
+      await tester.runAsync(seedTwoMeetings);
+      for (final (index, size) in viewports.indexed) {
+        await _setSize(tester, size);
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingsWorkspace(
+              controller: controller,
+              onScopeInChat: (_) {},
+            ),
+            brightness: index.isEven ? Brightness.light : Brightness.dark,
+            palette: index.isEven
+                ? AgpPalettes.warmEditorial
+                : AgpPalettes.midnightSlate,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'MeetingsWorkspace overflowed at $size',
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('MemoryView has zero overflows across all viewports', (
+      tester,
+    ) async {
+      controller.personalMemory.save(
+        statement: 'Keep summaries crisp and cite exact speakers.',
+        topic: 'Summaries',
+      );
+      controller.personalMemory.save(
+        statement: 'I work in Eastern Time.',
+        topic: 'General',
+      );
+
+      for (final (index, size) in viewports.indexed) {
+        await _setSize(tester, size);
+        await tester.pumpWidget(
+          _themedScaffold(
+            MemoryView(controller: controller, onOpenConnections: () {}),
+            brightness: index.isEven ? Brightness.light : Brightness.dark,
+            palette: index.isEven
+                ? AgpPalettes.warmEditorial
+                : AgpPalettes.obsidianRose,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'MemoryView overflowed at $size',
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}
