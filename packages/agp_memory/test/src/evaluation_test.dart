@@ -161,6 +161,14 @@ void main() {
     );
     expect(b.meetings.every((m) => m.transcript.length > 30000), isTrue);
   });
+
+  test('the AMI benchmark is valid', () async {
+    final b = await Benchmark.load(
+      Directory('../../eval/benchmarks/ami-es2008'),
+    );
+    expect(b.meetings, hasLength(4));
+    expect(b.questions.where((q) => q.split == 'test'), hasLength(22));
+  });
 }
 
 class _Sink implements IOSink {
