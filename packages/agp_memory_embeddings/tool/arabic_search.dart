@@ -13,7 +13,9 @@
 /// 2007).
 library;
 
-import 'chunking.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:drift/native.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 /// Light10 prefixes (Larkey, Ballesteros and Connell), in the order Lucene's
 /// ArabicStemmer checks them. Only the first match is removed.
@@ -83,3 +85,40 @@ String searchWord(String word) {
 /// searchable form, so phrase search still works.
 String searchText(String text) =>
     hasArabic(text) ? words(text).map(searchWord).join(' ') : text;
+
+/// Builds the temporary index used only by the Arabic-normalized comparator.
+/// Original passages, speakers, and offsets are kept for ranking and scoring.
+Future<MemoryStore> materializeArabicBenchmark(Benchmark benchmark) async {
+  final db = sqlite3.openInMemory();
+  final store = MemoryStore.withExecutor(
+    NativeDatabase.opened(db, enableMigrations: false),
+  );
+  try {
+    for (final meeting in benchmark.meetings) {
+      await store.ingestMeetingSource(meeting.meeting, meeting.source);
+    }
+    db.createFunction(
+      functionName: 'benchmark_arabic_search',
+      argumentCount: const AllowedArgumentCount(1),
+      function: (args) => searchText(args.single as String),
+    );
+    db.execute('UPDATE retrieval_fts SET body = benchmark_arabic_search(body)');
+    return store;
+  } catch (_) {
+    await store.close();
+    rethrow;
+  }
+}
+
+/// Supplies normalized query text to the standard chunk search.
+Future<List<ChunkPassage>> normalizedArabicAdapter(
+  BenchmarkQuestion q,
+  AnswerRun run,
+  int k,
+) async {
+  final query = searchText(q.query);
+  if (query.trim().isEmpty) return const [];
+  return (await run.search(
+    ChunkSearchRequest(query: query, meetingIds: q.meetingIds, limit: k),
+  )).passages;
+}

@@ -1226,6 +1226,7 @@
       "category": "paraphrase_fact",
       "query_language": "ar",
       "evidence_languages": [
+        "ar",
         "en",
         "fr"
       ],
@@ -1233,6 +1234,10 @@
       "evidence": [
         [
           "The seal reader took seventeen seconds avant d'afficher le numéro"
+        ],
+        [
+          "That meeting note people quote says the reader was done in about a quarter of a minute.",
+          "تحت وضو غير كان الرقم 17 للقراءة، and the damp trace was a different test."
         ]
       ],
       "required_propositions": [
@@ -1244,7 +1249,7 @@
     },
     {
       "id": "t021",
-      "query": "À ce stade, avait-on donné l'autorisation de poser un témoin lumineux à l'extérieur ?",
+      "query": "Lors de l'essai au quai en août, avait-on donné l'autorisation de poser un témoin lumineux à l'extérieur ?",
       "split": "test",
       "category": "undecided",
       "query_language": "fr",
@@ -1748,8 +1753,7 @@
         ]
       ],
       "required_propositions": [
-        "The metal seal reads 740.",
-        "The first form mistakenly showed 704."
+        "The metal seal reads 740."
       ],
       "forbidden_claims": [
         "The correct seal number was 704."
@@ -1887,6 +1891,9 @@
           "Pour les groupes, l'entrée autorisée est la porte de l'atelier, côté impasse.",
           "Workshop door is out for visiting groups; use the courtyard entrance from now on.",
           "when it's raining the earlier path has water running right across it."
+        ],
+        [
+          "Workshop door is out for visiting groups; use the courtyard entrance from now on. The team found that when it's raining the earlier path has water running right across it."
         ]
       ],
       "required_propositions": [
@@ -1904,19 +1911,18 @@
       "id": "t051",
       "query": "Les guides pouvaient-ils prêter des écouteurs pendant l'essai ?",
       "split": "test",
-      "category": "undecided",
+      "category": "paraphrase_fact",
       "query_language": "fr",
       "evidence_languages": [
         "en"
       ],
       "evidence": [
         [
-          "we are leaving loaner headsets out of the trial",
-          "nobody could tell us how they'd clean pads between people quickly enough"
+          "we are leaving loaner headsets out of the trial"
         ]
       ],
       "required_propositions": [
-        "Loaner headsets were dropped from the trial because the team had no workable plan to clean the pads quickly between users."
+        "Headset loans were excluded from the trial."
       ],
       "fact_ids": [
         "headsets"
@@ -2004,6 +2010,9 @@
           "the van leaves on Tuesdays, once a week",
           "ابتداء من هالأسبوع مننقل خروج الشاحنة للخميس، نفس التوقيت.",
           "صار الخروج نهار الأربعا مرة بالأسبوع."
+        ],
+        [
+          "صار الخروج نهار الأربعا مرة بالأسبوع. تلاتا كان بأول الخطة والخميس مشي شهر، بس هيدا الجدول اللي رح نطبعه."
         ]
       ],
       "required_propositions": [
@@ -2313,7 +2322,7 @@
       "code_switched_evidence": true,
       "evidence": [
         [
-          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on passe plus deux heures.",
+          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on n'attend plus deux heures.",
           "Repérez le premier point trop haut et vérifiez qu'il reste haut."
         ]
       ],
@@ -2381,7 +2390,7 @@
     },
     {
       "id": "t071",
-      "query": "بأي تاريخ وبأي فترة من النهار ثبتوا آخر بروفة عالسجل بين بيروت وباريس؟",
+      "query": "بأي تاريخ وبأي فترة من النهار اقترحت دانا يعملوا آخر بروفة عالسجل بين بيروت وباريس؟",
       "split": "test",
       "category": "temporal",
       "query_language": "ar",
@@ -2396,7 +2405,7 @@
         ]
       ],
       "required_propositions": [
-        "The final joint register drill was scheduled for Thursday morning, 8 October 2026."
+        "Dana proposed Thursday morning, 8 October 2026, for the final joint register drill."
       ],
       "fact_ids": [
         "register_drill"
@@ -2418,7 +2427,7 @@
         [
           "منبلش بأربع ساعات فوق الحد قبل ما يصير escalation au régisseur",
           "After yesterday's spike, مننزّل مهلة الرطوبة لساعتين before we call the floor lead.",
-          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on passe plus deux heures."
+          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on n'attend plus deux heures."
         ]
       ],
       "required_propositions": [

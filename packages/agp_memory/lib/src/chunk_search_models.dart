@@ -4,15 +4,11 @@ import 'models.dart';
 /// by when they were said (for "latest"/"originally" questions).
 enum SearchOrder { relevance, newest, oldest }
 
-/// Selects the keyword branch for retrieval comparisons. Normalized queries
-/// require an index built with the same Arabic normalization.
-enum KeywordSearch { standard, arabicNormalized, disabled }
-
 class ChunkSearchRequest {
   ChunkSearchRequest({
     this.query = '',
     this.exact = false,
-    this.keywordSearch = KeywordSearch.standard,
+    this.includeLexical = true,
     Set<String>? meetingIds,
     Set<String>? speakers,
     Set<SourceKind>? kinds,
@@ -41,7 +37,9 @@ class ChunkSearchRequest {
 
   /// Match the whole query as a phrase (names, identifiers, quotes).
   final bool exact;
-  final KeywordSearch keywordSearch;
+
+  /// Whether to include keyword matches alongside any vector scores.
+  final bool includeLexical;
   final Set<String>? meetingIds, speakers;
   final Set<SourceKind>? kinds;
   final DateTime? recordedFrom, recordedBefore;

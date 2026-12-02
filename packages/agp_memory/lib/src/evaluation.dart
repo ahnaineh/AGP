@@ -2,11 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:drift/native.dart';
-import 'package:sqlite3/sqlite3.dart';
-
-import 'arabic_search.dart';
-
 import 'answer_run.dart';
 import 'chunk_search_models.dart';
 import 'chunking.dart' show words;
@@ -92,29 +87,12 @@ class Benchmark {
     );
   }
 
-  /// A fresh in-memory store containing every meeting. For the normalization
-  /// comparator, rewrite only FTS bodies. Sources, chunk boundaries, speaker
-  /// tokens and evidence offsets are identical to the default index.
-  Future<MemoryStore> materialize({
-    bool normalizeArabicKeywords = false,
-  }) async {
-    final db = sqlite3.openInMemory();
-    final store = MemoryStore.withExecutor(
-      NativeDatabase.opened(db, enableMigrations: false),
-    );
+  /// A fresh in-memory store containing every meeting.
+  Future<MemoryStore> materialize() async {
+    final store = MemoryStore.inMemory();
     try {
       for (final m in meetings) {
         await store.ingestMeetingSource(m.meeting, m.source);
-      }
-      if (normalizeArabicKeywords) {
-        db.createFunction(
-          functionName: 'benchmark_arabic_search',
-          argumentCount: const AllowedArgumentCount(1),
-          function: (args) => searchText(args.single as String),
-        );
-        db.execute(
-          'UPDATE retrieval_fts SET body = benchmark_arabic_search(body)',
-        );
       }
       return store;
     } catch (_) {

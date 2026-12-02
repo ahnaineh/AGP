@@ -626,11 +626,11 @@
       "timeline": [
         {
           "meeting": "c09",
-          "kind": "mentioned",
-          "value": "Loaner headsets were dropped from the trial because the team had no workable plan to clean the pads quickly between users."
+          "kind": "decided",
+          "value": "Headset loans were excluded from the trial because the team had no quick way to clean the pads between users."
         }
       ],
-      "final": "Loaner headsets were dropped from the trial because the team had no workable plan to clean the pads quickly between users.",
+      "final": "Headset loans were excluded from the trial because the team had no quick way to clean the pads between users.",
       "evidence_locations": [
         {
           "meeting": "c09",
@@ -1022,6 +1022,11 @@
           "meeting": "c04",
           "at": "00:04:10",
           "speaker": "Rami"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:09:28",
+          "speaker": "Dana"
         }
       ]
     },
@@ -1030,11 +1035,11 @@
       "timeline": [
         {
           "meeting": "c12",
-          "kind": "mentioned",
-          "value": "The joint register drill follows the carpenter's visit."
+          "kind": "proposed",
+          "value": "The drill is unscheduled at handover. Dana proposes Thursday morning, 8 October 2026, after the carpenter’s visit."
         }
       ],
-      "final": "The joint register drill follows the carpenter's visit.",
+      "final": "The drill is unscheduled at handover. Dana proposes Thursday morning, 8 October 2026, after the carpenter’s visit.",
       "evidence_locations": [
         {
           "meeting": "c12",

@@ -3,23 +3,53 @@ import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:agp_memory_embeddings/agp_memory_embeddings.dart';
+import 'package:args/args.dart';
+
+import 'arabic_search.dart';
+import 'dev_translations.dart';
 
 /// Runs matched retrieval conditions on one frozen test split. Set
 /// AGP_E5_TEST_INSTALL to the same local bundle root as the native tests.
 Future<void> main(List<String> args) async {
-  final paths = args.where((arg) => arg != '--english-baseline').toList();
-  if (paths.length != 1) {
-    stderr.writeln(
-      'Usage: dart run tool/eval_multilingual.dart BENCHMARK [--english-baseline]',
+  final parser = ArgParser()
+    ..addFlag('english-baseline', negatable: false)
+    ..addOption(
+      'dev-translations',
+      help: 'Path to a cross-lingual dev translation JSON file',
     );
+  final model = Platform.environment['AGP_E5_TEST_INSTALL'];
+  late ArgResults options;
+  try {
+    options = parser.parse(args);
+    if (options.rest.length != 1) {
+      throw const FormatException('Expected one benchmark directory');
+    }
+    if (options.option('dev-translations') != null &&
+        (model == null || model.isEmpty)) {
+      throw const FormatException(
+        '--dev-translations requires AGP_E5_TEST_INSTALL',
+      );
+    }
+  } on FormatException catch (error) {
+    stderr
+      ..writeln(error.message)
+      ..writeln(
+        'Usage: dart run tool/eval_multilingual.dart BENCHMARK [options]',
+      )
+      ..writeln(parser.usage);
     exitCode = 64;
     return;
   }
-  final benchmark = await Benchmark.load(Directory(paths.single));
-  final defaultLanguage = args.contains('--english-baseline') ? 'en' : null;
+
+  final benchmark = await Benchmark.load(Directory(options.rest.single));
+  final defaultLanguage = options.flag('english-baseline') ? 'en' : null;
+  final translationPath = options.option('dev-translations');
+  final translations = translationPath == null
+      ? null
+      : await loadDevTranslations(benchmark, File(translationPath));
   final reports = <Map<String, Object?>>[];
   final standard = await benchmark.materialize();
-  final model = Platform.environment['AGP_E5_TEST_INSTALL'];
+  Map<String, Object?>? diagnostic;
   IndexCoverage? coverage;
   String? profile;
   try {
@@ -32,22 +62,13 @@ Future<void> main(List<String> args) async {
         defaultLanguage: defaultLanguage,
       ),
     );
-    final normalized = await benchmark.materialize(
-      normalizeArabicKeywords: true,
-    );
+    final normalized = await materializeArabicBenchmark(benchmark);
     try {
       reports.add(
         await evaluateRetrieval(
           benchmark,
           normalized,
-          adapter: (q, run, k) async => (await run.search(
-            ChunkSearchRequest(
-              query: q.query,
-              meetingIds: q.meetingIds,
-              limit: k,
-              keywordSearch: KeywordSearch.arabicNormalized,
-            ),
-          )).passages,
+          adapter: normalizedArabicAdapter,
           adapterId: 'bm25-arabic',
           defaultLanguage: defaultLanguage,
         ),
@@ -73,19 +94,26 @@ Future<void> main(List<String> args) async {
           return vectors[query] = result;
         }
 
+        Future<List<ChunkPassage>> e5Search(
+          BenchmarkQuestion q,
+          AnswerRun run,
+          String query,
+          int k,
+        ) async => (await run.search(
+          ChunkSearchRequest(
+            query: query,
+            meetingIds: q.meetingIds,
+            limit: k,
+            includeLexical: false,
+            vectorScores: await scores(query),
+          ),
+        )).passages;
+
         reports.add(
           await evaluateRetrieval(
             benchmark,
             standard,
-            adapter: (q, run, k) async => (await run.search(
-              ChunkSearchRequest(
-                query: q.query,
-                meetingIds: q.meetingIds,
-                limit: k,
-                keywordSearch: KeywordSearch.disabled,
-                vectorScores: await scores(q.query),
-              ),
-            )).passages,
+            adapter: (q, run, k) => e5Search(q, run, q.query, k),
             adapterId: 'e5',
             defaultLanguage: defaultLanguage,
           ),
@@ -99,6 +127,14 @@ Future<void> main(List<String> args) async {
             defaultLanguage: defaultLanguage,
           ),
         );
+        if (translations != null) {
+          diagnostic = await evaluateDevTranslations(
+            benchmark,
+            standard,
+            translations,
+            e5Search,
+          );
+        }
       } finally {
         await encoder.dispose();
       }
@@ -118,6 +154,8 @@ Future<void> main(List<String> args) async {
             condition: 'AGP_E5_TEST_INSTALL was not set',
         },
       'conditions': reports,
+      if (diagnostic != null)
+        'diagnostics': {'dev_query_translation': diagnostic},
     }),
   );
 }

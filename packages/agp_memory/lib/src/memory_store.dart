@@ -8,7 +8,6 @@ import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import 'database.dart';
-import 'arabic_search.dart';
 import 'chunk_search_models.dart';
 import 'chunking.dart';
 import 'models.dart';
