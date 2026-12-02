@@ -1,0 +1,268 @@
+import 'package:agp/ui/chat/visual_webview_host.dart';
+import 'package:agp/ui/theme/agp_theme_tokens.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const lightTokens = AgpThemeTokens.warmEditorialLight();
+  const darkTokens = AgpThemeTokens.warmEditorialDark();
+
+  group('VisualWebViewHost.buildSandboxedHtmlDocument', () {
+    test('wraps raw fragment with strict CSP allowing inline scripts', () {
+      final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: '<div id="chart">Hello</div><script>window.x = 1;</script>',
+        tokens: lightTokens,
+        title: 'Latency Breakdown',
+      );
+
+      expect(doc, startsWith('<!DOCTYPE html>'));
+      expect(
+        doc,
+        contains(
+          '<meta http-equiv="Content-Security-Policy" '
+          'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+          'script-src \'unsafe-inline\'; img-src data:; font-src data:;">',
+        ),
+      );
+      expect(doc, contains('<title>Latency Breakdown</title>'));
+      expect(doc, contains('<div id="chart">Hello</div>'));
+      expect(doc, contains('color-scheme: light;'));
+    });
+
+    test('omits script-src from CSP when allowScripts is false', () {
+      final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: '<svg><circle r="10"/></svg>',
+        tokens: lightTokens,
+        allowScripts: false,
+      );
+
+      expect(
+        doc,
+        contains(
+          '<meta http-equiv="Content-Security-Policy" '
+          'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+          'img-src data:; font-src data:;">',
+        ),
+      );
+      expect(doc, isNot(contains('script-src')));
+    });
+
+    test('injects all required :root CSS theme variables for light and dark', () {
+      for (final tokens in const [lightTokens, darkTokens]) {
+        final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
+          bodyHtml: '<p>Themed</p>',
+          tokens: tokens,
+        );
+
+        final hex = AgpThemeTokens.colorToHex;
+        expect(doc, contains('color-scheme: ${tokens.isDark ? 'dark' : 'light'};'));
+        expect(doc, contains('--canvas: ${hex(tokens.canvas)};'));
+        expect(doc, contains('--surface: ${hex(tokens.surface)};'));
+        expect(doc, contains('--surface-subtle: ${hex(tokens.surfaceSubtle)};'));
+        expect(
+          doc,
+          contains('--surface-elevated: ${hex(tokens.surfaceElevated)};'),
+        );
+        expect(doc, contains('--border: ${hex(tokens.borderSubtle)};'));
+        expect(doc, contains('--border-strong: ${hex(tokens.borderStrong)};'));
+        expect(doc, contains('--text: ${hex(tokens.textPrimary)};'));
+        expect(doc, contains('--muted: ${hex(tokens.textMuted)};'));
+        expect(doc, contains('--accent: ${hex(tokens.accent)};'));
+        expect(doc, contains('--accent-soft: ${hex(tokens.accentSoft)};'));
+        expect(doc, contains('--accent-fg: ${hex(tokens.accentForeground)};'));
+        expect(doc, contains('--success: ${hex(tokens.success)};'));
+        expect(doc, contains('--warning: ${hex(tokens.warning)};'));
+        expect(doc, contains('--danger: ${hex(tokens.danger)};'));
+        expect(doc, contains('--info: ${hex(tokens.info)};'));
+        expect(doc, contains('font-family: Lato, system-ui'));
+      }
+    });
+
+    test('injects strict CSP and theme variables into full HTML documents', () {
+      const fullDoc = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src *">
+  <title>Custom</title>
+</head>
+<body><canvas id="c"></canvas></body>
+</html>
+''';
+      final wrapped = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: fullDoc,
+        tokens: darkTokens,
+      );
+
+      expect(wrapped, isNot(contains('default-src *')));
+      expect(
+        wrapped,
+        contains(
+          "default-src 'none'; style-src 'unsafe-inline'; "
+          "script-src 'unsafe-inline'; img-src data:; font-src data:;",
+        ),
+      );
+      expect(wrapped, contains('--canvas: ${AgpThemeTokens.colorToHex(darkTokens.canvas)};'));
+      expect(wrapped, contains('<canvas id="c"></canvas>'));
+
+      // Idempotent when called again.
+      final wrappedAgain = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: wrapped,
+        tokens: darkTokens,
+      );
+      expect(wrappedAgain, equals(wrapped));
+    });
+
+    test('escapes HTML special characters in title', () {
+      final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: '<p>Safe</p>',
+        tokens: lightTokens,
+        title: 'Q1 <script> & "Metrics"',
+      );
+      expect(
+        doc,
+        contains('<title>Q1 &lt;script&gt; &amp; &quot;Metrics&quot;</title>'),
+      );
+    });
+  });
+
+  group('VisualWebViewHost method channel bridge', () {
+    const channel = MethodChannel(VisualWebViewHost.channelName);
+    late List<MethodCall> recordedCalls;
+
+    setUp(() {
+      recordedCalls = <MethodCall>[];
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('serializes isAvailable, renderSnapshot, openInteractive, closeInteractive', () async {
+      final fakePng = Uint8List.fromList(<int>[137, 80, 78, 71, 13, 10, 26, 10]);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+            recordedCalls.add(call);
+            switch (call.method) {
+              case 'isAvailable':
+                return true;
+              case 'renderSnapshot':
+                return fakePng;
+              case 'openInteractive':
+                return true;
+              case 'closeInteractive':
+                return null;
+              default:
+                return null;
+            }
+          });
+
+      const host = VisualWebViewHost(channel: channel, isLinuxOverride: true);
+
+      expect(await host.isAvailable(), isTrue);
+
+      final bytes = await host.renderSnapshot(
+        html: '<div>Metric Card</div>',
+        tokens: darkTokens,
+        width: 800,
+        height: 480,
+      );
+      expect(bytes, equals(fakePng));
+
+      final opened = await host.openInteractive(
+        title: 'Interactive Topology',
+        html: '<div id="app">Graph</div>',
+        tokens: lightTokens,
+        width: 960,
+        height: 700,
+      );
+      expect(opened, isTrue);
+
+      await host.closeInteractive();
+
+      expect(
+        recordedCalls.map((c) => c.method).toList(),
+        equals(<String>[
+          'isAvailable',
+          'renderSnapshot',
+          'openInteractive',
+          'closeInteractive',
+        ]),
+      );
+
+      final snapshotArgs = recordedCalls[1].arguments as Map<Object?, Object?>;
+      expect(snapshotArgs['width'], equals(800));
+      expect(snapshotArgs['height'], equals(480));
+      expect(
+        snapshotArgs['backgroundHex'],
+        equals(AgpThemeTokens.colorToHex(darkTokens.surface)),
+      );
+      expect(snapshotArgs['html'], contains('<div>Metric Card</div>'));
+      expect(snapshotArgs['html'], contains("default-src 'none'"));
+
+      final openArgs = recordedCalls[2].arguments as Map<Object?, Object?>;
+      expect(openArgs['title'], equals('Interactive Topology'));
+      expect(openArgs['width'], equals(960));
+      expect(openArgs['height'], equals(700));
+      expect(
+        openArgs['backgroundHex'],
+        equals(AgpThemeTokens.colorToHex(lightTokens.surface)),
+      );
+      expect(openArgs['html'], contains('<div id="app">Graph</div>'));
+      expect(openArgs['html'], contains('--accent: ${AgpThemeTokens.colorToHex(lightTokens.accent)};'));
+    });
+
+    test('handles MissingPluginException gracefully', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+
+      const host = VisualWebViewHost(channel: channel, isLinuxOverride: true);
+
+      expect(await host.isAvailable(), isFalse);
+      expect(
+        await host.renderSnapshot(html: '<p>Test</p>', tokens: lightTokens),
+        isNull,
+      );
+      expect(
+        await host.openInteractive(
+          title: 'Test',
+          html: '<p>Test</p>',
+          tokens: lightTokens,
+        ),
+        isFalse,
+      );
+      await expectLater(host.closeInteractive(), completes);
+    });
+
+    test('falls back cleanly without invoking channel on non-Linux platforms', () async {
+      var invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+            invoked = true;
+            return true;
+          });
+
+      const host = VisualWebViewHost(channel: channel, isLinuxOverride: false);
+
+      expect(await host.isAvailable(), isFalse);
+      expect(
+        await host.renderSnapshot(html: '<p>Test</p>', tokens: darkTokens),
+        isNull,
+      );
+      expect(
+        await host.openInteractive(
+          title: 'Test',
+          html: '<p>Test</p>',
+          tokens: darkTokens,
+        ),
+        isFalse,
+      );
+      await host.closeInteractive();
+
+      expect(invoked, isFalse);
+    });
+  });
+}
