@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp_agent/agp_agent.dart' show ProviderCredential, LiveProvider;
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
@@ -57,6 +58,37 @@ Future<String> _ask(
 }
 
 void main() {
+  test('the recording boundary blocks a key in a judge request', () async {
+    const key = 'sk-or-v1-offline-judge-request-canary';
+    final tape = QuestionTape.record(
+      'q1',
+      (_) async => fail('No credential-bearing HTTP request should be sent'),
+      credential: ProviderCredential(LiveProvider.openrouter, key),
+    );
+    final body = jsonEncode({
+      'messages': [
+        {'role': 'user', 'content': 'Grade the answer $key'},
+      ],
+    });
+    final blocked = throwsA(
+      isA<OpenRouterFailure>().having(
+        (e) => e.code,
+        'code',
+        credentialInRequest,
+      ),
+    );
+    await expectLater(tape.transportFor('judge')(body), blocked);
+    expect(tape.exchanges.single.request, isNull);
+    expect(tape.exchanges.single.status, isNull);
+    expect(unknownCharges(tape.exchanges), 0);
+    expect(jsonEncode(tape.trace()), isNot(contains(key)));
+    expect(jsonEncode(tape.exchanges.single.toJson()), isNot(contains(key)));
+    final replay = QuestionTape.replay('q1', tape.exchanges);
+    await expectLater(replay.transportFor('judge')(body), blocked);
+    expect(jsonEncode(replay.trace()), isNot(contains(key)));
+    replay.checkComplete();
+  });
+
   late Directory dir;
   setUp(() async => dir = await Directory.systemTemp.createTemp('cassette-'));
   tearDown(() => dir.delete(recursive: true));

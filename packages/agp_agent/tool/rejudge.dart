@@ -28,6 +28,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_agent/agp_agent.dart'
+    show AgentFailure, LiveProvider, ProviderCredential;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
@@ -72,6 +74,19 @@ Future<int> runRejudge(
     errLog.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
     return 78;
   }
+  ProviderCredential? credential;
+  if (replay == null && key != null && key.trim().isNotEmpty) {
+    try {
+      credential = ProviderCredential(LiveProvider.openrouter, key);
+    } on AgentFailure {
+      errLog.writeln('Invalid OpenRouter API key configuration.');
+      return 78;
+    }
+    if (credential.containsOpenRouterCredential(args)) {
+      errLog.writeln('A command argument contains the OpenRouter API key.');
+      return 65;
+    }
+  }
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     errLog.writeln('Refusing to overwrite ${out.path}');
@@ -90,6 +105,10 @@ Future<int> runRejudge(
   final reportPath = o.option('report')!;
   final report =
       jsonDecode(File(reportPath).readAsStringSync()) as Map<String, Object?>;
+  if (credential?.containsOpenRouterCredential(report) == true) {
+    errLog.writeln('The input report contains the OpenRouter API key.');
+    return 65;
+  }
   final rows = (report['questions']! as List)
       .map((e) => Map<String, Object?>.from(e as Map))
       .toList();
@@ -111,6 +130,10 @@ Future<int> runRejudge(
     return 65;
   }
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
+  if (benchmarkContainsCredential(benchmark, credential)) {
+    errLog.writeln('The benchmark contains the OpenRouter API key.');
+    return 65;
+  }
   final questions = {for (final q in benchmark.questions) q.id: q};
   // Only the labels may change: the corpus must be the one the run answered.
   final corpus = corpusHash(benchmark);
@@ -157,6 +180,10 @@ Future<int> runRejudge(
   )) {
     if (line.trim().isEmpty) continue;
     final t = Map<String, Object?>.from(jsonDecode(line) as Map);
+    if (credential?.containsOpenRouterCredential(t) == true) {
+      errLog.writeln('An input trace contains the OpenRouter API key.');
+      return 65;
+    }
     final tid = t['id'] as String?;
     if (tid == null) {
       errLog.writeln('Trace line in ${tracesFile.path} has no "id".');
@@ -245,7 +272,7 @@ Future<int> runRejudge(
     stopOnUnknownCharge: replay?.header?.stopsOnUnknownCharge ?? true,
   );
   final live = replay == null
-      ? (liveTransport ?? openRouterTransport(key!))
+      ? (liveTransport ?? openRouterTransport(credential!))
       : null;
   final files = RunFiles(out.path);
   final regraded = <String>[];
@@ -272,7 +299,7 @@ Future<int> runRejudge(
         : null;
     final recorded = replay?.exchanges[id] ?? const <Exchange>[];
     final tape = replay == null
-        ? QuestionTape.record(id, live!)
+        ? QuestionTape.record(id, live!, credential: credential)
         : QuestionTape.replay(id, recorded);
     // Each paid attempt has one identity: new for a live call, the recorded
     // one on replay (derived from the exchanges for older cassettes), so

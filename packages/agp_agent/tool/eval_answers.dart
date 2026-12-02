@@ -106,8 +106,21 @@ Future<int> runEvalAnswers(
     errLog.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
     return 78;
   }
+  ProviderCredential? credential;
+  if (replay == null && key != null && key.trim().isNotEmpty) {
+    try {
+      credential = ProviderCredential(LiveProvider.openrouter, key);
+    } on AgentFailure {
+      errLog.writeln('Invalid OpenRouter API key configuration.');
+      return 78;
+    }
+    if (credential.containsOpenRouterCredential(args)) {
+      errLog.writeln('A command argument contains the OpenRouter API key.');
+      return 65;
+    }
+  }
   final live = replay == null
-      ? (liveTransport ?? openRouterTransport(key!))
+      ? (liveTransport ?? openRouterTransport(credential!))
       : null;
   final system = o.option('system')!;
   final now = DateTime.parse(o.option('now')!).toUtc();
@@ -133,6 +146,10 @@ Future<int> runEvalAnswers(
   );
   final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
+  if (benchmarkContainsCredential(benchmark, credential)) {
+    errLog.writeln('The benchmark contains the OpenRouter API key.');
+    return 65;
+  }
   final split = o.option('split')!;
   final splits = split == 'all' ? {'dev', 'test'} : {split};
   final only = o
@@ -245,7 +262,7 @@ Future<int> runEvalAnswers(
       final startingSpentUsd = expected?.startingSpentUsd ?? ledger.capSpentUsd;
       final watch = Stopwatch()..start();
       final tape = replay == null
-          ? QuestionTape.record(q.id, live!)
+          ? QuestionTape.record(q.id, live!, credential: credential)
           : QuestionTape.replay(
               q.id,
               replay.cassette.exchanges[q.id] ?? const [],

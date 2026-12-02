@@ -99,6 +99,7 @@ class SavedTurn {
 
   String get failureDescription => switch (reason) {
     'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
+    'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
     'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
     'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
     'provider_rate_limit' =>
@@ -1542,6 +1543,12 @@ class DesktopController extends ChangeNotifier {
     final config = configuration;
     if (_closing || providerBusy || config == null) {
       throw StateError('Configure a provider first.');
+    }
+    if (config.credential.containsOpenRouterCredential(question) ||
+        _connectionCredentials.values.any(
+          (credential) => credential.containsOpenRouterCredential(question),
+        )) {
+      throw ArgumentError('Remove the provider credential from the question.');
     }
     busy = true;
     _active = Completer<void>();

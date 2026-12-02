@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp_agent/agp_agent.dart' show ProviderCredential;
 import 'package:crypto/crypto.dart';
 
 import 'openrouter_model.dart';
@@ -119,13 +120,15 @@ class RecordedTransportError implements Exception {
 
 /// Exchanges of one question; wraps a transport to record or replay them.
 class QuestionTape {
-  QuestionTape.record(this.questionId, ChatTransport live)
+  QuestionTape.record(this.questionId, ChatTransport live, {this._credential})
     : _live = live,
       _replay = null;
   QuestionTape.replay(this.questionId, List<Exchange> recorded)
     : _live = null,
-      _replay = recorded;
+      _replay = recorded,
+      _credential = null;
 
+  final ProviderCredential? _credential;
   final String questionId;
   final ChatTransport? _live;
   final List<Exchange>? _replay;
@@ -161,9 +164,12 @@ class QuestionTape {
           body: e.body,
           latencyMs: e.latencyMs,
           error: e.error,
-          request: body,
+          request: e.error == credentialInRequest ? null : body,
         ),
       );
+      if (e.error == credentialInRequest) {
+        throw OpenRouterFailure(credentialInRequest);
+      }
       if (e.status == null) {
         if (e.error == null || e.error == 'timeout') {
           throw TimeoutException('recorded timeout');
@@ -173,7 +179,7 @@ class QuestionTape {
       return (status: e.status!, body: e.body!);
     }
     final watch = Stopwatch()..start();
-    void fail(String error) => exchanges.add(
+    void fail(String error, {String? request}) => exchanges.add(
       Exchange(
         sequence: seq,
         hash: hash,
@@ -182,11 +188,18 @@ class QuestionTape {
         body: null,
         latencyMs: watch.elapsedMilliseconds,
         error: error,
-        request: body,
+        request: request,
       ),
     );
+    if (_containsKey(body)) {
+      fail(credentialInRequest);
+      throw OpenRouterFailure(credentialInRequest);
+    }
     try {
-      final r = await _live!(body);
+      final received = await _live!(body);
+      final r = _containsKey(received.body)
+          ? (status: received.status, body: _redactedBody(received.body))
+          : received;
       exchanges.add(
         Exchange(
           sequence: seq,
@@ -200,16 +213,50 @@ class QuestionTape {
       );
       return r;
     } on TimeoutException {
-      fail('timeout');
+      fail('timeout', request: body);
       rethrow;
     } catch (e) {
       // Network failures are part of the run; record them, and throw what a
       // replay will throw, so both runs fail the request the same way.
-      final error = '${e.runtimeType}: $e';
-      fail(error);
+      final detail = '${e.runtimeType}: $e';
+      final error = _containsKey(detail) ? credentialRedacted : detail;
+      fail(error, request: body);
       throw RecordedTransportError(error);
     }
   };
+
+  bool _containsKey(String body) {
+    final credential = _credential;
+    if (credential == null) return false;
+    if (credential.containsOpenRouterCredential(body)) return true;
+    try {
+      return credential.containsOpenRouterCredential(jsonDecode(body));
+    } on FormatException {
+      return false;
+    }
+  }
+
+  String _redactedBody(String body) {
+    final usage = <String, num>{};
+    try {
+      if (jsonDecode(body) case {
+        'usage': final Map<Object?, Object?> reported,
+      }) {
+        for (final field in ['prompt_tokens', 'completion_tokens', 'cost']) {
+          if (reported[field] case final num value
+              when value.isFinite && !_containsKey(value.toString())) {
+            usage[field] = value;
+          }
+        }
+      }
+    } on FormatException {
+      // A non-JSON error body has no provider usage to preserve.
+    }
+    return jsonEncode({
+      credentialRedacted: true,
+      if (usage.isNotEmpty) 'usage': usage,
+    });
+  }
 
   /// A replay must consume every recorded exchange.
   void checkComplete() {
@@ -243,7 +290,10 @@ class QuestionTape {
       }
       Object? message;
       Map<String, Object?>? usage;
-      if (e.status == 200 && e.body != null) {
+      final redacted =
+          e.error == credentialRedacted ||
+          (e.body != null && isCredentialRedacted(e.body!));
+      if (e.body != null && (e.status == 200 || redacted)) {
         try {
           final data = jsonDecode(e.body!) as Map<String, Object?>;
           final choices = data['choices'] as List?;
@@ -264,6 +314,8 @@ class QuestionTape {
         'request_messages': (req?['messages'] as List?)?.length,
         'usage': usage,
         'response': message,
+        if (redacted || e.error == credentialInRequest)
+          credentialRedacted: true,
       });
       for (final m in (req?['messages'] as List? ?? const [])) {
         if ((seen[e.role] ??= {}).add(jsonEncode(m))) {
@@ -284,8 +336,9 @@ double? exchangeCost(Exchange e) =>
 /// Exchanges that got no response (timeout or lost connection): the provider
 /// may have charged for them, at an unknown price, so their known costs are
 /// only the known charges.
-int unknownCharges(Iterable<Exchange> exchanges) =>
-    exchanges.where((e) => e.status == null).length;
+int unknownCharges(Iterable<Exchange> exchanges) => exchanges
+    .where((e) => e.status == null && e.error != credentialInRequest)
+    .length;
 
 /// Total cost of [exchanges]; null if any one's cost is unknown.
 double? sumExchangeCosts(Iterable<Exchange> exchanges) {

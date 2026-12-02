@@ -2105,6 +2105,7 @@ class _DesktopShellState extends State<DesktopShell>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (savedAnswer case final answer?) ...[
+                      // Model output is untrusted. Render markup and URLs as text.
                       SelectableText(
                         answer['text'] as String,
                         style: theme.textTheme.bodyLarge?.copyWith(

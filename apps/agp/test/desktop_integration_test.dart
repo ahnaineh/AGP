@@ -1367,11 +1367,15 @@ void main() {
     );
     expect(
       systemText,
-      contains('Active recording right now ("this recording"): $captureId'),
+      contains(
+        'Active recording right now ("this recording"): {"id":"$captureId"',
+      ),
     );
     expect(
       systemText,
-      contains('Currently open meeting ("this meeting"): synthetic-planning'),
+      contains(
+        'Currently open meeting ("this meeting"): {"id":"synthetic-planning"',
+      ),
     );
     expect(toolResult, contains('saved'));
     expect(c.turns.last.status, RunStatus.succeeded);

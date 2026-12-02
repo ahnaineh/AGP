@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp_agent/agp_agent.dart' show ProviderCredential;
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 
@@ -120,25 +121,35 @@ double? responseCost(int status, String body) {
 typedef ChatTransport =
     Future<({int status, String body})> Function(String requestBody);
 
+const credentialInRequest = 'credential_in_request';
+const credentialRedacted = 'credential_redacted';
+
+bool isCredentialRedacted(String body) =>
+    body.startsWith('{"credential_redacted":true');
+
 /// The live OpenRouter endpoint. The key is held in memory only.
 ChatTransport openRouterTransport(
-  String apiKey, {
+  ProviderCredential credential, {
   http.Client? client,
   Duration timeout = const Duration(seconds: 120),
 }) => (body) async {
   final owned = client == null;
   final c = client ?? http.Client();
   try {
-    final response = await c
-        .post(
-          Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
-          headers: {
-            'authorization': 'Bearer $apiKey',
+    final request =
+        http.Request(
+            'POST',
+            Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
+          )
+          ..headers.addAll({
             'content-type': 'application/json',
             'x-title': 'agp-eval',
-          },
-          body: body,
-        )
+          })
+          ..body = body;
+    credential.authorizeOpenRouter(request);
+    final response = await c
+        .send(request)
+        .then(http.Response.fromStream)
         .timeout(timeout);
     return (status: response.statusCode, body: response.body);
   } finally {
@@ -208,6 +219,14 @@ ModelRef<dynamic> defineOpenRouterModel(
           final ({int status, String body}) response;
           try {
             response = await transport(body);
+          } on OpenRouterFailure catch (e) {
+            if (e.code == credentialInRequest) {
+              ledger.requests--;
+            } else {
+              ledger.unknownCharges++;
+              ledger._unboundedCharge();
+            }
+            rethrow;
           } on TimeoutException {
             ledger.unknownCharges++;
             ledger
@@ -224,6 +243,14 @@ ModelRef<dynamic> defineOpenRouterModel(
           // cap check above also counts billed errors.
           final reportedCost = responseCost(response.status, response.body);
           ledger.charge(reportedCost);
+          if (isCredentialRedacted(response.body)) {
+            ledger._record({
+              'event': credentialRedacted,
+              'http_status': response.status,
+              'cost_usd': reportedCost,
+            });
+            throw OpenRouterFailure(credentialRedacted);
+          }
           if (response.status == 429 || response.status >= 500) {
             ledger._record({
               'event': 'http_${response.status}',
