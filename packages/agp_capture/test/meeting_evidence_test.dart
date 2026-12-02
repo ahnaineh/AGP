@@ -1,4 +1,4 @@
-import 'package:agp_capture_linux/agp_capture_linux.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -28,6 +28,18 @@ void main() {
     expect(hints.every((hint) => hint.observedAt == at), isTrue);
     expect(
       hints.every((hint) => hint.status == MeetingStatus.presence),
+      isTrue,
+    );
+  });
+
+  test('Windows audio session process names map to the same services', () {
+    final hints = classifyMeetingSignals(
+      observedAt: at,
+      audioApplications: ['ms-teams', 'Zoom', 'msedge'],
+    ).cast<MeetingPresence>();
+    expect(hints.map((hint) => hint.application), ['Microsoft Teams', 'Zoom']);
+    expect(
+      hints.every((hint) => hint.signal == PresenceSignal.audioStream),
       isTrue,
     );
   });

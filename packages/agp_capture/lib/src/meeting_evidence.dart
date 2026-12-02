@@ -77,6 +77,7 @@ List<MeetingEvidence> classifyMeetingSignals({
       final service = switch (normalized) {
         'zoom' || 'zoom.us' || 'us.zoom.zoom' => 'Zoom',
         'teams' ||
+        'ms-teams' ||
         'teams-for-linux' ||
         'com.github.ismaelmartinez.teams_for_linux' => 'Microsoft Teams',
         'webex' || 'ciscowebexstart' || 'cisco webex' => 'Webex',

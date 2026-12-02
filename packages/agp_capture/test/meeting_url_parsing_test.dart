@@ -1,4 +1,4 @@
-import 'package:agp_capture_linux/agp_capture_linux.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:test/test.dart';
 
 void main() {

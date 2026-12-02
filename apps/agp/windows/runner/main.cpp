@@ -2,6 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <filesystem>
+#include <fstream>
+
+#include "audio_capture.h"
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -21,6 +25,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+
+  // CI check: open each default endpoint the way recording does and write
+  // the channel result codes, without starting Flutter.
+  if (command_line_arguments.size() == 2 &&
+      command_line_arguments[0] == "--probe-audio-capture") {
+    std::ofstream out(std::filesystem::u8path(command_line_arguments[1]));
+    out << "microphone=" << ProbeAudioCapture(false) << "\n"
+        << "playbackStream=" << ProbeAudioCapture(true) << "\n";
+    ::CoUninitialize();
+    return out ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
