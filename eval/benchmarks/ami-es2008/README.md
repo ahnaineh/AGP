@@ -57,6 +57,24 @@ dart run packages/agp_agent/tool/eval_answers.dart --benchmark eval/benchmarks/a
   --split test --spend-cap 1 --output eval/results/RUN/ami-agent-1.json
 ```
 
+## Retrieval baseline
+
+BM25 keyword search (`bm25-chunks`, k = 10) on the 20 answerable questions, run
+in CI (Memory foundation run #426, commit `35d01fa`, chunking before #68):
+
+| Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.30 (6/20) | 0.55 (11/20) | 0.60 (12/20) | 0.65 (13/20) | 0.43 |
+
+For comparison, the synthetic Qamar Pilot test split reaches 0.91 recall@5.
+On real meetings, one keyword search misses 7 of 20 questions in the top 10.
+The misses are mostly decisions whose wording differs from the question:
+a04 (TV only), a09 (lost-remote finder dropped), a10 (rubber case), a12
+(kinetic battery), a15 (potato prototype), a16 (six buttons) and a18 (cost
+check). Facts stated once are found well (6 of 8 at rank 1 to 3). This is the
+case the agent loop is meant for: searching again with other words and
+reading around a passage. Rerun after #68 changes chunking.
+
 ## Limits
 
 - One meeting series, four speakers, English, headset recordings.
