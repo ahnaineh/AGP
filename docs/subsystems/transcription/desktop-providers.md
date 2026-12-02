@@ -1,11 +1,11 @@
 # Desktop transcription
 
-The desktop controls described below currently require the Linux capture host.
-Windows has a verified headless local speech/archive path, but no native runner
-or recording/transcription UI yet. See the [Windows validation evidence](../../../eval/speech/results/windows-audio-chain-2026-11-25.md),
-[pinned Windows speech runtime](../../../eval/speech/requirements-local-speech-windows.txt)
-and [implementation plan](../capture/windows-plan.md). A passing service-path
-test does not make these controls available in a Windows application.
+The desktop recording and transcription controls work on both Linux and Windows.
+On Windows, AGP records the default microphone and default-output system audio
+through the native WASAPI runner and uses the same Settings and Meetings
+transcription controls as Linux. See [Windows meeting capture](../capture/windows.md),
+the [Windows validation evidence](../../../eval/speech/results/windows-audio-chain-2026-11-25.md),
+and the [pinned Windows speech runtime](../../../eval/speech/requirements-local-speech-windows.txt).
 
 The local runner validates complete mono PCM16 input and bounds every word and speaker interval against the decoded audio. Invalid or unlocated speech prevents result publication; word times are not clamped to make a run pass. Exact zero-valued PCM produces an empty result without invoking either model. This is not a low-volume threshold, a general noise detector, or proof that physical capture worked. Existing saved transcripts are not automatically reprocessed by this guard.
 
