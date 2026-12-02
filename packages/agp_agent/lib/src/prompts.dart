@@ -77,7 +77,8 @@ When you are done, reply with ONLY this JSON object:
   table: {"kind": "table", "rows": [{"cite": "S1", "quote": "exact words from that passage"}]}
   timeline: {"kind": "timeline", "rows": [{"cite": "S1", "quote": "...", "value": "14 May 2031"}]} (full dates as written in the quote)
   chart: {"kind": "chart", "metric": "open tickets", "rows": [{"cite": "S1", "quote": "...", "value": "12"}]} (comparable explicit counts only; value is a plain number like "12" that appears in the quote, and the metric's words appear in each quote)
-  Each quote must be copied exactly from the cited passage. Omit presentation otherwise.''';
+  Each quote must be copied exactly from the cited passage. Omit presentation otherwise.
+- Visual canvas (optional, inside "answer"): when a diagram, visual comparison, architecture sketch, or chart materially clarifies a grounded answer, you may include a compact self-contained ```svg or ```visual-canvas (HTML/SVG) fenced block using CSS theme variables (var(--accent), var(--surface), var(--text), var(--muted), var(--border)) and strictly grounded data—never fabricate numbers, and never include scripts or external URLs.''';
 }
 
 String _personal(bool canSave, bool canForget) =>

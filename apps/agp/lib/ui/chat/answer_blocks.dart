@@ -1,14 +1,13 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../desktop_workspace.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'markdown_block_view.dart';
+import 'visual_canvas_renderer.dart';
 
 /// Optional custom renderer hook for [VisualCanvasBlock]s (e.g., future
 /// sandboxed WebView or native SVG renderer).
@@ -130,7 +129,7 @@ final class VisualCanvasBlock extends AnswerBlock {
 }
 
 final _canvasFenceStartRe = RegExp(
-  r'^(`{3,}|~{3,})\s*(svg|html-canvas|agp-visual|canvas)(?:\s+(.*))?$',
+  r'^(`{3,}|~{3,})\s*(svg|visual-canvas|visual|html-visual|html-canvas|agp-visual|canvas)(?:\s+(.*))?$',
   caseSensitive: false,
 );
 final _anyFenceStartRe = RegExp(r'^(`{3,}|~{3,})');
@@ -230,8 +229,12 @@ VisualCanvasBlock _buildVisualCanvasBlock(
   String source,
   String? explicitTitle,
 ) {
-  final isSvg = rawFormat == 'svg' || source.contains('<svg');
-  final format = isSvg ? 'SVG' : 'HTML Canvas';
+  final leading = source.trimLeft().toLowerCase();
+  final looksLikePureSvg =
+      leading.startsWith('<svg') ||
+      (leading.startsWith('<?xml') && leading.contains('<svg'));
+  final isSvg = rawFormat == 'svg' || looksLikePureSvg;
+  final format = isSvg ? 'SVG' : 'HTML Visual';
   final metadata = <String, Object?>{
     'lines': source.isEmpty ? 0 : source.split('\n').length,
     'bytes': source.length,
@@ -247,7 +250,7 @@ VisualCanvasBlock _buildVisualCanvasBlock(
   }
 
   final viewBoxMatch = RegExp(
-    r'viewBox\s*=\s*"([^"]+)"',
+    r'''viewBox\s*=\s*["']([^"']+)["']''',
     caseSensitive: false,
   ).firstMatch(source);
   if (viewBoxMatch != null) {
@@ -267,8 +270,8 @@ VisualCanvasBlock _buildVisualCanvasBlock(
     format: format,
     source: source,
     summary: isSvg
-        ? 'Sandboxed SVG graphic ready for canvas rendering.'
-        : 'Sandboxed HTML visual preview ready for canvas rendering.',
+        ? 'Sandboxed SVG graphic rendered natively.'
+        : 'Sandboxed HTML visual preview rendered natively.',
     metadata: metadata,
   );
 }
@@ -1144,10 +1147,10 @@ class _EvidenceCardRow extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Visual Canvas Block View (extensible T3-style HTML/SVG slot)
+// Visual Canvas Block View (sandboxed native HTML/SVG visual canvas)
 // ---------------------------------------------------------------------------
 
-class VisualCanvasBlockView extends StatefulWidget {
+class VisualCanvasBlockView extends StatelessWidget {
   const VisualCanvasBlockView({
     super.key,
     required this.block,
@@ -1158,227 +1161,6 @@ class VisualCanvasBlockView extends StatefulWidget {
   final VisualCanvasRenderer? customBuilder;
 
   @override
-  State<VisualCanvasBlockView> createState() => _VisualCanvasBlockViewState();
-}
-
-class _VisualCanvasBlockViewState extends State<VisualCanvasBlockView> {
-  bool _showSource = false;
-  bool _copied = false;
-  Timer? _resetTimer;
-
-  @override
-  void dispose() {
-    _resetTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _copySource() async {
-    await Clipboard.setData(ClipboardData(text: widget.block.source));
-    if (!mounted) return;
-    setState(() => _copied = true);
-    _resetTimer?.cancel();
-    _resetTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    final block = widget.block;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surfaceElevated,
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        border: Border.all(color: tokens.borderSubtle),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.spaceLg,
-              vertical: tokens.spaceSm + 2,
-            ),
-            decoration: BoxDecoration(
-              color: tokens.surfaceSubtle,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.accentSoft,
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                      ),
-                      child: Text(
-                        block.format,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: tokens.accent,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        block.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _showSource = !_showSource),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 30),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        foregroundColor: tokens.textSecondary,
-                      ),
-                      icon: Icon(
-                        _showSource ? Icons.code_off_rounded : Icons.code,
-                        size: 15,
-                      ),
-                      label: Text(_showSource ? 'Hide source' : 'Inspect'),
-                    ),
-                    TextButton.icon(
-                      onPressed: _copySource,
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 30),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        foregroundColor: _copied
-                            ? tokens.success
-                            : tokens.textSecondary,
-                      ),
-                      icon: Icon(
-                        _copied
-                            ? Icons.check_rounded
-                            : Icons.content_copy_rounded,
-                        size: 14,
-                      ),
-                      label: Text(_copied ? 'Copied' : 'Copy'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (widget.customBuilder case final builder?)
-            builder(context, block)
-          else
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_mosaic_outlined,
-                        size: 20,
-                        color: tokens.accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          block.summary ??
-                              'Visual canvas preview (${block.format}).',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (block.metadata.isNotEmpty) ...[
-                    SizedBox(height: tokens.spaceSm + 2),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final entry in block.metadata.entries)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tokens.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusSm,
-                              ),
-                              border: Border.all(color: tokens.borderSubtle),
-                            ),
-                            child: Text(
-                              '${entry.key}: ${entry.value}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          if (_showSource) ...[
-            Divider(height: 1, color: tokens.codeBorder),
-            Container(
-              color: tokens.codeBg,
-              padding: EdgeInsets.all(tokens.spaceMd),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  block.source,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontFamilyFallback: const [
-                      'JetBrains Mono',
-                      'Fira Code',
-                      'Consolas',
-                      'monospace',
-                    ],
-                    fontSize: 12.5 * tokens.fontScale,
-                    height: 1.48,
-                    color: tokens.codeText,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AgpVisualCanvasCard(block: block, customBuilder: customBuilder);
 }
