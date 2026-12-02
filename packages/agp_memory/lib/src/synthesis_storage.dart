@@ -413,7 +413,9 @@ extension SynthesisStorage on MemoryStore {
     }
     final sources = <SourceSnapshot>[];
     for (final row in rows) {
-      final source = (await readSource(row.read<String>('id')))!;
+      final source =
+          await readSource(row.read<String>('id')) ??
+          _fail('source_unavailable', 'A meeting source cannot be read');
       if (!source.input.finalized) {
         _fail('unfinished_scope', 'Meeting contains unfinished evidence');
       }

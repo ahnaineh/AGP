@@ -930,24 +930,55 @@ void main() {
   });
 
   test('semantic scores are fused into search when allowed', () async {
+    // A corrected source: only its current revision is searchable.
+    for (final (revision, content) in [
+      (1, 'Courier bonus rules were drafted.'),
+      (2, 'Courier bonus rules were finalized on Thursday.'),
+    ]) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sem-$revision',
+          sourceId: 'sem',
+          revision: revision,
+          kind: SourceKind.userMessage,
+          content: content,
+          recordedAt: DateTime.utc(2026, 10, 20),
+          ingestedAt: DateTime.utc(2026, 10, 20),
+          finalized: true,
+          reason: revision > 1 ? 'correction' : null,
+        ),
+      );
+    }
     String? query;
+    List<Object?>? passages;
     final outcome = await ask(
       agent(
         (r) {
           final outputs = toolOutputs(r);
           if (outputs.isEmpty) {
-            return toolCall('agp_search', {'query': 'price per delivery'});
+            // No word of this query occurs in the archive: any hit can only
+            // come from the forwarded semantic scores.
+            return toolCall('agp_search', {'query': 'qwzx vrrpt'});
           }
-          return answer('Two dollars.', citations: [firstCite(outputs.last)]);
+          passages = (outputs.last! as Map)['passages'] as List;
+          return answer('Finalized.', citations: [firstCite(outputs.last)]);
         },
         semantic: (q) async {
           query = q;
-          return {('src-m1', 1, 0): 0.9};
+          return {('sem', 1, 0): 0.99, ('sem', 2, 0): 0.4};
         },
       ),
     );
-    expect(query, 'price per delivery');
+    expect(query, 'qwzx vrrpt');
     expect(outcome.encodingCalls, 1);
+    expect(outcome.failure, isNull);
+    // The stale revision's higher score is ignored; the current one is cited.
+    expect(passages, hasLength(1));
+    expect((passages!.single! as Map)['source_id'], 'sem');
+    final cited = outcome.answer!.sources.single;
+    expect(cited.sourceId, 'sem');
+    expect(cited.revision, 2);
+    expect(cited.historical, isFalse);
   });
 
   test('bursts of parallel searches cannot overflow the context', () async {
@@ -1076,8 +1107,7 @@ void main() {
         sourceId: 'tickets',
         revision: 1,
         kind: SourceKind.userMessage,
-        content:
-            'Open tickets on Monday: 12. Open tickets on Friday: 1,200. Change in open tickets: -12. Open tickets change: −12. Net: −12 open tickets.',
+        content: 'Open tickets on Monday: 12. Open tickets on Friday: 1,200. Change in open tickets: -12. Open tickets change: −12. Net: −12 open tickets.',
         recordedAt: DateTime.utc(2026, 11, 20),
         ingestedAt: DateTime.utc(2026, 11, 20),
         finalized: true,

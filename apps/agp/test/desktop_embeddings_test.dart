@@ -369,41 +369,36 @@ void main() {
     skip: !DesktopX64E5Bundle.supported,
   );
 
-  test('derived-index rebuild advances sequence and wakes the desktop embedding builder', () async {
+  test('derived-index rebuild on open advances sequence and the desktop rebuilds embeddings', () async {
     final workspace = await Directory.systemTemp.createTemp('agp-e5-rebuild');
     addTearDown(() => workspace.delete(recursive: true));
     final fixture = _FixtureEncoder();
-    final c = await DesktopController.open(
+    var c = await DesktopController.open(
       workspace,
       openEmbeddingWorker: fixture.open,
     );
-    addTearDown(c.close);
     await c.seedSynthetic();
     await c.enableEmbeddings();
     await c.embeddings.waitForMaintenance();
     expect(c.embeddings.active?.complete, isTrue);
     final id = c.embeddings.active!.generationId;
     final seqBefore = await c.memory.sequence;
-
-    // Trigger a derived-index rebuild from another connection, which clears
-    // embedding manifests for the active generation and advances sequence.
+    // The app is the archive's only writer: mark its indexes outdated while
+    // it is closed, as an older build would have left them.
+    await c.close();
     final dbFile = File(p.join(workspace.path, 'memory.sqlite'));
     final raw = sqlite3.open(dbFile.path);
     raw.execute("UPDATE derived_indexes SET version='1' WHERE name='format'");
     raw.close();
 
-    final peer = MemoryStore.open(dbFile);
-    try {
-      expect(await peer.sequence, seqBefore + 1);
-      final dropped = (await peer.activeEmbeddingCoverage())!;
-      expect(dropped.generationId, id);
-      expect(dropped.indexed, 0);
-      expect(dropped.complete, isFalse);
-    } finally {
-      await peer.close();
-    }
-
-    // DesktopEmbeddings must notice the advanced sequence and rebuild.
+    c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    addTearDown(c.close);
+    // The rebuild dropped serving coverage and advanced the sequence, so the
+    // desktop builder catches the same generation up on the new chunks.
+    expect(await c.memory.sequence, greaterThan(seqBefore));
     c.embeddings.wake();
     await c.embeddings.waitForMaintenance();
     expect(c.embeddings.message, isNull);

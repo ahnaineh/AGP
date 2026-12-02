@@ -1,6 +1,6 @@
 # Memory data model
 
-`MemoryStore` uses Drift/SQLite schema version 1.
+`MemoryStore` uses Drift/SQLite archive format 2 (`PRAGMA user_version`, mirrored in `derived_indexes`).
 
 | Type | Role |
 | --- | --- |

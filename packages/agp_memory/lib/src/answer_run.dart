@@ -216,6 +216,7 @@ class AnswerRun {
       'citations': citations.length,
       'superseded': report.superseded.length,
       'withdrawn': report.withdrawn.length,
+      'unavailable': report.unavailable.length,
     });
     return report;
   }

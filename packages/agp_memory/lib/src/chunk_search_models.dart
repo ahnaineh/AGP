@@ -130,9 +130,11 @@ class ReleaseReport {
     required List<SourceRef> current,
     required List<SourceRef> superseded,
     required List<SourceRef> withdrawn,
+    List<SourceRef> unavailable = const [],
   }) : current = List.unmodifiable(current),
        superseded = List.unmodifiable(superseded),
-       withdrawn = List.unmodifiable(withdrawn);
+       withdrawn = List.unmodifiable(withdrawn),
+       unavailable = List.unmodifiable(unavailable);
 
   /// Active at the cited revision, or explicitly historical.
   final List<SourceRef> current;
@@ -142,4 +144,8 @@ class ReleaseReport {
 
   /// Excluded or deleted: anything derived from these must not be released.
   final List<SourceRef> withdrawn;
+
+  /// Stored, but this build cannot read the revision (for example one the
+  /// derived-index rebuild skipped). Never shown, so never released.
+  final List<SourceRef> unavailable;
 }

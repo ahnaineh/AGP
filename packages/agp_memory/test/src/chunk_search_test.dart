@@ -308,6 +308,41 @@ void main() {
       expect(chunkSource(late).first.text, endsWith('end.'));
     });
 
+    test('the half-span rule measures retained text, not whitespace', () {
+      final rest = List.filled(
+        60,
+        'The rollout plan covers staging and alerts.',
+      ).join(' ');
+      final turn = '[00:00:01] Sofia: Hi${' ' * 350}\n\n$rest';
+      final chunks = chunkSource(turn);
+      expect(chunks.length, greaterThan(1));
+      // A paragraph break after a short greeting padded with whitespace keeps
+      // only the greeting once trimmed, so it must not win the split.
+      expect(chunks.first.text, startsWith('[00:00:01] Sofia: Hi'));
+      expect(chunks.first.text, contains('The rollout plan'));
+      expect(chunks.first.text.length, greaterThan(400));
+      for (final c in chunks) {
+        expect(turn.substring(c.startChar, c.endChar), c.text);
+      }
+    });
+
+    test('a long timed turn splits at its own paragraph break first', () {
+      String sentences(String topic, int n) => [
+        for (var i = 0; i < n; i++) 'The $topic item $i is settled now.',
+      ].join(' ');
+      final p1 = sentences('budget', 18);
+      final p2 = sentences('pharmacy', 26);
+      final turn = '[00:12:01] Sofia: $p1\n\n$p2';
+      expect(turn.length, greaterThan(maxChunkChars));
+      expect(p1.length, greaterThan(maxChunkChars ~/ 2));
+      final chunks = chunkSource(turn);
+      // The cut lands exactly on the paragraph break, not on a later
+      // sentence end inside the second paragraph.
+      expect(chunks.first.text, '[00:12:01] Sofia: $p1');
+      expect(chunks[1].text, startsWith('The pharmacy item 0'));
+      expect(chunks.first.offsetStartMs, 721000);
+    });
+
     test(
       'early sentence and whitespace cuts keep at least half the span and preserve exact search',
       () async {

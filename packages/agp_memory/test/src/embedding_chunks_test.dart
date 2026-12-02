@@ -357,6 +357,7 @@ void main() {
         await disk.close();
         disk = MemoryStore.open(file);
         expect((await disk.embeddingCoverage('g')).eligible, 0);
+        await disk.close();
         final raw = sqlite3.open(file.path);
         try {
           expect(raw.select('SELECT * FROM embedding_chunks'), isEmpty);
@@ -829,14 +830,10 @@ void main() {
 
           final opened = MemoryStore.open(file);
           try {
+            // The structured code survives drift's background isolate.
             await expectLater(
               opened.sequence,
-              throwsA(
-                predicate(
-                  (e) => '$e'.contains('unsupported_archive_format'),
-                  'throws unsupported_archive_format',
-                ),
-              ),
+              fails('unsupported_archive_format'),
             );
           } finally {
             await opened.close();
@@ -909,7 +906,7 @@ void main() {
     );
 
     test(
-      'rebuild handles extra JSON fields, legacy timestamps, and isolates corrupt revisions',
+      'rebuild skips only unreadable revisions, recording codes without text',
       () async {
         var disk = MemoryStore.open(file);
         await disk.ingest(source('extra', content: 'extra field historical'));
@@ -976,25 +973,21 @@ void main() {
 
         disk = MemoryStore.open(file);
         try {
-          // Extra-field and year-10000 revisions rebuild cleanly from content.
-          expect(
-            (await disk.sourceChunks('extra', revision: 1)).single.text,
-            'extra field historical',
-          );
+          // A revision this build cannot read back (unknown key, a timestamp
+          // it cannot parse, broken JSON) is skipped as a whole: it is not
+          // searchable, citable or readable. Every other revision rebuilds.
+          for (final id in ['extra', 'y10k', 'corrupt']) {
+            expect(await disk.sourceChunks(id, revision: 1), isEmpty);
+            expect(await disk.readSource(id, revision: 1), isNull);
+          }
           expect(
             (await disk.sourceChunks('extra')).single.text,
             'extra field corrected milestone',
           );
           expect(
-            (await disk.sourceChunks('y10k', revision: 1)).single.text,
-            'old year ten thousand',
-          );
-          expect(
             (await disk.sourceChunks('y10k')).single.text,
             'corrected year milestone',
           );
-          // Corrupt rev 1 was skipped and recorded; rev 2 and healthy sources stay readable.
-          expect(await disk.sourceChunks('corrupt', revision: 1), isEmpty);
           expect(
             (await disk.sourceChunks('corrupt')).single.text,
             'healthy revision two',
@@ -1003,10 +996,15 @@ void main() {
             (await disk.sourceChunks('healthy')).single.text,
             'plain healthy source',
           );
-          final skipped = await disk.skippedDerivedIndexRevisions();
-          expect(skipped, hasLength(1));
-          expect(skipped.single['source_id'], 'corrupt');
-          expect(skipped.single['revision'], 1);
+          expect(await disk.skippedDerivedIndexRevisions(), [
+            {
+              'source_id': 'corrupt',
+              'revision': 1,
+              'code': 'unreadable_source',
+            },
+            {'source_id': 'extra', 'revision': 1, 'code': 'unreadable_source'},
+            {'source_id': 'y10k', 'revision': 1, 'code': 'unreadable_source'},
+          ]);
 
           final hits = await disk.searchChunks(
             ChunkSearchRequest(query: 'milestone', limit: 10),
@@ -1022,59 +1020,198 @@ void main() {
     );
 
     test(
-      'opening an up-to-date archive takes no write lock and works read-only',
+      'one writer holds the archive; other openers fail fast with archive_in_use',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        final writer = MemoryStore.open(file);
+        await seed(writer, encoder);
+        final seq = await writer.sequence;
+        try {
+          final watch = Stopwatch()..start();
+          final second = MemoryStore.open(file);
+          await expectLater(second.sequence, fails('archive_in_use'));
+          // The failure is sticky and keeps its code on later calls.
+          await expectLater(
+            second.sourceChunks('active'),
+            fails('archive_in_use'),
+          );
+          await second.close();
+          final direct = MemoryStore.withExecutor(NativeDatabase(file));
+          await expectLater(direct.sequence, fails('archive_in_use'));
+          await direct.close();
+          final reader = MemoryStore.withExecutor(
+            NativeDatabase.opened(
+              sqlite3.open(file.path, mode: OpenMode.readOnly),
+            ),
+            readOnly: true,
+          );
+          await expectLater(reader.sequence, fails('archive_in_use'));
+          await reader.close();
+          watch.stop();
+          expect(watch.elapsedMilliseconds, lessThan(5000));
+          // A raw connection (any other process or build) cannot write.
+          final raw = sqlite3.open(file.path);
+          try {
+            expect(
+              () => raw.execute('UPDATE store_meta SET sequence=sequence+1'),
+              throwsA(isA<SqliteException>()),
+            );
+          } finally {
+            raw.close();
+          }
+          // The writer was never disturbed.
+          expect(await writer.sequence, seq);
+          expect(await writer.sourceChunks('active'), hasLength(3));
+        } finally {
+          await writer.close();
+        }
+      },
+    );
+
+    test(
+      'a read-only opener takes no lock, never writes, and refuses maintenance',
       () async {
         final encoder = SyntheticChunkEncoder();
         var disk = MemoryStore.open(file);
         await seed(disk, encoder);
         await disk.close();
 
-        // Hold BEGIN IMMEDIATE on another connection: up-to-date open & reads
-        // must succeed immediately without SQLITE_BUSY.
-        final writer = sqlite3.open(file.path);
-        writer.execute('BEGIN IMMEDIATE');
-        final watch = Stopwatch()..start();
-        final reader = MemoryStore.open(file);
+        // Another connection holds a write transaction: a writer cannot get
+        // the lock, but a read-only opener of an up-to-date archive is not
+        // blocked by it.
+        final other = sqlite3.open(file.path);
+        other.execute('BEGIN IMMEDIATE');
         try {
-          expect(await reader.sequence, greaterThan(0));
-          final chunks = await reader.sourceChunks('active');
-          expect(chunks, hasLength(3));
-          final cited = await reader.readCitedPassage(
-            SourceRef(
-              sourceId: 'active',
-              revision: 1,
-              startUtf16: chunks.first.startChar,
-              endUtf16: chunks.first.endChar,
+          final writer = MemoryStore.open(file);
+          await expectLater(writer.sequence, fails('archive_in_use'));
+          await writer.close();
+          final watch = Stopwatch()..start();
+          final roStore = MemoryStore.withExecutor(
+            NativeDatabase.opened(
+              sqlite3.open(file.path, mode: OpenMode.readOnly),
             ),
+            readOnly: true,
           );
-          expect(cited?.text, chunks.first.text);
-          expect(await reader.listMeetings(), isEmpty);
-          watch.stop();
-          expect(watch.elapsedMilliseconds, lessThan(2000));
+          try {
+            expect(await roStore.sequence, greaterThan(0));
+            final chunks = await roStore.sourceChunks('active');
+            expect(chunks, hasLength(3));
+            final cited = await roStore.readCitedPassage(
+              SourceRef(
+                sourceId: 'active',
+                revision: 1,
+                startUtf16: chunks.first.startChar,
+                endUtf16: chunks.first.endChar,
+              ),
+            );
+            expect(cited?.text, chunks.first.text);
+            watch.stop();
+            expect(watch.elapsedMilliseconds, lessThan(2000));
+          } finally {
+            await roStore.close();
+          }
         } finally {
-          await reader.close();
-          writer.execute('ROLLBACK');
-          writer.close();
+          other.execute('ROLLBACK');
+          other.close();
         }
 
-        // Open through a SQLite read-only connection: must succeed.
-        final roDb = sqlite3.open(file.path, mode: OpenMode.readOnly);
-        final roStore = MemoryStore.withExecutor(NativeDatabase.opened(roDb));
+        // An archive that needs a rebuild is refused, not rebuilt.
+        final raw = sqlite3.open(file.path);
+        raw.execute(
+          "UPDATE derived_indexes SET version='1' WHERE name='format'",
+        );
+        raw.close();
+        final roStore = MemoryStore.withExecutor(
+          NativeDatabase.opened(
+            sqlite3.open(file.path, mode: OpenMode.readOnly),
+          ),
+          readOnly: true,
+        );
+        await expectLater(roStore.sequence, fails('archive_read_only'));
+        await roStore.close();
+        final check = sqlite3.open(file.path);
         try {
-          expect(await roStore.sequence, greaterThan(0));
-          final chunks = await roStore.sourceChunks('active');
-          expect(chunks, hasLength(3));
-          final cited = await roStore.readCitedPassage(
-            SourceRef(
-              sourceId: 'active',
-              revision: 1,
-              startUtf16: chunks.first.startChar,
-              endUtf16: chunks.first.endChar,
-            ),
+          expect(
+            check
+                .select(
+                  "SELECT version FROM derived_indexes WHERE name='format'",
+                )
+                .single['version'],
+            '1',
           );
-          expect(cited?.text, chunks.first.text);
         } finally {
-          await roStore.close();
+          check.close();
+        }
+      },
+    );
+
+    test(
+      'an old-layout writer left open across the migration cannot write into it',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        var disk = MemoryStore.open(file);
+        await seed(disk, encoder);
+        await disk.close();
+        var raw = sqlite3.open(file.path);
+        makeLegacy(raw);
+        raw.close();
+
+        // A format 1 writer (old build) has the archive open, idle between
+        // transactions, while the new build opens and migrates it.
+        final oldWriter = sqlite3.open(file.path);
+        expect(
+          oldWriter.select('PRAGMA user_version').single['user_version'],
+          1,
+        );
+        disk = MemoryStore.open(file);
+        try {
+          expect(
+            (await disk.sourceChunks('active')).map((c) => c.text),
+            chunkSource(_threeChunkTranscript()).map((c) => c.text),
+          );
+          // Every write the old layout would make now fails: the migrated
+          // archive cannot gain format 1 chunks or embedding rows.
+          for (final write in [
+            () => oldWriter.execute(
+              "INSERT OR REPLACE INTO source_chunks VALUES "
+              "('active',1,0,0,5,NULL,NULL,0,'','stale')",
+            ),
+            () => oldWriter.execute(
+              "INSERT INTO chunk_fts(body,speakers,source_id,revision,chunk_index) "
+              "VALUES ('stale','','active',1,0)",
+            ),
+            () => oldWriter.execute(
+              "INSERT INTO embedding_chunks VALUES "
+              "('g','active',0,0,5,'h','p',1,NULL)",
+            ),
+          ]) {
+            expect(write, throwsA(isA<SqliteException>()));
+          }
+          expect(
+            (await disk.sourceChunks('active')).map((c) => c.text),
+            chunkSource(_threeChunkTranscript()).map((c) => c.text),
+          );
+          final hits = await disk.searchChunks(
+            ChunkSearchRequest(query: 'stale', limit: 5),
+          );
+          expect(hits.passages, isEmpty);
+        } finally {
+          oldWriter.close();
+          await disk.close();
+        }
+        raw = sqlite3.open(file.path);
+        try {
+          expect(raw.select('PRAGMA user_version').single['user_version'], 2);
+          expect(
+            raw
+                .select(
+                  "SELECT count(*) AS n FROM source_chunks WHERE body='stale'",
+                )
+                .single['n'],
+            0,
+          );
+        } finally {
+          raw.close();
         }
       },
     );
@@ -1118,93 +1255,480 @@ void main() {
       },
     );
 
+    // Forces the next open to rebuild every derived index from source text.
+    void requireRebuild(Database raw) => raw.execute(
+      "UPDATE derived_indexes SET version='1' WHERE name='format'",
+    );
+
+    String formatMarker(Database raw) =>
+        raw
+                .select(
+                  "SELECT version FROM derived_indexes WHERE name='format'",
+                )
+                .single['version']
+            as String;
+
+    int userVersion(Database raw) =>
+        raw.select('PRAGMA user_version').single['user_version'] as int;
+
     test(
-      'rebuild pages in bounded batches outside the write lock and re-validates heads at publish',
+      'rebuild reads revisions by keyset in bounded batches and advances once',
       () async {
         var disk = MemoryStore.open(file);
         for (var i = 0; i < 8; i++) {
           await disk.ingest(source('s-$i', content: 'milestone alpha $i'));
         }
+        final seq = await disk.sequence;
         await disk.close();
-
         final raw = sqlite3.open(file.path);
+        requireRebuild(raw);
+        raw.close();
+
+        final traced = <String>[];
+        final rebuilt = MemoryStore.withExecutor(
+          NativeDatabase(file).interceptWith(_SqlRecorder(traced)),
+          rebuildBatchSize: 3,
+        );
+        try {
+          final hits = await rebuilt.searchChunks(
+            ChunkSearchRequest(query: 'milestone', limit: 20),
+          );
+          expect(hits.passages, hasLength(8));
+          final pages = traced
+              .where((s) => s.contains('FROM source_versions v'))
+              .toList();
+          expect(pages, hasLength(3));
+          for (final page in pages) {
+            expect(page, contains('(v.source_id, v.revision) > (?, ?)'));
+            expect(page, isNot(contains('OFFSET')));
+          }
+          expect(await rebuilt.sequence, seq + 1);
+        } finally {
+          await rebuilt.close();
+        }
+      },
+    );
+
+    test('creating a fresh archive is atomic with its header', () async {
+      final failing = MemoryStore.withExecutor(
+        NativeDatabase(
+          file,
+        ).interceptWith(_FailingRecorder('INSERT INTO archive_identity')),
+      );
+      await expectLater(failing.sequence, throwsA(anything));
+      await failing.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        expect(userVersion(raw), 0);
+        expect(raw.select("SELECT name FROM sqlite_master"), isEmpty);
+      } finally {
+        raw.close();
+      }
+      final disk = MemoryStore.open(file);
+      try {
+        await disk.ingest(source('s', content: 'milestone alpha'));
+        expect((await disk.sourceChunks('s')).single.text, 'milestone alpha');
+      } finally {
+        await disk.close();
+      }
+    });
+
+    test(
+      'the header and both markers publish together or not at all',
+      () async {
+        var disk = MemoryStore.open(file);
+        await disk.ingest(source('s', content: 'milestone alpha'));
+        await disk.close();
+        var raw = sqlite3.open(file.path);
+        raw.execute('PRAGMA user_version = 1');
+        requireRebuild(raw);
+        raw.execute("UPDATE source_chunks SET body='stale'");
+        raw.close();
+
+        // The publish transaction fails on its last statement.
+        final failing = MemoryStore.withExecutor(
+          NativeDatabase(file).interceptWith(
+            _FailingRecorder('PRAGMA user_version = $archiveFormatVersion'),
+          ),
+        );
+        await expectLater(failing.sequence, fails('archive_rebuild_failed'));
+        await failing.close();
+        raw = sqlite3.open(file.path);
+        try {
+          expect(userVersion(raw), 1);
+          expect(formatMarker(raw), '1');
+          expect(
+            raw.select('SELECT body FROM source_chunks').single['body'],
+            'stale',
+          );
+        } finally {
+          raw.close();
+        }
+
+        // A header that disagrees with current markers is also rebuilt.
+        raw = sqlite3.open(file.path);
         raw.execute(
-          "UPDATE derived_indexes SET version='1' WHERE name='format'",
+          "UPDATE derived_indexes SET version='$archiveFormatVersion' "
+          "WHERE name='format'",
+        );
+        raw.close();
+        disk = MemoryStore.open(file);
+        try {
+          expect((await disk.sourceChunks('s')).single.text, 'milestone alpha');
+        } finally {
+          await disk.close();
+        }
+        raw = sqlite3.open(file.path);
+        try {
+          expect(userVersion(raw), archiveFormatVersion);
+          expect(formatMarker(raw), '$archiveFormatVersion');
+        } finally {
+          raw.close();
+        }
+      },
+    );
+
+    test(
+      'a storage failure while staging keeps the previous index and retries',
+      () async {
+        var disk = MemoryStore.open(file);
+        for (var i = 0; i < 48; i++) {
+          await disk.ingest(source('s-$i', content: _threeChunkTranscript()));
+        }
+        await disk.close();
+        var raw = sqlite3.open(file.path);
+        requireRebuild(raw);
+        raw.execute(
+          "UPDATE source_chunks SET body='stale' WHERE source_id='s-0'",
         );
         raw.close();
 
-        final tracedSql = <String>[];
-        var hookRan = false;
-        final executor = NativeDatabase(
-          file,
-        ).interceptWith(_SqlRecorder(tracedSql));
-        final storeUnderTest = MemoryStore.withExecutor(
-          executor,
-          rebuildBatchSize: 3,
-          beforeRebuildPublish: () async {
-            hookRan = true;
-            // All batch reads ran with LIMIT 3 before any main-DB write lock.
-            final batchQueries = tracedSql
-                .where(
-                  (s) =>
-                      s.contains('FROM source_versions v') &&
-                      s.contains('LIMIT ?'),
-                )
-                .toList();
-            expect(batchQueries.length, 3);
-            expect(
-              tracedSql.where((s) => s.contains('UPDATE store_meta')),
-              isEmpty,
-            );
-            // Concurrent writer arrives between read batches and publish:
-            // exclude s-0 and commit a new active source 'late-arrival'.
-            final concurrent = sqlite3.open(file.path);
-            try {
-              concurrent.execute(
-                "UPDATE source_heads SET state='excluded', generation=generation+1 WHERE id='s-0'",
-              );
-              final lateInput = source(
-                'late-arrival',
-                content: 'milestone late arrival',
-              );
-              concurrent.execute(
-                "INSERT INTO source_heads VALUES ('late-arrival','transcript',NULL,1,1,'active')",
-              );
-              concurrent.execute(
-                'INSERT INTO source_versions VALUES (?,?,?,?,?,?,?,?)',
-                [
-                  'late-arrival',
-                  1,
-                  jsonEncode(lateInput.toJson()),
-                  EmbeddingIndexStore.inputHash(lateInput.content),
-                  lateInput.content,
-                  lateInput.recordedAt.microsecondsSinceEpoch,
-                  lateInput.ingestedAt.microsecondsSinceEpoch,
-                  99,
-                ],
-              );
-            } finally {
-              concurrent.close();
-            }
-          },
+        // TEMP storage runs out part way through staging (SQLITE_FULL).
+        final full = MemoryStore.withExecutor(
+          NativeDatabase(
+            file,
+            setup: (db) {
+              db.execute('PRAGMA temp_store = FILE');
+              db.execute('CREATE TEMP TABLE _hold (x)');
+              db.execute('PRAGMA temp.max_page_count = 16');
+            },
+          ),
+          rebuildBatchSize: 8,
         );
+        await expectLater(full.sequence, fails('archive_rebuild_failed'));
+        await full.close();
+        raw = sqlite3.open(file.path);
         try {
-          final hits = await storeUnderTest.searchChunks(
-            ChunkSearchRequest(query: 'milestone', limit: 20),
-          );
-          expect(hookRan, isTrue);
-          final ids = hits.passages.map((p) => p.ref.sourceId).toSet();
-          // s-0 was excluded before publish; s-1..s-7 and late-arrival are indexed.
-          expect(ids, contains('late-arrival'));
-          expect(ids, isNot(contains('s-0')));
-          expect(ids, hasLength(8));
-          expect(await storeUnderTest.sourceChunks('s-0'), isEmpty);
+          expect(formatMarker(raw), '1');
           expect(
-            (await storeUnderTest.sourceChunks('late-arrival')).single.text,
-            'milestone late arrival',
+            raw
+                .select(
+                  "SELECT count(*) AS n FROM source_chunks WHERE body='stale'",
+                )
+                .single['n'],
+            3,
           );
         } finally {
-          await storeUnderTest.close();
+          raw.close();
+        }
+
+        disk = MemoryStore.open(file);
+        try {
+          expect(
+            (await disk.sourceChunks('s-0')).map((c) => c.text),
+            chunkSource(_threeChunkTranscript()).map((c) => c.text),
+          );
+          for (var i = 0; i < 48; i++) {
+            expect(await disk.sourceChunks('s-$i'), hasLength(3));
+          }
+          expect(await disk.skippedDerivedIndexRevisions(), isEmpty);
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test(
+      'rebuild diagnostics hold no source text and are purged with the source',
+      () async {
+        const secret = 'TOP-SECRET-PAYLOAD-PHRASE';
+        var disk = MemoryStore.open(file);
+        await disk.ingest(source('leak', content: 'public text'));
+        await disk.ingest(
+          source('leak', revision: 2, content: 'public text corrected'),
+        );
+        await disk.close();
+        var raw = sqlite3.open(file.path);
+        raw.execute(
+          "UPDATE source_versions SET payload=? "
+          "WHERE source_id='leak' AND revision=1",
+          ['{"content":"$secret" broken'],
+        );
+        requireRebuild(raw);
+        raw.close();
+
+        bool archiveMentionsSecret() {
+          final check = sqlite3.open(file.path);
+          try {
+            return [
+              ...check.select('SELECT * FROM derived_indexes'),
+              ...check.select('SELECT * FROM derived_index_skips'),
+            ].any((row) => row.values.any((v) => '$v'.contains(secret)));
+          } finally {
+            check.close();
+          }
+        }
+
+        disk = MemoryStore.open(file);
+        try {
+          final skipped = await disk.skippedDerivedIndexRevisions();
+          expect(skipped, [
+            {'source_id': 'leak', 'revision': 1, 'code': 'unreadable_source'},
+          ]);
+          expect(jsonEncode(skipped), isNot(contains(secret)));
+          await disk.excludeSource('leak', operationId: 'exclude-leak');
+          expect(await disk.skippedDerivedIndexRevisions(), isEmpty);
+        } finally {
+          await disk.close();
+        }
+        expect(archiveMentionsSecret(), isFalse);
+        disk = MemoryStore.open(file);
+        try {
+          expect(await disk.skippedDerivedIndexRevisions(), isEmpty);
+          await disk.deleteSource('leak', operationId: 'delete-leak');
+        } finally {
+          await disk.close();
+        }
+        expect(archiveMentionsSecret(), isFalse);
+        raw = sqlite3.open(file.path);
+        try {
+          expect(
+            raw.select("SELECT 1 FROM source_versions WHERE source_id='leak'"),
+            isEmpty,
+          );
+        } finally {
+          raw.close();
+        }
+      },
+    );
+
+    test(
+      'a rebuilt lexical index advances the sequence without embeddings',
+      () async {
+        var disk = MemoryStore.open(file);
+        await disk.ingest(source('s', content: 'the launch window is tuesday'));
+        final seq = await disk.sequence;
+        await disk.close();
+        final raw = sqlite3.open(file.path);
+        requireRebuild(raw);
+        raw.execute("UPDATE chunk_fts SET body='orbital insertion burn'");
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          final exact = await disk.searchChunks(
+            ChunkSearchRequest(query: 'orbital insertion', exact: true),
+          );
+          expect(exact.passages, isEmpty);
+          expect(await disk.activeEmbeddingCoverage(), isNull);
+          expect(await disk.sequence, seq + 1);
+          await expectLater(
+            disk.observeRun(() async => 0, expectedSequence: seq),
+            fails('context_conflict'),
+          );
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test(
+      'a profile payload that no longer hashes to its id is retired on open',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        var disk = MemoryStore.open(file);
+        await seed(disk, encoder);
+        final seq = await disk.sequence;
+        await disk.close();
+        final raw = sqlite3.open(file.path);
+        final payload =
+            jsonDecode(
+                  raw.select(
+                        'SELECT payload FROM embedding_profiles WHERE id=?',
+                        [encoder.profile.id],
+                      ).single['payload']
+                      as String,
+                )
+                as Map<String, dynamic>;
+        expect(payload['dimensions'], 2);
+        payload['dimensions'] = 3;
+        raw.execute('UPDATE embedding_profiles SET payload=? WHERE id=?', [
+          jsonEncode(payload),
+          encoder.profile.id,
+        ]);
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          expect(await disk.sequence, seq + 1);
+          expect(await disk.activeEmbeddingCoverage(), isNull);
+          expect((await disk.embeddingCoverage('g')).state, 'cancelled');
+          expect(
+            await disk.semanticChunkScores(await encoder.encodeQuery('launch')),
+            isNull,
+          );
+          await expectLater(
+            disk.embeddingProfileForGeneration('g'),
+            fails('index_unavailable'),
+          );
+          // A fresh generation repairs the profile row and serves again.
+          var coverage = await buildEmbeddingBatch(disk, 'g2', encoder);
+          while (!coverage.complete) {
+            coverage = await buildEmbeddingBatch(disk, 'g2', encoder);
+          }
+          await disk.activateEmbeddingGeneration('g2');
+          expect(
+            await disk.semanticChunkScores(await encoder.encodeQuery('launch')),
+            isNotEmpty,
+          );
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test(
+      'unreadable metadata never breaks search, citations or reading',
+      () async {
+        var disk = MemoryStore.open(file);
+        // Ingest refuses metadata that cannot be read back.
+        await expectLater(
+          disk.ingest(
+            SourceInput(
+              eventId: 'y10k-1',
+              sourceId: 'y10k',
+              revision: 1,
+              kind: SourceKind.userMessage,
+              content: 'orbit plan',
+              recordedAt: DateTime.utc(10000),
+              ingestedAt: DateTime.utc(2026, 11, 10),
+              finalized: true,
+            ),
+          ),
+          fails('invalid_request'),
+        );
+        final input = source('future', content: 'orbit plan for the crew');
+        await disk.ingest(input);
+        await disk.ingest(source('hist', content: 'alpha plan'));
+        await disk.ingest(
+          source('hist', revision: 2, content: 'beta plan corrected'),
+        );
+        await disk.close();
+        var raw = sqlite3.open(file.path);
+        // An existing revision whose timestamp this build cannot parse.
+        final payload =
+            jsonDecode(
+                  raw
+                          .select(
+                            "SELECT payload FROM source_versions WHERE source_id='future'",
+                          )
+                          .single['payload']
+                      as String,
+                )
+                as Map<String, dynamic>;
+        payload['recorded_at'] = '+010000-01-01T00:00:00.000Z';
+        raw.execute(
+          "UPDATE source_versions SET payload=? WHERE source_id='future'",
+          [jsonEncode(payload)],
+        );
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          // Passage metadata comes from canonical columns.
+          final hits = await disk.searchChunks(
+            ChunkSearchRequest(query: 'orbit', limit: 5),
+          );
+          expect(hits.passages.single.ref.sourceId, 'future');
+          expect(hits.passages.single.spokenAt, input.recordedAt);
+          expect(await disk.readSource('future'), isNull);
+          final report = await disk.checkCitations([hits.passages.single.ref]);
+          expect(report.unavailable, [hits.passages.single.ref]);
+          expect(report.current, isEmpty);
+        } finally {
+          await disk.close();
+        }
+
+        // A historical revision the rebuild skipped.
+        raw = sqlite3.open(file.path);
+        raw.execute(
+          "UPDATE source_versions SET payload='{broken' "
+          "WHERE source_id='hist' AND revision=1",
+        );
+        requireRebuild(raw);
+        raw.close();
+        disk = MemoryStore.open(file);
+        try {
+          final run = await AnswerRun.start(disk, runId: 'r');
+          expect(await run.readSource('hist', revision: 1), isNull);
+          final ref = SourceRef(
+            sourceId: 'hist',
+            revision: 1,
+            historical: true,
+          );
+          final report = await disk.checkCitations([ref]);
+          expect(report.unavailable, [ref]);
+          expect(report.current, isEmpty);
+          await expectLater(
+            disk.publishWithCitations(
+              [ref],
+              (_) async => 0,
+              delivered: const [],
+              expectedPolicy: await disk.policyVersion,
+            ),
+            fails('evidence_unavailable'),
+          );
+          expect((await run.readSource('hist'))!.text, 'beta plan corrected');
+        } finally {
+          await disk.close();
+        }
+      },
+    );
+
+    test(
+      'a skipped current revision does not stop embedding healthy sources',
+      () async {
+        final encoder = SyntheticChunkEncoder();
+        var disk = MemoryStore.open(file);
+        for (final id in ['a-bad', 'b-good', 'c-good']) {
+          await disk.ingest(source(id, content: _threeChunkTranscript()));
+        }
+        await disk.close();
+        final raw = sqlite3.open(file.path);
+        raw.execute(
+          "UPDATE source_versions SET payload='{broken' WHERE source_id='a-bad'",
+        );
+        requireRebuild(raw);
+        raw.close();
+
+        disk = MemoryStore.open(file);
+        try {
+          var coverage = await buildEmbeddingBatch(disk, 'g', encoder);
+          for (var i = 0; i < 10 && !coverage.complete; i++) {
+            coverage = await buildEmbeddingBatch(disk, 'g', encoder);
+          }
+          expect(coverage.complete, isTrue);
+          expect(coverage.eligible, 2);
+          expect(coverage.indexed, 2);
+          expect(coverage.skipped, 1);
+          expect(coverage.toJson()['skipped_sources'], 1);
+          await disk.activateEmbeddingGeneration('g');
+          final scores = (await disk.semanticChunkScores(
+            await encoder.encodeQuery('milestone'),
+          ))!;
+          expect(scores.keys.map((k) => k.$1).toSet(), {'b-good', 'c-good'});
+        } finally {
+          await disk.close();
         }
       },
     );
@@ -1262,6 +1786,25 @@ final class _SqlRecorder extends QueryInterceptor {
   ) {
     statements.add(statement);
     return super.runSelect(executor, statement, args);
+  }
+}
+
+/// Fails the first statement containing [pattern], standing in for a
+/// storage error at that point.
+final class _FailingRecorder extends _SqlRecorder {
+  _FailingRecorder(this.pattern) : super([]);
+  final String pattern;
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains(pattern)) {
+      throw StateError('injected storage failure');
+    }
+    return super.runCustom(executor, statement, args);
   }
 }
 

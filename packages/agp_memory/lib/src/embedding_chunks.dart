@@ -424,7 +424,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
 
   Future<IndexCoverage> _chunkCoverage(String id, QueryRow generation) async {
     final counts = (await _rows(
-      "SELECT count(*) AS eligible, count(m.source_id) AS planned, coalesce(sum(CASE WHEN m.source_id IS NOT NULL AND $_completeChunkManifest THEN 1 ELSE 0 END),0) AS indexed FROM source_heads s LEFT JOIN embedding_manifests m ON m.source_id=s.id AND m.source_revision=s.revision AND m.generation_id=? WHERE s.state='active'",
+      "SELECT count(*) AS eligible, count(m.source_id) AS planned, coalesce(sum(CASE WHEN m.source_id IS NOT NULL AND $_completeChunkManifest THEN 1 ELSE 0 END),0) AS indexed FROM source_heads s LEFT JOIN embedding_manifests m ON m.source_id=s.id AND m.source_revision=s.revision AND m.generation_id=? WHERE s.state='active' AND $_embeddableHead",
       [id],
     )).single;
     final chunks = (await _rows(
@@ -443,6 +443,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       plannedSources: counts.read<int>('planned'),
       plannedChunks: chunks.read<int>('planned'),
       indexedChunks: chunks.read<int>('indexed'),
+      skipped: await _skippedHeads(),
     );
   }
 }

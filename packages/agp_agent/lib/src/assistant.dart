@@ -594,6 +594,13 @@ class AssistantAgent<C> {
     if (report.withdrawn.isNotEmpty) {
       throw const AgentFailure('evidence_withdrawn');
     }
+    // Unreadable revisions are left out of the sources, never released.
+    if (report.unavailable.isNotEmpty) {
+      limitations = [
+        ...limitations,
+        'A cited passage could not be read from the archive and was left out.',
+      ];
+    }
     return AssistantAnswer(
       text,
       status: status,

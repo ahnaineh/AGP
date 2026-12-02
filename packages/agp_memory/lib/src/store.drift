@@ -190,3 +190,12 @@ CREATE TABLE derived_indexes (
   name TEXT NOT NULL PRIMARY KEY,
   version TEXT NOT NULL
 ) AS DerivedIndexRow;
+
+-- Source revisions the last derived-index rebuild could not read. Holds only
+-- a diagnostic code, never source text, and is purged with the source.
+CREATE TABLE derived_index_skips (
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  PRIMARY KEY (source_id, revision)
+) AS DerivedIndexSkipRow;

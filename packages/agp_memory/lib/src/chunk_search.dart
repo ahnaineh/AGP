@@ -313,37 +313,30 @@ extension ChunkSearch on MemoryStore {
     row.read<int>('chunk_index'),
   );
 
-  Future<Meeting?> _meeting(String id) async {
-    final rows = await _rows(
-      'SELECT payload FROM meeting_records WHERE id = ?',
-      [id],
-    );
-    return rows.isEmpty
-        ? null
-        : Meeting.fromJson(_decode(rows.single.read<String>('payload')));
-  }
-
   Future<ChunkPassage> _chunkPassage(
     _ChunkKey key,
     double score,
     Set<String> by,
   ) async {
     final (sourceId, revision, index) = key;
+    // Passage metadata comes from canonical columns, never by re-parsing the
+    // stored payload, so one odd revision cannot break a search.
     final chunk = (await _rows(
-      'SELECT * FROM source_chunks WHERE source_id=? AND revision=? AND chunk_index=?',
+      'SELECT c.*, h.kind, h.meeting_id, v.recorded_at, '
+      '(SELECT count(*) FROM source_chunks n '
+      ' WHERE n.source_id = c.source_id AND n.revision = c.revision) AS n, '
+      "(SELECT json_extract(m.payload, '\$.title') FROM meeting_records m "
+      " WHERE m.id = h.meeting_id AND m.payload <> 'null') AS meeting_title "
+      'FROM source_chunks c '
+      'JOIN source_heads h ON h.id = c.source_id '
+      'JOIN source_versions v '
+      'ON v.source_id = c.source_id AND v.revision = c.revision '
+      'WHERE c.source_id=? AND c.revision=? AND c.chunk_index=?',
       [sourceId, revision, index],
     )).single;
-    final count = (await _rows(
-      'SELECT count(*) AS n FROM source_chunks WHERE source_id=? AND revision=?',
-      [sourceId, revision],
-    )).single.read<int>('n');
-    final input = SourceInput.fromJson(
-      _decode(
-        (await _rows(
-          'SELECT payload FROM source_versions WHERE source_id=? AND revision=?',
-          [sourceId, revision],
-        )).single.read<String>('payload'),
-      ),
+    final recordedAt = DateTime.fromMicrosecondsSinceEpoch(
+      chunk.read<int>('recorded_at'),
+      isUtc: true,
     );
     final start = chunk.readNullable<int>('offset_start_ms');
     return ChunkPassage(
@@ -354,21 +347,19 @@ extension ChunkSearch on MemoryStore {
         endUtf16: chunk.read<int>('end_char'),
       ),
       chunkIndex: index,
-      chunkCount: count,
+      chunkCount: chunk.read<int>('n'),
       text: chunk.read<String>('body'),
       speakers: decodeSpeakers(chunk.read<String>('speakers')),
-      kind: input.kind,
+      kind: SourceKind.values.byName(chunk.read<String>('kind')),
       // recordedAt is when the recording started; chunk offsets (which
       // already include the source's own startMs) count from there.
       spokenAt: start == null
-          ? input.recordedAt
-          : input.recordedAt.add(Duration(milliseconds: start)),
+          ? recordedAt
+          : recordedAt.add(Duration(milliseconds: start)),
       score: score,
       matchedBy: by,
-      meetingId: input.meetingId,
-      meetingTitle: input.meetingId == null
-          ? null
-          : (await _meeting(input.meetingId!))?.title,
+      meetingId: chunk.readNullable<String>('meeting_id'),
+      meetingTitle: chunk.readNullable<String>('meeting_title'),
       offsetStartMs: start,
       offsetEndMs: chunk.readNullable<int>('offset_end_ms'),
     );
@@ -507,14 +498,15 @@ extension ChunkSearch on MemoryStore {
   ) => _db.transaction(() async {
     final current = <SourceRef>[],
         superseded = <SourceRef>[],
-        withdrawn = <SourceRef>[];
+        withdrawn = <SourceRef>[],
+        unavailable = <SourceRef>[];
     for (final ref in refs) {
       final heads = await _rows(
         'SELECT revision,state FROM source_heads WHERE id = ?',
         [ref.sourceId],
       );
       final versions = await _rows(
-        'SELECT ${ref.endUtf16 == null ? '1' : 'content'} FROM source_versions WHERE source_id=? AND revision=?',
+        'SELECT content, payload FROM source_versions WHERE source_id=? AND revision=?',
         [ref.sourceId, ref.revision],
       );
       if (versions.isNotEmpty && ref.endUtf16 != null) {
@@ -530,6 +522,11 @@ extension ChunkSearch on MemoryStore {
           heads.single.read<String>('state') != 'active' ||
           versions.isEmpty) {
         withdrawn.add(ref);
+      } else if (_readStoredInput(versions.single.read<String>('payload')) ==
+          null) {
+        // Stored, but this build cannot read it: it can never be shown, so
+        // it is withheld rather than released or allowed to crash a reader.
+        unavailable.add(ref);
       } else if (!ref.historical &&
           heads.single.read<int>('revision') != ref.revision) {
         superseded.add(ref);
@@ -541,6 +538,7 @@ extension ChunkSearch on MemoryStore {
       current: current,
       superseded: superseded,
       withdrawn: withdrawn,
+      unavailable: unavailable,
     );
   });
 }
@@ -625,6 +623,9 @@ extension CitationFence on MemoryStore {
     final report = await checkCitations(citations);
     if (dependencies.withdrawn.isNotEmpty || report.withdrawn.isNotEmpty) {
       _fail('evidence_withdrawn', 'A delivered source was removed');
+    }
+    if (dependencies.unavailable.isNotEmpty || report.unavailable.isNotEmpty) {
+      _fail('evidence_unavailable', 'A cited source revision cannot be read');
     }
     // An uncited correction cannot be explained by a historical citation.
     if (dependencies.superseded.any(

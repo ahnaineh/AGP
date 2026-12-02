@@ -102,9 +102,14 @@ class IndexCoverage {
     this.plannedChunks = 0,
     this.indexedChunks = 0,
     this.chunkAware = false,
+    this.skipped = 0,
   });
   final String generationId, profileId, state;
   final int frontier, observedSequence, eligible, indexed;
+
+  /// Active sources whose current revision cannot be read (no retrieval
+  /// chunks), so they are left out of [eligible] instead of blocking it.
+  final int skipped;
   final int plannedSources, plannedChunks, indexedChunks;
   final bool chunkAware;
   int get unplannedSources => chunkAware ? eligible - plannedSources : 0;
@@ -119,6 +124,7 @@ class IndexCoverage {
     'eligible': eligible,
     'indexed': indexed,
     'complete': complete,
+    'skipped_sources': skipped,
     'coverage_basis': chunkAware ? 'complete_chunk_manifests' : 'legacy_rows',
     if (chunkAware) ...{
       'planned_sources': plannedSources,
@@ -157,7 +163,7 @@ extension EmbeddingIndexStore on MemoryStore {
           ]);
         } else {
           final storedPayload = storedProfile.single.read<String>('payload');
-          if (_readProfile(storedPayload) == null ||
+          if (_readProfile(storedPayload, profile.id) == null ||
               EmbeddingIndexStore.inputHash(storedPayload) != profile.id) {
             // Repair an unreadable or mismatched profile row using the
             // encoder's canonical payload whose SHA-256 matches the stored id.
@@ -191,7 +197,7 @@ extension EmbeddingIndexStore on MemoryStore {
   /// (an outdated chunking algorithm or format) is reported as an
   /// unavailable index; such generations are cancelled when the store opens.
   Future<EmbeddingProfile> embeddingProfileForGeneration(String id) async =>
-      _readProfile((await _generation(id)).read<String>('payload')) ??
+      _generationProfile(await _generation(id)) ??
       _fail('index_unavailable', 'Generation profile is outdated');
 
   Future<QueryRow> _generation(String id) async {
@@ -217,7 +223,7 @@ extension EmbeddingIndexStore on MemoryStore {
     if (limit < 1 || limit > 100) throw ArgumentError('Invalid batch size');
     if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
       final rows = await _rows(
-        "SELECT s.id,length(CAST(v.content AS BLOB)) AS input_bytes FROM source_heads s JOIN source_versions v ON v.source_id=s.id AND v.revision=s.revision WHERE s.state='active' AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
+        "SELECT s.id,length(CAST(v.content AS BLOB)) AS input_bytes FROM source_heads s JOIN source_versions v ON v.source_id=s.id AND v.revision=s.revision WHERE s.state='active' AND $_embeddableHead AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
         [generationId, limit],
       );
       if (maxSourceBytes != null &&
@@ -228,15 +234,15 @@ extension EmbeddingIndexStore on MemoryStore {
         );
       }
       return [
-        for (final row in rows) (await readSource(row.read<String>('id')))!,
+        for (final row in rows) ?(await readSource(row.read<String>('id'))),
       ];
     }
     final rows = await _rows(
-      "SELECT s.id FROM source_heads s LEFT JOIN embedding_vectors e ON e.generation_id=? AND e.source_id=s.id AND e.source_revision=s.revision WHERE s.state='active' AND e.source_id IS NULL ORDER BY s.id LIMIT ?",
+      "SELECT s.id FROM source_heads s LEFT JOIN embedding_vectors e ON e.generation_id=? AND e.source_id=s.id AND e.source_revision=s.revision WHERE s.state='active' AND $_embeddableHead AND e.source_id IS NULL ORDER BY s.id LIMIT ?",
       [generationId, limit],
     );
     return [
-      for (final row in rows) (await readSource(row.read<String>('id')))!,
+      for (final row in rows) ?(await readSource(row.read<String>('id'))),
     ];
   });
 
@@ -244,13 +250,16 @@ extension EmbeddingIndexStore on MemoryStore {
     if (generation.read<String>('profile_id') != vector.profileId) {
       _fail('profile_mismatch', 'Query/document encoder differs from index');
     }
-    final profile = jsonDecode(generation.read<String>('payload')) as Map;
+    final profile = _generationProfile(generation);
+    if (profile == null) {
+      _fail('index_unavailable', 'Generation profile is outdated');
+    }
     final norm = vector.values.fold<double>(0, (sum, v) => sum + v * v);
-    if (vector.values.length != profile['dimensions'] ||
+    if (vector.values.length != profile.dimensions ||
         vector.values.any((v) => !v.isFinite) ||
         !norm.isFinite ||
         norm <= 0 ||
-        (profile['normalization'] == 'unit' && (norm - 1).abs() > 0.00001)) {
+        (profile.normalization == 'unit' && (norm - 1).abs() > 0.00001)) {
       _fail('invalid_vector', 'Invalid dimensions, values or normalization');
     }
   }
@@ -307,7 +316,7 @@ extension EmbeddingIndexStore on MemoryStore {
     String generationId,
   ) => _db.transaction(() async {
     final generation = await _generation(generationId);
-    final profile = _readProfile(generation.read<String>('payload'));
+    final profile = _generationProfile(generation);
     if (profile == null) {
       // Outdated profile: nothing it indexed is usable. Report it as such
       // rather than failing, so hosts move on to a fresh generation.
@@ -327,7 +336,7 @@ extension EmbeddingIndexStore on MemoryStore {
       return _chunkCoverage(generationId, generation);
     }
     final counts = (await _rows(
-      "SELECT count(*) AS eligible,count(e.source_id) AS indexed FROM source_heads s LEFT JOIN embedding_vectors e ON e.source_id=s.id AND e.source_revision=s.revision AND e.generation_id=? WHERE s.state='active'",
+      "SELECT count(*) AS eligible,count(e.source_id) AS indexed FROM source_heads s LEFT JOIN embedding_vectors e ON e.source_id=s.id AND e.source_revision=s.revision AND e.generation_id=? WHERE s.state='active' AND $_embeddableHead",
       [generationId],
     )).single;
     return IndexCoverage(
@@ -338,8 +347,16 @@ extension EmbeddingIndexStore on MemoryStore {
       observedSequence: await sequence,
       eligible: counts.read<int>('eligible'),
       indexed: counts.read<int>('indexed'),
+      skipped: await _skippedHeads(),
     );
   });
+
+  /// Active sources whose current revision has no retrieval chunks because
+  /// the stored revision cannot be read.
+  Future<int> _skippedHeads() async => (await _rows(
+    "SELECT count(*) AS n FROM source_heads s WHERE s.state='active' "
+    'AND NOT $_embeddableHead',
+  )).single.read<int>('n');
 
   /// Complete current coverage and publication share a write lock. Retired
   /// generations cannot be rolled back into service without a fresh rebuild.
@@ -374,11 +391,25 @@ extension EmbeddingIndexStore on MemoryStore {
   });
 }
 
-/// Null when [payload] is not a profile this build understands.
-EmbeddingProfile? _readProfile(String payload) {
+/// Aliased as `s`, a current head whose revision can be read: the rebuild
+/// skips unreadable revisions, so they have no retrieval chunks. Embedding
+/// work leaves them out instead of stopping at them.
+const _embeddableHead =
+    '(EXISTS (SELECT 1 FROM source_chunks rc '
+    'WHERE rc.source_id=s.id AND rc.revision=s.revision))';
+
+/// Null when [payload] is not a profile this build understands, or when it
+/// does not hash to [id] (its identity was changed after vectors were made).
+EmbeddingProfile? _readProfile(String payload, String id) {
   try {
-    return EmbeddingProfile.fromJson(_decode(payload));
+    final profile = EmbeddingProfile.fromJson(_decode(payload));
+    return profile.id == id ? profile : null;
   } on Object {
     return null;
   }
 }
+
+EmbeddingProfile? _generationProfile(QueryRow generation) => _readProfile(
+  generation.read<String>('payload'),
+  generation.read<String>('profile_id'),
+);

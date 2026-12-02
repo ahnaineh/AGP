@@ -8335,6 +8335,281 @@ class DerivedIndexesCompanion extends UpdateCompanion<DerivedIndexRow> {
   }
 }
 
+class DerivedIndexSkips extends Table
+    with TableInfo<DerivedIndexSkips, DerivedIndexSkipRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  DerivedIndexSkips(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _codeMeta = const VerificationMeta('code');
+  late final GeneratedColumn<String> code = GeneratedColumn<String>(
+    'code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [sourceId, revision, code];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'derived_index_skips';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DerivedIndexSkipRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('code')) {
+      context.handle(
+        _codeMeta,
+        code.isAcceptableOrUnknown(data['code']!, _codeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_codeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sourceId, revision};
+  @override
+  DerivedIndexSkipRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DerivedIndexSkipRow(
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      code: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}code'],
+      )!,
+    );
+  }
+
+  @override
+  DerivedIndexSkips createAlias(String alias) {
+    return DerivedIndexSkips(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(source_id, revision)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class DerivedIndexSkipRow extends DataClass
+    implements Insertable<DerivedIndexSkipRow> {
+  final String sourceId;
+  final int revision;
+  final String code;
+  const DerivedIndexSkipRow({
+    required this.sourceId,
+    required this.revision,
+    required this.code,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source_id'] = Variable<String>(sourceId);
+    map['revision'] = Variable<int>(revision);
+    map['code'] = Variable<String>(code);
+    return map;
+  }
+
+  DerivedIndexSkipsCompanion toCompanion(bool nullToAbsent) {
+    return DerivedIndexSkipsCompanion(
+      sourceId: Value(sourceId),
+      revision: Value(revision),
+      code: Value(code),
+    );
+  }
+
+  factory DerivedIndexSkipRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DerivedIndexSkipRow(
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      code: serializer.fromJson<String>(json['code']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'source_id': serializer.toJson<String>(sourceId),
+      'revision': serializer.toJson<int>(revision),
+      'code': serializer.toJson<String>(code),
+    };
+  }
+
+  DerivedIndexSkipRow copyWith({
+    String? sourceId,
+    int? revision,
+    String? code,
+  }) => DerivedIndexSkipRow(
+    sourceId: sourceId ?? this.sourceId,
+    revision: revision ?? this.revision,
+    code: code ?? this.code,
+  );
+  DerivedIndexSkipRow copyWithCompanion(DerivedIndexSkipsCompanion data) {
+    return DerivedIndexSkipRow(
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      code: data.code.present ? data.code.value : this.code,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexSkipRow(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('code: $code')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(sourceId, revision, code);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DerivedIndexSkipRow &&
+          other.sourceId == this.sourceId &&
+          other.revision == this.revision &&
+          other.code == this.code);
+}
+
+class DerivedIndexSkipsCompanion extends UpdateCompanion<DerivedIndexSkipRow> {
+  final Value<String> sourceId;
+  final Value<int> revision;
+  final Value<String> code;
+  final Value<int> rowid;
+  const DerivedIndexSkipsCompanion({
+    this.sourceId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.code = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DerivedIndexSkipsCompanion.insert({
+    required String sourceId,
+    required int revision,
+    required String code,
+    this.rowid = const Value.absent(),
+  }) : sourceId = Value(sourceId),
+       revision = Value(revision),
+       code = Value(code);
+  static Insertable<DerivedIndexSkipRow> custom({
+    Expression<String>? sourceId,
+    Expression<int>? revision,
+    Expression<String>? code,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceId != null) 'source_id': sourceId,
+      if (revision != null) 'revision': revision,
+      if (code != null) 'code': code,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DerivedIndexSkipsCompanion copyWith({
+    Value<String>? sourceId,
+    Value<int>? revision,
+    Value<String>? code,
+    Value<int>? rowid,
+  }) {
+    return DerivedIndexSkipsCompanion(
+      sourceId: sourceId ?? this.sourceId,
+      revision: revision ?? this.revision,
+      code: code ?? this.code,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (code.present) {
+      map['code'] = Variable<String>(code.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexSkipsCompanion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('code: $code, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MemoryDatabase extends GeneratedDatabase {
   _$MemoryDatabase(QueryExecutor e) : super(e);
   $MemoryDatabaseManager get managers => $MemoryDatabaseManager(this);
@@ -8380,6 +8655,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final SourceChunks sourceChunks = SourceChunks(this);
   late final ChunkFts chunkFts = ChunkFts(this);
   late final DerivedIndexes derivedIndexes = DerivedIndexes(this);
+  late final DerivedIndexSkips derivedIndexSkips = DerivedIndexSkips(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8412,6 +8688,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     sourceChunks,
     chunkFts,
     derivedIndexes,
+    derivedIndexSkips,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -15940,6 +16217,185 @@ typedef $DerivedIndexesProcessedTableManager =
       DerivedIndexRow,
       PrefetchHooks Function()
     >;
+typedef $DerivedIndexSkipsCreateCompanionBuilder =
+    DerivedIndexSkipsCompanion Function({
+      required String sourceId,
+      required int revision,
+      required String code,
+      Value<int> rowid,
+    });
+typedef $DerivedIndexSkipsUpdateCompanionBuilder =
+    DerivedIndexSkipsCompanion Function({
+      Value<String> sourceId,
+      Value<int> revision,
+      Value<String> code,
+      Value<int> rowid,
+    });
+
+class $DerivedIndexSkipsFilterComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $DerivedIndexSkipsOrderingComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $DerivedIndexSkipsAnnotationComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<String> get code =>
+      $composableBuilder(column: $table.code, builder: (column) => column);
+}
+
+class $DerivedIndexSkipsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          DerivedIndexSkips,
+          DerivedIndexSkipRow,
+          $DerivedIndexSkipsFilterComposer,
+          $DerivedIndexSkipsOrderingComposer,
+          $DerivedIndexSkipsAnnotationComposer,
+          $DerivedIndexSkipsCreateCompanionBuilder,
+          $DerivedIndexSkipsUpdateCompanionBuilder,
+          (
+            DerivedIndexSkipRow,
+            BaseReferences<
+              _$MemoryDatabase,
+              DerivedIndexSkips,
+              DerivedIndexSkipRow
+            >,
+          ),
+          DerivedIndexSkipRow,
+          PrefetchHooks Function()
+        > {
+  $DerivedIndexSkipsTableManager(_$MemoryDatabase db, DerivedIndexSkips table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $DerivedIndexSkipsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $DerivedIndexSkipsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $DerivedIndexSkipsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sourceId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<String> code = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexSkipsCompanion(
+                sourceId: sourceId,
+                revision: revision,
+                code: code,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sourceId,
+                required int revision,
+                required String code,
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexSkipsCompanion.insert(
+                sourceId: sourceId,
+                revision: revision,
+                code: code,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<DerivedIndexSkips, DerivedIndexSkipRow>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    DerivedIndexSkips,
+                    DerivedIndexSkipRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $DerivedIndexSkipsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      DerivedIndexSkips,
+      DerivedIndexSkipRow,
+      $DerivedIndexSkipsFilterComposer,
+      $DerivedIndexSkipsOrderingComposer,
+      $DerivedIndexSkipsAnnotationComposer,
+      $DerivedIndexSkipsCreateCompanionBuilder,
+      $DerivedIndexSkipsUpdateCompanionBuilder,
+      (
+        DerivedIndexSkipRow,
+        BaseReferences<
+          _$MemoryDatabase,
+          DerivedIndexSkips,
+          DerivedIndexSkipRow
+        >,
+      ),
+      DerivedIndexSkipRow,
+      PrefetchHooks Function()
+    >;
 
 class $MemoryDatabaseManager {
   final _$MemoryDatabase _db;
@@ -15990,4 +16446,6 @@ class $MemoryDatabaseManager {
       $ChunkFtsTableManager(_db, _db.chunkFts);
   $DerivedIndexesTableManager get derivedIndexes =>
       $DerivedIndexesTableManager(_db, _db.derivedIndexes);
+  $DerivedIndexSkipsTableManager get derivedIndexSkips =>
+      $DerivedIndexSkipsTableManager(_db, _db.derivedIndexSkips);
 }

@@ -507,8 +507,8 @@ bool _isSentenceEnd(String content, int cursor, int i, int end) {
 
 /// Splits an oversized turn or paragraph into cap-bounded pieces: paragraph
 /// break (if multi-paragraph), then sentence boundary, then whitespace, then
-/// Unicode scalar boundary. Each natural break is taken only when it keeps at
-/// least half of the fitting span, avoiding tiny fragments.
+/// Unicode scalar boundary. Each natural break is taken only when the trimmed
+/// text it keeps is at least half of the fitting span, avoiding tiny fragments.
 List<(int, int)> _splitLong(
   String content,
   int start,
@@ -540,7 +540,18 @@ List<(int, int)> _splitLong(
     );
     final minCut = cursor + (maxEnd - cursor + 1) ~/ 2;
     int? paragraphCut, sentenceCut, spaceCut;
+    // End of the text a cut at i would keep (trailing whitespace trimmed).
+    // It only falls as i falls, and each whitespace run is walked once.
+    int? retained;
     for (var i = math.min(maxEnd, limit); i >= minCut; i--) {
+      var kept = retained != null && retained <= i ? retained : i;
+      while (kept > cursor && _isTrimWhitespace(content.codeUnitAt(kept - 1))) {
+        kept--;
+      }
+      retained = kept;
+      // A natural break must keep at least half of the fitting span as text,
+      // not as whitespace that trimming then removes.
+      if (kept < minCut) break;
       if (paragraphCut == null && _isParagraphBreak(content, i, limit)) {
         paragraphCut = i;
         break;
