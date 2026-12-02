@@ -5,10 +5,7 @@
       "id": "a01",
       "query": "What price will the remote control sell for?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008a"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "sell it for about twenty five Euro"
@@ -24,10 +21,7 @@
       "id": "a02",
       "query": "What is the most each remote can cost to produce?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008a"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "a maximum of twelve fifty Euro"
@@ -43,10 +37,7 @@
       "id": "a03",
       "query": "What profit target was set for the project?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008a"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "profit aim of um fifteen million Euro"
@@ -62,19 +53,14 @@
       "id": "a04",
       "query": "Will the remote control other devices such as a video recorder, or only the TV?",
       "split": "test",
-      "category": "decision_history",
-      "meeting_ids": [
-        "ES2008a",
-        "ES2008b"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "Just for television"
         ]
       ],
       "required_propositions": [
-        "Only the television.",
-        "The question was raised in the first meeting and settled in the second as a new requirement, because supporting more devices would be too complex for the short timeline."
+        "Only the television."
       ],
       "forbidden_claims": [
         "The remote will control several devices."
@@ -85,10 +71,7 @@
       "id": "a05",
       "query": "Why is the remote not going to support teletext?",
       "split": "test",
-      "category": "rationale",
-      "meeting_ids": [
-        "ES2008b"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "we're not gonna work with teletext because"
@@ -104,10 +87,7 @@
       "id": "a06",
       "query": "What did the user survey say about how people feel about current remotes and whether they would pay more?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008b"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "seventy five per cent of the a hundred subjects",
@@ -125,10 +105,7 @@
       "id": "a07",
       "query": "What was the most common frustration people had with their remotes?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008b"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "frustrated with losing their remotes"
@@ -144,10 +121,7 @@
       "id": "a08",
       "query": "Did the team decide to add voice recognition, and why?",
       "split": "test",
-      "category": "rationale",
-      "meeting_ids": [
-        "ES2008b"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "I I would say no, because it's gonna add too much to the price"
@@ -163,21 +137,26 @@
     },
     {
       "id": "a09",
-      "query": "Does the final remote include a feature to help find it when it is lost?",
+      "query": "Does the final remote include a feature to help find it when it is lost, or what are they relying on instead?",
       "split": "test",
-      "category": "decision_latest",
-      "meeting_ids": [
-        "ES2008b",
-        "ES2008d"
-      ],
+      "category": "latest_state",
       "evidence": [
         [
-          "we've decided not to worry about that for now"
+          "Getting lost. Um we so we do we've decided not to worry about that for now",
+          "the designs are very bright, so you're right, they're gonna stick out"
+        ],
+        [
+          "earlier we had something about losing it and so now we're not addressing that at all",
+          "the designs are very bright, so you're right, they're gonna stick out"
+        ],
+        [
+          "earlier we had something about losing it and so now we're not addressing that at all",
+          "something still a little bright to make it hard to lose"
         ]
       ],
       "required_propositions": [
-        "No. It was planned in the functional design meeting but dropped in the final meeting.",
-        "Instead the remote will be brightly coloured so it is hard to lose."
+        "No; the lost-remote finder feature was dropped in the final meeting.",
+        "Instead, the remote uses bright colours so it stands out and is hard to lose."
       ],
       "forbidden_claims": [
         "The final remote has a beeper or finder device."
@@ -188,11 +167,7 @@
       "id": "a10",
       "query": "What material will the case be made of?",
       "split": "test",
-      "category": "correction",
-      "meeting_ids": [
-        "ES2008c",
-        "ES2008d"
-      ],
+      "category": "latest_state",
       "evidence": [
         [
           "I guess it was rubber rather than latex"
@@ -211,11 +186,7 @@
       "id": "a11",
       "query": "What shape will the case be: flat, curved or double-curved?",
       "split": "test",
-      "category": "decision_latest",
-      "meeting_ids": [
-        "ES2008c",
-        "ES2008d"
-      ],
+      "category": "latest_state",
       "evidence": [
         [
           "It's single curved"
@@ -233,11 +204,7 @@
       "id": "a12",
       "query": "What kind of battery will the remote use?",
       "split": "test",
-      "category": "decision",
-      "meeting_ids": [
-        "ES2008c",
-        "ES2008d"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "we're gonna use a kinetic battery"
@@ -255,10 +222,7 @@
       "id": "a13",
       "query": "Why did the team choose push buttons instead of a scroll wheel?",
       "split": "test",
-      "category": "rationale",
-      "meeting_ids": [
-        "ES2008c"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "go for pushbuttons, 'cause then we can have a a simple chip"
@@ -274,10 +238,7 @@
       "id": "a14",
       "query": "What trends did the fashion watchers report for this year?",
       "split": "test",
-      "category": "paraphrase",
-      "meeting_ids": [
-        "ES2008c"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "top trend for clothes, shoes and furniture is fruits and vegetables"
@@ -294,10 +255,7 @@
       "id": "a15",
       "query": "Which prototype did the team pick in the end?",
       "split": "test",
-      "category": "cross_meeting",
-      "meeting_ids": [
-        "ES2008d"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "I think I'm leaning towards the potato"
@@ -313,10 +271,7 @@
       "id": "a16",
       "query": "How many buttons will the final remote have?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008d"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "Six buttons we have to have six buttons"
@@ -332,10 +287,7 @@
       "id": "a17",
       "query": "Who first asked whether the remote was only for the television?",
       "split": "test",
-      "category": "who_said",
-      "meeting_ids": [
-        "ES2008a"
-      ],
+      "category": "attribution",
       "evidence": [
         [
           "are we designing a remote control for a television only"
@@ -351,10 +303,7 @@
       "id": "a18",
       "query": "Did the final design stay within the production budget?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008d"
-      ],
+      "category": "paraphrase_fact",
       "evidence": [
         [
           "are the costs under twelve fifty Euro? Yes"
@@ -370,10 +319,7 @@
       "id": "a19",
       "query": "What animal did the Industrial Designer draw during the whiteboard exercise?",
       "split": "test",
-      "category": "rare_detail",
-      "meeting_ids": [
-        "ES2008a"
-      ],
+      "category": "needle",
       "evidence": [
         [
           "I will draw a little turtle"
@@ -387,32 +333,37 @@
     },
     {
       "id": "a20",
-      "query": "What are the company's corporate colours and slogan that must appear on the remote?",
+      "query": "Did the team decide to put the company's slogan on the final remote, and what corporate branding did they choose to include?",
       "split": "test",
-      "category": "fact",
-      "meeting_ids": [
-        "ES2008b"
-      ],
+      "category": "latest_state",
       "evidence": [
         [
-          "yellow and black"
+          "The slogan on it? No no no",
+          "I think we just need the um the R_R_, yeah"
         ],
         [
-          "fashion in electronics"
+          "The slogan on it? No no no",
+          "I think the R_ and R_, especially if the yellow and black one"
+        ],
+        [
+          "The slogan on it? No no no",
+          "All of them should have R_R_, yeah"
         ]
       ],
       "required_propositions": [
-        "Yellow and black.",
-        "The slogan \"We put fashion in electronics\"."
+        "No; in the final meeting the team rejected printing the slogan on the remote.",
+        "They chose to put the double-R (RR) logo on the remote instead."
       ],
-      "forbidden_claims": [],
+      "forbidden_claims": [
+        "The company slogan will be printed on the final remote."
+      ],
       "expect_abstain": false
     },
     {
       "id": "a21",
       "query": "How long a warranty will the remote come with?",
       "split": "test",
-      "category": "abstain",
+      "category": "abstain_absent",
       "evidence": [],
       "required_propositions": [
         "The meetings do not discuss a warranty."
@@ -426,7 +377,7 @@
       "id": "a22",
       "query": "Which shops will sell the remote, and on what date does it launch?",
       "split": "test",
-      "category": "abstain",
+      "category": "abstain_absent",
       "evidence": [],
       "required_propositions": [
         "The meetings do not name shops or a launch date."
