@@ -309,6 +309,14 @@ Future<void> main(List<String> args) async {
       '  ',
     ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
+  // A replay that did not reproduce the recording is a failed check; the
+  // report above still records which questions diverged and why.
+  if (divergences.isNotEmpty) {
+    stderr.writeln(
+      'Replay diverged on ${divergences.length} question(s); see the report.',
+    );
+    exit(1);
+  }
   exit(0);
 }
 

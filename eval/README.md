@@ -32,7 +32,7 @@ dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --spl
 # The simpler design: one host search, one model call, same checks.
 dart run tool/eval_answers.dart ... --system single-retrieval --output .../single-1.json
 # Offline replay of a recorded run: no key, no network. Fails any question whose
-# requests differ from the recording, so a clean replay reproduces the run exactly.
+# requests differ from the recording, and exits 1 if any did, so a clean replay (exit 0) reproduces the run exactly.
 dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
   --replay ../../eval/results/RUN/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
 # Repeat runs, confidence intervals, paired differences, cost per correct answer.
