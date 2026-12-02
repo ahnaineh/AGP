@@ -12,30 +12,42 @@ class SpendLedger {
   final double capUsd;
   final String? journalPath;
 
-  /// Provider-reported cost of this process's own responses.
+  /// Known provider-reported cost of this process's own responses.
   double spentUsd = 0;
 
-  /// Spend restored from a recording so a replay refuses calls exactly where
-  /// the recorded run hit its cap. It counts toward the cap, never toward
-  /// [spentUsd].
-  double restoredUsd = 0;
+  /// The spend the cap is checked against: every known charge, added in the
+  /// order it was made. A replay sets it to the recorded spend at the start
+  /// of each question, so it refuses calls exactly where the recording did.
+  double capSpentUsd = 0;
 
-  /// 200 responses without a reported cost. While any exist, the true spend
-  /// is unknown.
+  /// Responses without a readable price. While any exist, the true spend is
+  /// unknown.
   int unpricedResponses = 0;
-  int requests = 0, promptTokens = 0, completionTokens = 0;
 
-  /// The spend the cap is checked against.
-  double get capSpentUsd => restoredUsd + spentUsd;
+  /// Requests that got no response (timeout or lost connection). The
+  /// provider may have charged for them, at an unknown price.
+  int unknownCharges = 0;
+  int requests = 0, promptTokens = 0, completionTokens = 0;
 
   /// [spentUsd], or null when some response had no reported cost.
   double? get knownSpentUsd => unpricedResponses > 0 ? null : spentUsd;
 
   /// [knownSpentUsd] for display: dollars, or `n/a` when unknown.
   String get spentLabel => switch (knownSpentUsd) {
-    final v? => '\$${v.toStringAsFixed(3)}',
+    final v? =>
+      '\$${v.toStringAsFixed(3)}${unknownCharges > 0 ? ' (known charges)' : ''}',
     null => 'n/a',
   };
+
+  /// Adds one response's charge; null when its price is unknown.
+  void charge(double? cost) {
+    if (cost == null) {
+      unpricedResponses++;
+      return;
+    }
+    spentUsd += cost;
+    capSpentUsd += cost;
+  }
 
   void _record(Map<String, Object?> event) {
     if (journalPath == null) return;
@@ -52,12 +64,26 @@ class SpendLedger {
       'priced_spent_usd': spentUsd,
       'unpriced_responses': unpricedResponses,
     },
-    if (restoredUsd.abs() > 1e-9) 'restored_spent_usd': restoredUsd,
+    if (unknownCharges > 0) 'unknown_charges': unknownCharges,
     'requests': requests,
     'prompt_tokens': promptTokens,
     'completion_tokens': completionTokens,
     'cap_usd': capUsd,
   };
+}
+
+/// What the provider charged for one HTTP response: `usage.cost` from its
+/// body, whatever the status. A 200 response without a readable price has an
+/// unknown cost (null); an error status without one was not billed (0).
+double? responseCost(int status, String body) {
+  try {
+    if (jsonDecode(body) case {'usage': {'cost': final num cost}}) {
+      return cost.toDouble();
+    }
+  } on FormatException {
+    // An unreadable body is priced like a body without a cost.
+  }
+  return status == 200 ? null : 0;
 }
 
 /// One HTTP exchange with the chat completions endpoint. Throws
@@ -152,14 +178,23 @@ ModelRef<dynamic> defineOpenRouterModel(
           try {
             response = await transport(body);
           } on TimeoutException {
+            ledger.unknownCharges++;
             ledger._record({'event': 'timeout', 'model': modelId});
             if (attempt < retries) continue;
             throw OpenRouterFailure('timeout');
+          } on Object {
+            ledger.unknownCharges++;
+            rethrow;
           }
+          // Every response is charged before it is read or retried, so the
+          // cap check above also counts billed errors.
+          final reportedCost = responseCost(response.status, response.body);
+          ledger.charge(reportedCost);
           if (response.status == 429 || response.status >= 500) {
             ledger._record({
               'event': 'http_${response.status}',
               'model': modelId,
+              'cost_usd': reportedCost,
             });
             if (attempt < retries) {
               await Future<void>.delayed(backoff(attempt));
@@ -176,19 +211,19 @@ ModelRef<dynamic> defineOpenRouterModel(
           }
           final data = jsonDecode(response.body) as Map<String, dynamic>;
           if (data['error'] != null) {
-            ledger._record({'event': 'provider_error', 'model': modelId});
+            ledger._record({
+              'event': 'provider_error',
+              'model': modelId,
+              'cost_usd': reportedCost,
+            });
             if (attempt < retries) continue;
             throw OpenRouterFailure('provider_error', '${data['error']}');
           }
           final usage = data['usage'] as Map<String, dynamic>?;
-          final reportedCost = (usage?['cost'] as num?)?.toDouble();
-          if (reportedCost == null) ledger.unpricedResponses++;
-          final cost = reportedCost ?? 0;
           final prompt = (usage?['prompt_tokens'] as num?)?.toInt() ?? 0;
           final completion =
               (usage?['completion_tokens'] as num?)?.toInt() ?? 0;
           ledger
-            ..spentUsd += cost
             ..promptTokens += prompt
             ..completionTokens += completion;
           ledger._record({

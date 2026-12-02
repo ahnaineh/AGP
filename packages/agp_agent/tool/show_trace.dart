@@ -191,7 +191,10 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
     ..writeln()
     ..writeln('## Judge')
     ..writeln()
-    ..writeln('- Verdict source: ${verdictSource ?? 'none'}')
+    // A judge call that produced no valid verdict is not a verdict source.
+    ..writeln(
+      '- Verdict source: ${verdict == null ? 'none' : verdictSource ?? 'unknown'}',
+    )
     ..writeln(
       '- Verdict: **${verdict ?? 'none'}** (score ${t['score']}$disagreementNote)',
     )

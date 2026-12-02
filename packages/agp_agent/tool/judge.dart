@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:genkit/genkit.dart';
 
 /// Version of the grading rules: the judge prompt, the reply validation and
@@ -15,6 +16,23 @@ Map<String, Object?> gradingFor(String judgeModel) => {
   'judge_model': judgeModel,
   'rules_version': judgeRulesVersion,
 };
+
+/// Fingerprint of [benchmark]'s corpus: every meeting and its transcript,
+/// without the questions and labels that [Benchmark.hash] also covers.
+String corpusHash(Benchmark benchmark) {
+  final meetings = [...benchmark.meetings]
+    ..sort((a, b) => a.meeting.id.compareTo(b.meeting.id));
+  return sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            for (final m in meetings)
+              {'meeting': m.meeting.toJson(), 'transcript': m.transcript},
+          ]),
+        ),
+      )
+      .toString();
+}
 
 double scoreForVerdict(String? verdict) => switch (verdict) {
   'correct' => 1.0,
@@ -73,7 +91,23 @@ Map<String, Object?> summarizeRows(List<Map<String, Object?>> rs) {
     'cost_usd_per_correct': totalCost == null || correct == 0
         ? null
         : totalCost / correct,
+    // Requests that got no response; the costs above are known charges only.
+    if (rowUnknownCharges(rs) case final unknown when unknown.isNotEmpty)
+      'unknown_charges': unknown,
   };
+}
+
+/// Requests per role ("assistant", "judge") that got no response, summed
+/// over [rs]; such a request may have been charged at an unknown price.
+Map<String, int> rowUnknownCharges(Iterable<Map<String, Object?>> rs) {
+  final total = <String, int>{};
+  for (final r in rs) {
+    for (final MapEntry(:key, :value)
+        in ((r['unknown_charges'] as Map?) ?? const {}).entries) {
+      total['$key'] = (total['$key'] ?? 0) + (value as num).toInt();
+    }
+  }
+  return total;
 }
 
 double? _sumIfComplete(List<Map<String, Object?>> rs, String key) {

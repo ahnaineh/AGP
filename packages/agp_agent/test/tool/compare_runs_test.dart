@@ -14,6 +14,8 @@ File _writeReport(
   Map<String, Object?>? rejudged,
   String? judgeModel,
   Map<String, Object?>? grading,
+  // A report written before grading metadata: no rules version.
+  bool ungraded = false,
 }) {
   final file = File('${dir.path}/$name');
   file.writeAsStringSync(
@@ -21,7 +23,14 @@ File _writeReport(
       'benchmark': 'mini',
       'benchmark_hash': ?benchmarkHash,
       'judge_model': ?judgeModel,
-      'grading': ?grading,
+      'grading':
+          grading ??
+          (ungraded
+              ? null
+              : {
+                  'judge_model': judgeModel ?? 'test/judge',
+                  'rules_version': 2,
+                }),
       'spend': ?spend,
       'rejudged': ?rejudged,
       'questions': rows,
@@ -313,6 +322,7 @@ void main() {
       'original.json',
       rows: rows,
       judgeModel: judge,
+      ungraded: true,
     );
     final regraded = _writeReport(
       dir,
@@ -335,7 +345,7 @@ void main() {
         65,
       );
       expect(err.toString(), contains('graded differently'));
-      expect(err.toString(), contains('unversioned rules'));
+      expect(err.toString(), contains('unknown rules'));
       expect(err.toString(), contains('rules v2'));
     }
 
@@ -388,5 +398,100 @@ void main() {
       0,
     );
     expect(same.toString(), contains('Grader: $judge, rules v2.'));
+  });
+
+  test('refuses reports without a rules version even if they agree', () {
+    // Both graded before rules versions were recorded, possibly by different
+    // parsers: the graders are unknown, not equal.
+    final rows = [_row('t1'), _row('t2', verdict: 'partial')];
+    final a = _writeReport(dir, 'a.json', rows: rows, ungraded: true);
+    final b = _writeReport(dir, 'b.json', rows: rows, ungraded: true);
+    final err = StringBuffer();
+    expect(
+      runCompareRuns(
+        ['--split', 'test', '--run', 'a=${a.path}', '--run', 'b=${b.path}'],
+        outSink: StringBuffer(),
+        errSink: err,
+      ),
+      65,
+    );
+    expect(err.toString(), contains('grading rules are unknown'));
+    final out = StringBuffer();
+    expect(
+      runCompareRuns(
+        [
+          '--split',
+          'test',
+          '--run',
+          'a=${a.path}',
+          '--run',
+          'b=${b.path}',
+          '--allow-mixed-grading',
+        ],
+        outSink: out,
+        errSink: StringBuffer(),
+      ),
+      0,
+    );
+    expect(out.toString(), contains('different or unknown graders'));
+  });
+
+  test('an unknown rejudge price shows as n/a, not as no rejudge', () {
+    final report = _writeReport(
+      dir,
+      'rejudged.json',
+      rows: [
+        {
+          ..._row('t1', assistantCost: 0.01, judgeCost: 0.05),
+          'rejudge_attempts': [
+            {'id': 'a1', 'judge_cost_usd': 0.02, 'succeeded': true},
+            {'id': 'a2', 'judge_cost_usd': null, 'succeeded': false},
+          ],
+        },
+        _row('t2', assistantCost: 0.01, judgeCost: 0.05),
+      ],
+      rejudged: {
+        'questions': ['t1'],
+        'judge_spend': {'spent_usd': 0.02},
+      },
+    );
+    final out = StringBuffer();
+    expect(
+      runCompareRuns(
+        ['--split', 'test', '--run', 'x=${report.path}'],
+        outSink: out,
+        errSink: StringBuffer(),
+      ),
+      0,
+    );
+    expect(out.toString(), contains(r'$0.1000 (+n/a rejudge)'));
+  });
+
+  test('costs with an unanswered request are labelled known charges', () {
+    final report = _writeReport(
+      dir,
+      'lost.json',
+      rows: [
+        _row('t1', assistantCost: 0.02, judgeCost: 0.05),
+        {
+          ..._row('t2', verdict: 'incorrect', assistantCost: 0, judgeCost: 0),
+          'status': 'failed',
+          'unknown_charges': {'assistant': 1},
+        },
+      ],
+    );
+    final out = StringBuffer();
+    expect(
+      runCompareRuns(
+        ['--split', 'test', '--run', 'x=${report.path}'],
+        outSink: out,
+        errSink: StringBuffer(),
+      ),
+      0,
+    );
+    expect(
+      out.toString(),
+      contains(r'$0.0200 (known charges; 1 unanswered request) | $0.0500 |'),
+    );
   });
 }

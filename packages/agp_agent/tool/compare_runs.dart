@@ -12,8 +12,11 @@
 // configuration must share the same question IDs, and compared runs must share
 // effective label hashes unless --allow-mixed-labels is passed. Every compared
 // or pooled row must also share one grader (judge model and scoring-rule
-// version) unless --allow-mixed-grading is passed, which the output notes.
-// Rejudge cost includes every recorded re-grade attempt, failed ones too.
+// version) unless --allow-mixed-grading is passed, which the output notes; a
+// row without a rules version has an unknown grader and needs the flag too.
+// Rejudge cost includes every recorded re-grade attempt, failed ones too, and
+// is n/a when any attempt's price is unknown. A cost that includes requests
+// which got no response is labelled as known charges only.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -33,10 +36,6 @@ class Run {
             in ((json['rejudged'] as Map?)?['questions'] as List? ?? const []))
           if (id is String) id,
       },
-      rejudgeTotalSpend =
-          (((json['rejudged'] as Map?)?['judge_spend'] as Map?)?['spent_usd']
-                  as num?)
-              ?.toDouble(),
       reportGrading =
           (json['grading'] as Map?)?.cast<String, Object?>() ??
           {
@@ -59,7 +58,6 @@ class Run {
   final String? originalBenchmarkHash;
   final String? rejudgedBenchmarkHash;
   final Set<String> rejudgedQuestions;
-  final double? rejudgeTotalSpend;
   final Map<String, Map<String, Object?>> rows;
 
   /// Effective benchmark label hash used to grade [id] in this run: the
@@ -75,17 +73,25 @@ class Run {
     return originalBenchmarkHash ?? benchmarkHash;
   }
 
+  Map<Object?, Object?> _grading(String id) =>
+      (rows[id]?['grading'] as Map?) ?? reportGrading;
+
   /// Who graded [id] and under which rules, e.g.
   /// `anthropic/claude-sonnet-5.5, rules v2`.
   String grader(String id) {
-    final g = (rows[id]?['grading'] as Map?) ?? reportGrading;
+    final g = _grading(id);
     final version = g['rules_version'];
     return '${g['judge_model'] ?? 'unknown judge'}, '
-        '${version == null ? 'unversioned rules' : 'rules v$version'}';
+        '${version == null ? 'unknown rules' : 'rules v$version'}';
   }
 
+  /// False when [id]'s grade does not record its rules version. Such a grade
+  /// may come from any earlier parser, so it never matches another grade.
+  bool rulesKnown(String id) => _grading(id)['rules_version'] != null;
+
   /// Judge cost of re-grading [id]: every recorded attempt, failed ones
-  /// included. Zero if never re-graded; null if a charge is unknown.
+  /// included. Zero if never re-graded; null if any attempt's price is
+  /// unknown.
   double? rejudgeCost(String id) {
     final row = rows[id]!;
     if (row['rejudge_attempts'] case final List<Object?> attempts) {
@@ -101,6 +107,20 @@ class Run {
       return (rejudged['judge_cost_usd'] as num?)?.toDouble();
     }
     return 0;
+  }
+
+  /// Requests for [id] by [role] ("assistant" or "judge") that got no
+  /// response; each may have been charged at an unknown price.
+  int unknownCharges(String id, String role) {
+    final row = rows[id]!;
+    var count =
+        (((row['unknown_charges'] as Map?)?[role]) as num?)?.toInt() ?? 0;
+    if (role == 'judge') {
+      for (final a in (row['rejudge_attempts'] as List?) ?? const []) {
+        count += ((a as Map)['unknown_charges'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return count;
   }
 }
 
@@ -244,24 +264,35 @@ int runCompareRuns(
 
   // A different judge or scoring rule changes scores without any change in
   // the answers, so every compared or pooled row must share one grader.
+  // A grade without a rules version may come from any earlier parser, so it
+  // is unknown and never counts as the same grader as another.
   final graderRuns = <String, Set<String>>{};
+  final unknownRules = <String>{};
   for (final c in configs) {
     for (final r in c.runs) {
       for (final id in configIds[c]!) {
         (graderRuns[r.grader(id)] ??= {}).add(r.path);
+        if (!r.rulesKnown(id)) unknownRules.add(r.path);
       }
     }
   }
   final graders = graderRuns.keys.toList()..sort();
+  final mixedGrading = graders.length > 1 || unknownRules.isNotEmpty;
   String describeGraders() => [
     for (final g in graders)
       '$g (${(graderRuns[g]!.toList()..sort()).join(', ')})',
   ].join('; ');
-  if (graders.length > 1 && !allowMixedGrading) {
+  if (mixedGrading && !allowMixedGrading) {
     errLog.writeln(
-      'Refusing to compare or pool runs graded differently: '
-      '${describeGraders()}. Re-grade with one judge and rule version, or '
-      'pass --allow-mixed-grading.',
+      graders.length > 1
+          ? 'Refusing to compare or pool runs graded differently: '
+                '${describeGraders()}. Re-grade with one judge and rule '
+                'version, or pass --allow-mixed-grading.'
+          : 'Refusing to compare or pool runs whose grading rules are '
+                'unknown (no rules_version): '
+                '${(unknownRules.toList()..sort()).join(', ')}. Re-derive '
+                'them with eval_answers --replay --reparse, or pass '
+                '--allow-mixed-grading.',
     );
     return 65;
   }
@@ -305,10 +336,10 @@ int runCompareRuns(
     ..writeln(
       'Split: $split. Score: 1 correct, 0.5 partial, 0 incorrect or failed.',
     );
-  if (graders.length > 1) {
+  if (mixedGrading) {
     out.writeln(
-      'Note: --allow-mixed-grading enabled; scores come from different '
-      'graders: ${describeGraders()}.',
+      'Note: --allow-mixed-grading enabled; scores come from different or '
+      'unknown graders: ${describeGraders()}.',
     );
   } else {
     out.writeln('Grader: ${graders.single}.');
@@ -362,6 +393,7 @@ int runCompareRuns(
     double? judgeCost = 0.0;
     double? rejudgeCost = 0.0;
     double? legacyTotalCost = 0.0;
+    var unknownAssistant = 0, unknownJudge = 0;
     var correct = 0;
     final latencies = <int>[];
     for (final r in c.runs) {
@@ -391,28 +423,17 @@ int runCompareRuns(
       } else {
         judgeCost = null;
       }
-      // Rejudge charges live per row (every attempt under rejudge_attempts,
-      // or the last success under rejudged), or else in the top-level
-      // rejudged.judge_spend when the selection covers all rejudged rows.
-      final selectedRejudged = [
-        for (final id in qs)
-          if (r.rows[id]!['rejudged'] is Map ||
-              r.rows[id]!['rejudge_attempts'] is List)
-            id,
-      ];
-      if (selectedRejudged.isNotEmpty && rejudgeCost != null) {
-        final rowCosts = [for (final id in selectedRejudged) r.rejudgeCost(id)];
-        if (!rowCosts.contains(null)) {
-          for (final cost in rowCosts) {
-            rejudgeCost = rejudgeCost! + cost!;
-          }
-        } else if (r.rejudgeTotalSpend != null &&
-            r.rejudgedQuestions.isNotEmpty &&
-            r.rejudgedQuestions.every(qs.contains)) {
-          rejudgeCost = rejudgeCost + r.rejudgeTotalSpend!;
-        } else {
-          rejudgeCost = null;
-        }
+      // Rejudge charges live per row: every attempt under rejudge_attempts,
+      // or the last success under rejudged. One unknown price makes the
+      // total unknown.
+      for (final id in qs) {
+        if (rejudgeCost == null) break;
+        final cost = r.rejudgeCost(id);
+        rejudgeCost = cost == null ? null : rejudgeCost + cost;
+      }
+      for (final id in qs) {
+        unknownAssistant += r.unknownCharges(id, 'assistant');
+        unknownJudge += r.unknownCharges(id, 'judge');
       }
       // Combined cost fallback: require cost on every selected row, else use
       // the run's total spend only when the selection covers all of the
@@ -439,10 +460,15 @@ int runCompareRuns(
     String pct(double p) => latencies.isEmpty
         ? 'n/a'
         : '${(latencies[((latencies.length - 1) * p).round()] / 1000).toStringAsFixed(1)} s';
+    // A request that got no response may have been charged at an unknown
+    // price, so a sum that includes one is only its known charges.
+    String known(int unknown) => unknown == 0
+        ? ''
+        : ' (known charges; $unknown unanswered request${unknown == 1 ? '' : 's'})';
     final assistantCostCell = assistantCost != null
         ? (correct == 0
               ? 'no correct answers'
-              : '\$${f(assistantCost / correct, 4)}')
+              : '\$${f(assistantCost / correct, 4)}${known(unknownAssistant)}')
         : legacyTotalCost != null
         ? (correct == 0
               ? 'no correct answers'
@@ -450,9 +476,13 @@ int runCompareRuns(
         : 'n/a';
     final judgeCostCell = judgeCost == null
         ? 'n/a'
-        : rejudgeCost != null && rejudgeCost > 0
-        ? '\$${f(judgeCost / c.runs.length, 4)} (+\$${f(rejudgeCost / c.runs.length, 4)} rejudge)'
-        : '\$${f(judgeCost / c.runs.length, 4)}';
+        : '\$${f(judgeCost / c.runs.length, 4)}'
+              '${switch (rejudgeCost) {
+                null => ' (+n/a rejudge)',
+                > 0 => ' (+\$${f(rejudgeCost / c.runs.length, 4)} rejudge)',
+                _ => '',
+              }}'
+              '${known(unknownJudge)}';
     out.writeln(
       '| ${c.label} | ${c.runs.length} | ${qs.length} | ${f(mean(perQuestion))} (${f(lo)}–${f(hi)}) '
       '| ${runMeans.map(f).join(', ')} | ${f(sd(runMeans))} '

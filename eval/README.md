@@ -39,7 +39,9 @@ dart run tool/eval_answers.dart ... --system single-retrieval --output .../singl
 dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
   --replay ../../eval/results/RUN/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
 # Repeat runs, confidence intervals, paired differences, assistant cost per correct answer.
-# Refuses runs graded by different judges or rule versions unless --allow-mixed-grading.
+# Refuses runs graded by different judges or rule versions, or with no recorded rules
+# version, unless --allow-mixed-grading. Costs that include a request with no response
+# are labelled "known charges".
 dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json \
   --run single=s1.json,s2.json,s3.json --baseline single
 # One question's trajectory as Markdown.

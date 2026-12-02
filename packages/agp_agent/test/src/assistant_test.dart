@@ -1378,4 +1378,66 @@ void main() {
       expect(shown!['truncated'], contains('No passage fit'));
     },
   );
+
+  test(
+    'singleRetrieval measures JSON-heavy passages as sent, not as raw results',
+    () async {
+      // Quotes and backslashes double again when the result is escaped into
+      // the message text.
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-json',
+          sourceId: 'sr-json',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(40, r'delivery fee "\"\"\"\"\"" ').join(),
+          recordedAt: DateTime.utc(2026, 10, 3),
+          ingestedAt: DateTime.utc(2026, 10, 3),
+          finalized: true,
+        ),
+      );
+      for (var limit = 4500; limit <= 9000; limit += 250) {
+        final sizes = <int>[];
+        final model = ai.defineModel(
+          name: 'sr-json-${n++}',
+          fn: (r, _) async {
+            sizes.add(
+              jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+            );
+            final passages = hostResults(r)['passages']! as List;
+            return answer(
+              'Two dollars.',
+              status: passages.isEmpty ? 'not_found' : 'answered',
+              citations: [
+                if (passages.isNotEmpty)
+                  (passages.first as Map)['cite'] as String,
+              ],
+            );
+          },
+        );
+        final outcome =
+            await AssistantAgent<dynamic>(
+              ai: ai,
+              model: model,
+              capabilities: ModelCapabilities(
+                modelName: model.name,
+                locality: ModelLocality.synthetic,
+                toolCalling: false,
+                maxContextCharacters: limit,
+              ),
+              singleRetrieval: true,
+            ).answer(
+              run: await AnswerRun.start(store, runId: 'sr-json-$limit'),
+              question: 'What is the delivery fee?',
+              budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+              allowedLocalities: {ModelLocality.synthetic},
+              maxContextCharacters: limit,
+            );
+        expect(outcome.failure, isNull, reason: 'limit $limit');
+        for (final s in sizes) {
+          expect(s, lessThanOrEqualTo(limit), reason: 'limit $limit');
+        }
+      }
+    },
+  );
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
 import '../../tool/compare_runs.dart';
@@ -1248,6 +1249,189 @@ void main() {
         },
       );
 
+      Future<(int, Map<String, Object?>?, String)> rejudgeArgs(
+        List<String> args, {
+        ChatTransport? live,
+      }) async {
+        final err = StringBuffer();
+        final code = await runRejudge(
+          args,
+          liveTransport: live,
+          outSink: StringBuffer(),
+          errSink: err,
+        );
+        final out = File(args[args.indexOf('--output') + 1]);
+        return (
+          code,
+          out.existsSync()
+              ? jsonDecode(out.readAsStringSync()) as Map<String, Object?>
+              : null,
+          '$err',
+        );
+      }
+
+      Never mustNotCall(String _) => throw StateError('must not call');
+
+      test('replaying a re-grade onto its own output counts it once', () async {
+        final b = await recordBase();
+        final first = '${dir.path}/once.json';
+        expect(
+          await rejudge(
+            b.bench,
+            b.report,
+            first,
+            live: _fakeTransport(judgeCost: 0.05),
+          ),
+          0,
+        );
+        final (code, report, err) = await rejudgeArgs([
+          '--benchmark',
+          b.bench.path,
+          '--report',
+          first,
+          '--traces',
+          '$first.traces.jsonl.gz',
+          '--only',
+          'd001',
+          '--replay',
+          '$first.cassette.jsonl.gz',
+          '--output',
+          '${dir.path}/twice.json',
+        ]);
+        expect(code, 0, reason: err);
+        Map<String, Object?> d001(Map<String, Object?> r) =>
+            (r['questions']! as List).cast<Map<String, Object?>>().firstWhere(
+              (q) => q['id'] == 'd001',
+            );
+        final before = d001(
+          jsonDecode(File(first).readAsStringSync()) as Map<String, Object?>,
+        );
+        final after = d001(report!);
+        expect(after['rejudge_attempts'], before['rejudge_attempts']);
+        expect(after['rejudged'], before['rejudged']);
+        expect((after['rejudge_attempts']! as List), hasLength(1));
+      });
+
+      test('a subset rejudge replay refuses where the recording did', () async {
+        final b = await recordBase();
+        final capped = '${dir.path}/capped-rejudge.json';
+        // d001's judge call spends the whole cap, so t001 is refused.
+        final (code, _, _) = await rejudgeArgs([
+          '--benchmark',
+          b.bench.path,
+          '--report',
+          b.report,
+          '--only',
+          'd001,t001',
+          '--spend-cap',
+          '0.3',
+          '--output',
+          capped,
+        ], live: _fakeTransport(judgeCost: 0.3));
+        expect(code, 1);
+        final (replayCode, replayed, _) = await rejudgeArgs([
+          '--benchmark',
+          b.bench.path,
+          '--report',
+          b.report,
+          '--only',
+          't001',
+          '--replay',
+          '$capped.cassette.jsonl.gz',
+          '--output',
+          '${dir.path}/capped-subset.json',
+        ]);
+        expect(replayCode, 1);
+        final errors = (replayed!['rejudged']! as Map)['errors']! as Map;
+        expect(errors['t001'], contains('spend_cap'));
+      });
+
+      test('refuses duplicate report rows or traces up front', () async {
+        final b = await recordBase();
+        final report =
+            jsonDecode(File(b.report).readAsStringSync())
+                as Map<String, Object?>;
+        final rows = report['questions']! as List;
+        final dupReport = '${dir.path}/dup.json';
+        File(dupReport).writeAsStringSync(
+          jsonEncode({
+            ...report,
+            'questions': [...rows, rows.first],
+          }),
+        );
+        File(
+          '${b.report}.traces.jsonl.gz',
+        ).copySync('$dupReport.traces.jsonl.gz');
+        var calls = 0;
+        ChatTransport counting() => (_) async {
+          calls++;
+          throw StateError('must not call');
+        };
+        expect(
+          await rejudge(
+            b.bench,
+            dupReport,
+            '${dir.path}/dup-out.json',
+            live: counting(),
+          ),
+          65,
+        );
+        final traces = readLines('${b.report}.traces.jsonl.gz');
+        final dupTraces = '${dir.path}/dup.traces.jsonl.gz';
+        writeLines(dupTraces, [...traces, traces.first]);
+        expect(
+          await rejudge(
+            b.bench,
+            b.report,
+            '${dir.path}/dup-traces-out.json',
+            traces: dupTraces,
+            live: counting(),
+          ),
+          65,
+        );
+        expect(calls, 0);
+      });
+
+      test('refuses a changed corpus or a moved split', () async {
+        final b = await recordBase();
+        // Another meeting: the cited span is unchanged, the corpus is not.
+        File('${b.bench.path}/meetings/m2.txt').writeAsStringSync('''
+id: m2
+title: Later Sync
+started_at: 2026-11-08T10:00:00Z
+---
+Bob: The delivery fee is now three dollars.
+''');
+        final (corpusCode, _, corpusErr) = await rejudgeArgs([
+          '--benchmark',
+          b.bench.path,
+          '--report',
+          b.report,
+          '--only',
+          'd001',
+          '--output',
+          '${dir.path}/corpus.json',
+        ], live: (body) async => mustNotCall(body));
+        expect(corpusCode, 65);
+        expect(corpusErr, contains('corpus differs'));
+
+        final moved = _defaultQuestions();
+        moved[0]['split'] = 'test';
+        final bench = _writeBenchmark(dir, name: 'moved', questions: moved);
+        final (splitCode, _, splitErr) = await rejudgeArgs([
+          '--benchmark',
+          bench.path,
+          '--report',
+          b.report,
+          '--only',
+          'd001',
+          '--output',
+          '${dir.path}/moved.json',
+        ], live: (body) async => mustNotCall(body));
+        expect(splitCode, 65);
+        expect(splitErr, contains('Split mismatch'));
+      });
+
       test('records the grader on re-graded and original rows', () async {
         final b = await recordBase();
         final out = '${dir.path}/graded.json';
@@ -1266,6 +1450,155 @@ void main() {
           });
         }
       });
+    });
+
+    test('strict replay rejects duplicate results for one question', () async {
+      final report = await tamperAndReplay(
+        (lines) => [
+          ...lines,
+          lines.firstWhere(
+            (l) => l['type'] == 'question' && l['question'] == 'd001',
+          ),
+        ],
+      );
+      expect(divergences(report), contains(startsWith('DuplicateRecord(d001')));
+    });
+
+    test('strict replay rejects exchanges not numbered from 0', () async {
+      final report = await tamperAndReplay(
+        (lines) => [
+          for (final l in lines)
+            l['question'] == 'd001' && l['seq'] is int
+                ? {...l, 'seq': (l['seq']! as int) + 5}
+                : l,
+        ],
+      );
+      expect(
+        divergences(report),
+        contains(startsWith('ExchangeSequence(d001')),
+      );
+    });
+
+    test('strict replay rejects a result without its starting spend', () async {
+      final report = await tamperAndReplay(
+        (lines) => [
+          for (final l in lines)
+            l['type'] == 'question' && l['question'] == 't001'
+                ? ({...l}..remove('starting_spent_usd'))
+                : l,
+        ],
+      );
+      expect(
+        divergences(report),
+        contains('MissingMetadata(t001: starting_spent_usd)'),
+      );
+    });
+
+    test(
+      'a request with no response is recorded as an unknown charge',
+      () async {
+        final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+        final orig = '${dir.path}/lost.json';
+        final fake = _fakeTransport();
+        final recorded = await run(
+          bench,
+          orig,
+          [],
+          live: (body) async {
+            final req = jsonDecode(body) as Map;
+            if (req['model'] == 'test/assistant' &&
+                jsonEncode(
+                  req['messages'],
+                ).contains('What is the backup fee?')) {
+              throw http.ClientException('Connection closed before headers');
+            }
+            return fake(body);
+          },
+        );
+        expect(recorded.code, 0, reason: recorded.err);
+        final t001 = (recorded.report!['questions']! as List)
+            .cast<Map<String, Object?>>()
+            .firstWhere((r) => r['id'] == 't001');
+        expect(t001['status'], 'failed');
+        expect(t001['assistant_cost_usd'], 0);
+        expect((t001['unknown_charges']! as Map)['assistant'], greaterThan(0));
+        expect((recorded.report!['summary']! as Map)['unknown_charges'], {
+          'assistant': (t001['unknown_charges']! as Map)['assistant'],
+        });
+        final replay = await run(bench, '${dir.path}/lost-replay.json', [
+          '--replay',
+          '$orig.cassette.jsonl.gz',
+        ]);
+        expect(replay.code, 0, reason: replay.err);
+      },
+    );
+
+    test('a subset replay crosses the cap where the recording did', () async {
+      // Costs whose float sums depend on the order they are added in.
+      final questions = [
+        ..._defaultQuestions(),
+        {
+          'id': 't002',
+          'split': 'test',
+          'category': 'fact',
+          'query': 'Who mentioned the fee?',
+          'evidence': [
+            ['two dollars flat'],
+          ],
+          'required_propositions': ['Alice mentioned it.'],
+          'forbidden_claims': ['Bob mentioned it.'],
+        },
+      ];
+      final bench = _writeBenchmark(dir, questions: questions);
+      const costs = {
+        'What is the delivery fee?': (0.1, 0.1),
+        'What is the backup fee?': (0.1, 0.2),
+        'Who mentioned the fee?': (0.17, 0.1),
+      };
+      final fake = _fakeTransport();
+      ChatTransport priced() => (body) async {
+        final req = jsonDecode(body) as Map;
+        final text = jsonEncode(req['messages']);
+        final (assistant, judge) = costs.entries
+            .firstWhere((e) => text.contains(e.key))
+            .value;
+        final r = await fake(body);
+        final data = jsonDecode(r.body) as Map<String, Object?>;
+        (data['usage']! as Map)['cost'] = req['model'] == 'test/judge'
+            ? judge
+            : assistant;
+        return (status: r.status, body: jsonEncode(data));
+      };
+      final orig = '${dir.path}/float.json';
+      // t002 starts at 0.5; its answer brings the spend to exactly the cap,
+      // so its judge call is refused.
+      expect(
+        (await run(bench, orig, ['--spend-cap', '0.67'], live: priced())).code,
+        0,
+      );
+      final rows =
+          (jsonDecode(File(orig).readAsStringSync()) as Map)['questions']
+              as List;
+      expect((rows.last as Map)['judge_error'], contains('spend_cap'));
+      final subset = await run(bench, '${dir.path}/float-subset.json', [
+        '--only',
+        'd001,t002',
+        '--replay',
+        '$orig.cassette.jsonl.gz',
+      ]);
+      expect(subset.code, 0, reason: '${subset.report?['replay']}');
+    });
+
+    test('show_trace gives no verdict source when there is no verdict', () {
+      final md = renderTrace({
+        'id': 'd001',
+        'calls': [
+          {'seq': 0, 'role': 'agent', 'status': 200},
+          {'seq': 1, 'role': 'judge', 'status': 200},
+        ],
+        'judgement': null,
+      });
+      expect(md, contains('Verdict source: none'));
     });
 
     test('show_trace does not credit a legacy re-grade with no outcome', () {

@@ -275,18 +275,17 @@ class QuestionTape {
   }
 }
 
-/// Provider-reported cost of one exchange. Zero when no 200 response came
-/// back (nothing to bill); null when a 200 response has no readable
-/// `usage.cost`, because the price is then unknown, not free.
-double? exchangeCost(Exchange e) {
-  if (e.status != 200 || e.body == null) return 0;
-  try {
-    final usage = (jsonDecode(e.body!) as Map)['usage'] as Map?;
-    return (usage?['cost'] as num?)?.toDouble();
-  } on Object {
-    return null;
-  }
-}
+/// Provider-reported cost of one exchange, priced as the spend ledger prices
+/// it ([responseCost]); null when a response's price is unknown. An exchange
+/// that got no response counts 0 here and is counted by [unknownCharges].
+double? exchangeCost(Exchange e) =>
+    e.status == null ? 0 : responseCost(e.status!, e.body ?? '');
+
+/// Exchanges that got no response (timeout or lost connection): the provider
+/// may have charged for them, at an unknown price, so their known costs are
+/// only the known charges.
+int unknownCharges(Iterable<Exchange> exchanges) =>
+    exchanges.where((e) => e.status == null).length;
 
 /// Total cost of [exchanges]; null if any one's cost is unknown.
 double? sumExchangeCosts(Iterable<Exchange> exchanges) {
@@ -398,12 +397,49 @@ class RecordedQuestion {
   };
 }
 
+/// One recorded rejudge attempt: a stable identity, so replaying it never
+/// counts its charge twice, and the ledger spend it started from.
+class RecordedAttempt {
+  RecordedAttempt({
+    required this.question,
+    required this.id,
+    this.startingSpentUsd,
+  });
+  factory RecordedAttempt.fromJson(Map<String, Object?> j) => RecordedAttempt(
+    question: j['question']! as String,
+    id: j['attempt_id']! as String,
+    startingSpentUsd: (j['starting_spent_usd'] as num?)?.toDouble(),
+  );
+  final String question;
+  final String id;
+  final double? startingSpentUsd;
+
+  Map<String, Object?> toJson() => {
+    'type': 'attempt',
+    'question': question,
+    'attempt_id': id,
+    'starting_spent_usd': ?startingSpentUsd,
+  };
+}
+
 /// Parsed contents of a cassette file.
 class CassetteData {
-  CassetteData({required this.exchanges, required this.questions, this.header});
+  CassetteData({
+    required this.exchanges,
+    required this.questions,
+    this.header,
+    this.attempts = const {},
+    this.problems = const [],
+  });
   final CassetteHeader? header;
   final Map<String, List<Exchange>> exchanges;
   final Map<String, RecordedQuestion> questions;
+  final Map<String, RecordedAttempt> attempts;
+
+  /// Structural defects found while reading: duplicate headers or records
+  /// for one question, and exchange numbers that are not 0, 1, 2, ... per
+  /// question. A cassette with any cannot be replayed strictly.
+  final List<String> problems;
 }
 
 /// Gzipped JSON Lines: cassette metadata + one line per exchange, and one
@@ -435,6 +471,9 @@ class RunFiles {
   void addQuestion(RecordedQuestion question) =>
       _cassetteLines.add(jsonEncode(question.toJson()));
 
+  void addAttempt(RecordedAttempt attempt) =>
+      _cassetteLines.add(jsonEncode(attempt.toJson()));
+
   void addTrace(Map<String, Object?> trace) =>
       _traceLines.add(jsonEncode(trace));
 
@@ -459,47 +498,79 @@ CassetteData readCassetteData(File file) {
   CassetteHeader? header;
   final byQuestion = <String, List<Exchange>>{};
   final questions = <String, RecordedQuestion>{};
+  final attempts = <String, RecordedAttempt>{};
+  final problems = <String>[];
   final text = utf8.decode(gzip.decode(file.readAsBytesSync()));
   for (final line in const LineSplitter().convert(text)) {
     if (line.trim().isEmpty) continue;
     final j = jsonDecode(line) as Map<String, Object?>;
     switch (j['type']) {
       case 'header':
+        if (header != null) problems.add('DuplicateRecord(header)');
         header = CassetteHeader.fromJson(j);
       case 'question':
         final q = RecordedQuestion.fromJson(j);
+        if (questions.containsKey(q.id)) {
+          problems.add('DuplicateRecord(${q.id}: more than one result)');
+        }
         questions[q.id] = q;
+      case 'attempt':
+        final a = RecordedAttempt.fromJson(j);
+        if (attempts.containsKey(a.question)) {
+          problems.add('DuplicateRecord(${a.question}: more than one attempt)');
+        }
+        attempts[a.question] = a;
       default:
         byQuestion
             .putIfAbsent(j['question']! as String, () => [])
             .add(Exchange.fromJson(j));
     }
   }
-  for (final list in byQuestion.values) {
+  for (final MapEntry(key: id, value: list) in byQuestion.entries) {
     list.sort((a, b) => a.sequence.compareTo(b.sequence));
+    for (final (i, e) in list.indexed) {
+      if (e.sequence != i) {
+        problems.add(
+          'ExchangeSequence($id: exchanges are numbered '
+          '${list.map((e) => e.sequence).join(', ')}, expected 0 to '
+          '${list.length - 1})',
+        );
+        break;
+      }
+    }
   }
   return CassetteData(
     header: header,
     exchanges: byQuestion,
     questions: questions,
+    attempts: attempts,
+    problems: problems,
   );
 }
 
 /// Why [data] cannot be replayed strictly: a missing or incomplete header,
-/// exchanges without a role, or exchanges and results outside the recorded
-/// question list. Empty for a complete current-format cassette. Older
-/// cassettes can still be re-derived with --reparse.
+/// duplicate records, misnumbered exchanges, exchanges without a role,
+/// results without their split or starting spend, or exchanges and results
+/// outside the recorded question list. Empty for a complete current-format
+/// cassette. Older cassettes can still be re-derived with --reparse.
 List<String> strictFormatProblems(CassetteData data) {
   final header = data.header;
   if (header == null) {
     return [
       'LegacyFormat(no cassette header; replay with --reparse to re-derive)',
+      ...data.problems,
     ];
   }
   final problems = <String>[
+    ...data.problems,
     if (header.benchmarkHash == null) 'MissingMetadata(benchmark_hash)',
     if (header.splits == null) 'MissingMetadata(splits)',
     if (header.capUsd == null) 'MissingMetadata(cap_usd)',
+    for (final q in data.questions.values) ...[
+      if (q.split == null) 'MissingMetadata(${q.id}: split)',
+      if (q.startingSpentUsd == null)
+        'MissingMetadata(${q.id}: starting_spent_usd)',
+    ],
   ];
   final listed = header.questionIds?.toSet();
   if (listed == null) {

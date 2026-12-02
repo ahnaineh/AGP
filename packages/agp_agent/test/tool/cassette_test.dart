@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:genkit/genkit.dart';
+import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
 import '../../tool/cassette.dart';
@@ -292,8 +293,9 @@ void main() {
     });
     expect(exchangeCost(exchange(200, unpriced)), isNull);
     expect(exchangeCost(exchange(200, _completion('x', cost: 0.5))), 0.5);
-    // No response, nothing billed.
+    // No response: counted as an unknown charge, not priced.
     expect(exchangeCost(exchange(null, null)), 0);
+    expect(unknownCharges([exchange(null, null), exchange(200, unpriced)]), 1);
     expect(
       sumExchangeCosts([
         exchange(200, _completion('x')),
@@ -309,7 +311,7 @@ void main() {
   });
 
   test('restored replay spend counts toward the cap, not the run', () async {
-    final ledger = SpendLedger(capUsd: 1)..restoredUsd = 0.9;
+    final ledger = SpendLedger(capUsd: 1)..capSpentUsd = 0.9;
     await _ask(
       (_) async => (status: 200, body: _completion('x', cost: 0.2)),
       ledger,
@@ -330,5 +332,80 @@ void main() {
     );
     expect(reply, '');
     expect(sent, 0);
+  });
+
+  test(
+    'every response is charged before a retry, and the cap sees it',
+    () async {
+      // A provider error inside an HTTP 200 that still reports a cost.
+      final billedError = jsonEncode({
+        'error': {'message': 'overloaded'},
+        'usage': {'cost': 0.75},
+      });
+      var sent = 0;
+      final ledger = SpendLedger(capUsd: 0.5);
+      final tape = QuestionTape.record('q', (_) async {
+        sent++;
+        return (status: 200, body: billedError);
+      });
+      await _ask(
+        tape.transportFor('agent'),
+        ledger,
+        'q',
+        backoff: (_) => Duration.zero,
+      );
+      // 0.75 >= 0.50: the retries are refused before they are sent.
+      expect(sent, 1);
+      expect(ledger.spentUsd, 0.75);
+      expect(sumExchangeCosts(tape.exchanges), ledger.spentUsd);
+
+      // A malformed 200 has an unknown price in the row and the ledger alike.
+      final malformed = SpendLedger(capUsd: 5);
+      final tape2 = QuestionTape.record(
+        'q',
+        (_) async => (status: 200, body: 'not json'),
+      );
+      await _ask(tape2.transportFor('agent'), malformed, 'q');
+      expect(sumExchangeCosts(tape2.exchanges), isNull);
+      expect(malformed.toJson()['spent_usd'], isNull);
+    },
+  );
+
+  test('a request with no response is an unknown charge', () async {
+    final ledger = SpendLedger(capUsd: 1);
+    final tape = QuestionTape.record(
+      'q',
+      (_) async => throw http.ClientException('Connection closed'),
+    );
+    await _ask(tape.transportFor('agent'), ledger, 'q');
+    expect(unknownCharges(tape.exchanges), 1);
+    expect(ledger.toJson()['unknown_charges'], 1);
+    expect(ledger.spentLabel, r'$0.000 (known charges)');
+  });
+
+  test('structural cassette defects are reported, not merged', () {
+    final file = File('${dir.path}/bad.cassette.jsonl.gz');
+    final lines = [
+      {'type': 'header', 'benchmark_hash': 'h'},
+      {'type': 'question', 'question': 'q1', 'split': 'dev'},
+      {'type': 'question', 'question': 'q1', 'split': 'dev'},
+      for (final seq in [5, 6])
+        {
+          'question': 'q1',
+          'seq': seq,
+          'sha256': 'x',
+          'role': 'agent',
+          'status': 200,
+          'body': '{}',
+          'latency_ms': 1,
+        },
+    ];
+    file.writeAsBytesSync(
+      gzip.encode(utf8.encode('${lines.map(jsonEncode).join('\n')}\n')),
+    );
+    final problems = strictFormatProblems(readCassetteData(file));
+    expect(problems, contains(startsWith('DuplicateRecord(q1')));
+    expect(problems, contains(startsWith('ExchangeSequence(q1')));
+    expect(problems, contains('MissingMetadata(q1: starting_spent_usd)'));
   });
 }

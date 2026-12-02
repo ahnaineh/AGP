@@ -11,12 +11,14 @@ and single retrieval 0.562. The paired difference is +0.345 (95% CI 0.271 to
 held-out test split (73 questions) the difference is +0.354 (0.263 to 0.450),
 and on dev (37 questions) +0.329 (0.203 to 0.459). Assistant cost per correct
 answer is $0.0107 for the agent versus $0.0021 for single retrieval (~5× higher,
-all attempts included; judge cost is reported separately).
+all attempts included; judge cost is reported separately). The single-retrieval
+figure is the known charges: one request (`single-text-3` `t067`) lost its
+connection before any response, so whether it was billed is unknown.
 
 | Design (3 runs, 110 questions) | Mean score (95% CI) | Run means | Correct / partial / incorrect / failed per run | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|
 | Agent loop | **0.908** (0.874–0.938) | 0.918, 0.882, 0.923 | 93.3 / 13.0 / 3.7 / 0.0 | $0.0107 | $0.9357 (+$0.0335 rejudge) | 10.8 s / 33.3 s |
-| Single retrieval | 0.562 (0.488–0.633) | 0.577, 0.573, 0.536 | 45.7 / 32.3 / 31.7 / 0.3 | $0.0021 | $0.7456 (+$0.0217 rejudge) | 4.0 s / 6.6 s |
+| Single retrieval | 0.562 (0.488–0.633) | 0.577, 0.573, 0.536 | 45.7 / 32.3 / 31.7 / 0.3 | $0.0021 (known charges) | $0.7456 (+$0.0217 rejudge) | 4.0 s / 6.6 s |
 
 Full tables per split and category: [comparison.md](comparison.md).
 
@@ -58,31 +60,35 @@ The context-thrash fault is fixed in a follow-up change: compaction shortens old
 
 Run all commands from the repository root.
 
-```sh
+```bash
 # Live run (needs OPENROUTER_API_KEY; about $1.00 assistant + $0.94 judge per agent run,
 # and $0.10 assistant + $0.75 judge per single-retrieval run):
 dart run packages/agp_agent/tool/eval_answers.dart --benchmark eval/benchmarks/larkspur --split all \
   --spend-cap 3 --output /tmp/out.json [--system single-retrieval]
 
-# Offline rebuild of one recorded run with the current validated judge (no key, no network).
-# Step 1: re-parse the recording against the b55ff38 labels it was recorded with:
+# Offline rebuild of all 6 recorded runs with the current validated judge (no key, no network).
 mkdir -p /tmp/b55 /tmp/repro
 git archive b55ff38 eval/benchmarks/larkspur | tar -x -C /tmp/b55
-dart run packages/agp_agent/tool/eval_answers.dart --benchmark /tmp/b55/eval/benchmarks/larkspur --split all \
-  --system agent --replay eval/results/2026-12-02-baselines/agent-1.json.cassette.jsonl.gz \
-  --reparse --output /tmp/repro/agent-1.reparsed.json
+R=eval/results/2026-12-02-baselines
+for run in agent-1 agent-2 agent-3 single-text-1 single-text-2 single-text-3; do
+  case $run in agent-*) system=agent ;; *) system=single-retrieval ;; esac
+  # Step 1: re-parse the recording against the b55ff38 labels it was recorded with:
+  dart run packages/agp_agent/tool/eval_answers.dart --benchmark /tmp/b55/eval/benchmarks/larkspur \
+    --split all --system $system --replay $R/$run.json.cassette.jsonl.gz --reparse \
+    --output /tmp/repro/$run.reparsed.json
+  # Step 2: replay the saved d044e20 re-grade judge exchanges (t003, t007, t045, t063):
+  dart run packages/agp_agent/tool/rejudge.dart --benchmark eval/benchmarks/larkspur \
+    --report /tmp/repro/$run.reparsed.json --only t003,t007,t045,t063 \
+    --replay $R/final/$run.json.cassette.jsonl.gz --output /tmp/repro/$run.json
+done
 
-# Step 2: replay the saved d044e20 re-grade judge exchanges (t003, t007, t045, t063):
-dart run packages/agp_agent/tool/rejudge.dart --benchmark eval/benchmarks/larkspur \
-  --report /tmp/repro/agent-1.reparsed.json --only t003,t007,t045,t063 \
-  --replay eval/results/2026-12-02-baselines/final/agent-1.json.cassette.jsonl.gz \
-  --output /tmp/repro/agent-1.json
-
-# Step 3: compare the regenerated final reports:
-dart run packages/agp_agent/tool/compare_runs.dart --split all \
-  --run agent=eval/results/2026-12-02-baselines/final/agent-1.json,eval/results/2026-12-02-baselines/final/agent-2.json,eval/results/2026-12-02-baselines/final/agent-3.json \
-  --run single-retrieval=eval/results/2026-12-02-baselines/final/single-text-1.json,eval/results/2026-12-02-baselines/final/single-text-2.json,eval/results/2026-12-02-baselines/final/single-text-3.json \
-  --baseline single-retrieval
+# Step 3: compare the rebuilt reports, then check they give the same tables as the committed final/:
+compare() { dart run packages/agp_agent/tool/compare_runs.dart --split all \
+  --run agent=$1/agent-1.json,$1/agent-2.json,$1/agent-3.json \
+  --run single-retrieval=$1/single-text-1.json,$1/single-text-2.json,$1/single-text-3.json \
+  --baseline single-retrieval; }
+compare /tmp/repro
+diff <(compare /tmp/repro) <(compare $R/final) && echo "Rebuilt reports match final/."
 ```
 
 **Replay check (done).** The committed raw cassettes (`agent-N`, `single-text-N`) **fail strict `--replay`** under the current harness. They predate its cassette format: they have no header or per-question result records, and the 3 raw agent cassettes record no role on any of their 2,084 exchanges. Their saved results do not match either. Of the 660 recorded rows, 659 differ from what the current judge validation derives. 638 of those differ only by the fields the validated judge adds to each judgement (`stated_verdict`, `derived_verdict`, `verdict_disagreed`). The other 21 change a verdict, score or judge error:
@@ -93,9 +99,9 @@ dart run packages/agp_agent/tool/compare_runs.dart --split all \
 
 The raw rows also have no grader record.
 
-So the published reports in `final/` are re-derived, not strictly replayed. Step 1 re-parses each recording against `b55ff38` with `--reparse`: 0 request, role or question divergences on all 6 runs. Step 2 replays the saved `d044e20` re-grade judge exchanges offline with `rejudge --replay`: 0 divergences and 0 errors on all 6 runs. The current-format cassettes that step 1 writes pass strict `--replay` (exit 0, `exact_reproduction: true`) on all 6 runs. Those regenerated cassettes are not committed (0.4–1 MB each); step 1 rebuilds them. To check one, replay `/tmp/repro/agent-1.reparsed.json.cassette.jsonl.gz` with the step 1 command, without `--reparse`.
+So the published reports in `final/` are re-derived, not strictly replayed. Step 1 re-parses each recording against `b55ff38` with `--reparse`: 0 request, role or question divergences on all 6 runs. Step 2 replays the saved `d044e20` re-grade judge exchanges offline with `rejudge --replay`: 0 divergences and 0 errors on all 6 runs. The current-format cassettes that step 1 writes pass strict `--replay` (exit 0, `exact_reproduction: true`) on all 6 runs. Those regenerated cassettes are not committed (0.4–1 MB each); step 1 rebuilds them. To check one, replay `/tmp/repro/$run.reparsed.json.cassette.jsonl.gz` with the step 1 command, without `--reparse`.
 
-Every row in `final/` records its grader (`grading: {judge_model: anthropic/claude-sonnet-5.5, rules_version: 2}`). `compare_runs` refuses to compare or pool rows graded under different judges or rule versions unless `--allow-mixed-grading` is passed. For example, it refuses to compare the raw `single-text-1.json` (unversioned rules) with `final/single-text-1.json` (rules v2).
+Every row in `final/` records its grader (`grading: {judge_model: anthropic/claude-sonnet-5.5, rules_version: 2}`). `compare_runs` refuses to compare or pool rows graded under different judges or rule versions unless `--allow-mixed-grading` is passed. A row without a rules version counts as an unknown grader, even next to another such row. For example, it refuses to compare the raw `single-text-1.json` (unknown rules) with `final/single-text-1.json` (rules v2), or the raw runs with each other. Each report also records a `corpus_hash` of the transcripts, and `rejudge` refuses a benchmark whose corpus or question split differs from the report's, so a re-grade can only change the labels.
 
 ## Files
 
@@ -108,5 +114,5 @@ Every row in `final/` records its grader (`grading: {judge_model: anthropic/clau
 
 - One model (Haiku 5.5) and one benchmark. Larkspur is synthetic. Fresh, independently written cases are still to come.
 - The judge is a single LLM. Across the 660 grades in `final/`, the judge's stated verdict disagreed with its own boolean checklist **15 times** (3 agent, 12 single retrieval — all cases where the judge stated `"partial"` with every required proposition `false`; the harness scores from the derived verdict `"incorrect"`). Another **3** judge replies had invalid array shapes (`agent-1` `t017`, `agent-3` `t024`, `single-text-2` `t027`) and are counted as judge errors (score 0).
-- `single-text-3` has one failed run (`t067`, provider error), counted as incorrect.
+- `single-text-3` has one failed run (`t067`: the connection closed before any response), counted as incorrect. Whether that request was billed is unknown, so the single-retrieval cost figures are known charges (`unknown_charges` in the report).
 - 28 of 110 questions changed score between agent runs (18 of 110 for single retrieval). That is why every score here is a mean over 3 runs with a bootstrap interval.

@@ -11,17 +11,22 @@
 //
 // The judge sees exactly what it saw before (question, labels, the saved
 // answer and the cited passages from the run's traces); only the labels can
-// differ. Before any judge call, each selected question is checked: the trace
-// matches the report row (id, answer, citations), the benchmark question has
-// the query the run answered, and each cited passage's recorded text belongs
+// differ. Before any judge call: report rows and traces must have unique
+// ids, the benchmark corpus must be the one the report recorded
+// (corpus_hash), and each selected question is checked: the trace matches the
+// report row (id, answer, citations), the benchmark question has the query
+// and split the run answered, and each cited passage's recorded text belongs
 // to its citation and equals the span re-read from the benchmark transcripts.
 // grounded_citations is recomputed against the benchmark's current evidence
 // groups. Each re-graded row keeps its previous verdict under "rejudged" and
 // its new grader under "grading"; every attempt's judge charge, failed ones
 // included, accumulates under "rejudge_attempts" across repeated re-grades.
-// The judge's exchanges are recorded to OUTPUT.cassette.jsonl.gz.
+// Each attempt has an id, so replaying one the report already holds counts
+// it once. The judge's exchanges, each attempt's id and its starting spend
+// are recorded to OUTPUT.cassette.jsonl.gz.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:args/args.dart';
@@ -88,9 +93,37 @@ Future<int> runRejudge(
   final rows = (report['questions']! as List)
       .map((e) => Map<String, Object?>.from(e as Map))
       .toList();
-  final rowsById = {for (final r in rows) r['id']! as String: r};
+  final rowsById = <String, Map<String, Object?>>{};
+  final duplicateRows = <String>{
+    for (final r in rows)
+      if (rowsById.putIfAbsent(r['id']! as String, () => r) != r)
+        r['id']! as String,
+  };
+  if (duplicateRows.isNotEmpty) {
+    errLog.writeln(
+      'Report $reportPath has more than one row for: '
+      '${(duplicateRows.toList()..sort()).join(', ')}.',
+    );
+    return 65;
+  }
+  if (replay != null && replay.problems.isNotEmpty) {
+    errLog.writeln('Cannot replay $replayPath: ${replay.problems.join('; ')}.');
+    return 65;
+  }
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
   final questions = {for (final q in benchmark.questions) q.id: q};
+  // Only the labels may change: the corpus must be the one the run answered.
+  final corpus = corpusHash(benchmark);
+  if (report['corpus_hash'] != corpus) {
+    errLog.writeln(
+      report['corpus_hash'] == null
+          ? 'Report $reportPath does not record its corpus; re-derive it '
+                'with eval_answers --replay --reparse first.'
+          : 'The benchmark corpus differs from the one report $reportPath '
+                'was run on (${report['corpus_hash']}, now $corpus).',
+    );
+    return 65;
+  }
 
   // Validate every --only id against both the report and the benchmark up front.
   final missingFromReport = only.difference(rowsById.keys.toSet()).toList()
@@ -129,6 +162,10 @@ Future<int> runRejudge(
       errLog.writeln('Trace line in ${tracesFile.path} has no "id".');
       return 65;
     }
+    if (traces.containsKey(tid)) {
+      errLog.writeln('Traces ${tracesFile.path} have more than one $tid.');
+      return 65;
+    }
     traces[tid] = t;
     cited[tid] = (t['cited_text'] as List? ?? const []).cast<String>();
   }
@@ -157,13 +194,21 @@ Future<int> runRejudge(
       );
       return 65;
     }
-    // The benchmark question must be the one the run answered.
+    // The benchmark question must be the one the run answered, in the same
+    // split.
     final query = questions[id]!.query;
     if (row['query'] != query ||
         (trace.containsKey('query') && trace['query'] != query)) {
       errLog.writeln(
         'Question mismatch for $id: the report answered "${row['query']}", '
         'but the benchmark asks "$query".',
+      );
+      return 65;
+    }
+    if (row['split'] != questions[id]!.split) {
+      errLog.writeln(
+        'Split mismatch for $id: the report ran it in "${row['split']}", '
+        'but the benchmark puts it in "${questions[id]!.split}".',
       );
       return 65;
     }
@@ -224,9 +269,23 @@ Future<int> runRejudge(
     final grounded = q.evidence.isNotEmpty
         ? firstSatisfiedRank(cited[id] ?? const [], q.evidence) != null
         : null;
+    final recorded = replay?.exchanges[id] ?? const <Exchange>[];
     final tape = replay == null
         ? QuestionTape.record(id, live!)
-        : QuestionTape.replay(id, replay.exchanges[id] ?? const []);
+        : QuestionTape.replay(id, recorded);
+    // Each paid attempt has one identity: new for a live call, the recorded
+    // one on replay (derived from the exchanges for older cassettes), so
+    // replaying an attempt the report already holds never charges it twice.
+    final attemptId = replay == null
+        ? _newAttemptId()
+        : replay.attempts[id]?.id ??
+              requestHash(jsonEncode([for (final e in recorded) e.toJson()]));
+    // The cap counts charges in recorded order, from where the recording
+    // started this question.
+    if (replay?.attempts[id]?.startingSpentUsd case final start?) {
+      ledger.capSpentUsd = start;
+    }
+    final startingSpentUsd = ledger.capSpentUsd;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     var succeeded = false;
     String? error;
@@ -242,6 +301,9 @@ Future<int> runRejudge(
             'succeeded': true,
           },
     ];
+    final alreadyCounted = attempts.any(
+      (a) => a is Map && a['id'] == attemptId,
+    );
     try {
       final model = replay == null
           ? defineOpenRouterModel(
@@ -266,15 +328,18 @@ Future<int> runRejudge(
       );
       tape.checkComplete();
       final before = row['judgement'] as Map?;
-      row
-        ..['rejudged'] = {
+      // A replayed attempt the row already holds keeps its provenance.
+      if (!alreadyCounted) {
+        row['rejudged'] = {
           'previous_verdict': before?['verdict'],
           'previous_score': row['score'],
           'previous_grounded_citations': row['grounded_citations'],
           'previous_grading': row['grading'],
           'benchmark_hash': benchmark.hash,
           'judge_cost_usd': sumExchangeCosts(tape.exchanges),
-        }
+        };
+      }
+      row
         ..remove('judge_error')
         ..['grounded_citations'] = grounded
         ..['judgement'] = judgement
@@ -294,29 +359,44 @@ Future<int> runRejudge(
     } finally {
       await ai.shutdown();
     }
+    final unknown = unknownCharges(tape.exchanges);
     row['rejudge_attempts'] = [
       ...attempts,
-      {
-        'benchmark_hash': benchmark.hash,
-        'grading': gradingFor(judgeId),
-        // Charged whether or not the reply passed validation.
-        'judge_cost_usd': sumExchangeCosts(tape.exchanges),
-        'succeeded': succeeded,
-        'error': ?error,
-      },
+      if (!alreadyCounted)
+        {
+          'id': attemptId,
+          'benchmark_hash': benchmark.hash,
+          'grading': gradingFor(judgeId),
+          // Charged whether or not the reply passed validation.
+          'judge_cost_usd': sumExchangeCosts(tape.exchanges),
+          if (unknown > 0) 'unknown_charges': unknown,
+          'succeeded': succeeded,
+          'error': ?error,
+        },
     ];
-    files.addExchanges(tape);
+    files
+      ..addAttempt(
+        RecordedAttempt(
+          question: id,
+          id: attemptId,
+          startingSpentUsd: startingSpentUsd,
+        ),
+      )
+      ..addExchanges(tape);
+    final earlierCalls = (traces[id]?['rejudge_calls'] as List?) ?? const [];
     traces[id] = {
       ...?traces[id],
       // Each re-grade keeps its judge calls; earlier ones stay in the list.
       'rejudge_calls': [
-        ...((traces[id]?['rejudge_calls'] as List?) ?? const []),
-        {
-          ...tape.trace(),
-          'benchmark_hash': benchmark.hash,
-          'succeeded': succeeded,
-          'error': ?error,
-        },
+        ...earlierCalls,
+        if (!earlierCalls.any((c) => c is Map && c['attempt_id'] == attemptId))
+          {
+            'attempt_id': attemptId,
+            ...tape.trace(),
+            'benchmark_hash': benchmark.hash,
+            'succeeded': succeeded,
+            'error': ?error,
+          },
       ],
     };
   }
@@ -375,6 +455,14 @@ Future<int> runRejudge(
     return 1;
   }
   return 0;
+}
+
+String _newAttemptId() {
+  final random = Random.secure();
+  return [
+    for (var i = 0; i < 16; i++)
+      random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
 }
 
 /// Why the passages [trace] gives the judge are not the ones [row] cites, or

@@ -6,7 +6,7 @@ Grader: anthropic/claude-sonnet-5.5, rules v2.
 | Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | agent | 3 | 110 | 0.908 (0.874–0.938) | 0.918, 0.882, 0.923 | 0.022 | 93.3 / 13.0 / 3.7 / 0.0 | 28 of 110 | $0.0107 | $0.9357 (+$0.0335 rejudge) | 10.8 s / 33.3 s |
-| single-retrieval | 3 | 110 | 0.562 (0.488–0.633) | 0.577, 0.573, 0.536 | 0.022 | 45.7 / 32.3 / 31.7 / 0.3 | 18 of 110 | $0.0021 | $0.7456 (+$0.0217 rejudge) | 4.0 s / 6.6 s |
+| single-retrieval | 3 | 110 | 0.562 (0.488–0.633) | 0.577, 0.573, 0.536 | 0.022 | 45.7 / 32.3 / 31.7 / 0.3 | 18 of 110 | $0.0021 (known charges; 1 unanswered request) | $0.7456 (+$0.0217 rejudge) | 4.0 s / 6.6 s |
 
 Paired difference against single-retrieval (positive = better than the baseline):
 
@@ -38,7 +38,7 @@ Grader: anthropic/claude-sonnet-5.5, rules v2.
 | Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | agent | 3 | 73 | 0.909 (0.870–0.943) | 0.925, 0.877, 0.925 | 0.028 | 62.3 / 8.0 / 2.7 / 0.0 | 21 of 73 | $0.0105 | $0.6204 (+$0.0335 rejudge) | 11.4 s / 31.8 s |
-| single-retrieval | 3 | 73 | 0.555 (0.466–0.644) | 0.568, 0.568, 0.527 | 0.024 | 28.7 / 23.7 / 20.3 / 0.3 | 14 of 73 | $0.0023 | $0.4904 (+$0.0217 rejudge) | 4.1 s / 6.7 s |
+| single-retrieval | 3 | 73 | 0.555 (0.466–0.644) | 0.568, 0.568, 0.527 | 0.024 | 28.7 / 23.7 / 20.3 / 0.3 | 14 of 73 | $0.0023 (known charges; 1 unanswered request) | $0.4904 (+$0.0217 rejudge) | 4.1 s / 6.7 s |
 
 Paired difference against single-retrieval (positive = better than the baseline):
 

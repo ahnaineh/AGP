@@ -353,40 +353,30 @@ class AssistantAgent<C> {
         forced = true;
         budget.reserveTool();
         tools++;
-        final wrapperOverhead =
-            jsonEncode(
-              Message(
-                role: Role.user,
-                content: [
-                  TextPart(
-                    text:
-                        'Search results for the question:\n\n\n'
-                        '$singleRetrievalNotice',
-                  ),
-                ],
-              ).toJson(),
-            ).length +
-            32;
-        final room = limit - size(withTools: false) - wrapperOverhead;
-        toolbox
-          ..maxResultCharacters = room <= 0
-              ? 0
-              : (room * 0.8).floor().clamp(0, maxToolResultCharacters)
-          ..dropUnfittingPassage = true;
-        final output = await toolbox.dispatch('agp_search', {
-          'query': question.trim(),
-          'limit': 15,
-        });
-        pendingBatch = Message(
+        Message batch(String results) => Message(
           role: Role.user,
           content: [
             TextPart(
               text:
-                  'Search results for the question:\n${jsonEncode(output)}\n\n'
+                  'Search results for the question:\n$results\n\n'
                   '$singleRetrievalNotice',
             ),
           ],
         );
+        int sent(String results) => jsonEncode(batch(results).toJson()).length;
+        final wrapper = sent('');
+        final room = limit - size(withTools: false) - wrapper - 32;
+        final fit = room <= 0 ? 0 : (room * 0.8).floor();
+        toolbox
+          ..maxResultCharacters = fit.clamp(0, maxToolResultCharacters)
+          // Measured as sent: escaping a JSON-heavy result into the message
+          // text can make it much longer than the result itself.
+          ..fitsContext = (result) => sent(jsonEncode(result)) - wrapper <= fit;
+        final output = await toolbox.dispatch('agp_search', {
+          'query': question.trim(),
+          'limit': 15,
+        });
+        pendingBatch = batch(jsonEncode(output));
         messages.add(pendingBatch);
       }
       while (true) {

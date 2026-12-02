@@ -19,8 +19,10 @@
 // every exchange. Pass --reparse with --replay to deliberately re-derive
 // results from an older cassette's saved responses with the current
 // parser/validator and report which fields changed (without claiming exact
-// reproduction). Costs are null (shown as n/a) when a response did not report
-// its price; a subset replay reports only its own exchanges' spend.
+// reproduction). Every response is charged, errors included. Costs are null
+// (shown as n/a) when a response did not report its price; a request that
+// got no response is counted under unknown_charges, so the costs are known
+// charges only. A subset replay reports only its own exchanges' spend.
 //
 // --system single-retrieval runs the simpler design: one host search with
 // the question, then the model answers with no tools (using repair turns up to
@@ -234,9 +236,10 @@ Future<int> runEvalAnswers(
     for (final q in selectedQuestions) {
       final expected = replay?.expectedQuestions[q.id];
       if (replay != null && expected?.startingSpentUsd != null) {
-        // Restore the recorded spend for the cap only; the report's spend
-        // stays this run's own exchanges.
-        ledger.restoredUsd = expected!.startingSpentUsd! - ledger.spentUsd;
+        // Restore the recorded spend for the cap only (this question's
+        // charges then add in recorded order); the report's spend stays this
+        // run's own exchanges.
+        ledger.capSpentUsd = expected!.startingSpentUsd!;
       }
       final startingSpentUsd = ledger.capSpentUsd;
       final watch = Stopwatch()..start();
@@ -334,13 +337,14 @@ Future<int> runEvalAnswers(
           ? firstSatisfiedRank(cited, q.evidence) != null
           : null;
       final verdict = judgement?['verdict'] as String?;
-      // Null when any response lacked a reported cost.
-      final assistantCost = sumExchangeCosts(
-        tape.exchanges.where((e) => e.role == 'agent'),
-      );
-      final judgeCost = sumExchangeCosts(
-        tape.exchanges.where((e) => e.role == 'judge'),
-      );
+      // Null when any response lacked a reported cost. Requests that got no
+      // response may also have been charged; they are counted, not priced.
+      final agentExchanges = tape.exchanges.where((e) => e.role == 'agent');
+      final judgeExchanges = tape.exchanges.where((e) => e.role == 'judge');
+      final assistantCost = sumExchangeCosts(agentExchanges);
+      final judgeCost = sumExchangeCosts(judgeExchanges);
+      final unknownAssistant = unknownCharges(agentExchanges);
+      final unknownJudge = unknownCharges(judgeExchanges);
       final grading = gradingFor(judgeId);
       final citationsJson = answer?.sources.map((r) => r.toJson()).toList();
       final row = <String, Object?>{
@@ -375,6 +379,11 @@ Future<int> runEvalAnswers(
         'cost_usd': assistantCost == null || judgeCost == null
             ? null
             : assistantCost + judgeCost,
+        if (unknownAssistant + unknownJudge > 0)
+          'unknown_charges': {
+            if (unknownAssistant > 0) 'assistant': unknownAssistant,
+            if (unknownJudge > 0) 'judge': unknownJudge,
+          },
       };
       final rowDivergences = <String>[];
       try {
@@ -490,6 +499,9 @@ Future<int> runEvalAnswers(
   final report = {
     'benchmark': benchmark.id,
     'benchmark_hash': benchmark.hash,
+    // The transcripts alone, so a re-grade can tell a label fix from a
+    // corpus change.
+    'corpus_hash': corpusHash(benchmark),
     'system':
         '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}',
     'judge_model': judgeId,
