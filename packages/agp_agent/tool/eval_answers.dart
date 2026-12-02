@@ -129,6 +129,7 @@ Future<int> runEvalAnswers(
         ? double.parse(o.option('spend-cap')!)
         : replay.capUsd,
     journalPath: '${out.path}.journal.jsonl',
+    stopOnUnknownCharge: replay?.cassette.header?.stopsOnUnknownCharge ?? true,
   );
   final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
@@ -241,7 +242,7 @@ Future<int> runEvalAnswers(
         // run's own exchanges.
         ledger.capSpentUsd = expected!.startingSpentUsd!;
       }
-      final startingSpentUsd = ledger.capSpentUsd;
+      final startingSpentUsd = expected?.startingSpentUsd ?? ledger.capSpentUsd;
       final watch = Stopwatch()..start();
       final tape = replay == null
           ? QuestionTape.record(q.id, live!)
@@ -489,6 +490,7 @@ Future<int> runEvalAnswers(
           splits: splits.toList()..sort(),
           capUsd: ledger.capUsd,
           questionIds: [for (final r in rows) r['id']! as String],
+          stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
         ),
       )
       ..write();

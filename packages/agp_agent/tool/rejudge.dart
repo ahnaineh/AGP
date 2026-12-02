@@ -242,6 +242,7 @@ Future<int> runRejudge(
   final ledger = SpendLedger(
     capUsd: capUsd,
     journalPath: '${out.path}.journal.jsonl',
+    stopOnUnknownCharge: replay?.header?.stopsOnUnknownCharge ?? true,
   );
   final live = replay == null
       ? (liveTransport ?? openRouterTransport(key!))
@@ -282,10 +283,9 @@ Future<int> runRejudge(
               requestHash(jsonEncode([for (final e in recorded) e.toJson()]));
     // The cap counts charges in recorded order, from where the recording
     // started this question.
-    if (replay?.attempts[id]?.startingSpentUsd case final start?) {
-      ledger.capSpentUsd = start;
-    }
-    final startingSpentUsd = ledger.capSpentUsd;
+    final recordedStart = replay?.attempts[id]?.startingSpentUsd;
+    if (recordedStart != null) ledger.capSpentUsd = recordedStart;
+    final startingSpentUsd = recordedStart ?? ledger.capSpentUsd;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     var succeeded = false;
     String? error;
@@ -328,8 +328,11 @@ Future<int> runRejudge(
       );
       tape.checkComplete();
       final before = row['judgement'] as Map?;
-      // A replayed attempt the row already holds keeps its provenance.
-      if (!alreadyCounted) {
+      // The active grade's provenance always names the labels it was graded
+      // with. Replaying the active attempt again keeps it unchanged; its
+      // charge is counted once either way (rejudge_attempts below).
+      final active = row['rejudged'] as Map?;
+      if (!alreadyCounted || active?['benchmark_hash'] != benchmark.hash) {
         row['rejudged'] = {
           'previous_verdict': before?['verdict'],
           'previous_score': row['score'],
@@ -421,6 +424,7 @@ Future<int> runRejudge(
         benchmarkHash: benchmark.hash,
         capUsd: ledger.capUsd,
         questionIds: only.toList()..sort(),
+        stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
       ),
     )
     ..write();

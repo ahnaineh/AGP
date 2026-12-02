@@ -68,7 +68,8 @@ dart run packages/agp_agent/tool/eval_answers.dart --benchmark eval/benchmarks/l
 
 # Offline rebuild of all 6 recorded runs with the current validated judge (no key, no network).
 mkdir -p /tmp/b55 /tmp/repro
-git archive b55ff38 eval/benchmarks/larkspur | tar -x -C /tmp/b55
+# b55ff38 predates the eol=lf attribute, so force LF: CRLF transcripts change every request.
+git -c core.autocrlf=false -c core.eol=lf archive b55ff38 eval/benchmarks/larkspur | tar -x -C /tmp/b55
 R=eval/results/2026-12-02-baselines
 for run in agent-1 agent-2 agent-3 single-text-1 single-text-2 single-text-3; do
   case $run in agent-*) system=agent ;; *) system=single-retrieval ;; esac

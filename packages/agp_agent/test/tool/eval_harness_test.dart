@@ -1015,12 +1015,13 @@ void main() {
       );
       expect(recorded.code, 0);
       final report = recorded.report!;
-      for (final row
-          in (report['questions']! as List).cast<Map<String, Object?>>()) {
-        expect(row['assistant_cost_usd'], isNull);
-        expect(row['judge_cost_usd'], closeTo(0.05, 1e-9));
-        expect(row['cost_usd'], isNull);
-      }
+      final rows = (report['questions']! as List).cast<Map<String, Object?>>();
+      expect(rows.first['assistant_cost_usd'], isNull);
+      expect(rows.first['cost_usd'], isNull);
+      // An unpriced charge cannot be bounded, so the run sends nothing more.
+      expect(rows.first['judge_error'], contains('spend_cap'));
+      expect(rows.last['status'], 'failed');
+      expect(rows.last['failure'], isNotNull);
       expect((report['summary']! as Map)['assistant_cost_usd'], isNull);
       expect((report['spend']! as Map)['spent_usd'], isNull);
       final out = StringBuffer();
@@ -1036,8 +1037,8 @@ void main() {
           .toString()
           .split('\n')
           .firstWhere((l) => l.startsWith('| x '));
-      expect(row, contains('| n/a |'));
-      expect(row, isNot(contains(r'$0.0000')));
+      // Assistant cost n/a; the refused judge call cost nothing.
+      expect(row, contains(r'| n/a | $0.0000 |'));
     });
 
     test('a subset replay reports only its own spend', () async {
@@ -1432,6 +1433,54 @@ Bob: The delivery fee is now three dollars.
         expect(splitErr, contains('Split mismatch'));
       });
 
+      test('replaying an earlier re-grade restores its label hash', () async {
+        final b = await recordBase();
+        final labelsA =
+            (jsonDecode(File(b.report).readAsStringSync())
+                as Map)['benchmark_hash'];
+        final a = '${dir.path}/labels-a.json';
+        expect(await rejudge(b.bench, b.report, a, live: _fakeTransport()), 0);
+        // New labels for the same corpus, query and split.
+        final changed = _defaultQuestions();
+        changed[0]['required_propositions'] = ['The fee is two dollars.'];
+        final benchB = _writeBenchmark(
+          dir,
+          name: 'labels-b',
+          questions: changed,
+        );
+        final bOut = '${dir.path}/labels-b.json';
+        expect(
+          await rejudge(
+            benchB,
+            a,
+            bOut,
+            traces: '$a.traces.jsonl.gz',
+            live: _fakeTransport(),
+          ),
+          0,
+        );
+        final (code, report, err) = await rejudgeArgs([
+          '--benchmark',
+          b.bench.path,
+          '--report',
+          bOut,
+          '--traces',
+          '$bOut.traces.jsonl.gz',
+          '--only',
+          'd001',
+          '--replay',
+          '$a.cassette.jsonl.gz',
+          '--output',
+          '${dir.path}/labels-a-again.json',
+        ]);
+        expect(code, 0, reason: err);
+        final d001 = (report!['questions']! as List)
+            .cast<Map<String, Object?>>()
+            .firstWhere((q) => q['id'] == 'd001');
+        expect((d001['rejudged']! as Map)['benchmark_hash'], labelsA);
+        expect(d001['rejudge_attempts'], hasLength(2));
+      });
+
       test('records the grader on re-graded and original rows', () async {
         final b = await recordBase();
         final out = '${dir.path}/graded.json';
@@ -1587,6 +1636,33 @@ Bob: The delivery fee is now three dollars.
         '$orig.cassette.jsonl.gz',
       ]);
       expect(subset.code, 0, reason: '${subset.report?['replay']}');
+    });
+
+    test('benchmarks check out with LF even under core.autocrlf', () async {
+      final root = Directory.current.parent.parent.path;
+      for (final path in [
+        'eval/benchmarks/larkspur/questions.json',
+        'eval/benchmarks/larkspur/meetings/l01-leadership-staff-dvt-kickoff.txt',
+      ]) {
+        final r = await Process.run('git', [
+          '-C',
+          root,
+          '-c',
+          'core.autocrlf=true',
+          'cat-file',
+          '--filters',
+          'HEAD:$path',
+        ], stdoutEncoding: null);
+        expect(r.exitCode, 0, reason: '${r.stderr}');
+        expect((r.stdout as List<int>).contains(13), isFalse, reason: path);
+      }
+      // b55ff38 predates the attribute, so the recipe forces LF itself.
+      expect(
+        File(
+          '$root/eval/results/2026-12-02-baselines/README.md',
+        ).readAsStringSync(),
+        contains('git -c core.autocrlf=false -c core.eol=lf archive b55ff38'),
+      );
     });
 
     test('show_trace gives no verdict source when there is no verdict', () {

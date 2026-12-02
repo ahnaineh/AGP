@@ -306,6 +306,7 @@ class CassetteHeader {
     this.splits,
     this.capUsd,
     this.questionIds,
+    this.stopsOnUnknownCharge = false,
   });
   factory CassetteHeader.fromJson(Map<String, Object?> j) => CassetteHeader(
     benchmark: j['benchmark'] as String?,
@@ -313,12 +314,17 @@ class CassetteHeader {
     splits: (j['splits'] as List?)?.cast<String>(),
     capUsd: (j['cap_usd'] as num?)?.toDouble(),
     questionIds: (j['question_ids'] as List?)?.cast<String>(),
+    stopsOnUnknownCharge: j['stops_on_unknown_charge'] == true,
   );
   final String? benchmark;
   final String? benchmarkHash;
   final List<String>? splits;
   final double? capUsd;
   final List<String>? questionIds;
+
+  /// The run stopped sending requests after an unpriced or unanswered one
+  /// (see SpendLedger.stopOnUnknownCharge); false for older recordings.
+  final bool stopsOnUnknownCharge;
 
   Map<String, Object?> toJson() => {
     'type': 'header',
@@ -327,6 +333,7 @@ class CassetteHeader {
     if (splits != null) 'splits': splits,
     if (capUsd != null) 'cap_usd': capUsd,
     if (questionIds != null) 'question_ids': questionIds,
+    if (stopsOnUnknownCharge) 'stops_on_unknown_charge': true,
   };
 }
 

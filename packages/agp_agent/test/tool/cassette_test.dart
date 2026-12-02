@@ -114,8 +114,14 @@ void main() {
       if (calls++ == 0) throw TimeoutException('slow');
       return (status: 200, body: _completion('after retry'));
     });
+    // A live run stops after a timeout; recordings made before that rule
+    // retried, and replay that order.
     expect(
-      await _ask(record.transport, SpendLedger(capUsd: 1), 'q'),
+      await _ask(
+        record.transport,
+        SpendLedger(capUsd: 1, stopOnUnknownCharge: false),
+        'q',
+      ),
       'after retry',
     );
     expect(record.exchanges.map((e) => e.status), [null, 200]);
@@ -123,7 +129,7 @@ void main() {
     expect(
       await _ask(
         replay.transport,
-        SpendLedger(capUsd: 1),
+        SpendLedger(capUsd: 1, stopOnUnknownCharge: false),
         'q',
         backoff: (_) => Duration.zero,
       ),
@@ -408,4 +414,70 @@ void main() {
     expect(problems, contains(startsWith('ExchangeSequence(q1')));
     expect(problems, contains('MissingMetadata(q1: starting_spent_usd)'));
   });
+
+  test('the cap total is exact: ten 0.01 charges reach a 0.10 cap', () async {
+    final ledger = SpendLedger(capUsd: 0.1);
+    var sent = 0;
+    ChatTransport costing(double cost) => (_) async {
+      sent++;
+      return (status: 200, body: _completion('x', cost: cost));
+    };
+    for (var i = 0; i < 10; i++) {
+      await _ask(costing(0.01), ledger, 'q$i');
+    }
+    expect(sent, 10);
+    // A float sum stays at 0.09999999999999999 and lets this one through.
+    expect(await _ask(costing(0.5), ledger, 'q10'), '');
+    expect(sent, 10);
+  });
+
+  test(
+    'an unpriced or unanswered live request stops further requests',
+    () async {
+      var sent = 0;
+      Future<({int status, String body})> counted() async {
+        sent++;
+        return (status: 200, body: _completion('x'));
+      }
+
+      final unpriced = jsonEncode({
+        'choices': [
+          {
+            'message': {'role': 'assistant', 'content': 'hi'},
+            'finish_reason': 'stop',
+          },
+        ],
+        'usage': {'prompt_tokens': 10, 'completion_tokens': 2},
+      });
+      final afterUnpriced = SpendLedger(capUsd: 1);
+      await _ask(
+        (_) async => (status: 200, body: unpriced),
+        afterUnpriced,
+        'q',
+      );
+      expect(await _ask((_) => counted(), afterUnpriced, 'q'), '');
+
+      // A timeout was sent and may be billed: its retries are refused too.
+      var timeouts = 0;
+      final afterTimeout = SpendLedger(capUsd: 1);
+      await _ask(
+        (_) async {
+          timeouts++;
+          throw TimeoutException('slow');
+        },
+        afterTimeout,
+        'q',
+        backoff: (_) => Duration.zero,
+      );
+      expect(timeouts, 1);
+      expect(await _ask((_) => counted(), afterTimeout, 'q'), '');
+      expect(sent, 0);
+
+      // Replays of recordings made before this rule keep going, as recorded.
+      final legacy = SpendLedger(capUsd: 1, stopOnUnknownCharge: false);
+      await _ask((_) async => (status: 200, body: unpriced), legacy, 'q');
+      await _ask((_) => counted(), legacy, 'q');
+      expect(sent, 1);
+    },
+  );
 }

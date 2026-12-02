@@ -8,17 +8,41 @@ import 'package:http/http.dart' as http;
 /// Shared spend ledger for every OpenRouter model in a process. Requests are
 /// refused once [capUsd] of provider-reported cost has been spent.
 class SpendLedger {
-  SpendLedger({required this.capUsd, this.journalPath});
+  SpendLedger({
+    required this.capUsd,
+    this.journalPath,
+    this.stopOnUnknownCharge = true,
+  });
   final double capUsd;
   final String? journalPath;
+
+  /// Whether a charge that cannot be bounded (a response without a price,
+  /// or a request sent without a response) uses up the rest of the cap, so
+  /// no further request is sent. Always on for live runs; a replay follows
+  /// what the recording did (recordings made before this rule did not stop).
+  final bool stopOnUnknownCharge;
 
   /// Known provider-reported cost of this process's own responses.
   double spentUsd = 0;
 
-  /// The spend the cap is checked against: every known charge, added in the
-  /// order it was made. A replay sets it to the recorded spend at the start
-  /// of each question, so it refuses calls exactly where the recording did.
-  double capSpentUsd = 0;
+  /// The spend the cap is checked against, in whole micro-dollars so that
+  /// sums are exact: every known charge, rounded up, added in the order it
+  /// was made. A replay restores it to the recorded spend at the start of
+  /// each question, so it refuses calls exactly where the recording did.
+  int capSpentMicros = 0;
+
+  int get capMicros => toMicros(capUsd);
+  double get capSpentUsd => capSpentMicros / 1e6;
+  set capSpentUsd(double usd) => capSpentMicros = toMicros(usd);
+
+  /// [usd] in micro-dollars, rounded up (after removing float noise).
+  static int toMicros(double usd) => ((usd * 1e9).round() / 1000).ceil();
+
+  void _unboundedCharge() {
+    if (stopOnUnknownCharge && capSpentMicros < capMicros) {
+      capSpentMicros = capMicros;
+    }
+  }
 
   /// Responses without a readable price. While any exist, the true spend is
   /// unknown.
@@ -43,10 +67,11 @@ class SpendLedger {
   void charge(double? cost) {
     if (cost == null) {
       unpricedResponses++;
+      _unboundedCharge();
       return;
     }
     spentUsd += cost;
-    capSpentUsd += cost;
+    capSpentMicros += toMicros(cost);
   }
 
   void _record(Map<String, Object?> event) {
@@ -167,10 +192,11 @@ ModelRef<dynamic> defineOpenRouterModel(
       {
         for (var attempt = 0; ; attempt++) {
           // Checked before every paid attempt, retries included.
-          if (ledger.capSpentUsd >= ledger.capUsd) {
+          if (ledger.capSpentMicros >= ledger.capMicros) {
             throw OpenRouterFailure(
               'spend_cap',
-              '${ledger.capSpentUsd} >= ${ledger.capUsd}',
+              '${ledger.capSpentUsd} >= ${ledger.capUsd} (an unpriced or '
+                  'unanswered request counts as the rest of the cap)',
             );
           }
           ledger.requests++;
@@ -179,11 +205,14 @@ ModelRef<dynamic> defineOpenRouterModel(
             response = await transport(body);
           } on TimeoutException {
             ledger.unknownCharges++;
-            ledger._record({'event': 'timeout', 'model': modelId});
+            ledger
+              .._unboundedCharge()
+              .._record({'event': 'timeout', 'model': modelId});
             if (attempt < retries) continue;
             throw OpenRouterFailure('timeout');
           } on Object {
             ledger.unknownCharges++;
+            ledger._unboundedCharge();
             rethrow;
           }
           // Every response is charged before it is read or retried, so the
