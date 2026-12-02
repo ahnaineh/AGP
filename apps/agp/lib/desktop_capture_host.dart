@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:agp_capture_linux/agp_capture_linux.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
@@ -26,8 +27,26 @@ final class DesktopCaptureHost extends ChangeNotifier {
     this._segmentFrames,
     this.notes,
     this.onLifecycle,
+    this._companionWindowSupported,
   ) : _selectionFile = File(p.join(workspace.path, 'capture-routes-v1.json')),
       mediaRoot = Directory(p.join(workspace.path, 'media'));
+
+  static const _companionChannel = MethodChannel(
+    'org.agp.notebook/desktop_capture',
+  );
+  static const _paletteColorKeys = <String>[
+    'background',
+    'surface',
+    'border',
+    'textPrimary',
+    'textSecondary',
+    'accent',
+    'accentForeground',
+    'danger',
+  ];
+  static final _hexColorPattern = RegExp(
+    r'^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$',
+  );
 
   static Future<DesktopCaptureHost> open(
     Directory workspace, {
@@ -35,6 +54,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     int segmentFrames = 48000 * 30,
     DesktopNotes? notes,
     VoidCallback? onLifecycle,
+    @visibleForTesting bool? companionWindowSupported,
   }) async {
     final host = DesktopCaptureHost._(
       workspace,
@@ -42,6 +62,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
       segmentFrames,
       notes,
       onLifecycle,
+      companionWindowSupported,
     );
     await host._restoreRoutes();
     host.controls = await DesktopCaptureController.open(
@@ -64,6 +85,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   final int _segmentFrames;
   final DesktopNotes? notes;
   final VoidCallback? onLifecycle;
+  final bool? _companionWindowSupported;
   DesktopSpeechRun? speech;
   void Function(NoteLink)? onReviewNote;
   void Function(NoteLink)? onSubmitNote;
@@ -184,6 +206,84 @@ final class DesktopCaptureHost extends ChangeNotifier {
       !_closing &&
       _localOperation == null &&
       controls.state == DesktopCaptureState.idle;
+
+  /// Whether the native Linux companion recording window bridge is supported on
+  /// the current platform.
+  bool get supportsCompanionWindow =>
+      _companionWindowSupported ??
+      (!kIsWeb &&
+          Platform.isLinux &&
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  /// Syncs the active AGP theme palette to the Linux GTK companion window.
+  ///
+  /// Accepts hex color strings (`#RRGGBB` or `#RGB`) for `background`,
+  /// `surface`, `border`, `textPrimary`, `textSecondary`, `accent`,
+  /// `accentForeground`, and `danger`, plus an optional boolean `isDark`.
+  /// Safely no-ops on non-Linux or unsupported hosts.
+  Future<void> syncThemePalette(Map<String, dynamic> palette) async {
+    if (!supportsCompanionWindow || _closing) return;
+    final sanitized = _sanitizePalette(palette);
+    if (sanitized.isEmpty) return;
+    await _invokeCompanionMethod('syncThemePalette', sanitized);
+  }
+
+  /// Pops out and presents the native Linux companion recording window.
+  ///
+  /// Safely no-ops on non-Linux or unsupported hosts.
+  Future<void> showCompanionWindow() async {
+    if (!supportsCompanionWindow || _closing) return;
+    await _invokeCompanionMethod('showCompanionWindow');
+  }
+
+  /// Hides the native Linux companion recording window if visible.
+  ///
+  /// Safely no-ops on non-Linux or unsupported hosts.
+  Future<void> hideCompanionWindow() async {
+    if (!supportsCompanionWindow || _closing) return;
+    await _invokeCompanionMethod('hideCompanionWindow');
+  }
+
+  Future<void> _invokeCompanionMethod(
+    String method, [
+    Object? arguments,
+  ]) async {
+    try {
+      await _companionChannel.invokeMethod<void>(method, arguments);
+    } on PlatformException {
+      // In-app controls remain usable if the native companion bridge fails.
+    } on MissingPluginException {
+      // Tests and non-runner hosts have no native companion window.
+    }
+  }
+
+  static Map<String, Object> _sanitizePalette(Map<String, dynamic> palette) {
+    final sanitized = <String, Object>{};
+    for (final key in _paletteColorKeys) {
+      final normalized = _normalizeHexColor(palette[key]);
+      if (normalized != null) {
+        sanitized[key] = normalized;
+      }
+    }
+    final isDark = palette['isDark'];
+    if (isDark is bool) {
+      sanitized['isDark'] = isDark;
+    }
+    return sanitized;
+  }
+
+  static String? _normalizeHexColor(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    if (!_hexColorPattern.hasMatch(trimmed)) return null;
+    if (trimmed.length == 4) {
+      final r = trimmed[1];
+      final g = trimmed[2];
+      final b = trimmed[3];
+      return '#$r$r$g$g$b$b';
+    }
+    return trimmed;
+  }
 
   Future<void> connect() async {
     if (_closing || _poll != null) return;
