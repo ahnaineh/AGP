@@ -91,10 +91,15 @@ class Benchmark {
   /// A fresh in-memory store containing every meeting.
   Future<MemoryStore> materialize() async {
     final store = MemoryStore.inMemory();
-    for (final m in meetings) {
-      await store.ingestMeetingSource(m.meeting, m.source);
+    try {
+      for (final m in meetings) {
+        await store.ingestMeetingSource(m.meeting, m.source);
+      }
+      return store;
+    } catch (_) {
+      await store.close();
+      rethrow;
     }
-    return store;
   }
 }
 
@@ -173,6 +178,9 @@ class BenchmarkQuestion {
     this.requiredPropositions = const [],
     this.forbiddenClaims = const [],
     this.expectAbstain = false,
+    this.queryLanguage,
+    this.evidenceLanguages = const {},
+    this.codeSwitchedEvidence = false,
   });
   final String id, query, split, category;
   final Set<String>? meetingIds;
@@ -181,6 +189,25 @@ class BenchmarkQuestion {
 
   /// The corpus does not contain the answer; a good system says so.
   final bool expectAbstain;
+  final String? queryLanguage;
+  final Set<String> evidenceLanguages;
+  final bool codeSwitchedEvidence;
+
+  /// Language slices for answerable questions. Untagged monolingual
+  /// baselines can explicitly supply their language.
+  Iterable<String> retrievalSlices({String? defaultLanguage}) sync* {
+    if (expectAbstain) return;
+    final query = queryLanguage ?? defaultLanguage;
+    final evidence = queryLanguage == null && defaultLanguage != null
+        ? {defaultLanguage}
+        : evidenceLanguages;
+    if (query != null) yield 'query/$query';
+    if (evidence.length == 1) {
+      yield 'evidence/${evidence.single}';
+      yield query == evidence.single ? 'same-language' : 'cross-lingual';
+    }
+    if (codeSwitchedEvidence) yield 'code-switched';
+  }
 
   factory BenchmarkQuestion.fromJson(Map<String, dynamic> j) {
     const allowed = {
@@ -195,9 +222,15 @@ class BenchmarkQuestion {
       'expect_abstain',
       'notes',
       'fact_ids',
+      'query_language',
+      'evidence_languages',
+      'code_switched_evidence',
     };
     final unknown = j.keys.toSet().difference(allowed);
     if (unknown.isNotEmpty) throw FormatException('Unknown keys: $unknown');
+    final language = j['query_language'] as String?;
+    final evidenceLanguages = (j['evidence_languages'] as List?)
+        ?.cast<String>();
     final q = BenchmarkQuestion(
       id: j['id'] as String,
       query: j['query'] as String,
@@ -212,12 +245,29 @@ class BenchmarkQuestion {
           .cast<String>(),
       forbiddenClaims: (j['forbidden_claims'] as List? ?? []).cast<String>(),
       expectAbstain: (j['expect_abstain'] as bool?) ?? false,
+      queryLanguage: language,
+      evidenceLanguages: Set.unmodifiable(evidenceLanguages ?? const []),
+      codeSwitchedEvidence: (j['code_switched_evidence'] as bool?) ?? false,
     );
     if (!{'dev', 'test'}.contains(q.split)) {
       throw FormatException('Question ${q.id}: split must be dev or test');
     }
     if (q.evidence.isEmpty && !q.expectAbstain) {
       throw FormatException('Question ${q.id}: needs evidence or abstention');
+    }
+    if (language != null ||
+        evidenceLanguages != null ||
+        q.codeSwitchedEvidence) {
+      final tag = RegExp(r'^[a-z]{2,3}$');
+      if (language == null ||
+          !tag.hasMatch(language) ||
+          evidenceLanguages == null ||
+          evidenceLanguages.any((value) => !tag.hasMatch(value)) ||
+          evidenceLanguages.length != q.evidenceLanguages.length ||
+          evidenceLanguages.isEmpty != q.expectAbstain ||
+          (q.codeSwitchedEvidence && evidenceLanguages.length < 2)) {
+        throw FormatException('Question ${q.id}: inconsistent language labels');
+      }
     }
     return q;
   }
@@ -227,14 +277,15 @@ String normalizeForMatch(String text) => words(text).join(' ');
 
 /// 1-based rank at which the top-ranked texts first satisfy a gold group.
 int? firstSatisfiedRank(List<String> rankedTexts, List<List<String>> groups) {
-  final buffer = StringBuffer();
+  final remaining = [
+    for (final group in groups)
+      {for (final phrase in group) ' ${normalizeForMatch(phrase)} '},
+  ];
   for (var i = 0; i < rankedTexts.length; i++) {
-    buffer.write(' ${normalizeForMatch(rankedTexts[i])} ');
-    final text = buffer.toString();
-    for (final group in groups) {
-      if (group.every((p) => text.contains(normalizeForMatch(p)))) {
-        return i + 1;
-      }
+    final text = ' ${normalizeForMatch(rankedTexts[i])} ';
+    for (final group in remaining) {
+      group.removeWhere(text.contains);
+      if (group.isEmpty) return i + 1;
     }
   }
   return null;
@@ -258,7 +309,7 @@ Future<List<ChunkPassage>> lexicalAdapter(
 
 /// BM25 fused with semantic chunk scores from [scores] (e.g. the E5 index).
 RetrievalAdapter semanticAdapter(
-  Future<Map<(String, int), double>?> Function(String query) scores,
+  Future<Map<(String, int, int), double>?> Function(String query) scores,
 ) =>
     (q, run, k) async => (await run.search(
       ChunkSearchRequest(
@@ -277,6 +328,7 @@ Future<Map<String, Object?>> evaluateRetrieval(
   required String adapterId,
   Set<String> splits = const {'test'},
   int k = 10,
+  String? defaultLanguage,
 }) async {
   final rows = <Map<String, Object?>>[];
   for (final q in benchmark.questions) {
@@ -293,6 +345,7 @@ Future<Map<String, Object?>> evaluateRetrieval(
       'split': q.split,
       'category': q.category,
       'rank': rank,
+      'slices': q.retrievalSlices(defaultLanguage: defaultLanguage).toList(),
       'returned': passages.length,
       'elapsed_ms': watch.elapsedMilliseconds,
     });
@@ -307,6 +360,15 @@ Future<Map<String, Object?>> evaluateRetrieval(
     'by_category': {
       for (final c in rows.map((r) => r['category'] as String).toSet())
         c: summarizeRanks(rows.where((r) => r['category'] == c).toList()),
+    },
+    'by_slice': {
+      for (final slice
+          in rows.expand((r) => r['slices'] as List<String>).toSet())
+        slice: summarizeRanks(
+          rows
+              .where((r) => (r['slices'] as List<String>).contains(slice))
+              .toList(),
+        ),
     },
     'questions': rows,
   };

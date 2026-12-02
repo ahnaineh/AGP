@@ -1,0 +1,31 @@
+id: c03
+title: Implantation du parcours
+started_at: 2026-07-28T08:00:00Z
+timezone: Europe/Paris
+---
+[00:00:08] Salomé: Fermez la fenêtre côté cour si vous voulez que je prenne des notes. On entend plus le camion des fleurs que les gens autour de la table.
+[00:00:24] Bastien: D'accord. L'autre fenêtre donne sur le toit, on peut l'entrouvrir. Au moins l'odeur du vernis se dissipe depuis hier.
+[00:00:44] Maëlle: J'ai marché de l'entrée jusqu'aux toilettes avec la poussette vide. Le problème n'est pas la largeur au départ, c'est le demi-tour sous l'escalier quand quelqu'un remonte vers nous.
+[00:01:13] Salomé: Une chose de calendrier, avant les histoires de murs. On vise le samedi dix-neuf septembre pour ouvrir au public. C'est la première date inscrite au tableau, on va demander la confirmation après l'essai de montage.
+[00:01:37] Bastien: Entendu. Pas de carton d'invitation chez l'imprimeur pour l'instant. Une date sur le tableau s'efface, sur un carton elle nous suit jusqu'au jour de la fermeture.
+[00:02:01] Maëlle: Il y a un autre calendrier à gauche, celui du menuisier. Il finit son intervention le dix-sept. Si on confond les deux jours, la personne de l'accueil sera là pendant qu'on soulève encore les panneaux.
+[00:02:22] Clémence: On peut éviter de redessiner toute la signalétique si on harmonise les flèches. Par contre il faut choisir où s'arrête la file quand les gens viennent du passage couvert.
+[00:02:50] Salomé: Pour les groupes, l'entrée autorisée est la porte de l'atelier, côté impasse. La grande double porte donne directement sur une marche et il y a un angle qu'on ne voit pas depuis la rue.
+[00:03:18] Bastien: Je vais retourner la petite vitrine, elle servira pour poser le plan une fois qu'on a passé le seuil. Par contre si quelqu'un s'appuie dessus ça fait bouger le sol.
+[00:03:43] Clémence: Laisse-la décollée du mur, le pied bancal est côté gauche. Le verre du dessus a l'air assez lourd, on verra avec la régie avant de la déplacer.
+[00:04:05] Maëlle: Une autre chose pour les guides. Quand on regarde la salle depuis la mezzanine, les œuvres du fond se reflètent dans l'espèce de panneau d'aluminium. C'est joli mais la légende n'est plus à côté de la bonne forme.
+[00:04:32] Bastien: On pourrait réduire la lumière de cette travée, puis repartir avec un petit spot au fond du couloir. La difficulté c'est qu'on ne voit alors plus les morceaux de ruban qui dépassent.
+[00:04:55] Clémence: J'avais pris le poinçon du poste accueil juste pour tester. Vous le retrouvez dans la boîte à gants grise sous le pupitre. Il a une encoche orange, c'est l'ancien, attention à vos doigts.
+[00:05:24] Salomé: En parlant du pupitre, ne mettez pas les boissons juste derrière. Si on se retourne en tenant le classeur ouvert, le coude balaie vraiment la moitié du plateau.
+[00:05:47] Maëlle: Pour les assises, je voudrais deux bancs sans dossier au début du trajet. Si personne ne s'en sert, on pourra les retirer. Je repasserai avec des chaises pliantes pour l'atelier, celles de la cave grincent.
+[00:06:21] Bastien: Attends, je ne veux pas mélanger les ateliers et les visites. Pour l'accès quotidien, j'ai commandé la rampe avec une largeur utile de quatre-vingt-douze centimètres. La réservation du bois en fait quatre-vingt-sept, elle est pour l'estrade.
+[00:06:51] Salomé: Le plan en pièce jointe n'est pas celui-là, j'en ai un où la distance se mesure sur le métal extérieur. Mets un trait de coupe sur le dessin pour éviter qu'on lise une cote au mauvais endroit.
+[00:07:17] Maëlle: D'accord. Dans le brouillon du parcours tactile j'ai gardé la place pour un petit guide plié. Il serait moins encombrant mais je n'ai pas de papier qui tienne debout et ne fasse pas de bord coupant.
+[00:07:43] Clémence: Le guide tactile pliant reste une idée, on n'a pas commandé d'exemplaires. Il faut pouvoir lire et replier le même objet sans aide, sinon ça n'a aucun intérêt.
+[00:08:05] Bastien: On n'a pas parlé du chemin de retour. L'autre côté de la cloison est étroit au niveau du radiateur et il y aura probablement deux manteaux par crochet après une averse.
+[00:08:31] Maëlle: Je peux mettre les crochets sur une planche qu'on déplace. Pareil pour le porte-parapluies, sinon il fait flaque pile là où les gens tournent avec le fauteuil.
+[00:08:57] Salomé: On verra à la prochaine visite. Rien à peindre au sol, la propriétaire a passé deux jours à nous expliquer l'histoire de ces carreaux. Prenez du ruban qui se décolle sans décapant.
+[00:09:21] Bastien: À propos de visite, l'essai de circulation se fera vendredi de cette semaine au matin. Si on attend le passage des livreurs, on ne saura pas si le bruit vient de la porte ou des roues.
+[00:09:50] Maëlle: Je peux être là. Envoyez le plan à imprimer jusque dans les marges, le premier tirage s'arrête avant la petite place de retournement et donne une fausse impression d'espace.
+[00:10:18] Clémence: Je récupère les chutes chez le fabricant cet après-midi. Ne les laissez pas au soleil en revenant, les noirs ont changé de ton sur la table pendant qu'on déjeunait.
+[00:10:46] Salomé: Ce sera tout. On ne verrouille rien avant que le technicien du rideau ait repris son mètre dans la réserve.

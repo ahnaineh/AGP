@@ -1,0 +1,352 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:agp/desktop_capture.dart';
+import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_windows_capture.dart';
+import 'package:agp_capture/agp_capture.dart';
+import 'package:agp_media/agp_media.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+const _methods = MethodChannel('agp.test/windows_capture');
+const _events = EventChannel('agp.test/windows_capture/events');
+
+/// A fake Windows runner speaking the capture channel protocol.
+final class _FakeRunner {
+  _FakeRunner() {
+    _messenger.setMockMethodCallHandler(_methods, _handle);
+    _messenger.setMockStreamHandler(
+      _events,
+      MockStreamHandler.inline(
+        onListen: (_, sink) => _sink = sink,
+        onCancel: (_) => _sink = null,
+      ),
+    );
+  }
+
+  static TestDefaultBinaryMessenger get _messenger =>
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  Object? discovery = {
+    'microphone': 'Headset Microphone',
+    'playbackStream': 'Speakers',
+    'applications': ['ms-teams', 'explorer'],
+  };
+  String? startError;
+  void Function(int stream)? onStart;
+  final calls = <MethodCall>[];
+  final started = <int>[];
+  MockStreamHandlerEventSink? _sink;
+
+  Future<Object?> _handle(MethodCall call) async {
+    calls.add(call);
+    switch (call.method) {
+      case 'discover':
+        if (discovery == null) throw PlatformException(code: 'failed');
+        return discovery;
+      case 'start':
+        if (startError case final code?) throw PlatformException(code: code);
+        final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
+        started.add(id);
+        onStart?.call(id);
+        return null;
+      case 'stop':
+        final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
+        // The worker's end event follows the stop reply.
+        scheduleMicrotask(() => end(id));
+        return null;
+    }
+    throw MissingPluginException();
+  }
+
+  void pcm(int stream, int frames, int channels, [int value = 1]) =>
+      _sink!.success({
+        'stream': stream,
+        'pcm': Uint8List(frames * channels * 2)..fillRange(0, 2, value),
+      });
+
+  void error(int stream, String code) =>
+      _sink!.success({'stream': stream, 'error': code});
+
+  void end(int stream) => _sink?.success({'stream': stream, 'end': true});
+
+  void close() {
+    _messenger.setMockMethodCallHandler(_methods, null);
+    _messenger.setMockStreamHandler(_events, null);
+  }
+}
+
+Future<void> _until(bool Function() done) async {
+  for (var i = 0; i < 200 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(done(), isTrue);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _FakeRunner runner;
+  late Directory directory;
+  late MediaLibrary library;
+  late WindowsCapture capture;
+
+  setUp(() async {
+    runner = _FakeRunner();
+    directory = await Directory.systemTemp.createTemp('agp-win-capture-');
+    library = await MediaLibrary.open(
+      libraryRoot: Directory(p.join(directory.path, 'media')),
+    );
+    capture = WindowsCapture(methods: _methods, events: _events);
+  });
+
+  tearDown(() async {
+    runner.close();
+    await library.close();
+    await directory.delete(recursive: true);
+  });
+
+  Future<CaptureRecording> start(
+    CaptureTarget target, {
+    int segmentFrames = 4,
+    CapturePcmTap? onPcm,
+    WindowsCapture? backend,
+  }) => (backend ?? capture).startRolling(
+    library: library,
+    target: target,
+    sessionId: 'capture-1',
+    trackId: target.kind.name,
+    format: PcmFormat(
+      sampleRate: WindowsCapture.sampleRate,
+      channels: target.channels,
+    ),
+    segmentFrames: segmentFrames,
+    onPcm: onPcm,
+  );
+
+  test('discovery maps default endpoints and audio sessions', () async {
+    final discovery = await capture.discover();
+    expect(discovery.audioProbeAvailable, isTrue);
+    final [microphone, system] = discovery.targets;
+    expect(
+      (microphone.kind, microphone.nodeSerial, microphone.channels),
+      (CaptureTargetKind.microphone, 1, 1),
+    );
+    expect(microphone.label, 'Headset Microphone (default)');
+    expect(
+      (system.kind, system.nodeSerial, system.channels),
+      (CaptureTargetKind.playbackStream, 2, 2),
+    );
+    expect(system.label, 'Speakers (default)');
+    expect(
+      discovery.meetings.whereType<MeetingPresence>().map(
+        (presence) => presence.application,
+      ),
+      ['Microsoft Teams'],
+    );
+
+    runner.discovery = {'applications': <Object?>[]};
+    final empty = await capture.discover();
+    expect(empty.audioProbeAvailable, isTrue);
+    expect(empty.targets, isEmpty);
+
+    runner.discovery = null;
+    final failed = await capture.discover();
+    expect(failed.audioProbeAvailable, isFalse);
+    expect(
+      failed.meetings.single,
+      isA<MeetingUnknown>().having(
+        (unknown) => unknown.reason,
+        'reason',
+        UnknownMeetingReason.probeUnavailable,
+      ),
+    );
+  });
+
+  test(
+    'native start errors map to capture issues and close the track',
+    () async {
+      final microphone = (await capture.discover()).targets.first;
+      for (final (code, issue) in [
+        ('noDevice', CaptureIssue.deviceUnavailable),
+        ('deviceBusy', CaptureIssue.deviceBusy),
+        ('accessDenied', CaptureIssue.accessDenied),
+        ('failed', CaptureIssue.recorderExited),
+      ]) {
+        runner.startError = code;
+        await expectLater(
+          capture.startRolling(
+            library: library,
+            target: microphone,
+            sessionId: 'capture-$code',
+            trackId: 'microphone',
+            format: PcmFormat(sampleRate: 48000, channels: 1),
+            segmentFrames: 4,
+          ),
+          throwsA(
+            isA<CaptureException>().having((e) => e.issue, 'issue', issue),
+          ),
+        );
+      }
+      final starts = [
+        for (final call in runner.calls)
+          if (call.method == 'start') call.arguments as Map<Object?, Object?>,
+      ];
+      final ids = [for (final s in starts) s['stream'] as int];
+      expect(ids.toSet(), hasLength(4));
+      expect(Map.of(starts.last)..remove('stream'), {
+        'kind': 'microphone',
+        'sampleRate': 48000,
+        'channels': 1,
+      });
+      final catalog = await library.reconcileCatalog();
+      expect(catalog.segments, isEmpty);
+      expect(catalog.tracks.map((track) => track.gap?.reason).toSet(), {
+        'deviceUnavailable',
+        'deviceBusy',
+        'accessDenied',
+        'recorderExited',
+      });
+    },
+  );
+
+  test('stream events roll over into bounded WAV segments', () async {
+    final system = (await capture.discover()).targets.last;
+    final taps = <(int, int)>[];
+    final recording = await start(
+      system,
+      onPcm: (frame, pcm) => taps.add((frame, pcm.length)),
+    );
+    final stream = runner.started.single;
+    runner.pcm(stream, 3, 2);
+    runner.pcm(stream, 6, 2);
+    await _until(() => recording.capturedFrames == 9);
+
+    final result = await recording.stop();
+    expect(result.end, CaptureEnd.stopped);
+    expect(result.issue, isNull);
+    expect((result.savedSegments, result.savedFrames), (3, 9));
+    expect(taps, [(0, 12), (3, 4), (4, 16), (8, 4)]);
+    expect(runner.calls.last.method, 'stop');
+
+    final catalog = await library.reconcileCatalog();
+    expect(
+      catalog.segments.map(
+        (entry) =>
+            (entry.spec.relativePath, entry.spec.startFrame, entry.frames),
+      ),
+      [
+        ('capture-1/playbackStream/part-1.wav', 0, 4),
+        ('capture-1/playbackStream/part-2.wav', 4, 4),
+        ('capture-1/playbackStream/part-3.wav', 8, 1),
+      ],
+    );
+    expect(catalog.tracks.single.gap, isNull);
+  });
+
+  test('a removed device keeps received audio and marks the gap', () async {
+    final microphone = (await capture.discover()).targets.first;
+    final recording = await start(microphone, segmentFrames: 100);
+    final stream = runner.started.single;
+    // All three chunks are queued behind disk writes when the error arrives.
+    runner.pcm(stream, 2, 1);
+    runner.pcm(stream, 2, 1);
+    runner.pcm(stream, 1, 1);
+    runner.error(stream, 'noDevice');
+    runner.end(stream);
+    final result = await recording.completed;
+    expect(result.end, CaptureEnd.interrupted);
+    expect(result.issue, CaptureIssue.deviceUnavailable);
+    expect((result.savedSegments, result.savedFrames), (1, 5));
+    final catalog = await library.reconcileCatalog();
+    expect(catalog.tracks.single.gap?.reason, 'deviceUnavailable');
+  });
+
+  test('a silent stream ends as noAudio and stops the worker', () async {
+    final quiet = WindowsCapture(
+      methods: _methods,
+      events: _events,
+      silenceTimeout: const Duration(milliseconds: 50),
+    );
+    final microphone = (await quiet.discover()).targets.first;
+    final recording = await start(microphone, backend: quiet);
+    final result = await recording.completed;
+    expect(result.issue, CaptureIssue.noAudio);
+    expect(result.savedSegments, 0);
+    expect(runner.calls.last.method, 'stop');
+  });
+
+  test(
+    'a failure while the start is reserving storage stops the worker',
+    () async {
+      final microphone = (await capture.discover()).targets.first;
+      // An odd byte count is malformed 16-bit PCM; it arrives before begin().
+      runner.onStart = (id) => scheduleMicrotask(
+        () => runner._sink!.success({'stream': id, 'pcm': Uint8List(3)}),
+      );
+      final recording = await start(microphone);
+      final result = await recording.completed;
+      expect(result.issue, CaptureIssue.recorderExited);
+      final stream = runner.started.single;
+      expect(
+        runner.calls.where(
+          (c) =>
+              c.method == 'stop' &&
+              (c.arguments as Map<Object?, Object?>)['stream'] == stream,
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('audio that falls 20 s behind the disk stops the track', () async {
+    final microphone = (await capture.discover()).targets.first;
+    final recording = await start(microphone, segmentFrames: 48000 * 30);
+    runner.pcm(runner.started.single, 48000 * 21, 1);
+    final result = await recording.completed;
+    expect(result.issue, CaptureIssue.recorderExited);
+    expect(runner.calls.last.method, 'stop');
+  });
+
+  test('the desktop host records both Windows routes', () async {
+    final workspace = Directory(p.join(directory.path, 'workspace'));
+    await workspace.create();
+    final host = await DesktopCaptureHost.open(
+      workspace,
+      capture: WindowsCapture(methods: _methods, events: _events),
+      segmentFrames: 48000,
+    );
+    try {
+      await host.refresh();
+      expect(host.controls.canStart, isFalse);
+      await host.saveRoutes(host.targets);
+      await host.refresh();
+      expect(host.controls.canStart, isTrue);
+
+      runner.startError = 'noDevice';
+      await host.controls.startManual();
+      expect(host.controls.state, DesktopCaptureState.idle);
+      expect(host.controls.captureError, contains('No audio device'));
+
+      runner.startError = null;
+      await host.controls.startManual();
+      expect(host.controls.state, DesktopCaptureState.recording);
+      final [microphone, system] = runner.started;
+      runner.pcm(microphone, 480, 1);
+      runner.pcm(system, 480, 2);
+      await _until(() => host.markNow(host.activeMeetingId!) != null);
+      await host.controls.stop();
+      expect(host.controls.state, DesktopCaptureState.idle);
+      expect(host.controls.captureError, isNull);
+      expect(host.lastSaved, 'Saved 2 WAV files.');
+      final catalog = await host.inspectMedia();
+      expect(catalog!.segments.map((entry) => entry.spec.trackId).toSet(), {
+        'microphone',
+        'playbackStream',
+      });
+    } finally {
+      await host.close();
+    }
+  });
+}

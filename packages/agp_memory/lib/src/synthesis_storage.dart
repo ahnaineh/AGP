@@ -145,9 +145,7 @@ extension SynthesisStorage on MemoryStore {
     return body();
   });
 
-  Future<bool> shouldUseSynthesisWindows(
-    JobLease lease,
-  ) => _db.transaction(() async {
+  Future<bool> shouldUseSynthesisWindows(JobLease lease) => _read(() async {
     await _checkLease(lease);
     return await _progressRow(lease.id) != null ||
         (await _rows(
@@ -380,7 +378,7 @@ extension SynthesisStorage on MemoryStore {
     JobLease lease, {
     int maxSources = 100,
     int maxBytes = 64000,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     await _checkLease(lease);
     if (maxSources < 1 || maxBytes < 1) {
       _fail('invalid_request', 'Positive synthesis bounds are required');
@@ -413,7 +411,9 @@ extension SynthesisStorage on MemoryStore {
     }
     final sources = <SourceSnapshot>[];
     for (final row in rows) {
-      final source = (await readSource(row.read<String>('id')))!;
+      final source =
+          await readSource(row.read<String>('id')) ??
+          _fail('source_unavailable', 'A meeting source cannot be read');
       if (!source.input.finalized) {
         _fail('unfinished_scope', 'Meeting contains unfinished evidence');
       }
@@ -504,7 +504,7 @@ extension SynthesisStorage on MemoryStore {
     }
   }
 
-  Future<int> jobAttempts(JobLease lease) => _db.transaction(() async {
+  Future<int> jobAttempts(JobLease lease) => _read(() async {
     await _checkLease(lease);
     return (await _rows('SELECT attempts FROM outbox_jobs WHERE id=?', [
       lease.id,

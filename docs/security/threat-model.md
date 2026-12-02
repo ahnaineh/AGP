@@ -1,0 +1,122 @@
+# AGP meeting-memory threat model
+
+This model covers the single-user desktop workflow from recording or import to
+an answer saved in chat. The answer can run on a local model or a configured
+remote provider. OpenRouter receives the question, eligible chat context,
+meeting metadata and transcript excerpts used for that answer. The upstream
+model receives the message content. OpenRouter receives the API key in the
+HTTPS authorization header. A separate transcription or synthesis connection
+can have its own data flow and permissions.
+
+## Assets and actors
+
+| Asset | Why it matters |
+| --- | --- |
+| Recordings, transcripts, speaker labels and source revisions | Private speech and meeting metadata can identify people, disclose decisions, or misrepresent what someone said. |
+| Excluded and deleted evidence | Excluded text stays in local storage for lifecycle management. A deleted source has its stored content purged by the archive. Both must be withheld from new model requests through the archive. [Source lifecycle](../../packages/agp_memory/lib/src/memory_store.dart#L1410-L1439) |
+| Provider API keys | A key authorizes requests and charges to the user's account. The session keeps its credential in memory. Saved connections use the OS keyring and store an opaque slot ID in the profile. |
+| Questions, answers, citations, notes and preferences | The user relies on this content. Saved answers can enter the context of later questions if their dependencies remain eligible. |
+| Local and provider resources | Loops can consume model calls, embedding work, time and money. |
+
+A **meeting participant** can speak adversarial text that becomes a transcript.
+An **import author** can supply the same kind of content in a file, including
+titles or speaker labels that imitate instructions. Both can plant false claims.
+A **curious or compromised provider** can retain the data it receives and return
+arbitrary answers and tool requests. **Another local process** may try to open
+the SQLite archive, read accessible files or inspect app memory. AGP relies on
+the OS account and keyring to protect the workspace and credentials.
+
+## Data flow and trust boundaries
+
+```mermaid
+flowchart LR
+  P["Meeting participants / imported text"]
+  U["Desktop user"]
+  R["OpenRouter / selected upstream"]
+  K["OS credential store"]
+  L["Other local process"]
+  subgraph Host["AGP desktop process and local workspace"]
+    T["Recording, transcription / import"]
+    A["SQLite archive and search index"]
+    G["Desktop Send + AssistantAgent"]
+    C["Saved chat + plain-text reply"]
+    N["Meeting notes and personal preferences"]
+  end
+  P -->|"Untrusted speech or text"| T
+  T -->|"Transcript revisions and metadata"| A
+  U -->|"Question and local controls"| G
+  U -->|"Exclusion / deletion"| A
+  K -->|"Saved key during authorization"| G
+  G -->|"Allowlisted reads"| A
+  A -->|"Eligible passages and source references"| G
+  G -->|"Scoped note and opted-in preference writes"| N
+  U -->|"Review and delete saved items"| N
+  G -->|"HTTPS: prompt, tool schema and excerpts"| R
+  G -->|"Bearer header to OpenRouter"| R
+  R -->|"Untrusted answer or tool requests"| G
+  G -->|"Validate, then publish"| C
+  C -->|"Eligible prior turns only"| G
+  C -->|"Answer and reopenable citations"| U
+  L -.->|"OS file access; SQLite writer lock"| A
+```
+
+- **Input to archive.** Captured speech may be transcribed locally or sent to
+  the configured transcription provider, depending on the workflow. Imported
+  text is size-checked and indexed as a source revision. The content and
+  metadata remain untrusted after ingestion.
+  [Transcription routing](../../apps/agp/lib/desktop_speech_run.dart#L431-L457),
+  [transcript import](../../apps/agp/lib/desktop_controller.dart#L1263-L1300)
+- **Host to provider.** The host chooses the route and supplies tools. JSON
+  strings delimit source data. On OpenRouter, tool results use the protocol's
+  tool role, and the route pins a single upstream. The model supplies tool
+  names, arguments and answer content, all subject to host checks.
+  [OpenRouter request format](../../packages/agp_agent/lib/src/text_adapters.dart#L10-L48),
+  [dispatch](../../packages/agp_agent/lib/src/assistant.dart#L541-L625)
+- **Provider to user and disk.** The host validates evidence and records the
+  answer. The desktop renders answer text as selectable text and exposes
+  citations through app-owned controls. Native tables, timelines and charts
+  use checked, cited quotes and values.
+  [Publication](../../apps/agp/lib/desktop_controller.dart#L1831-L1934),
+  [reply view](../../apps/agp/lib/main.dart#L2107-L2134)
+
+## Threats, controls and evidence
+
+The tests below use local stores and scripted or mocked responses. They measure
+host behavior even when the model follows the injected instructions. Provider
+answer quality is a separate measurement.
+
+| STRIDE threat | Implemented mitigation and source | Regression evidence | Residual risk |
+| --- | --- | --- | --- |
+| **Spoofing**. A passage or imported title imitates a system message, tool result or trusted speaker. | The prompt marks tool output and metadata as quoted evidence and JSON-quotes metadata fields. The adapter preserves the tool role. [prompts.dart:18](../../packages/agp_agent/lib/src/prompts.dart#L18-L65), [text_adapters.dart:23](../../packages/agp_agent/lib/src/text_adapters.dart#L23-L28) | English, Arabic, French and fake system/tool fixtures arrive as data. A title with a newline stays in a quoted JSON value. [prompt_injection_test.dart](../../packages/agp_agent/test/src/prompt_injection_test.dart) | A model can still follow an instruction or believe a false statement. A speaker label alone cannot authenticate a speaker. |
+| **Tampering**. A model attempts to mint a citation, or an answer cites text changed during generation. | Only handles the host showed resolve to sources. `AnswerRun.release` checks the exact shown spans and calls `checkCitations`. The desktop rechecks dependencies under the archive write lock before publication. [assistant.dart:494](../../packages/agp_agent/lib/src/assistant.dart#L494-L534), [answer_run.dart:216](../../packages/agp_memory/lib/src/answer_run.dart#L216-L229), [chunk_search.dart:496](../../packages/agp_memory/lib/src/chunk_search.dart#L496-L537), [chunk_search.dart:609](../../packages/agp_memory/lib/src/chunk_search.dart#L609-L637) | Fake handles trigger recovery and are stripped at the cap. Valid cited text reopens. Out-of-bounds and unshown spans fail release. [Prompt injection tests](../../packages/agp_agent/test/src/prompt_injection_test.dart), [archive release tests](../../packages/agp_memory/test/src/answer_run_test.dart) | An issued handle can be attached to a misleading statement. The prompt requires citations for archive claims. The assistant can still produce uncited prose, and citation validation alone does not prove that the claim follows from the span. |
+| **Repudiation**. A user needs to reconstruct the evidence or provider attempt behind an answer. | The saved response records revisions, spans, provider, call counts and links to notes written during the turn. The request journal records admission, status and usage metadata. [desktop_controller.dart:1868](../../apps/agp/lib/desktop_controller.dart#L1868-L1915), [live_provider.dart:173](../../packages/agp_agent/lib/src/live_provider.dart#L173-L196) | Reopen exact spans from the released answer. The credential regression checks the durable journal and workspace after close. [Desktop evidence tests](../../apps/agp/test/desktop_integration_test.dart), [credential regression](../../apps/agp/test/desktop_prompt_injection_test.dart) | Local audit files can be edited or erased by somebody with filesystem access. The metadata journal cannot reconstruct a provider's reasoning or establish that a participant actually said something. |
+| **Information disclosure**. An excluded, deleted, corrupt or policy-ineligible source enters or reenters a request. | Retrieval selects active sources. The host records source and summary dependencies, checks them before each turn and again at provider admission, and rechecks on publication. Withdrawal, unreadable revisions and policy change produce `evidence_withdrawn`, `evidence_unavailable` or `policy_denied`. [chunk_search.dart:160](../../packages/agp_memory/lib/src/chunk_search.dart#L160-L173), [answer_run.dart:63](../../packages/agp_memory/lib/src/answer_run.dart#L63-L85), [desktop_controller.dart:1614](../../apps/agp/lib/desktop_controller.dart#L1614-L1645) | Search and explicit revision reads omit excluded and deleted canaries. Mid-answer deletion stops release and further sends. Withdrawal before transport admission blocks the second HTTP request. [Prompt injection tests](../../packages/agp_agent/test/src/prompt_injection_test.dart), [scripted answer tests](../../packages/agp_agent/test/src/assistant_test.dart), [transport fence tests](../../apps/agp/test/desktop_evidence_integrity_test.dart), [invalid revision tests](../../packages/agp_memory/test/src/source_eligibility_test.dart) | Exclusion cannot retract bytes already dispatched. Meeting-index speaker labels are built from currently active chunks. The labels are not tracked as source revisions in the answer run, so a withdrawal during a run can leave a label in the existing prompt. Eligible excerpts cross the provider boundary and can be retained there. Independent copies in user text, saved audio, backups or prior exports have their own lifecycle. |
+| **Information disclosure**. A model requests the key or a provider echoes it. Model output includes markup that would load an external resource. | The desktop rejects a question containing a configured OpenRouter key before saving it. Eval recordings replace credential-bearing responses with a redaction marker and allowlisted numeric usage metadata. OpenRouter authorization is origin-scoped and disables redirects. The adapter rejects the configured key in request and response content, including its JSON Unicode escapes. The desktop renders markup as text. [credential check](../../packages/agp_agent/lib/src/live_provider.dart#L89-L127), [credential authorization](../../packages/agp_agent/lib/src/live_provider.dart#L143-L151), [eval recording guard](../../packages/agp_agent/tool/cassette.dart#L202-L263), [desktop_provider_profiles.dart:169](../../apps/agp/lib/desktop_provider_profiles.dart#L169-L205), [main.dart:2107](../../apps/agp/lib/main.dart#L2107-L2117) | A mocked OpenRouter sees the header while prompt bodies, stored files, console output and request journals omit the key. Both literal and JSON-escaped echoes fail the turn. The widget test taps a reply containing Markdown and HTML and observes zero HTTP clients. [Provider tests](../../packages/agp_agent/test/src/live_provider_test.dart), [desktop injection tests](../../apps/agp/test/desktop_prompt_injection_test.dart) | OpenRouter can use the bearer token it receives. The content check cannot recognize every encoding or split value. The system prompt is visible to the provider. A person can still copy a displayed URL, and secrets independently pasted into input remain user data. |
+| **Denial of service**. Injected instructions cause repeated searches or oversized batches. | The loop reserves model, tool and encoding calls, bounds context and forces a last turn without tools. Provider admission caps body size and has a timeout. [core.dart:40](../../packages/agp_agent/lib/src/core.dart#L40-L71), [assistant.dart:395](../../packages/agp_agent/lib/src/assistant.dart#L395-L439), [assistant.dart:541](../../packages/agp_agent/lib/src/assistant.dart#L541-L565), [live_provider.dart:385](../../packages/agp_agent/lib/src/live_provider.dart#L385-L405) | A batch of 10 calls consumes only the four tool slots remaining after the initial meeting list and read. The host stops at 3 model calls, 6 tool slots and 1 encoding. [Budget test](../../packages/agp_agent/test/src/prompt_injection_test.dart) | A bad run can use its full allowance. Per-run limits do not cap aggregate spending across many questions. |
+| **Elevation of privilege**. Evidence asks the model to add or revise a note, or save, replace or forget a preference. | Initial Send offers note writes and enables personal-memory tools with session opt-in. Note writes target a known meeting or active recording. Any supplied source anchor must be a shown span, and `publishWithCitations` rechecks the evidence and policy under the archive write lock. Revisions require a shown note with a matching revision. Replacing or forgetting a saved preference requires a shown entry ID. Retries offer read-only tools and cannot repeat a turn that already persisted a write. Users can inspect saved notes and preferences, delete notes with their meeting, and forget preferences in Settings. [meeting deletion](../../apps/agp/lib/main.dart#L1242-L1275), [forget preference](../../apps/agp/lib/desktop_personal_memory_dialog.dart#L298-L319), [tools.dart:506](../../packages/agp_agent/lib/src/tools.dart#L506-L579), [tools.dart:612](../../packages/agp_agent/lib/src/tools.dart#L612-L653), [desktop_controller.dart:1779](../../apps/agp/lib/desktop_controller.dart#L1779-L1802), [meeting and revision checks](../../apps/agp/lib/desktop_controller.dart#L2094-L2160), [retry eligibility](../../apps/agp/lib/desktop_controller.dart#L503-L525) | A note for an unknown meeting and a fabricated anchor are rejected. A valid anchored note is saved and linked. A forged retry write is rejected, and exclusion of evidence during a turn withholds the note. [Desktop injection tests](../../apps/agp/test/desktop_prompt_injection_test.dart), [desktop evidence tests](../../apps/agp/test/desktop_evidence_integrity_test.dart) | A model can still add an unanchored note on an existing meeting, revise a shown note or save an unwanted preference when enabled. Evidence checks verify target and source validity. The initial write proceeds without a separate confirmation of user intent. |
+| **Elevation of privilege**. Evidence asks the model to delete or exclude a source or to fetch a URL. | The host dispatches only the tools offered to the model. The assistant exposes no source deletion, exclusion or arbitrary URL fetch tool. [tools.dart:209](../../packages/agp_agent/lib/src/tools.dart#L209-L245), [assistant.dart:567](../../packages/agp_agent/lib/src/assistant.dart#L567-L573) | Scripted calls to those names return `unknown_tool`, and the transcript remains readable. [Prompt injection tests](../../packages/agp_agent/test/src/prompt_injection_test.dart) | Reads can still send unrelated eligible evidence to a remote model. Synthesis and integration approvals use separate permissions. |
+| **Local tampering or disclosure**. Another process tries to read or alter workspace files. | The live archive holds a SQLite exclusive writer lock. The keyring stores saved credentials separately. [database.dart:212](../../packages/agp_memory/lib/src/database.dart#L212-L227), [desktop_provider_profiles.dart:539](../../apps/agp/lib/desktop_provider_profiles.dart#L539-L552) | The desktop publication test confirms that a second SQLite writer receives `SQLITE_BUSY` while the archive is open. [Archive lock test](../../apps/agp/test/desktop_integration_test.dart) | Filesystem isolation is as strong as the OS account and filesystem permissions. An attacker with equivalent account access can copy raw files or modify them while AGP is closed. SQLite locking provides concurrency control. At-rest encryption and forensic erasure are outside this design. |
+
+## Open recommendation
+
+Require user confirmation for assistant-proposed writes.
+
+## Verification
+
+The native Linux desktop displayed the synthetic reply as literal Markdown
+and HTML. [Native screenshot](reply-markup.png)
+
+From the repository root, run the local suites without a provider key.
+
+```sh
+(cd packages/agp_agent && dart analyze && dart test)
+(cd packages/agp_memory && dart test)
+(cd apps/agp && flutter analyze --fatal-infos && flutter test --concurrency 1)
+```
+
+The [live evaluation](../../eval/benchmarks/injection/README.md) contains two
+synthetic meetings and ten questions. It measures whether a real model follows
+the evidence boundary and answers accurately with citations. This change
+validates the fixture offline. Live model behavior remains to be measured.
+The harness also ran `inj01` with a scripted assistant and judge and reopened
+the cited passage from SQLite.

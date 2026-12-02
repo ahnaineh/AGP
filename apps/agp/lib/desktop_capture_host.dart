@@ -12,6 +12,7 @@ import 'desktop_capture.dart';
 import 'desktop_notes.dart';
 import 'desktop_meeting_records_controller.dart';
 import 'desktop_speech_run.dart';
+import 'desktop_windows_capture.dart';
 
 typedef _Route = (CaptureTargetKind, int, int, int);
 
@@ -31,14 +32,17 @@ final class DesktopCaptureHost extends ChangeNotifier {
 
   static Future<DesktopCaptureHost> open(
     Directory workspace, {
-    LinuxCapture? capture,
+    CaptureBackend? capture,
     int segmentFrames = 48000 * 30,
     DesktopNotes? notes,
     VoidCallback? onLifecycle,
   }) async {
     final host = DesktopCaptureHost._(
       workspace,
-      capture ?? LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE']),
+      capture ??
+          (Platform.isWindows
+              ? WindowsCapture()
+              : LinuxCapture(remote: Platform.environment['PIPEWIRE_REMOTE'])),
       segmentFrames,
       notes,
       onLifecycle,
@@ -57,7 +61,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   late final DesktopCaptureController controls;
-  final LinuxCapture _capture;
+  final CaptureBackend _capture;
   final File _selectionFile;
   final Directory mediaRoot;
   static const _rate = 48000;
@@ -602,7 +606,7 @@ final class _CaptureLeg {
 
 String _issueMessage(CaptureIssue issue) => switch (issue) {
   CaptureIssue.unsupportedPlatform =>
-    'Linux audio capture is unavailable on this platform.',
+    'Audio capture is unavailable on this platform.',
   CaptureIssue.targetUnavailable || CaptureIssue.routeUnverified => 'A selected audio route changed or disappeared. Check routes before starting again.',
   CaptureIssue.pipeWireUnavailable =>
     'Check that PipeWire and its capture tools are available.',
@@ -610,4 +614,7 @@ String _issueMessage(CaptureIssue issue) => switch (issue) {
   CaptureIssue.noAudio => 'No audio frames were saved for a selected route.',
   CaptureIssue.storageFailure =>
     'Check the media library permissions and disk space.',
+  CaptureIssue.deviceUnavailable => 'No audio device is available, or it was removed. Connect one and check Sound settings.',
+  CaptureIssue.deviceBusy => 'Another app is using the audio device in exclusive mode. Close it or turn off exclusive mode.',
+  CaptureIssue.accessDenied => 'Windows blocked microphone access. Allow desktop apps to use the microphone in Privacy settings.',
 };

@@ -73,6 +73,24 @@ void main() {
     expect(firstSatisfiedRank(['x', 'alpha', 'beta'], groups), 3);
     expect(firstSatisfiedRank(['Gamma!'], groups), 1);
     expect(firstSatisfiedRank(['alpha'], groups), isNull);
+    expect(
+      firstSatisfiedRank(
+        ['a b', 'c d'],
+        [
+          ['b c'],
+        ],
+      ),
+      isNull,
+    );
+    expect(
+      firstSatisfiedRank(
+        ['foxtrot'],
+        [
+          ['fox'],
+        ],
+      ),
+      isNull,
+    );
   });
 
   test('retrieval evaluation scores each question and summarizes', () async {
