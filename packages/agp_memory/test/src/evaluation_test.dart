@@ -151,23 +151,6 @@ void main() {
     expect(b.meetings, hasLength(4));
     expect(b.questions.where((q) => q.split == 'test'), hasLength(22));
   });
-
-  test('AMI retrieval report', () async {
-    final b = await Benchmark.load(
-      Directory('../../eval/benchmarks/ami-es2008'),
-    );
-    final store = await b.materialize();
-    final report = await evaluateRetrieval(
-      b,
-      store,
-      adapter: lexicalAdapter,
-      adapterId: 'bm25-chunks',
-      splits: {'test'},
-      k: 10,
-    );
-    await store.close();
-    stdout.writeln('AMI-REPORT ${jsonEncode(report)}');
-  });
 }
 
 class _Sink implements IOSink {
