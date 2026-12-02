@@ -326,7 +326,11 @@ class _Tools {
           request.exact,
           request.order.name,
           request.meetingIds?.toList()?..sort(),
-          request.speakers?.toList()?..sort(),
+          request.speakers
+              ?.map((speaker) => speaker.toLowerCase())
+              .toSet()
+              .toList()
+            ?..sort(),
           request.kinds?.map((k) => k.name).toList()?..sort(),
           request.recordedFrom?.toUtc().toIso8601String(),
           request.recordedBefore?.toUtc().toIso8601String(),

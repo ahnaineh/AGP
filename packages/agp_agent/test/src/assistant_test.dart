@@ -234,12 +234,16 @@ void main() {
         agent((r) {
           switch (++calls) {
             case 1:
-              return toolCall('agp_search', {'query': 'delivery fee'}, 'first');
+              return toolCall('agp_search', {
+                'query': 'delivery fee',
+                'speakers': ['Rania'],
+              }, 'first');
             case 3:
               return toolCall('agp_search', {
                 'query': ' Delivery fee ',
                 'limit': 15,
                 'order': 'relevance',
+                'speakers': ['rania', 'RANIA'],
               }, 'repeat');
             default:
               return draft(
@@ -631,52 +635,72 @@ void main() {
     );
   });
 
-  test('compaction before first dispatch cannot authorize a passage', () async {
-    await store.ingest(
-      SourceInput(
-        eventId: 'long',
-        sourceId: 'long',
-        revision: 1,
-        kind: SourceKind.userMessage,
-        content: 'Shuttle schedule. ' * 140,
-        recordedAt: DateTime.utc(2031),
-        ingestedAt: DateTime.utc(2031),
-        finalized: true,
-      ),
-    );
-    var calls = 0;
-    List<Object?> outputs = [];
-    final model = agent((r) {
-      if (++calls == 1) {
-        return ModelResponse(
-          finishReason: FinishReason.stop,
-          message: Message(
-            role: Role.model,
-            content: [
-              for (var i = 0; i < 6; i++)
-                ToolRequestPart(
-                  toolRequest: ToolRequest(
-                    name: 'agp_search',
-                    ref: 'search$i',
-                    input: {'query': 'shuttle'},
-                  ),
-                ),
-            ],
-          ),
-        );
-      }
-      outputs = toolOutputs(r);
-      return answer('Result.', citations: ['S1']);
-    }, context: 13500);
-    final outcome = await ask(model, maxModelCalls: 2);
-    expect(calls, 2);
-    expect(outputs, hasLength(6));
-    expect(
-      outputs,
-      everyElement(anyOf(contains('elided'), contains('shortened'))),
-    );
-    expect(outcome.failure, isNull);
-    expect(outcome.answer!.sources, isEmpty);
+  group('compaction before first dispatch', () {
+    setUp(() async {
+      await store.ingest(
+        SourceInput(
+          eventId: 'long',
+          sourceId: 'long',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'Shuttle schedule. ' * 140,
+          recordedAt: DateTime.utc(2031),
+          ingestedAt: DateTime.utc(2031),
+          finalized: true,
+        ),
+      );
+    });
+
+    for (final (label, searches, compacted, withdraw) in [
+      ('allows citations to visible extracts', 6, 'shortened', false),
+      ('rejects citations to elided passages', 20, 'elided', false),
+      ('stops after withdrawal of a shown extract', 6, 'shortened', true),
+    ]) {
+      test(label, () async {
+        var calls = 0;
+        List<Object?> outputs = [];
+        final model = agent((r) {
+          if (++calls == 1) {
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(
+                role: Role.model,
+                content: [
+                  for (var i = 0; i < searches; i++)
+                    ToolRequestPart(
+                      toolRequest: ToolRequest(
+                        name: 'agp_search',
+                        ref: 'search$i',
+                        input: {'query': 'shuttle'},
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
+          outputs = toolOutputs(r);
+          if (withdraw && calls == 2) {
+            store.deleteSource('long', operationId: 'privacy');
+            return toolCall('agp_list_meetings', {});
+          }
+          return answer('Shuttle schedule.', citations: ['S1']);
+        }, context: 13500);
+        final outcome = await ask(model, maxModelCalls: withdraw ? 4 : 2);
+        expect(calls, 2);
+        expect(outputs, hasLength(searches));
+        expect(outputs, everyElement(contains(compacted)));
+        if (withdraw) {
+          expect(outcome.failure, 'evidence_withdrawn');
+          expect(outcome.answer, isNull);
+        } else {
+          expect(outcome.failure, isNull);
+          expect(
+            outcome.answer!.sources.map((s) => s.sourceId),
+            compacted == 'shortened' ? ['long'] : isEmpty,
+          );
+        }
+      });
+    }
   });
 
   test('deleting a cited source mid-answer withholds the answer', () async {

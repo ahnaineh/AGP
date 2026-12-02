@@ -285,6 +285,9 @@ class AssistantAgent<C> {
         jsonEncode(messages.map((m) => m.toJson()).toList()).length +
         (withTools ? toolSize : 0);
 
+    // Null means there is no batch pending dispatch. Shortened batches still
+    // expose their evidence, so only full elision makes the batch invisible.
+    bool? pendingBatchShown;
     void compactForTurn({required bool withTools}) {
       // Keep the extracts and their citation handles when they fit.
       if (size(withTools: withTools) > limit * 0.85) {
@@ -296,6 +299,9 @@ class AssistantAgent<C> {
       if (size(withTools: withTools) > limit * 0.85) _compact(messages);
       if (size(withTools: withTools) > limit * 0.85) {
         _compact(messages, keepLatest: false);
+        if (!singleRetrieval && pendingBatchShown != null) {
+          pendingBatchShown = false;
+        }
       }
     }
 
@@ -372,7 +378,6 @@ class AssistantAgent<C> {
         );
 
       final initialLength = messages.length;
-      Message? pendingBatch;
       var forced = false, wantFinal = false;
       var coverageRequired = false, coverageRequested = false;
       var coverageSearchInBatch = false, coverageSearchShown = false;
@@ -406,8 +411,8 @@ class AssistantAgent<C> {
           'query': question.trim(),
           'limit': 15,
         });
-        pendingBatch = batch(jsonEncode(output));
-        messages.add(pendingBatch);
+        messages.add(batch(jsonEncode(output)));
+        pendingBatchShown = true;
       }
       while (true) {
         check();
@@ -430,12 +435,11 @@ class AssistantAgent<C> {
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
-        if (pendingBatch != null) {
-          final shown = messages.any((m) => identical(m, pendingBatch));
+        if (pendingBatchShown case final shown?) {
           toolbox.finishBatch(shown: shown);
           coverageSearchShown |= shown && coverageSearchInBatch;
           coverageSearchInBatch = false;
-          pendingBatch = null;
+          pendingBatchShown = null;
         }
         await run.checkpoint(requireCurrent: true);
         check();
@@ -661,8 +665,8 @@ class AssistantAgent<C> {
             ),
           );
         } else {
-          pendingBatch = Message(role: Role.tool, content: results);
-          messages.add(pendingBatch);
+          messages.add(Message(role: Role.tool, content: results));
+          pendingBatchShown = true;
           coverageSearchInBatch =
               coverageRequested &&
               toolbox.searchedScopes.length > searchesBefore;
