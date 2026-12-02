@@ -673,15 +673,18 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('synthesis-rollback-');
       final file = File('${dir.path}/store.sqlite');
-      final disk = MemoryStore.open(file);
+      var disk = MemoryStore.open(file);
       try {
         await seed(disk);
+        // The store is the archive's only writer; inject between opens.
+        await disk.close();
         final raw = sqlite3.open(file.path);
         raw.execute(
           "CREATE TRIGGER fail_coverage BEFORE INSERT ON synthesis_state "
           "BEGIN SELECT RAISE(ABORT,'injected transaction failure'); END",
         );
         raw.close();
+        disk = MemoryStore.open(file);
         final seq = await disk.sequence;
         // Deferring also touches this table, so both writes deliberately fail.
         await expectLater(

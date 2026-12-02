@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import '../../example/scripted_demo.dart';
@@ -518,6 +520,69 @@ void main() {
     expect(outcome.modelCalls, 2);
   });
 
+  test('excluding a searched source stops the next model dispatch', () async {
+    var excluded = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!excluded) {
+          excluded = true;
+          store.excludeSource('src-m1', operationId: 'hide');
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, 'evidence_withdrawn');
+    expect(outcome.answer, isNull);
+    expect(outcome.modelCalls, 2);
+  });
+
+  test(
+    'a searched source that stops reading back stops the next model dispatch',
+    () async {
+      // A store over a raw handle, so the test can damage a stored payload.
+      final raw = sqlite3.openInMemory();
+      await store.close();
+      store = MemoryStore.withExecutor(
+        NativeDatabase.opened(raw, enableMigrations: false),
+      );
+      await store.ingest(
+        SourceInput(
+          eventId: 'e1',
+          sourceId: 'src-m1',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: _kickoff,
+          recordedAt: DateTime.utc(2026, 10, 5),
+          ingestedAt: DateTime.utc(2026, 10, 5),
+          finalized: true,
+        ),
+      );
+      var damaged = false;
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+          if (!damaged) {
+            damaged = true;
+            raw.execute(
+              "UPDATE source_versions SET payload='{broken' "
+              "WHERE source_id='src-m1'",
+            );
+            return toolCall('agp_list_meetings', {});
+          }
+          return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+        }),
+      );
+      expect(outcome.failure, 'evidence_unavailable');
+      expect(outcome.answer, isNull);
+      // The unreadable text is never sent to the model again.
+      expect(outcome.modelCalls, 2);
+    },
+  );
+
   test('a correction after reading makes the citation historical', () async {
     var corrected = false;
     final outcome = await ask(
@@ -988,24 +1053,55 @@ void main() {
   });
 
   test('semantic scores are fused into search when allowed', () async {
+    // A corrected source: only its current revision is searchable.
+    for (final (revision, content) in [
+      (1, 'Courier bonus rules were drafted.'),
+      (2, 'Courier bonus rules were finalized on Thursday.'),
+    ]) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sem-$revision',
+          sourceId: 'sem',
+          revision: revision,
+          kind: SourceKind.userMessage,
+          content: content,
+          recordedAt: DateTime.utc(2026, 10, 20),
+          ingestedAt: DateTime.utc(2026, 10, 20),
+          finalized: true,
+          reason: revision > 1 ? 'correction' : null,
+        ),
+      );
+    }
     String? query;
+    List<Object?>? passages;
     final outcome = await ask(
       agent(
         (r) {
           final outputs = toolOutputs(r);
           if (outputs.isEmpty) {
-            return toolCall('agp_search', {'query': 'price per delivery'});
+            // No word of this query occurs in the archive: any hit can only
+            // come from the forwarded semantic scores.
+            return toolCall('agp_search', {'query': 'qwzx vrrpt'});
           }
-          return answer('Two dollars.', citations: [firstCite(outputs.last)]);
+          passages = (outputs.last! as Map)['passages'] as List;
+          return answer('Finalized.', citations: [firstCite(outputs.last)]);
         },
         semantic: (q) async {
           query = q;
-          return {('src-m1', 0): 0.9};
+          return {('sem', 1, 0): 0.99, ('sem', 2, 0): 0.4};
         },
       ),
     );
-    expect(query, 'price per delivery');
+    expect(query, 'qwzx vrrpt');
     expect(outcome.encodingCalls, 1);
+    expect(outcome.failure, isNull);
+    // The stale revision's higher score is ignored; the current one is cited.
+    expect(passages, hasLength(1));
+    expect((passages!.single! as Map)['source_id'], 'sem');
+    final cited = outcome.answer!.sources.single;
+    expect(cited.sourceId, 'sem');
+    expect(cited.revision, 2);
+    expect(cited.historical, isFalse);
   });
 
   test('bursts of parallel searches cannot overflow the context', () async {
@@ -1438,6 +1534,41 @@ void main() {
           expect(s, lessThanOrEqualTo(limit), reason: 'limit $limit');
         }
       }
+    },
+  );
+
+  test(
+    'checked sources drop a presentation quoting evidence that is no longer current',
+    () {
+      SourceRef ref(String id) =>
+          SourceRef(sourceId: id, revision: 1, startUtf16: 0, endUtf16: 10);
+      final answer = AssistantAnswer(
+        'Two dollars.',
+        sources: [ref('readable'), ref('unreadable')],
+        presentation: AnswerPresentation(AnswerPresentationKind.table, null, [
+          AnswerPresentationRow(ref('readable'), 'two dollars', null, null),
+          AnswerPresentationRow(ref('unreadable'), 'secret quote', null, null),
+        ]),
+      );
+      final mixed = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable')],
+          superseded: const [],
+          withdrawn: const [],
+          unavailable: [ref('unreadable')],
+        ),
+      );
+      expect(mixed.sources.map((s) => s.sourceId), ['readable']);
+      expect(mixed.presentation, isNull);
+
+      final allCurrent = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable'), ref('unreadable')],
+          superseded: const [],
+          withdrawn: const [],
+        ),
+      );
+      expect(allCurrent.presentation?.rows, hasLength(2));
     },
   );
 }

@@ -481,16 +481,20 @@ void main() {
 
   test('terminal chat publication holds the archive mutation fence', () async {
     c.configure(offlineProvider());
-    final externalArchive = sqlite3.open('${dir.path}/memory.sqlite');
-    addTearDown(externalArchive.close);
+    Future<void>? concurrentWrite;
+    var writeFinished = false;
     var publicationChecked = false;
     c.beforeAnswerCommit = () async {
-      expect(
-        () => externalArchive.execute('BEGIN IMMEDIATE'),
-        throwsA(
-          isA<SqliteException>().having((e) => e.resultCode, 'SQLite code', 5),
-        ),
+      // An archive mutation started from outside the publication waits for
+      // it: the store is the archive's single writer and the publication
+      // holds its write transaction.
+      concurrentWrite = Zone.root.run(
+        () => c.memory
+            .deleteMeeting('fence-probe')
+            .then((_) => writeFinished = true),
       );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(writeFinished, isFalse);
       publicationChecked = true;
     };
     final client = MockClient(
@@ -501,8 +505,17 @@ void main() {
     await c.ask('Hello', client: client);
     expect(publicationChecked, isTrue);
     expect(c.turns.single.status, RunStatus.succeeded);
-    externalArchive.execute('BEGIN IMMEDIATE');
-    externalArchive.execute('ROLLBACK');
+    await concurrentWrite;
+    expect(writeFinished, isTrue);
+    // No other connection can write to the archive while the app has it open.
+    final externalArchive = sqlite3.open('${dir.path}/memory.sqlite');
+    addTearDown(externalArchive.close);
+    expect(
+      () => externalArchive.execute('BEGIN IMMEDIATE'),
+      throwsA(
+        isA<SqliteException>().having((e) => e.resultCode, 'SQLite code', 5),
+      ),
+    );
   });
 
   for (final closeInstead in [false, true]) {

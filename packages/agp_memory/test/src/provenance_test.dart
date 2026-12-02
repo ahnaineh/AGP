@@ -203,31 +203,39 @@ void main() {
     },
   );
   test(
-    'separate connections cannot both commit the same expected page revision',
+    'a second connection to the same archive fails with archive_in_use',
     () async {
       final dir = await Directory.systemTemp.createTemp('agp-concurrent-');
       final file = File('${dir.path}/memory.sqlite');
       final a = MemoryStore.open(file), b = MemoryStore.open(file);
       try {
         await a.ingest(f.source());
-        await b.sequence;
-        final results = await Future.wait(
-          [a, b].indexed.map((pair) async {
-            try {
-              await pair.$2.commit(
-                f.change('writer-${pair.$1}', [f.page('p')]),
-              );
-              return 'committed';
-            } on MemoryException catch (e) {
-              return e.code;
-            }
-          }),
+        await expectLater(
+          b.sequence,
+          throwsA(
+            isA<MemoryException>().having(
+              (e) => e.code,
+              'code',
+              'archive_in_use',
+            ),
+          ),
         );
-        expect(results, unorderedEquals(['committed', 'version_conflict']));
+        // The failed opener changed nothing and the writer keeps working.
+        expect(
+          (await a.commit(f.change('writer-a', [f.page('p')]))).sequence,
+          greaterThan(0),
+        );
         expect((await a.readPage('p'))!.revision, 1);
       } finally {
         await a.close();
         await b.close();
+      }
+      // Closing the writer releases the archive for the next opener.
+      final c = MemoryStore.open(file);
+      try {
+        expect((await c.readPage('p'))!.revision, 1);
+      } finally {
+        await c.close();
         await dir.delete(recursive: true);
       }
     },

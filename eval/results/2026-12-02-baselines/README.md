@@ -67,6 +67,10 @@ dart run packages/agp_agent/tool/eval_answers.dart --benchmark eval/benchmarks/l
   --spend-cap 3 --output /tmp/out.json [--system single-retrieval]
 
 # Offline rebuild of all 6 recorded runs with the current validated judge (no key, no network).
+# Run it from a checkout of commit 1189d75. The runs were recorded before PR #68 changed how
+# transcripts are split into search passages; on later code every request differs and replay
+# reports a divergence on all 110 questions, as it should.
+git worktree add /tmp/agp-1189d75 1189d75 && cd /tmp/agp-1189d75
 mkdir -p /tmp/b55 /tmp/repro
 # b55ff38 predates the eol=lf attribute, so force LF: CRLF transcripts change every request.
 git -c core.autocrlf=false -c core.eol=lf archive b55ff38 eval/benchmarks/larkspur | tar -x -C /tmp/b55
@@ -114,6 +118,7 @@ Every row in `final/` records its grader (`grading: {judge_model: anthropic/clau
 ## Limits
 
 - One model (Haiku 5.5) and one benchmark. Larkspur is synthetic. Fresh, independently written cases are still to come.
+- Recorded with the search passages from before PR #68 (unified chunking). #68 left offline keyword ranking identical on Larkspur, but the agent and single-retrieval numbers here have not been re-run on the new passages.
 - The judge is a single LLM. Across the 660 grades in `final/`, the judge's stated verdict disagreed with its own boolean checklist **15 times** (3 agent, 12 single retrieval — all cases where the judge stated `"partial"` with every required proposition `false`; the harness scores from the derived verdict `"incorrect"`). Another **3** judge replies had invalid array shapes (`agent-1` `t017`, `agent-3` `t024`, `single-text-2` `t027`) and are counted as judge errors (score 0).
 - `single-text-3` has one failed run (`t067`: the connection closed before any response), counted as incorrect. Whether that request was billed is unknown, so the single-retrieval cost figures are known charges (`unknown_charges` in the report).
 - 28 of 110 questions changed score between agent runs (18 of 110 for single retrieval). That is why every score here is a mean over 3 runs with a bootstrap interval.
