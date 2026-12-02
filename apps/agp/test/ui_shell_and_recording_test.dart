@@ -1,0 +1,862 @@
+import 'dart:io';
+
+import 'package:agp/desktop_capture.dart';
+import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_notes.dart';
+import 'package:agp/ui/preferences/ui_preferences.dart';
+import 'package:agp/ui/recording/audio_popover.dart';
+import 'package:agp/ui/recording/floating_recording_pill.dart';
+import 'package:agp/ui/shell/agp_shell_header.dart';
+import 'package:agp/ui/shell/agp_sidebar.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('agp-shell-rec-test-');
+  });
+
+  tearDown(() async {
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  Widget wrapThemed(
+    Widget child, {
+    Brightness brightness = Brightness.light,
+    bool disableAnimations = false,
+  }) {
+    final theme = UiPreferences.defaults.themeDataFor(brightness);
+    return MaterialApp(
+      theme: theme,
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: disableAnimations),
+          child: Scaffold(body: child),
+        ),
+      ),
+    );
+  }
+
+  Widget wrapViewport(
+    Widget child, {
+    Brightness brightness = Brightness.light,
+  }) {
+    final theme = UiPreferences.defaults.themeDataFor(brightness);
+    return MaterialApp(
+      theme: theme,
+      home: Scaffold(body: child),
+    );
+  }
+
+  Future<DesktopCaptureController> openController({
+    bool routesReady = true,
+    bool supportPause = true,
+    VoidCallback? onStart,
+    VoidCallback? onStop,
+    VoidCallback? onPause,
+    VoidCallback? onResume,
+  }) {
+    return DesktopCaptureController.open(
+      preferences: File('${tempDir.path}/capture-preferences'),
+      routesReady: routesReady,
+      start: (_) async => onStart?.call(),
+      stop: () async => onStop?.call(),
+      pause: supportPause ? () async => onPause?.call() : null,
+      resume: supportPause ? () async => onResume?.call() : null,
+    );
+  }
+
+  group('AgpSidebar & AgpShellLayout', () {
+    testWidgets(
+      'focus order contract: Tab, Tab, Enter activates Meetings at 360x540 and 1280x900',
+      (tester) async {
+        for (final size in const [Size(360, 540), Size(1280, 900)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          var selected = AgpDestination.chat;
+          await tester.pumpWidget(
+            wrapViewport(
+              StatefulBuilder(
+                builder: (context, setState) => AgpShellLayout(
+                  sidebar: AgpSidebar(
+                    selected: selected,
+                    onSelectDestination: (dest) =>
+                        setState(() => selected = dest),
+                    onToggleCollapsed: () {},
+                    onThemeModeChanged: (_) {},
+                    onImportText: () {},
+                    bookmarks: const [
+                      AgpBookmarkItem(turnId: 't1', title: 'Budget summary'),
+                    ],
+                    recentMeetings: const [
+                      AgpRecentMeetingItem(
+                        meetingId: 'm1',
+                        title: 'Weekly sync',
+                      ),
+                    ],
+                  ),
+                  child: const Center(
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Ask a question or follow up',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(selected, AgpDestination.chat);
+          expect(find.text('Import text'), findsOneWidget);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+
+          expect(
+            selected,
+            AgpDestination.meetings,
+            reason: 'Tab, Tab, Enter must activate Meetings at $size',
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'focus order contract holds when desktop sidebar is collapsed to icon rail',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        var selected = AgpDestination.chat;
+        await tester.pumpWidget(
+          wrapViewport(
+            StatefulBuilder(
+              builder: (context, setState) => AgpShellLayout(
+                sidebar: AgpSidebar(
+                  selected: selected,
+                  collapsed: true,
+                  onToggleCollapsed: () {},
+                  onThemeModeChanged: (_) {},
+                  onSelectDestination: (dest) =>
+                      setState(() => selected = dest),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(selected, AgpDestination.meetings);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'hides Record button cleanly when capture is null and shows quick-access lists',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String? openedBookmark;
+        String? openedMeeting;
+        var imported = 0;
+        var themeMode = ThemeMode.system;
+        var collapsed = false;
+
+        await tester.pumpWidget(
+          wrapViewport(
+            StatefulBuilder(
+              builder: (context, setState) => AgpShellLayout(
+                sidebar: AgpSidebar(
+                  selected: AgpDestination.chat,
+                  collapsed: collapsed,
+                  onToggleCollapsed: () =>
+                      setState(() => collapsed = !collapsed),
+                  onSelectDestination: (_) {},
+                  bookmarks: const [
+                    AgpBookmarkItem(turnId: 'turn-42', title: 'Q4 roadmap'),
+                  ],
+                  onOpenBookmark: (id) => openedBookmark = id,
+                  recentMeetings: const [
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-1',
+                      title: 'Design critique',
+                    ),
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-2',
+                      title: 'Sprint planning',
+                    ),
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-3',
+                      title: 'Customer call',
+                    ),
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-4',
+                      title: 'Architecture review',
+                    ),
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-5',
+                      title: 'Release check',
+                    ),
+                    AgpRecentMeetingItem(
+                      meetingId: 'm-6',
+                      title: 'Sixth meeting should not show',
+                    ),
+                  ],
+                  onOpenMeeting: (id) => openedMeeting = id,
+                  onImportText: () => imported++,
+                  themeMode: themeMode,
+                  onThemeModeChanged: (next) =>
+                      setState(() => themeMode = next),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Record button must be completely absent when capture == null.
+        expect(find.text('Record'), findsNothing);
+        expect(find.text('Recording'), findsNothing);
+
+        // Bookmarks & up to 5 recent meetings render and fire callbacks.
+        expect(find.text('Q4 roadmap'), findsOneWidget);
+        expect(find.text('Release check'), findsOneWidget);
+        expect(find.text('Sixth meeting should not show'), findsNothing);
+
+        await tester.tap(find.text('Q4 roadmap'));
+        await tester.tap(find.text('Design critique'));
+        await tester.tap(find.text('Import text'));
+        await tester.pumpAndSettle();
+
+        expect(openedBookmark, 'turn-42');
+        expect(openedMeeting, 'm-1');
+        expect(imported, 1);
+
+        // Quick theme mode cycles system -> light -> dark -> system.
+        await tester.tap(find.byIcon(Icons.brightness_auto_outlined));
+        await tester.pumpAndSettle();
+        expect(themeMode, ThemeMode.light);
+
+        await tester.tap(find.byIcon(Icons.light_mode_outlined));
+        await tester.pumpAndSettle();
+        expect(themeMode, ThemeMode.dark);
+
+        await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+        await tester.pumpAndSettle();
+        expect(themeMode, ThemeMode.system);
+
+        // Collapse toggles sidebar width to collapsedWidth (68px).
+        await tester.tap(find.byTooltip('Collapse sidebar'));
+        await tester.pumpAndSettle();
+        expect(collapsed, isTrue);
+        final sidebarBox = tester.getSize(find.byType(AgpSidebar));
+        expect(sidebarBox.width, AgpSidebar.collapsedWidth);
+      },
+    );
+
+    testWidgets(
+      'AgpShellLayout preserves child TextField state across 360x540 -> 1280x900 resize',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 540);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          wrapViewport(
+            AgpShellLayout(
+              sidebar: AgpSidebar(
+                selected: AgpDestination.chat,
+                onSelectDestination: (_) {},
+              ),
+              child: const Center(
+                child: TextField(
+                  decoration: InputDecoration(hintText: 'Draft composer'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Preserved draft text');
+        await tester.pump();
+        expect(find.text('Preserved draft text'), findsOneWidget);
+
+        tester.view.physicalSize = const Size(1280, 900);
+        await tester.pumpAndSettle();
+        expect(find.text('Preserved draft text'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Record button toggles anchored AudioPopover and dismisses on Esc or outside tap',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = (await tester.runAsync(openController))!;
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          wrapViewport(
+            AgpShellLayout(
+              sidebar: AgpSidebar(
+                selected: AgpDestination.chat,
+                onSelectDestination: (_) {},
+                captureController: controller,
+              ),
+              child: const Center(child: Text('Workspace canvas')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Record'), findsOneWidget);
+        expect(find.byType(AudioPopover), findsNothing);
+
+        await tester.tap(find.text('Record'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsOneWidget);
+        expect(find.text('Start recording'), findsOneWidget);
+
+        // Dismiss via outside tap on workspace canvas.
+        await tester.tapAt(const Offset(900, 300));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsNothing);
+
+        // Reopen and dismiss via Escape key.
+        await tester.tap(find.text('Record'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsNothing);
+
+        // Reopen and dismiss via Close icon button.
+        await tester.tap(find.text('Record'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close audio controls'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPopover), findsNothing);
+      },
+    );
+  });
+
+  group('AgpShellHeader', () {
+    testWidgets(
+      'renders title, subtitle, badge, and actions cleanly at 360px and 1280px',
+      (tester) async {
+        for (final width in const [360.0, 1280.0]) {
+          tester.view.physicalSize = Size(width, 600);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            wrapViewport(
+              Column(
+                children: [
+                  AgpShellHeader(
+                    title: 'Very long workspace view title for testing ellipsis',
+                    subtitle: 'Secondary quiet status line',
+                    badge: const Chip(label: Text('2 sources')),
+                    actions: [
+                      TextButton(
+                        onPressed: () {},
+                        child: const Text('Import text'),
+                      ),
+                      IconButton(
+                        tooltip: 'Inspector',
+                        onPressed: () {},
+                        icon: const Icon(Icons.view_sidebar_outlined),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Import text'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  });
+
+  group('AudioPopover', () {
+    testWidgets(
+      'wires auto-detect toggle, start/pause/resume/stop, and elapsed timer',
+      (tester) async {
+        var starts = 0;
+        var pauses = 0;
+        var resumes = 0;
+        var stops = 0;
+        final controller = (await tester.runAsync(
+          () => openController(
+            onStart: () => starts++,
+            onPause: () => pauses++,
+            onResume: () => resumes++,
+            onStop: () => stops++,
+          ),
+        ))!;
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          wrapThemed(
+            Center(
+              child: AudioPopover(
+                controller: controller,
+                elapsedOverride: const Duration(minutes: 2, seconds: 5),
+              ),
+            ),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Audio capture'), findsOneWidget);
+        expect(find.text('Auto-detect meetings'), findsOneWidget);
+        expect(controller.autoStart, isFalse);
+
+        // Toggle auto-detect preference (multi-step atomic file write).
+        await tester.tap(find.byType(Switch));
+        await tester.pump();
+        for (var i = 0; i < 50 && controller.savingPreference; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(controller.autoStart, isTrue);
+
+        // Start recording -> Pause -> Resume -> Stop.
+        await tester.tap(find.text('Start recording'));
+        await tester.pump();
+        expect(starts, 1);
+        expect(find.text('Recording meeting'), findsOneWidget);
+        expect(find.text('02:05'), findsOneWidget);
+
+        await tester.tap(find.text('Pause'));
+        await tester.pump();
+        expect(pauses, 1);
+        expect(find.text('Recording paused'), findsOneWidget);
+
+        await tester.tap(find.text('Resume'));
+        await tester.pump();
+        expect(resumes, 1);
+        expect(find.text('Recording meeting'), findsOneWidget);
+
+        await tester.tap(find.text('Stop recording'));
+        await tester.pump();
+        expect(stops, 1);
+        expect(find.text('Start recording'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'shows Pop out companion window only when supportsCompanionWindow is true',
+      (tester) async {
+        const channel = MethodChannel('org.agp.notebook/desktop_capture');
+        final calls = <MethodCall>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            calls.add(call);
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+
+        final supportedHost = (await tester.runAsync(() async {
+          final host = await DesktopCaptureHost.open(
+            tempDir,
+            companionWindowSupported: true,
+          );
+          addTearDown(host.close);
+          return host;
+        }))!;
+
+        await tester.pumpWidget(
+          wrapThemed(Center(child: AudioPopover(capture: supportedHost))),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pop out companion window'), findsOneWidget);
+        await tester.tap(find.text('Pop out companion window'));
+        await tester.pumpAndSettle();
+        expect(calls.map((c) => c.method), contains('showCompanionWindow'));
+
+        final unsupportedHost = (await tester.runAsync(() async {
+          final host = await DesktopCaptureHost.open(
+            tempDir,
+            companionWindowSupported: false,
+          );
+          addTearDown(host.close);
+          return host;
+        }))!;
+
+        await tester.pumpWidget(
+          wrapThemed(Center(child: AudioPopover(capture: unsupportedHost))),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Pop out companion window'), findsNothing);
+      },
+    );
+  });
+
+  group('FloatingRecordingPill', () {
+    testWidgets('hides completely when capture is null or idle', (
+      tester,
+    ) async {
+      // Null capture/controller -> hidden.
+      await tester.pumpWidget(
+        wrapThemed(const Stack(children: [FloatingRecordingPill()])),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AgpLiveRecordingDot), findsNothing);
+      expect(find.text('Stop'), findsNothing);
+
+      // Idle controller -> hidden.
+      final controller = (await tester.runAsync(openController))!;
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        wrapThemed(
+          Stack(children: [FloatingRecordingPill(controller: controller)]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AgpLiveRecordingDot), findsNothing);
+      expect(find.text('Stop'), findsNothing);
+    });
+
+    testWidgets(
+      'shows timer, quick-note inline popover, pause/resume, stop, and transcribing state',
+      (tester) async {
+        final savedNotes = <(String, RecordingNoteAnchor?)>[];
+        final controller = (await tester.runAsync(openController))!;
+        addTearDown(controller.dispose);
+
+        await tester.runAsync(controller.startManual);
+
+        await tester.pumpWidget(
+          wrapThemed(
+            Stack(
+              children: [
+                FloatingRecordingPill(
+                  controller: controller,
+                  elapsedOverride: const Duration(minutes: 1, seconds: 24),
+                  onSaveQuickNote: (text, anchor) =>
+                      savedNotes.add((text, anchor)),
+                ),
+              ],
+            ),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('01:24'), findsOneWidget);
+        expect(find.text('Note'), findsOneWidget);
+        expect(find.byTooltip('Pause recording'), findsOneWidget);
+        expect(find.byTooltip('Stop recording'), findsOneWidget);
+
+        // Open inline quick-note popover right above the pill.
+        await tester.tap(find.text('Note'));
+        await tester.pumpAndSettle();
+        expect(find.text('Quick note · 01:24'), findsOneWidget);
+
+        // Empty submission shows validation error.
+        await tester.tap(find.text('Save note'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Enter a note'), findsOneWidget);
+        expect(savedNotes, isEmpty);
+
+        // Valid quick note saves and closes popover.
+        await tester.enterText(
+          find.byType(TextField),
+          'Follow up on launch date',
+        );
+        await tester.tap(find.text('Save note'));
+        await tester.pumpAndSettle();
+        expect(savedNotes, hasLength(1));
+        expect(savedNotes.single.$1, 'Follow up on launch date');
+        expect(find.text('Quick note · 01:24'), findsNothing);
+
+        // Pause -> Resume -> Stop.
+        await tester.tap(find.byTooltip('Pause recording'));
+        await tester.pump();
+        expect(find.text('Paused'), findsOneWidget);
+        expect(find.byTooltip('Resume recording'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Resume recording'));
+        await tester.pump();
+        expect(find.byTooltip('Pause recording'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Stop recording'));
+        await tester.pump();
+        expect(find.text('01:24'), findsNothing);
+
+        // Transcribing state shows calm transcription pill while idle.
+        await tester.pumpWidget(
+          wrapThemed(
+            Stack(
+              children: [
+                FloatingRecordingPill(
+                  controller: controller,
+                  isTranscribing: true,
+                  transcribingLabel: 'Transcribing meeting…',
+                ),
+              ],
+            ),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Transcribing meeting…'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'shows pop-out icon button only when supportsCompanionWindow is true',
+      (tester) async {
+        const channel = MethodChannel('org.agp.notebook/desktop_capture');
+        final calls = <MethodCall>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            calls.add(call);
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+
+        final controller = (await tester.runAsync(openController))!;
+        addTearDown(controller.dispose);
+        await tester.runAsync(controller.startManual);
+
+        final supportedHost = (await tester.runAsync(() async {
+          final host = await DesktopCaptureHost.open(
+            tempDir,
+            companionWindowSupported: true,
+          );
+          addTearDown(host.close);
+          return host;
+        }))!;
+
+        await tester.pumpWidget(
+          wrapThemed(
+            Stack(
+              children: [
+                FloatingRecordingPill(
+                  capture: supportedHost,
+                  controller: controller,
+                  onSaveQuickNote: (_, _) {},
+                ),
+              ],
+            ),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byTooltip('Pop out recording window'), findsOneWidget);
+        await tester.tap(find.byTooltip('Pop out recording window'));
+        await tester.pump();
+        expect(calls.map((c) => c.method), contains('showCompanionWindow'));
+
+        final unsupportedHost = (await tester.runAsync(() async {
+          final host = await DesktopCaptureHost.open(
+            tempDir,
+            companionWindowSupported: false,
+          );
+          addTearDown(host.close);
+          return host;
+        }))!;
+
+        await tester.pumpWidget(
+          wrapThemed(
+            Stack(
+              children: [
+                FloatingRecordingPill(
+                  capture: unsupportedHost,
+                  controller: controller,
+                  onSaveQuickNote: (_, _) {},
+                ),
+              ],
+            ),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.byTooltip('Pop out recording window'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'zero RenderFlex overflows from 360px to 1280px across Light and Dark',
+      (tester) async {
+        final controller = (await tester.runAsync(openController))!;
+        addTearDown(controller.dispose);
+        await tester.runAsync(controller.startManual);
+
+        final supportedHost = (await tester.runAsync(() async {
+          final host = await DesktopCaptureHost.open(
+            tempDir,
+            companionWindowSupported: true,
+          );
+          addTearDown(host.close);
+          return host;
+        }))!;
+
+        const viewports = [
+          Size(360, 540),
+          Size(390, 640),
+          Size(650, 500),
+          Size(720, 700),
+          Size(760, 700),
+          Size(1000, 900),
+          Size(1280, 900),
+        ];
+
+        for (final brightness in Brightness.values) {
+          for (final size in viewports) {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.resetPhysicalSize);
+            addTearDown(tester.view.resetDevicePixelRatio);
+
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: UiPreferences.defaults.themeDataFor(brightness),
+                home: MediaQuery(
+                  data: MediaQueryData(size: size, disableAnimations: true),
+                  child: Scaffold(
+                    body: AgpShellLayout(
+                      sidebar: AgpSidebar(
+                        selected: AgpDestination.chat,
+                        onSelectDestination: (_) {},
+                        onToggleCollapsed: () {},
+                        onThemeModeChanged: (_) {},
+                        onImportText: () {},
+                        capture: supportedHost,
+                        captureController: controller,
+                        bookmarks: const [
+                          AgpBookmarkItem(
+                            turnId: 't1',
+                            title: 'Long bookmarked answer title that clips',
+                          ),
+                        ],
+                        recentMeetings: const [
+                          AgpRecentMeetingItem(
+                            meetingId: 'm1',
+                            title: 'Product architecture sync',
+                            isRecording: true,
+                          ),
+                        ],
+                      ),
+                      floatingOverlay: FloatingRecordingPill(
+                        capture: supportedHost,
+                        controller: controller,
+                        elapsedOverride: const Duration(
+                          hours: 1,
+                          minutes: 4,
+                          seconds: 9,
+                        ),
+                        onSaveQuickNote: (_, _) {},
+                      ),
+                      child: Column(
+                        children: [
+                          AgpShellHeader(
+                            title: 'Chat',
+                            subtitle: 'Local workspace',
+                            actions: [
+                              TextButton(
+                                onPressed: () {},
+                                child: const Text('Sources'),
+                              ),
+                            ],
+                          ),
+                          const Expanded(child: SizedBox.expand()),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(
+              tester.takeException(),
+              isNull,
+              reason: 'Unexpected overflow/exception at $size ($brightness)',
+            );
+          }
+        }
+      },
+    );
+  });
+
+  test('formatRecordingDuration formats MM:SS and H:MM:SS cleanly', () {
+    expect(formatRecordingDuration(Duration.zero), '00:00');
+    expect(formatRecordingDuration(const Duration(seconds: 7)), '00:07');
+    expect(
+      formatRecordingDuration(const Duration(minutes: 12, seconds: 34)),
+      '12:34',
+    );
+    expect(
+      formatRecordingDuration(
+        const Duration(hours: 1, minutes: 3, seconds: 5),
+      ),
+      '1:03:05',
+    );
+    expect(formatRecordingDuration(const Duration(seconds: -5)), '00:00');
+  });
+}
