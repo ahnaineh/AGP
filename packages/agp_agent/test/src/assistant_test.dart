@@ -1190,4 +1190,39 @@ void main() {
     expect(p.citations, ['S1', 'N2']);
     expect(parseFinalAnswer('no json'), isNull);
   });
+
+  test(
+    'checked sources drop a presentation quoting evidence that is no longer current',
+    () {
+      SourceRef ref(String id) =>
+          SourceRef(sourceId: id, revision: 1, startUtf16: 0, endUtf16: 10);
+      final answer = AssistantAnswer(
+        'Two dollars.',
+        sources: [ref('readable'), ref('unreadable')],
+        presentation: AnswerPresentation(AnswerPresentationKind.table, null, [
+          AnswerPresentationRow(ref('readable'), 'two dollars', null, null),
+          AnswerPresentationRow(ref('unreadable'), 'secret quote', null, null),
+        ]),
+      );
+      final mixed = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable')],
+          superseded: const [],
+          withdrawn: const [],
+          unavailable: [ref('unreadable')],
+        ),
+      );
+      expect(mixed.sources.map((s) => s.sourceId), ['readable']);
+      expect(mixed.presentation, isNull);
+
+      final allCurrent = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable'), ref('unreadable')],
+          superseded: const [],
+          withdrawn: const [],
+        ),
+      );
+      expect(allCurrent.presentation?.rows, hasLength(2));
+    },
+  );
 }

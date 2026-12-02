@@ -13,7 +13,7 @@ export 'src/chunking.dart'
         maxChunkChars,
         maxChunkEstimatedTokens,
         words;
-export 'src/database.dart' show archiveFormatVersion;
+export 'src/database.dart' show archiveExecutor, archiveFormatVersion;
 export 'src/memory_store.dart';
 export 'src/models.dart';
 export 'src/timestamps.dart' show isUtcOffset, parseTimestamp;

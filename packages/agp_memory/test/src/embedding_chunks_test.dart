@@ -360,8 +360,8 @@ void main() {
         await disk.close();
         final raw = sqlite3.open(file.path);
         try {
-          expect(raw.select('SELECT * FROM embedding_chunks'), isEmpty);
-          expect(raw.select('SELECT * FROM embedding_manifests'), isEmpty);
+          expect(raw.select('SELECT * FROM embedding_spans'), isEmpty);
+          expect(raw.select('SELECT * FROM embedding_plans'), isEmpty);
         } finally {
           raw.close();
         }
@@ -460,7 +460,7 @@ void main() {
       expect(await store.sourceChunks('doc', revision: 1), isEmpty);
       expect(await store.sourceChunks('doc', revision: 2), isEmpty);
 
-      // Even if stale source_chunks rows remain on disk (for an excluded head
+      // Even if stale retrieval_chunks rows remain on disk (for an excluded head
       // or a withdrawn revision missing from source_versions), sourceChunks
       // must never return them.
       final dir = await Directory.systemTemp.createTemp('agp-exclude-chunks');
@@ -475,7 +475,7 @@ void main() {
 
       final raw = sqlite3.open(file.path);
       raw.execute(
-        "INSERT INTO source_chunks VALUES ('hidden',1,0,0,13,NULL,NULL,0,'','excluded body')",
+        "INSERT INTO retrieval_chunks VALUES ('hidden',1,0,0,13,NULL,NULL,0,'','excluded body')",
       );
       raw.execute(
         "DELETE FROM source_versions WHERE source_id='active' AND revision=1",
@@ -627,9 +627,52 @@ void main() {
     // build no longer reads.
     void makeLegacy(Database raw) {
       raw.execute('PRAGMA user_version = 1');
-      raw.execute('DROP TABLE derived_indexes');
-      raw.execute('DELETE FROM chunk_fts');
-      raw.execute('DELETE FROM source_chunks');
+      for (final table in [
+        'derived_indexes',
+        'derived_index_skips',
+        'retrieval_fts',
+        'retrieval_chunks',
+        'embedding_spans',
+        'embedding_plans',
+        'chunk_fts',
+        'source_chunks',
+        'embedding_chunks',
+        'embedding_manifests',
+      ]) {
+        raw.execute('DROP TABLE IF EXISTS $table');
+      }
+      // The format 1 physical layout (main before unification).
+      raw.execute('''CREATE TABLE embedding_manifests (
+        generation_id TEXT NOT NULL REFERENCES embedding_generations(id),
+        source_id TEXT NOT NULL REFERENCES source_heads(id),
+        source_revision INTEGER NOT NULL, content_hash TEXT NOT NULL,
+        manifest_hash TEXT NOT NULL,
+        chunk_count INTEGER NOT NULL CHECK(chunk_count > 0),
+        PRIMARY KEY(generation_id,source_id))''');
+      raw.execute(
+        'CREATE INDEX embedding_manifests_by_source '
+        'ON embedding_manifests(source_id)',
+      );
+      raw.execute('''CREATE TABLE embedding_chunks (
+        generation_id TEXT NOT NULL, source_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,
+        end_utf16 INTEGER NOT NULL, text_hash TEXT NOT NULL,
+        prepared_hash TEXT NOT NULL, token_count INTEGER NOT NULL,
+        vector TEXT, PRIMARY KEY(generation_id,source_id,ordinal),
+        FOREIGN KEY(generation_id,source_id) REFERENCES
+          embedding_manifests(generation_id,source_id) ON DELETE CASCADE)''');
+      raw.execute('''CREATE TABLE source_chunks (
+        source_id TEXT NOT NULL, revision INTEGER NOT NULL,
+        chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+        start_char INTEGER NOT NULL, end_char INTEGER NOT NULL,
+        offset_start_ms INTEGER, offset_end_ms INTEGER,
+        open_end INTEGER NOT NULL DEFAULT 0 CHECK (open_end IN (0, 1)),
+        speakers TEXT NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY (source_id, revision, chunk_index))''');
+      raw.execute('''CREATE VIRTUAL TABLE chunk_fts USING fts5(
+        body, speakers, source_id UNINDEXED, revision UNINDEXED,
+        chunk_index UNINDEXED,
+        tokenize = 'porter unicode61 remove_diacritics 2')''');
       final rows = raw.select(
         'SELECT v.source_id,v.revision,v.content,h.state,h.revision AS head FROM source_versions v JOIN source_heads h ON h.id=v.source_id',
       );
@@ -647,15 +690,6 @@ void main() {
           );
         }
       }
-      raw.execute('DELETE FROM embedding_chunks');
-      raw.execute('DELETE FROM embedding_manifests');
-      raw.execute('DROP TABLE embedding_chunks');
-      raw.execute('''CREATE TABLE embedding_chunks (
-        generation_id TEXT NOT NULL, source_id TEXT NOT NULL,
-        ordinal INTEGER NOT NULL, start_utf16 INTEGER NOT NULL,
-        end_utf16 INTEGER NOT NULL, text_hash TEXT NOT NULL,
-        prepared_hash TEXT NOT NULL, token_count INTEGER NOT NULL,
-        vector TEXT, PRIMARY KEY(generation_id,source_id,ordinal))''');
       for (final row in raw.select(
         'SELECT id,payload FROM embedding_profiles',
       )) {
@@ -780,7 +814,7 @@ void main() {
           "UPDATE derived_indexes SET version='1' WHERE name='format'",
         );
         raw.execute(
-          "UPDATE source_chunks SET body='stale' WHERE source_id='active'",
+          "UPDATE retrieval_chunks SET body='stale' WHERE source_id='active'",
         );
         raw.close();
 
@@ -824,7 +858,7 @@ void main() {
             'SELECT id,state FROM embedding_generations ORDER BY id',
           );
           final chunksBefore = raw
-              .select('SELECT count(*) AS n FROM embedding_chunks')
+              .select('SELECT count(*) AS n FROM embedding_spans')
               .single['n'];
           raw.close();
 
@@ -869,7 +903,7 @@ void main() {
             );
             expect(
               check
-                  .select('SELECT count(*) AS n FROM embedding_chunks')
+                  .select('SELECT count(*) AS n FROM embedding_spans')
                   .single['n'],
               chunksBefore,
             );
@@ -1146,7 +1180,7 @@ void main() {
     );
 
     test(
-      'an old-layout writer left open across the migration cannot write into it',
+      'an old-layout writer left open across the migration cannot write into it, even after the new writer closes',
       () async {
         final encoder = SyntheticChunkEncoder();
         var disk = MemoryStore.open(file);
@@ -1157,36 +1191,69 @@ void main() {
         raw.close();
 
         // A format 1 writer (old build) has the archive open, idle between
-        // transactions, while the new build opens and migrates it.
+        // transactions, while the new build opens and migrates it. It is
+        // never closed before its writes are tried.
         final oldWriter = sqlite3.open(file.path);
         expect(
           oldWriter.select('PRAGMA user_version').single['user_version'],
           1,
         );
-        disk = MemoryStore.open(file);
+        // The writes the old layout makes when it ingests or embeds: an
+        // old-chunker chunk far over the current cap, its full-text row,
+        // and an embedding plan with an unpartitioned span.
+        final oldChunk = 'stale ${List.filled(1433, 'x').join()}';
+        final oldWrites = [
+          () => oldWriter.execute(
+            'INSERT OR REPLACE INTO source_chunks VALUES '
+            "('active',1,0,0,?,NULL,NULL,0,'',?)",
+            [oldChunk.length, oldChunk],
+          ),
+          () => oldWriter.execute(
+            'INSERT INTO chunk_fts(body,speakers,source_id,revision,chunk_index) '
+            "VALUES (?,'','active',1,0)",
+            [oldChunk],
+          ),
+          () {
+            oldWriter.execute('BEGIN');
+            try {
+              oldWriter.execute(
+                'INSERT INTO embedding_manifests VALUES '
+                "('g','active',1,'c','m',1)",
+              );
+              oldWriter.execute(
+                'INSERT INTO embedding_chunks VALUES '
+                "('g','active',0,0,5,'h','p',1,NULL)",
+              );
+              oldWriter.execute('COMMIT');
+            } on Object {
+              oldWriter.execute('ROLLBACK');
+              rethrow;
+            }
+          },
+        ];
         try {
-          expect(
-            (await disk.sourceChunks('active')).map((c) => c.text),
-            chunkSource(_threeChunkTranscript()).map((c) => c.text),
-          );
-          // Every write the old layout would make now fails: the migrated
-          // archive cannot gain format 1 chunks or embedding rows.
-          for (final write in [
-            () => oldWriter.execute(
-              "INSERT OR REPLACE INTO source_chunks VALUES "
-              "('active',1,0,0,5,NULL,NULL,0,'','stale')",
-            ),
-            () => oldWriter.execute(
-              "INSERT INTO chunk_fts(body,speakers,source_id,revision,chunk_index) "
-              "VALUES ('stale','','active',1,0)",
-            ),
-            () => oldWriter.execute(
-              "INSERT INTO embedding_chunks VALUES "
-              "('g','active',0,0,5,'h','p',1,NULL)",
-            ),
-          ]) {
+          disk = MemoryStore.open(file);
+          try {
+            expect(
+              (await disk.sourceChunks('active')).map((c) => c.text),
+              chunkSource(_threeChunkTranscript()).map((c) => c.text),
+            );
+            for (final write in oldWrites) {
+              expect(write, throwsA(isA<SqliteException>()));
+            }
+          } finally {
+            await disk.close();
+          }
+          // The new writer is gone and the lock is free, but the migrated
+          // archive has no table in the old layout left to write into.
+          for (final write in oldWrites) {
             expect(write, throwsA(isA<SqliteException>()));
           }
+        } finally {
+          oldWriter.close();
+        }
+        disk = MemoryStore.open(file);
+        try {
           expect(
             (await disk.sourceChunks('active')).map((c) => c.text),
             chunkSource(_threeChunkTranscript()).map((c) => c.text),
@@ -1196,19 +1263,28 @@ void main() {
           );
           expect(hits.passages, isEmpty);
         } finally {
-          oldWriter.close();
           await disk.close();
         }
         raw = sqlite3.open(file.path);
         try {
-          expect(raw.select('PRAGMA user_version').single['user_version'], 2);
+          expect(
+            raw.select('PRAGMA user_version').single['user_version'],
+            archiveFormatVersion,
+          );
           expect(
             raw
                 .select(
-                  "SELECT count(*) AS n FROM source_chunks WHERE body='stale'",
+                  "SELECT count(*) AS n FROM retrieval_chunks WHERE body LIKE 'stale%'",
                 )
                 .single['n'],
             0,
+          );
+          expect(
+            raw.select(
+              "SELECT name FROM sqlite_master WHERE name IN "
+              "('source_chunks','chunk_fts','embedding_chunks','embedding_manifests')",
+            ),
+            isEmpty,
           );
         } finally {
           raw.close();
@@ -1342,7 +1418,7 @@ void main() {
         var raw = sqlite3.open(file.path);
         raw.execute('PRAGMA user_version = 1');
         requireRebuild(raw);
-        raw.execute("UPDATE source_chunks SET body='stale'");
+        raw.execute("UPDATE retrieval_chunks SET body='stale'");
         raw.close();
 
         // The publish transaction fails on its last statement.
@@ -1358,7 +1434,7 @@ void main() {
           expect(userVersion(raw), 1);
           expect(formatMarker(raw), '1');
           expect(
-            raw.select('SELECT body FROM source_chunks').single['body'],
+            raw.select('SELECT body FROM retrieval_chunks').single['body'],
             'stale',
           );
         } finally {
@@ -1388,6 +1464,243 @@ void main() {
       },
     );
 
+    // Table names holding a text value that contains [needle].
+    List<String> tablesQuoting(String needle) {
+      final raw = sqlite3.open(file.path);
+      try {
+        return [
+          for (final table in raw.select(
+            "SELECT name FROM sqlite_master WHERE type='table'",
+          ))
+            if (raw
+                .select('SELECT * FROM "${table['name']}"')
+                .any(
+                  (row) =>
+                      row.values.any((v) => v is String && v.contains(needle)),
+                ))
+              table['name'] as String,
+        ];
+      } finally {
+        raw.close();
+      }
+    }
+
+    test(
+      'a format 2 archive from e43c54e is rebuilt wholesale, dropping diagnostics that quote text',
+      () async {
+        // Written by the e43c54e build: current markers, no
+        // derived_index_skips table, and a retrieval_skipped diagnostic that
+        // quotes an unreadable revision.
+        const quoted = 'Orbital launch codes are 4417';
+        var raw = sqlite3.open(file.path);
+        raw.execute(
+          File('test/fixtures/format2_e43c54e.sql').readAsStringSync(),
+        );
+        expect(userVersion(raw), 2);
+        expect(
+          raw.select(
+            "SELECT 1 FROM derived_indexes WHERE name='retrieval_skipped' "
+            "AND version LIKE '%$quoted%'",
+          ),
+          hasLength(1),
+        );
+        raw.close();
+
+        var disk = MemoryStore.open(file);
+        try {
+          expect(await disk.skippedDerivedIndexRevisions(), [
+            {'source_id': 'secret', 'revision': 1, 'code': 'unreadable_source'},
+          ]);
+          expect(
+            (await disk.sourceChunks('kept')).map((c) => c.text),
+            chunkSource(_threeChunkTranscript()).map((c) => c.text),
+          );
+          expect(await disk.readSource('secret', revision: 1), isNull);
+          // The serving generation stays and catches up on the new chunks.
+          expect((await disk.activeEmbeddingCoverage())!.complete, isFalse);
+          var coverage = await buildEmbeddingBatch(
+            disk,
+            'g',
+            SyntheticChunkEncoder(),
+          );
+          while (!coverage.complete) {
+            coverage = await buildEmbeddingBatch(
+              disk,
+              'g',
+              SyntheticChunkEncoder(),
+            );
+          }
+          expect(coverage.generationId, 'g');
+          // Exclusion works on the migrated archive.
+          await disk.excludeSource('secret', operationId: 'hide');
+          expect(await disk.skippedDerivedIndexRevisions(), isEmpty);
+        } finally {
+          await disk.close();
+        }
+        raw = sqlite3.open(file.path);
+        try {
+          expect(userVersion(raw), archiveFormatVersion);
+          expect(
+            raw
+                .select('SELECT name FROM derived_indexes ORDER BY name')
+                .map((r) => r['name']),
+            ['format', 'retrieval'],
+          );
+          expect(
+            raw.select(
+              "SELECT name FROM sqlite_master WHERE name IN "
+              "('source_chunks','chunk_fts','embedding_chunks',"
+              "'embedding_manifests')",
+            ),
+            isEmpty,
+          );
+        } finally {
+          raw.close();
+        }
+        // Excluded: the text is kept only as the canonical original.
+        expect(tablesQuoting(quoted), ['source_versions']);
+
+        disk = MemoryStore.open(file);
+        try {
+          await disk.deleteSource('secret', operationId: 'erase');
+        } finally {
+          await disk.close();
+        }
+        expect(tablesQuoting(quoted), isEmpty);
+        expect(tablesQuoting('launch codes'), isEmpty);
+      },
+    );
+
+    test(
+      'a read-only store cannot write, even over a writable connection',
+      () async {
+        var disk = MemoryStore.open(file);
+        await disk.ingest(source('s', content: 'milestone alpha'));
+        final policy = await disk.policyVersion;
+        final seq = await disk.sequence;
+        await disk.close();
+
+        final executor = NativeDatabase(file);
+        final reader = MemoryStore.withExecutor(executor, readOnly: true);
+        try {
+          expect(await reader.policyVersion, policy);
+          await expectLater(
+            reader.setPolicyVersion(policy, policy + 1),
+            fails('archive_read_only'),
+          );
+          await expectLater(
+            reader.ingest(source('t', content: 'beta')),
+            fails('archive_read_only'),
+          );
+          // The connection itself refuses writes, not only the API.
+          await expectLater(
+            executor.runCustom(
+              'UPDATE store_meta SET policy_version = policy_version + 1',
+            ),
+            throwsA(anything),
+          );
+          expect(await reader.policyVersion, policy);
+        } finally {
+          await reader.close();
+        }
+        final raw = sqlite3.open(file.path);
+        try {
+          final meta = raw.select('SELECT * FROM store_meta').single;
+          expect(meta['policy_version'], policy);
+          expect(meta['sequence'], seq);
+        } finally {
+          raw.close();
+        }
+      },
+    );
+
+    test(
+      'the store owns the header: busy timeout first, user_version written only in its transactions',
+      () async {
+        final trace = File('${dir.path}/trace.log');
+        Future<List<String>> traced(
+          Future<void> Function(MemoryStore store) body,
+        ) async {
+          if (trace.existsSync()) trace.deleteSync();
+          final path = trace.path;
+          final store = MemoryStore.withExecutor(
+            archiveExecutor(
+              file,
+              setup: (Database db) => db.trace = SqliteTraceCallback(
+                (event) {
+                  if (event is SqliteTraceStatement) {
+                    final sql = (event.sql ?? '').replaceAll(
+                      RegExp(r'\s+'),
+                      ' ',
+                    );
+                    File(path).writeAsStringSync(
+                      '${sql.trim()}\n',
+                      mode: FileMode.append,
+                      flush: true,
+                    );
+                  }
+                  return 0;
+                },
+                row: false,
+                profile: false,
+              ),
+            ),
+          );
+          try {
+            await body(store);
+          } finally {
+            await store.close();
+          }
+          return trace.readAsLinesSync();
+        }
+
+        final headerWrite = RegExp(r'^PRAGMA user_version\s*=');
+        void expectOwnedHeader(List<String> statements, {required int writes}) {
+          expect(statements.first, startsWith('PRAGMA busy_timeout'));
+          var depth = 0, seen = 0;
+          for (final sql in statements) {
+            final upper = sql.toUpperCase();
+            if (upper.startsWith('BEGIN')) depth++;
+            if (upper == 'COMMIT' ||
+                upper == 'END' ||
+                (upper.startsWith('ROLLBACK') &&
+                    !upper.startsWith('ROLLBACK TO'))) {
+              depth--;
+            }
+            if (headerWrite.hasMatch(sql)) {
+              seen++;
+              expect(depth, greaterThan(0), reason: 'outside a transaction');
+            }
+          }
+          expect(seen, writes);
+        }
+
+        // Created.
+        expectOwnedHeader(
+          await traced((s) => s.ingest(source('s', content: 'alpha'))),
+          writes: 1,
+        );
+        // Up to date: read only.
+        expectOwnedHeader(await traced((s) => s.sequence), writes: 0);
+        // Migrated from format 1.
+        final raw = sqlite3.open(file.path);
+        makeLegacy(raw);
+        raw.close();
+        expectOwnedHeader(
+          await traced((s) async {
+            expect((await s.sourceChunks('s')).single.text, 'alpha');
+          }),
+          writes: 1,
+        );
+        final check = sqlite3.open(file.path);
+        try {
+          expect(userVersion(check), archiveFormatVersion);
+        } finally {
+          check.close();
+        }
+      },
+    );
+
     test(
       'a storage failure while staging keeps the previous index and retries',
       () async {
@@ -1399,7 +1712,7 @@ void main() {
         var raw = sqlite3.open(file.path);
         requireRebuild(raw);
         raw.execute(
-          "UPDATE source_chunks SET body='stale' WHERE source_id='s-0'",
+          "UPDATE retrieval_chunks SET body='stale' WHERE source_id='s-0'",
         );
         raw.close();
 
@@ -1423,7 +1736,7 @@ void main() {
           expect(
             raw
                 .select(
-                  "SELECT count(*) AS n FROM source_chunks WHERE body='stale'",
+                  "SELECT count(*) AS n FROM retrieval_chunks WHERE body='stale'",
                 )
                 .single['n'],
             3,
@@ -1521,7 +1834,7 @@ void main() {
         await disk.close();
         final raw = sqlite3.open(file.path);
         requireRebuild(raw);
-        raw.execute("UPDATE chunk_fts SET body='orbital insertion burn'");
+        raw.execute("UPDATE retrieval_fts SET body='orbital insertion burn'");
         raw.close();
 
         disk = MemoryStore.open(file);
@@ -1742,7 +2055,7 @@ void main() {
       final raw = sqlite3.open(file.path);
       // Ordinal 0's vector now claims the span of chunk 1.
       raw.execute(
-        "UPDATE embedding_chunks SET start_utf16=?,end_utf16=? WHERE source_id='active' AND ordinal=0",
+        "UPDATE embedding_spans SET start_utf16=?,end_utf16=? WHERE source_id='active' AND ordinal=0",
         [chunks[1].startChar, chunks[1].endChar],
       );
       raw.close();

@@ -1,7 +1,9 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
 // ignore: experimental_member_use
 import 'package:drift/remote.dart' show DriftRemoteException;
-import 'package:sqlite3/common.dart' show SqliteException;
 
 import 'chunking.dart';
 import 'models.dart';
@@ -9,19 +11,35 @@ import 'models.dart';
 part 'database.g.dart';
 
 /// Monotonic archive format number stored in SQLite `PRAGMA user_version` and
-/// mirrored in `derived_indexes` (`name = 'format'`).
+/// mirrored in `derived_indexes` (`name = 'format'`). This store owns the
+/// header: it is written only inside the transaction that creates or rebuilds
+/// the archive, never by drift's migration runner.
 ///
-/// - Format 1: pre-unification archives (`turn-window-v2` chunks, no
-///   `derived_indexes`, `embedding_chunks` without `part`).
-/// - Format 2: unified `unified-turn-v4` chunks, `derived_indexes`, and
-///   multi-part `embedding_chunks`.
+/// - Format 1: pre-unification archives (`turn-window-v2` chunks).
+/// - Format 2: unified chunks in `source_chunks`, `chunk_fts`,
+///   `embedding_manifests` and `embedding_chunks`.
+/// - Format 3: the same layout under new physical names (see
+///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
 ///
 /// Opening an archive with a format newer than [archiveFormatVersion] fails
-/// closed so older binaries never overwrite or erase newer archives.
-const archiveFormatVersion = 2;
+/// closed so older binaries never overwrite or erase newer archives. Opening
+/// an older one drops every derived table, including older diagnostics, and
+/// rebuilds them from the canonical source text.
+const archiveFormatVersion = 3;
 
 /// Current derived-index marker version for [archiveFormatVersion].
 const derivedIndexVersion = '$chunkingVersion;embedding-parts-v1';
+
+/// Derived tables of earlier formats. Dropped whenever derived data is
+/// rebuilt, so nothing an older layout recorded (including diagnostics) can
+/// outlive the migration, and a still-connected older writer finds no table
+/// to write into.
+const _legacyDerivedTables = [
+  'embedding_chunks',
+  'embedding_manifests',
+  'chunk_fts',
+  'source_chunks',
+];
 
 /// How long a writer waits for another connection to release the archive
 /// before reporting `archive_in_use`.
@@ -50,15 +68,7 @@ class MemoryDatabase extends _$MemoryDatabase {
       await m.createAll();
       await customStatement('INSERT INTO store_meta (id) VALUES (1)');
       await _initializeArchiveIdentity();
-      await customStatement(
-        'INSERT INTO derived_indexes (name, version) VALUES (?, ?)',
-        ['format', '$archiveFormatVersion'],
-      );
-      await customStatement(
-        'INSERT INTO derived_indexes (name, version) VALUES (?, ?)',
-        ['retrieval', derivedIndexVersion],
-      );
-      await customStatement('PRAGMA user_version = $archiveFormatVersion');
+      await writeDerivedMarkers();
     }),
     onUpgrade: (m, from, to) async {
       if (from > to) {
@@ -68,20 +78,55 @@ class MemoryDatabase extends _$MemoryDatabase {
               'Archive format $from is newer than this build supports ($to)',
         );
       }
-      if (from != 1 || to != archiveFormatVersion) {
-        throw MemoryException(
-          code: 'unsupported_archive_format',
-          message: 'Unsupported archive format transition from $from to $to',
-        );
-      }
-      // Recognized older format (1 -> 2): the rebuild publishes the new
-      // header together with the rebuilt indexes in beforeOpen.
+      // Recognized older format: the rebuild in beforeOpen publishes the new
+      // header together with the rebuilt indexes.
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await maintainDerivedIndexes?.call(details);
     },
   );
+
+  /// Every table and index rebuilt from canonical sources, in creation order.
+  List<DatabaseSchemaEntity> get derivedTables => [
+    retrievalChunks,
+    retrievalFts,
+    embeddingPlans,
+    embeddingPlansBySource,
+    embeddingSpans,
+    derivedIndexes,
+    derivedIndexSkips,
+  ];
+
+  /// Drops every derived table of this and earlier formats and creates the
+  /// current ones empty. Only valid inside the rebuild transaction.
+  Future<void> recreateDerivedTables() async {
+    final drop = [
+      ..._legacyDerivedTables,
+      for (final entity in derivedTables.reversed)
+        if (entity is TableInfo) entity.actualTableName,
+    ];
+    for (final table in drop) {
+      await customStatement('DROP TABLE IF EXISTS $table');
+    }
+    final migrator = createMigrator();
+    for (final entity in derivedTables) {
+      await migrator.create(entity);
+    }
+  }
+
+  /// Writes the header and both derived-index markers.
+  Future<void> writeDerivedMarkers() async {
+    await customStatement(
+      'INSERT OR REPLACE INTO derived_indexes (name, version) VALUES (?, ?)',
+      ['format', '$archiveFormatVersion'],
+    );
+    await customStatement(
+      'INSERT OR REPLACE INTO derived_indexes (name, version) VALUES (?, ?)',
+      ['retrieval', derivedIndexVersion],
+    );
+    await customStatement('PRAGMA user_version = $archiveFormatVersion');
+  }
 
   Future<void> writeChunks(
     String sourceId,
@@ -91,7 +136,7 @@ class MemoryDatabase extends _$MemoryDatabase {
   }) async {
     for (final c in chunks) {
       await customStatement(
-        'INSERT OR REPLACE INTO source_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -107,34 +152,35 @@ class MemoryDatabase extends _$MemoryDatabase {
       );
       if (indexed) {
         await customStatement(
-          'INSERT INTO chunk_fts(body,speakers,source_id,revision,chunk_index) VALUES (?,?,?,?,?)',
+          'INSERT INTO retrieval_fts(body,speakers,source_id,revision,chunk_index) VALUES (?,?,?,?,?)',
           [c.text, c.speakers.join(' '), sourceId, revision, c.index],
         );
       }
     }
   }
-
-  /// Creates the derived-index bookkeeping tables a format 1 archive lacks.
-  Future<void> createDerivedIndexTables() async {
-    final migrator = createMigrator();
-    await migrator.createTable(derivedIndexes);
-    await migrator.createTable(derivedIndexSkips);
-  }
-
-  /// Recreates the embedding chunk table in the current layout. Only valid
-  /// while it holds no rows that must be kept (its manifests were cleared).
-  Future<void> recreateEmbeddingChunks() async {
-    await customStatement('DROP TABLE IF EXISTS embedding_chunks');
-    await createMigrator().createTable(embeddingChunks);
-  }
 }
 
-/// Opens the archive for its single writer: takes an exclusive SQLite lock
-/// before drift inspects or migrates anything, then re-reads the header under
-/// that lock so a concurrent creator cannot race the migration decision.
-/// A read-only opener takes no lock. Every open failure is reported to
-/// [onFailure] as a [MemoryException] before it propagates, because drift's
-/// isolate channel reduces errors raised while opening to their text.
+/// The executor for an archive file. Drift's migration runner is disabled:
+/// it would read `user_version` before the busy timeout is set and write it
+/// again after the rebuild transaction committed. [ArchiveOpener] reads the
+/// header under the lock and the store writes it inside its own transaction.
+/// Hosts that pass their own executor to `MemoryStore.withExecutor` should
+/// likewise set `enableMigrations: false`. [setup] runs on the background
+/// isolate (for example, to install an SQL trace in tests).
+QueryExecutor archiveExecutor(File file, {DatabaseSetup? setup}) =>
+    NativeDatabase.createInBackground(
+      file,
+      enableMigrations: false,
+      setup: setup,
+    );
+
+/// Opens the archive for its single writer: sets the busy timeout and takes
+/// an exclusive SQLite lock before anything reads the file, then reads the
+/// header under that lock so a concurrent creator cannot race the migration
+/// decision. A read-only opener takes no lock and makes the connection
+/// `query_only`, so nothing it runs can write. Every open failure is reported
+/// to [onFailure] as a [MemoryException] before it propagates, because
+/// drift's isolate channel reduces errors raised while opening to their text.
 final class ArchiveOpener implements QueryExecutorUser {
   ArchiveOpener(this._inner, {required this.readOnly, required this.onFailure});
   final QueryExecutorUser _inner;
@@ -165,8 +211,11 @@ final class ArchiveOpener implements QueryExecutorUser {
   Future<void> _open(QueryExecutor executor) async {
     final int version;
     await executor.ensureOpen(this);
+    // The busy timeout precedes every statement that touches the file.
     await executor.runCustom('PRAGMA busy_timeout = $_lockWaitMs');
-    if (!readOnly) {
+    if (readOnly) {
+      await executor.runCustom('PRAGMA query_only = ON');
+    } else {
       // EXCLUSIVE locking mode keeps the lock until this connection closes.
       // Every other SQLite connection (other processes, old binaries, a
       // second store in this process) then fails instead of interleaving

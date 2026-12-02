@@ -106,7 +106,19 @@ class AssistantAnswer {
       if (report.superseded.isNotEmpty)
         '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
     ],
-    presentation: report.superseded.isEmpty ? presentation : null,
+    // Every row quotes a cited span; a row whose span is no longer current
+    // (corrected, removed or unreadable) must not keep showing its quote.
+    presentation:
+        presentation != null &&
+            presentation!.rows.every(
+              (row) => report.current.any(
+                (ref) =>
+                    ref.sourceId == row.source.sourceId &&
+                    ref.revision == row.source.revision,
+              ),
+            )
+        ? presentation
+        : null,
   );
 
   /// Optional table, timeline or chart of cited evidence.

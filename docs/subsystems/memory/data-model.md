@@ -1,6 +1,6 @@
 # Memory data model
 
-`MemoryStore` uses Drift/SQLite archive format 2 (`PRAGMA user_version`, mirrored in `derived_indexes`).
+`MemoryStore` uses Drift/SQLite archive format 3 (`PRAGMA user_version`, mirrored in `derived_indexes`). The store writes the header itself, inside the transaction that creates or rebuilds the archive. Derived tables (`retrieval_chunks`, `retrieval_fts`, `embedding_plans`, `embedding_spans`, `derived_indexes`, `derived_index_skips`) hold nothing canonical and are dropped and rebuilt wholesale from `source_versions` when the format changes.
 
 | Type | Role |
 | --- | --- |

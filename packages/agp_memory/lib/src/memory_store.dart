@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import 'database.dart';
 import 'chunk_search_models.dart';
@@ -36,20 +37,23 @@ class MemoryStore {
     _db.maintainDerivedIndexes = _maintainDerivedIndexes;
   }
 
-  factory MemoryStore.inMemory({DateTime Function()? clock}) =>
-      MemoryStore._(NativeDatabase.memory(), clock);
+  factory MemoryStore.inMemory({DateTime Function()? clock}) => MemoryStore._(
+    NativeDatabase.opened(sqlite3.openInMemory(), enableMigrations: false),
+    clock,
+  );
 
   /// Opens [file] as its only writer. The connection holds an exclusive
   /// SQLite lock until [close], so any other opener of the same archive
   /// (another process, an older build, a second store in this process) fails
   /// with `archive_in_use` instead of writing concurrently.
   factory MemoryStore.open(File file, {DateTime Function()? clock}) =>
-      MemoryStore._(NativeDatabase.createInBackground(file), clock);
+      MemoryStore._(archiveExecutor(file), clock);
 
-  /// Host-supplied executor, also usable for SQL operation tracing in tests.
-  /// With [readOnly], the store takes no lock and never writes; opening an
-  /// archive that needs an upgrade or index maintenance then fails with
-  /// `archive_read_only`.
+  /// Host-supplied executor, also usable for SQL operation tracing in tests;
+  /// see [archiveExecutor] for how to create one. With [readOnly], the store
+  /// takes no lock, the connection is `query_only`, and every mutating call
+  /// fails with `archive_read_only`, as does opening an archive that needs an
+  /// upgrade or index maintenance.
   factory MemoryStore.withExecutor(
     QueryExecutor executor, {
     int rebuildBatchSize = 64,
@@ -79,7 +83,7 @@ class MemoryStore {
     int? expectedSequence,
     int? expectedPolicy,
     JobLease? lease,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     if (lease != null) await _checkLease(lease);
     final meta = await _meta();
     final seq = meta.read<int>('sequence');
@@ -129,20 +133,38 @@ class MemoryStore {
 
   // Take the write lock before reading optimistic versions. The archive has a
   // single writing connection; this orders this store's own concurrent calls.
-  Future<T> _write<T>(Future<T> Function() body) => _db.transaction(() async {
-    await _sql('UPDATE store_meta SET sequence = sequence WHERE id = 1');
-    return body();
-  });
+  Future<T> _write<T>(Future<T> Function() body) {
+    if (_readOnly) {
+      return Future.error(
+        MemoryException(
+          code: 'archive_read_only',
+          message: 'The archive is open read-only',
+        ),
+      );
+    }
+    return _db.transaction(() async {
+      await _sql('UPDATE store_meta SET sequence = sequence WHERE id = 1');
+      return body();
+    });
+  }
+
+  /// A consistent multi-statement read. A read-only connection cannot begin
+  /// drift's transactions (they take the write lock), and it cannot be open
+  /// while a writer is: the writer's exclusive lock refuses it. So its reads
+  /// run statement by statement.
+  Future<T> _read<T>(Future<T> Function() body) =>
+      _readOnly ? body() : _db.transaction(body);
 
   Future<int> _advance() async {
     await _sql('UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1');
     return sequence;
   }
 
-  /// Source revisions the most recent derived-index rebuild could not read,
-  /// as `{source_id, revision, code}`. Only a diagnostic code is kept, never
-  /// source text, and an entry disappears when its source is excluded or
-  /// deleted. Empty when every revision rebuilt cleanly.
+  /// Source revisions left out of the derived indexes because their stored
+  /// payload does not read back (found by the last rebuild or by embedding
+  /// work), as `{source_id, revision, code}`. Only a diagnostic code is kept,
+  /// never source text; the table is recreated with every rebuild and an
+  /// entry disappears when its source is excluded or deleted.
   Future<List<Map<String, Object?>>> skippedDerivedIndexRevisions() async =>
       List.unmodifiable([
         for (final row in await _rows(
@@ -155,11 +177,19 @@ class MemoryStore {
   /// Inspects the header and derived-index markers using reads only. Fails
   /// closed if the archive records a format newer than [archiveFormatVersion]
   /// or an unknown retrieval marker so older binaries never overwrite or
-  /// erase newer data.
+  /// erase newer data. Any older format is rebuilt wholesale.
   Future<_DerivedIndexState> _inspectDerivedIndexState() async {
     final userVersion = (await _rows(
       'PRAGMA user_version',
     )).single.read<int>('user_version');
+    if (userVersion > archiveFormatVersion) {
+      _fail(
+        'unsupported_archive_format',
+        'Archive format $userVersion is newer than this build supports '
+            '($archiveFormatVersion)',
+      );
+    }
+    if (userVersion < archiveFormatVersion) return _DerivedIndexState.rebuild;
     final tables = await _rows(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_indexes'",
     );
@@ -172,47 +202,31 @@ class MemoryStore {
     };
     final formatRaw = markers['format'];
     final retrieval = markers['retrieval'];
-    if (formatRaw != null) {
-      final format = int.tryParse(formatRaw);
-      if (format == null || format < 1) {
-        _fail(
-          'unsupported_archive_format',
-          'Unrecognized archive format marker: $formatRaw',
-        );
-      }
-      if (format > archiveFormatVersion) {
-        _fail(
-          'unsupported_archive_format',
-          'Archive format $format is newer than this build supports '
-              '($archiveFormatVersion)',
-        );
-      }
-      if (format < archiveFormatVersion) {
-        return _DerivedIndexState.rebuild;
-      }
-      if (retrieval == derivedIndexVersion) {
-        // The header and markers are published together; a disagreement
-        // means a foreign or interrupted write, so rebuild from source text.
-        return userVersion == archiveFormatVersion
-            ? _DerivedIndexState.upToDate
-            : _DerivedIndexState.rebuild;
-      }
-      if (retrieval == null) {
-        return _DerivedIndexState.rebuild;
-      }
+    final format = formatRaw == null ? null : int.tryParse(formatRaw);
+    if (formatRaw != null && (format == null || format < 1)) {
       _fail(
         'unsupported_archive_format',
-        'Unrecognized retrieval index version "$retrieval" for archive format '
-            '$format',
+        'Unrecognized archive format marker: $formatRaw',
       );
     }
-    if (retrieval == null || retrieval == derivedIndexVersion) {
-      return _DerivedIndexState.rebuild;
+    if (format != null && format > archiveFormatVersion) {
+      _fail(
+        'unsupported_archive_format',
+        'Archive format $format is newer than this build supports '
+            '($archiveFormatVersion)',
+      );
     }
-    _fail(
-      'unsupported_archive_format',
-      'Unrecognized derived index version: $retrieval',
-    );
+    if (retrieval != null && retrieval != derivedIndexVersion) {
+      _fail(
+        'unsupported_archive_format',
+        'Unrecognized retrieval index version "$retrieval"',
+      );
+    }
+    // The header and markers are published together; anything missing or
+    // older means a foreign or interrupted write, so rebuild from source text.
+    return format == archiveFormatVersion && retrieval == derivedIndexVersion
+        ? _DerivedIndexState.upToDate
+        : _DerivedIndexState.rebuild;
   }
 
   Future<bool> _hasUnreadableActiveOrStagingProfiles() async {
@@ -252,7 +266,7 @@ class MemoryStore {
         [id],
       );
       await _sql('DELETE FROM embedding_vectors WHERE generation_id=?', [id]);
-      await _sql('DELETE FROM embedding_manifests WHERE generation_id=?', [id]);
+      await _sql('DELETE FROM embedding_plans WHERE generation_id=?', [id]);
     }
     return activeRemoved;
   }
@@ -332,7 +346,8 @@ class MemoryStore {
       while (true) {
         // Keyset paging: each page seeks past the previous one by primary key.
         final batch = await _rows(
-          "SELECT v.source_id, v.revision, v.content, v.payload "
+          "SELECT v.source_id, v.revision, v.payload, h.kind, h.meeting_id, "
+          "$_contentMatches "
           "FROM source_versions v "
           "JOIN source_heads h ON h.id = v.source_id "
           "WHERE h.state = 'active' AND (v.source_id, v.revision) > (?, ?) "
@@ -340,14 +355,9 @@ class MemoryStore {
           [lastSourceId ?? '', lastRevision, _rebuildBatchSize],
         );
         if (batch.isEmpty) break;
-        await _db.transaction(() async {
+        await _read(() async {
           for (final row in batch) {
-            await _stageRebuiltRevision(
-              sourceId: row.read<String>('source_id'),
-              revision: row.read<int>('revision'),
-              content: row.read<String>('content'),
-              payload: row.read<String>('payload'),
-            );
+            await _stageRebuiltRevision(row);
           }
         });
         lastSourceId = batch.last.read<String>('source_id');
@@ -369,25 +379,21 @@ class MemoryStore {
     await _sql('DROP TABLE IF EXISTS temp._rebuild_skips');
   }
 
-  /// Stages one revision. Only a stored payload this build cannot read is
-  /// skipped (with a diagnostic code, never its text); any storage error
-  /// propagates and aborts the whole rebuild before anything is published.
-  Future<void> _stageRebuiltRevision({
-    required String sourceId,
-    required int revision,
-    required String content,
-    required String payload,
-  }) async {
-    final List<SourceChunk> chunks;
+  /// Stages one revision. Only a stored payload that does not read back as
+  /// its row ([_verifiedInput]) is skipped, with a diagnostic code, never its
+  /// text; any storage error propagates and aborts the whole rebuild before
+  /// anything is published.
+  Future<void> _stageRebuiltRevision(QueryRow row) async {
+    final sourceId = row.read<String>('source_id');
+    final revision = row.read<int>('revision');
+    final input = _verifiedInput(sourceId, row);
+    List<SourceChunk>? chunks;
     try {
-      final input = SourceInput.fromJson(_decode(payload));
-      if (input.sourceId != sourceId ||
-          input.revision != revision ||
-          input.content != content) {
-        throw const FormatException('Payload disagrees with its row');
-      }
-      chunks = ChunkSearch.chunksFor(input);
+      if (input != null) chunks = ChunkSearch.chunksFor(input);
     } on Object {
+      chunks = null;
+    }
+    if (chunks == null) {
       await _sql('INSERT INTO temp._rebuild_skips VALUES (?,?,?)', [
         sourceId,
         revision,
@@ -414,43 +420,32 @@ class MemoryStore {
     }
   }
 
-  /// Replaces every derived index with the staged rows and writes the header
-  /// and both markers, all in the caller's single write transaction. Always
-  /// advances the sequence: lexical results may differ, so a run observed
-  /// before the rebuild must not publish against it.
+  /// Replaces every derived table with the staged rows and writes the header
+  /// and both markers, all in the caller's single write transaction. The
+  /// derived tables of this and every earlier format are dropped first, so
+  /// nothing an older layout derived (chunks, plans, diagnostics) survives.
+  /// Always advances the sequence: lexical results may differ, so a run
+  /// observed before the rebuild must not publish against it.
   Future<void> _publishRebuild() async {
-    await _sql('DELETE FROM chunk_fts');
-    await _sql('DELETE FROM source_chunks');
+    // Generations stay; a current-profile generation catches up against the
+    // new chunks.
+    await _db.recreateDerivedTables();
     await _sql(
-      'INSERT INTO source_chunks SELECT * FROM temp._rebuild_chunks '
+      'INSERT INTO retrieval_chunks SELECT * FROM temp._rebuild_chunks '
       'ORDER BY source_id, revision, chunk_index',
     );
     await _sql('''
-      INSERT INTO chunk_fts(body, speakers, source_id, revision, chunk_index)
+      INSERT INTO retrieval_fts(body, speakers, source_id, revision, chunk_index)
       SELECT c.body, replace(trim(c.speakers, '|'), '|', ' '),
              c.source_id, c.revision, c.chunk_index
-      FROM source_chunks c
+      FROM retrieval_chunks c
       JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision
       WHERE h.state = 'active'
     ''');
-    // Plans and vectors over the old chunks are invalid. Generations stay;
-    // a current-profile generation catches up against the new chunks.
-    await _sql('DELETE FROM embedding_manifests');
-    await _db.recreateEmbeddingChunks();
-    await _db.createDerivedIndexTables();
-    await _sql('DELETE FROM derived_index_skips');
     await _sql(
       'INSERT INTO derived_index_skips SELECT * FROM temp._rebuild_skips',
     );
-    await _sql('INSERT OR REPLACE INTO derived_indexes VALUES (?,?)', [
-      'format',
-      '$archiveFormatVersion',
-    ]);
-    await _sql('INSERT OR REPLACE INTO derived_indexes VALUES (?,?)', [
-      'retrieval',
-      derivedIndexVersion,
-    ]);
-    await _sql('PRAGMA user_version = $archiveFormatVersion');
+    await _db.writeDerivedMarkers();
     await _cancelUnreadableGenerations(await _activeGenerationId());
     await _advance();
   }
@@ -554,7 +549,7 @@ class MemoryStore {
     if (input.meetingId != meeting.id) {
       throw ArgumentError('Source must belong to the supplied meeting');
     }
-    return _db.transaction(() async {
+    return _read(() async {
       await putMeeting(meeting);
       return ingest(input);
     });
@@ -577,7 +572,7 @@ class MemoryStore {
     required String meetingId,
     int offset = 0,
     int limit = 100,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
     final rows = await _rows(
       "SELECT id FROM source_heads WHERE meeting_id=? AND state='active' ORDER BY id LIMIT ? OFFSET ?",
@@ -718,7 +713,7 @@ class MemoryStore {
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [
       input.sourceId,
     ]);
-    await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [
+    await _sql('DELETE FROM embedding_plans WHERE source_id=?', [
       input.sourceId,
     ]);
     await _sql('INSERT INTO source_versions VALUES (?,?,?,?,?,?,?,?)', [
@@ -732,7 +727,7 @@ class MemoryStore {
       seq,
     ]);
     // Only the current revision is searchable; older chunks stay citable.
-    await _sql('DELETE FROM chunk_fts WHERE source_id=?', [input.sourceId]);
+    await _sql('DELETE FROM retrieval_fts WHERE source_id=?', [input.sourceId]);
     await _db.writeChunks(
       input.sourceId,
       input.revision,
@@ -760,37 +755,76 @@ class MemoryStore {
     );
   });
 
-  Future<SourceSnapshot?> readSource(
+  /// The stored revision [revision] (default: the current one) of an active
+  /// source, read together with its head in one statement, so an exclusion
+  /// or deletion is entirely before or after it. Null when the source is
+  /// missing, excluded or deleted, or the revision is not stored. The
+  /// record's input is null when the stored payload does not read back as
+  /// exactly this row (see [_verifiedInput]): such a revision is
+  /// unavailable, never shown. Every read, reopen and release of source text
+  /// goes through this check.
+  Future<(QueryRow, SourceInput?)?> _storedRevision(
     String id, {
     int? revision,
-  }) => _db.transaction(() async {
-    final heads = await _rows('SELECT * FROM source_heads WHERE id = ?', [id]);
-    if (heads.isEmpty || heads.single.read<String>('state') != 'active') {
-      return null;
-    }
-    final head = heads.single;
+  }) async {
     final rows = await _rows(
-      'SELECT * FROM source_versions WHERE source_id = ? AND revision = ?',
-      [id, revision ?? head.read<int>('revision')],
+      'SELECT h.revision AS head_revision, h.generation, h.kind, '
+      'h.meeting_id, v.revision, v.payload, v.recorded_at, '
+      'v.commit_sequence, $_contentMatches '
+      'FROM source_heads h JOIN source_versions v '
+      'ON v.source_id = h.id '
+      'AND v.revision = ${revision == null ? 'h.revision' : '?'} '
+      "WHERE h.id = ? AND h.state = 'active'",
+      [?revision, id],
     );
     if (rows.isEmpty) return null;
-    // A stored revision this build cannot read is unavailable, not an error:
-    // callers treat it like a missing revision.
-    final input = _readStoredInput(rows.single.read<String>('payload'));
-    if (input == null) return null;
+    return (rows.single, _verifiedInput(id, rows.single));
+  }
+
+  Future<SourceSnapshot?> readSource(String id, {int? revision}) async {
+    final stored = await _storedRevision(id, revision: revision);
+    final input = stored?.$2;
+    if (stored == null || input == null) return null;
     return SourceSnapshot(
       input: input,
-      generation: head.read<int>('generation'),
+      generation: stored.$1.read<int>('generation'),
       state: SourceState.active,
-      commitSequence: rows.single.read<int>('commit_sequence'),
+      commitSequence: stored.$1.read<int>('commit_sequence'),
     );
-  });
+  }
+
+  /// Withdraws a current revision whose payload no longer reads back from
+  /// every derived index and records why (a code, never its text), so
+  /// search, embedding work and coverage agree that it is unavailable.
+  Future<void> _withholdRevision(String sourceId, int revision) async {
+    await _sql('DELETE FROM retrieval_fts WHERE source_id=? AND revision=?', [
+      sourceId,
+      revision,
+    ]);
+    await _sql(
+      'DELETE FROM retrieval_chunks WHERE source_id=? AND revision=?',
+      [sourceId, revision],
+    );
+    await _sql(
+      'DELETE FROM embedding_plans WHERE source_id=? AND source_revision=?',
+      [sourceId, revision],
+    );
+    await _sql(
+      'DELETE FROM embedding_vectors WHERE source_id=? AND source_revision=?',
+      [sourceId, revision],
+    );
+    await _sql('INSERT OR REPLACE INTO derived_index_skips VALUES (?,?,?)', [
+      sourceId,
+      revision,
+      'unreadable_source',
+    ]);
+  }
 
   /// Exact substring lookup over eligible current originals; this is not RAG.
   Future<List<SourceSnapshot>> findSources(
     String text, {
     int limit = 20,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     if (text.trim().isEmpty || limit < 1 || limit > 100) {
       _fail(
         'invalid_request',
@@ -812,7 +846,7 @@ class MemoryStore {
   /// Bounded literal search over current page titles, headings and prose.
   /// Metadata, links and unavailable pages are not searchable content.
   Future<List<PageSnapshot>> findPages(String text, {int limit = 20}) =>
-      _db.transaction(() async {
+      _read(() async {
         if (text.trim().isEmpty || limit < 1 || limit > 100) {
           _fail(
             'invalid_request',
@@ -848,10 +882,7 @@ ORDER BY v.page_id LIMIT ?
         return List.unmodifiable(results);
       });
 
-  Future<PageSnapshot?> readPage(
-    String id, {
-    int? revision,
-  }) => _db.transaction(() async {
+  Future<PageSnapshot?> readPage(String id, {int? revision}) => _read(() async {
     final heads = await _rows('SELECT revision FROM page_heads WHERE id = ?', [
       id,
     ]);
@@ -882,7 +913,7 @@ ORDER BY v.page_id LIMIT ?
   Future<List<SourceRead>> pageReadSet(
     String id, {
     int? revision,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     final snapshot = await readPage(id, revision: revision);
     if (snapshot == null || snapshot.page == null) {
       _fail('source_unavailable', 'Page content is unavailable');
@@ -908,7 +939,7 @@ ORDER BY v.page_id LIMIT ?
   Future<List<SourceRef>> pageDependencies(
     String id, {
     int? revision,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     final snapshot = await readPage(id, revision: revision);
     if (snapshot == null || snapshot.page == null) {
       _fail('source_unavailable', 'Page content is unavailable');
@@ -927,7 +958,7 @@ ORDER BY v.page_id LIMIT ?
   });
 
   Future<void> revalidate(List<SourceRead> reads) =>
-      _db.transaction(() => _validateSources(reads));
+      _read(() => _validateSources(reads));
 
   Future<void> _validateSources(List<SourceRead> reads) async {
     final seen = <String>{};
@@ -1396,9 +1427,9 @@ ORDER BY v.page_id LIMIT ?
       id,
     ]);
     await _sql('DELETE FROM embedding_vectors WHERE source_id=?', [id]);
-    await _sql('DELETE FROM embedding_manifests WHERE source_id=?', [id]);
-    await _sql('DELETE FROM chunk_fts WHERE source_id=?', [id]);
-    await _sql('DELETE FROM source_chunks WHERE source_id=?', [id]);
+    await _sql('DELETE FROM embedding_plans WHERE source_id=?', [id]);
+    await _sql('DELETE FROM retrieval_fts WHERE source_id=?', [id]);
+    await _sql('DELETE FROM retrieval_chunks WHERE source_id=?', [id]);
     await _sql('DELETE FROM derived_index_skips WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
     await _clearSynthesisProgress(head.readNullable<String>('meeting_id'));
@@ -1706,13 +1737,34 @@ final class _ArchiveOpenInterceptor extends QueryInterceptor {
   }
 }
 
-/// The stored source input, or null when this build cannot read it.
-SourceInput? _readStoredInput(String payload) {
+/// Selects, for a `source_versions` row aliased `v`, whether its payload is
+/// JSON whose `content` is byte for byte the canonical `content` column. The
+/// comparison runs in SQLite: Dart drops a leading byte order mark when it
+/// decodes a TEXT column, so the payload's copy is the faithful one.
+const _contentMatches =
+    "CASE WHEN json_valid(v.payload) "
+    "THEN v.content IS json_extract(v.payload, '\$.content') "
+    "ELSE 0 END AS content_matches";
+
+/// The input stored in [row] (a `source_versions` row joined to its head as
+/// `kind` and `meeting_id`, with [_contentMatches]), or null when this build
+/// cannot read the payload or it disagrees with the row it is stored in:
+/// another source, revision, kind or meeting, or text other than the
+/// canonical `content`.
+SourceInput? _verifiedInput(String sourceId, QueryRow row) {
+  if (row.read<int>('content_matches') != 1) return null;
+  final SourceInput input;
   try {
-    return SourceInput.fromJson(_decode(payload));
+    input = SourceInput.fromJson(_decode(row.read<String>('payload')));
   } on Object {
     return null;
   }
+  return input.sourceId == sourceId &&
+          input.revision == row.read<int>('revision') &&
+          input.kind.name == row.read<String>('kind') &&
+          input.meetingId == row.readNullable<String>('meeting_id')
+      ? input
+      : null;
 }
 
 Map<String, dynamic> _decode(String value) =>

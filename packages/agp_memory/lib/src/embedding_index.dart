@@ -184,7 +184,7 @@ extension EmbeddingIndexStore on MemoryStore {
         ]);
       });
 
-  Future<IndexCoverage?> activeEmbeddingCoverage() => _db.transaction(() async {
+  Future<IndexCoverage?> activeEmbeddingCoverage() => _read(() async {
     final active = await _rows(
       'SELECT generation_id FROM embedding_active WHERE id=1',
     );
@@ -211,39 +211,66 @@ extension EmbeddingIndexStore on MemoryStore {
 
   /// Missing current originals, including corrections and arrivals since the
   /// frontier. Reconciliation against authoritative heads makes restart safe.
+  /// A current revision that no longer reads back is withheld from every
+  /// derived index as it is found (see [MemoryStore._withholdRevision]) and
+  /// paged past, so it neither fills the batch nor counts in coverage.
   Future<List<SourceSnapshot>> pendingEmbeddings(
     String generationId, {
     int limit = 32,
     int? maxSourceBytes,
-  }) => _db.transaction(() async {
+  }) => _write(() async {
     final generation = await _generation(generationId);
     if (!{'staging', 'active'}.contains(generation.read<String>('state'))) {
       _fail('index_unavailable', 'Generation is not writable');
     }
     if (limit < 1 || limit > 100) throw ArgumentError('Invalid batch size');
-    if ((await embeddingProfileForGeneration(generationId)).chunking != null) {
+    final chunked =
+        (await embeddingProfileForGeneration(generationId)).chunking != null;
+    final missing = chunked
+        ? 'NOT EXISTS (SELECT 1 FROM embedding_plans m WHERE '
+              'm.generation_id=? AND m.source_id=s.id AND '
+              'm.source_revision=s.revision AND $_completeChunkManifest)'
+        : 'NOT EXISTS (SELECT 1 FROM embedding_vectors e WHERE '
+              'e.generation_id=? AND e.source_id=s.id AND '
+              'e.source_revision=s.revision)';
+    final found = <SourceSnapshot>[];
+    var withheld = false;
+    var after = '';
+    while (found.length < limit) {
+      final want = limit - found.length;
       final rows = await _rows(
-        "SELECT s.id,length(CAST(v.content AS BLOB)) AS input_bytes FROM source_heads s JOIN source_versions v ON v.source_id=s.id AND v.revision=s.revision WHERE s.state='active' AND $_embeddableHead AND NOT EXISTS (SELECT 1 FROM embedding_manifests m WHERE m.generation_id=? AND m.source_id=s.id AND m.source_revision=s.revision AND $_completeChunkManifest) ORDER BY s.id LIMIT ?",
-        [generationId, limit],
+        'SELECT s.id, s.revision, length(CAST(v.content AS BLOB)) AS input_bytes '
+        'FROM source_heads s JOIN source_versions v '
+        'ON v.source_id=s.id AND v.revision=s.revision '
+        "WHERE s.state='active' AND $_embeddableHead AND $missing AND s.id > ? "
+        'ORDER BY s.id LIMIT ?',
+        [generationId, after, want],
       );
-      if (maxSourceBytes != null &&
-          rows.any((r) => r.read<int>('input_bytes') > maxSourceBytes)) {
-        _fail(
-          'input_admission_exceeded',
-          'Source exceeds maxSourceBytes; split the source or explicitly raise admission',
-        );
+      for (final row in rows) {
+        final source = await readSource(row.read<String>('id'));
+        if (source == null) {
+          await _withholdRevision(
+            row.read<String>('id'),
+            row.read<int>('revision'),
+          );
+          withheld = true;
+          continue;
+        }
+        if (maxSourceBytes != null &&
+            row.read<int>('input_bytes') > maxSourceBytes) {
+          _fail(
+            'input_admission_exceeded',
+            'Source exceeds maxSourceBytes; split the source or explicitly raise admission',
+          );
+        }
+        found.add(source);
       }
-      return [
-        for (final row in rows) ?(await readSource(row.read<String>('id'))),
-      ];
+      if (rows.length < want) break;
+      after = rows.last.read<String>('id');
     }
-    final rows = await _rows(
-      "SELECT s.id FROM source_heads s LEFT JOIN embedding_vectors e ON e.generation_id=? AND e.source_id=s.id AND e.source_revision=s.revision WHERE s.state='active' AND $_embeddableHead AND e.source_id IS NULL ORDER BY s.id LIMIT ?",
-      [generationId, limit],
-    );
-    return [
-      for (final row in rows) ?(await readSource(row.read<String>('id'))),
-    ];
+    // Withholding changes what search can return.
+    if (withheld) await _advance();
+    return found;
   });
 
   void _validateVector(QueryRow generation, ProfileVector vector) {
@@ -314,7 +341,7 @@ extension EmbeddingIndexStore on MemoryStore {
 
   Future<IndexCoverage> embeddingCoverage(
     String generationId,
-  ) => _db.transaction(() async {
+  ) => _read(() async {
     final generation = await _generation(generationId);
     final profile = _generationProfile(generation);
     if (profile == null) {
@@ -387,7 +414,7 @@ extension EmbeddingIndexStore on MemoryStore {
       [id],
     );
     await _sql('DELETE FROM embedding_vectors WHERE generation_id=?', [id]);
-    await _sql('DELETE FROM embedding_manifests WHERE generation_id=?', [id]);
+    await _sql('DELETE FROM embedding_plans WHERE generation_id=?', [id]);
   });
 }
 
@@ -395,7 +422,7 @@ extension EmbeddingIndexStore on MemoryStore {
 /// skips unreadable revisions, so they have no retrieval chunks. Embedding
 /// work leaves them out instead of stopping at them.
 const _embeddableHead =
-    '(EXISTS (SELECT 1 FROM source_chunks rc '
+    '(EXISTS (SELECT 1 FROM retrieval_chunks rc '
     'WHERE rc.source_id=s.id AND rc.revision=s.revision))';
 
 /// Null when [payload] is not a profile this build understands, or when it

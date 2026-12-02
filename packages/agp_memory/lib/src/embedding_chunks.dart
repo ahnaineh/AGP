@@ -3,10 +3,10 @@ part of 'memory_store.dart';
 // Every use aliases the manifest as m. Count equality guards against incomplete
 // manifests as well as missing vectors; only atomic full plans can be published.
 const _completeChunkManifest = '''
-  (SELECT count(*) FROM embedding_chunks all_chunks
+  (SELECT count(*) FROM embedding_spans all_chunks
    WHERE all_chunks.generation_id=m.generation_id
      AND all_chunks.source_id=m.source_id) = m.chunk_count
-  AND NOT EXISTS (SELECT 1 FROM embedding_chunks missing
+  AND NOT EXISTS (SELECT 1 FROM embedding_spans missing
    WHERE missing.generation_id=m.generation_id
      AND missing.source_id=m.source_id AND missing.vector IS NULL)
 ''';
@@ -80,7 +80,7 @@ class PreparedEmbeddingInput {
   }
 }
 
-/// One encoded span of the source revision's canonical `source_chunks` row
+/// One encoded span of the source revision's canonical `retrieval_chunks` row
 /// `ordinal` (its `chunk_index`), as half-open UTF-16 source offsets. A chunk
 /// the encoder takes whole has one part spanning exactly the chunk; a chunk
 /// over the encoder's token limit is encoded as several ordered, disjoint
@@ -130,7 +130,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
   }) async {
     final rows = revision == null
         ? await _rows(
-            "SELECT c.* FROM source_chunks c "
+            "SELECT c.* FROM retrieval_chunks c "
             "JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision "
             "JOIN source_versions v ON v.source_id = c.source_id AND v.revision = c.revision "
             "WHERE c.source_id = ? AND h.state = 'active' "
@@ -138,7 +138,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
             [sourceId],
           )
         : await _rows(
-            "SELECT c.* FROM source_chunks c "
+            "SELECT c.* FROM retrieval_chunks c "
             "JOIN source_heads h ON h.id = c.source_id "
             "JOIN source_versions v ON v.source_id = c.source_id AND v.revision = c.revision "
             "WHERE c.source_id = ? AND c.revision = ? AND h.state = 'active' "
@@ -167,7 +167,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     String sourceId,
   ) async => [
     for (final row in await _rows(
-      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? ORDER BY ordinal,part',
+      'SELECT * FROM embedding_spans WHERE generation_id=? AND source_id=? ORDER BY ordinal,part',
       [generationId, sourceId],
     ))
       EmbeddingChunk._fromRow(row),
@@ -178,7 +178,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     String id,
     SourceSnapshot source,
     int policy,
-  ) => _db.transaction(() async {
+  ) => _read(() async {
     // Immutable source revisions plus monotonically increasing head generation
     // fence corrections and lifecycle changes without decoding the original.
     final rows = await _rows(
@@ -219,7 +219,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     String id,
     SourceSnapshot source,
   ) async => (await _rows(
-    'SELECT 1 FROM embedding_manifests WHERE generation_id=? AND source_id=? AND source_revision=?',
+    'SELECT 1 FROM embedding_plans WHERE generation_id=? AND source_id=? AND source_revision=?',
     [id, source.input.sourceId, source.input.revision],
   )).isNotEmpty;
 
@@ -319,7 +319,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       ]),
     );
     final old = await _rows(
-      'SELECT manifest_hash FROM embedding_manifests WHERE generation_id=? AND source_id=?',
+      'SELECT manifest_hash FROM embedding_plans WHERE generation_id=? AND source_id=?',
       [id, source.input.sourceId],
     );
     if (old.isNotEmpty) {
@@ -331,7 +331,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       }
       return;
     }
-    await _sql('INSERT INTO embedding_manifests VALUES (?,?,?,?,?,?)', [
+    await _sql('INSERT INTO embedding_plans VALUES (?,?,?,?,?,?)', [
       id,
       source.input.sourceId,
       source.input.revision,
@@ -341,7 +341,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     ]);
     for (final chunk in chunks) {
       await _sql(
-        'INSERT INTO embedding_chunks (generation_id,source_id,ordinal,part,start_utf16,end_utf16,text_hash,prepared_hash,token_count) VALUES (?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO embedding_spans (generation_id,source_id,ordinal,part,start_utf16,end_utf16,text_hash,prepared_hash,token_count) VALUES (?,?,?,?,?,?,?,?,?)',
         [
           id,
           source.input.sourceId,
@@ -363,7 +363,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     int? limit,
   }) async => [
     for (final row in await _rows(
-      'SELECT * FROM embedding_chunks WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal,part LIMIT ?',
+      'SELECT * FROM embedding_spans WHERE generation_id=? AND source_id=? AND vector IS NULL ORDER BY ordinal,part LIMIT ?',
       [id, sourceId, limit ?? -1],
     ))
       EmbeddingChunk._fromRow(row),
@@ -386,7 +386,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
     final generation = await _generation(id);
     _validateVector(generation, vector);
     final rows = await _rows(
-      'SELECT c.* FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id WHERE c.generation_id=? AND c.source_id=? AND c.ordinal=? AND c.part=? AND m.source_revision=? AND m.content_hash=?',
+      'SELECT c.* FROM embedding_spans c JOIN embedding_plans m ON m.generation_id=c.generation_id AND m.source_id=c.source_id WHERE c.generation_id=? AND c.source_id=? AND c.ordinal=? AND c.part=? AND m.source_revision=? AND m.content_hash=?',
       [
         id,
         source.input.sourceId,
@@ -416,7 +416,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
       return;
     }
     await _sql(
-      'UPDATE embedding_chunks SET vector=? WHERE generation_id=? AND source_id=? AND ordinal=? AND part=?',
+      'UPDATE embedding_spans SET vector=? WHERE generation_id=? AND source_id=? AND ordinal=? AND part=?',
       [encoded, id, source.input.sourceId, chunk.ordinal, chunk.part],
     );
     if (generation.read<String>('state') == 'active') await _advance();
@@ -424,11 +424,11 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
 
   Future<IndexCoverage> _chunkCoverage(String id, QueryRow generation) async {
     final counts = (await _rows(
-      "SELECT count(*) AS eligible, count(m.source_id) AS planned, coalesce(sum(CASE WHEN m.source_id IS NOT NULL AND $_completeChunkManifest THEN 1 ELSE 0 END),0) AS indexed FROM source_heads s LEFT JOIN embedding_manifests m ON m.source_id=s.id AND m.source_revision=s.revision AND m.generation_id=? WHERE s.state='active' AND $_embeddableHead",
+      "SELECT count(*) AS eligible, count(m.source_id) AS planned, coalesce(sum(CASE WHEN m.source_id IS NOT NULL AND $_completeChunkManifest THEN 1 ELSE 0 END),0) AS indexed FROM source_heads s LEFT JOIN embedding_plans m ON m.source_id=s.id AND m.source_revision=s.revision AND m.generation_id=? WHERE s.state='active' AND $_embeddableHead",
       [id],
     )).single;
     final chunks = (await _rows(
-      "SELECT count(*) AS planned,count(c.vector) AS indexed FROM embedding_chunks c JOIN embedding_manifests m ON m.generation_id=c.generation_id AND m.source_id=c.source_id JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision WHERE c.generation_id=? AND s.state='active'",
+      "SELECT count(*) AS planned,count(c.vector) AS indexed FROM embedding_spans c JOIN embedding_plans m ON m.generation_id=c.generation_id AND m.source_id=c.source_id JOIN source_heads s ON s.id=m.source_id AND s.revision=m.source_revision WHERE c.generation_id=? AND s.state='active'",
       [id],
     )).single;
     return IndexCoverage(
