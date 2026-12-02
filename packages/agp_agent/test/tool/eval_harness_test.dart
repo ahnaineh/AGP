@@ -1003,7 +1003,9 @@ void main() {
       final recorded = await run(
         bench,
         orig,
-        [],
+        // A cap of one unknown-charge bound: the first unpriced response
+        // uses it up.
+        ['--spend-cap', '0.1'],
         live: (body) async {
           final r = await fake(body);
           final data = jsonDecode(r.body) as Map<String, Object?>;
@@ -1018,7 +1020,8 @@ void main() {
       final rows = (report['questions']! as List).cast<Map<String, Object?>>();
       expect(rows.first['assistant_cost_usd'], isNull);
       expect(rows.first['cost_usd'], isNull);
-      // An unpriced charge cannot be bounded, so the run sends nothing more.
+      // The unpriced charge counts as the whole $0.10 cap, so nothing more
+      // is sent.
       expect(rows.first['judge_error'], contains('spend_cap'));
       expect(rows.last['status'], 'failed');
       expect(rows.last['failure'], isNotNull);

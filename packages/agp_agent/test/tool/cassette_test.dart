@@ -432,7 +432,7 @@ void main() {
   });
 
   test(
-    'an unpriced or unanswered live request stops further requests',
+    'an unpriced or unanswered live request counts as a fixed bound',
     () async {
       var sent = 0;
       Future<({int status, String body})> counted() async {
@@ -449,35 +449,36 @@ void main() {
         ],
         'usage': {'prompt_tokens': 10, 'completion_tokens': 2},
       });
-      final afterUnpriced = SpendLedger(capUsd: 1);
-      await _ask(
-        (_) async => (status: 200, body: unpriced),
-        afterUnpriced,
-        'q',
-      );
-      expect(await _ask((_) => counted(), afterUnpriced, 'q'), '');
+      const bound = SpendLedger.unknownChargeUsd;
+      // Under a cap of one bound, an unpriced response stops the run.
+      final tight = SpendLedger(capUsd: bound);
+      await _ask((_) async => (status: 200, body: unpriced), tight, 'q');
+      expect(await _ask((_) => counted(), tight, 'q'), '');
+      expect(sent, 0);
 
-      // A timeout was sent and may be billed: its retries are refused too.
+      // With headroom, each timed-out attempt counts one bound and the run
+      // goes on.
       var timeouts = 0;
-      final afterTimeout = SpendLedger(capUsd: 1);
+      final roomy = SpendLedger(capUsd: 1);
       await _ask(
         (_) async {
           timeouts++;
           throw TimeoutException('slow');
         },
-        afterTimeout,
+        roomy,
         'q',
         backoff: (_) => Duration.zero,
       );
-      expect(timeouts, 1);
-      expect(await _ask((_) => counted(), afterTimeout, 'q'), '');
-      expect(sent, 0);
+      expect(timeouts, greaterThan(0));
+      expect(roomy.capSpentMicros, timeouts * SpendLedger.toMicros(bound));
+      expect(await _ask((_) => counted(), roomy, 'q'), isNot(''));
+      expect(sent, 1);
 
-      // Replays of recordings made before this rule keep going, as recorded.
-      final legacy = SpendLedger(capUsd: 1, stopOnUnknownCharge: false);
+      // Replays of recordings made before this rule count them as zero.
+      final legacy = SpendLedger(capUsd: bound, stopOnUnknownCharge: false);
       await _ask((_) async => (status: 200, body: unpriced), legacy, 'q');
       await _ask((_) => counted(), legacy, 'q');
-      expect(sent, 1);
+      expect(sent, 2);
     },
   );
 }

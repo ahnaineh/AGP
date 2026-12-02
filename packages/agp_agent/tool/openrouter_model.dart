@@ -16,11 +16,17 @@ class SpendLedger {
   final double capUsd;
   final String? journalPath;
 
-  /// Whether a charge that cannot be bounded (a response without a price,
-  /// or a request sent without a response) uses up the rest of the cap, so
-  /// no further request is sent. Always on for live runs; a replay follows
-  /// what the recording did (recordings made before this rule did not stop).
+  /// Whether a charge whose price is unknown (a response without a price, or
+  /// a request sent without a response) counts against the cap as
+  /// [unknownChargeUsd], a deliberately high bound for one request. One
+  /// network timeout then costs some headroom instead of ending the run.
+  /// Always on for live runs; a replay follows what the recording did
+  /// (recordings made before this rule counted unknown charges as zero).
   final bool stopOnUnknownCharge;
+
+  /// Cap charge for one request of unknown price. Larkspur requests cost at
+  /// most about $0.02 (agent) and $0.01 (judge); this is several times that.
+  static const unknownChargeUsd = 0.10;
 
   /// Known provider-reported cost of this process's own responses.
   double spentUsd = 0;
@@ -39,9 +45,7 @@ class SpendLedger {
   static int toMicros(double usd) => ((usd * 1e9).round() / 1000).ceil();
 
   void _unboundedCharge() {
-    if (stopOnUnknownCharge && capSpentMicros < capMicros) {
-      capSpentMicros = capMicros;
-    }
+    if (stopOnUnknownCharge) capSpentMicros += toMicros(unknownChargeUsd);
   }
 
   /// Responses without a readable price. While any exist, the true spend is
@@ -195,8 +199,9 @@ ModelRef<dynamic> defineOpenRouterModel(
           if (ledger.capSpentMicros >= ledger.capMicros) {
             throw OpenRouterFailure(
               'spend_cap',
-              '${ledger.capSpentUsd} >= ${ledger.capUsd} (an unpriced or '
-                  'unanswered request counts as the rest of the cap)',
+              '${ledger.capSpentUsd} >= ${ledger.capUsd} (each unpriced or '
+                  'unanswered request counts as '
+                  '\$${SpendLedger.unknownChargeUsd})',
             );
           }
           ledger.requests++;
