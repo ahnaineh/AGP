@@ -1242,31 +1242,6 @@ void main() {
     );
   }
 
-  test(
-    'existing personal memory writes still block retry after migration',
-    () async {
-      c.configure(offlineProvider());
-      final client = MockClient((_) async => http.Response('unavailable', 503));
-      addTearDown(client.close);
-      await c.ask('Remember my travel preference.', client: client);
-      final id = c.turns.single.runId;
-      final entry = c.personalMemory.save(
-        statement: 'Travel by train.',
-        sourceRunId: id,
-      );
-      await c.close();
-      // Recreate the previous schema, where only saved entries held a run ID.
-      final legacy = sqlite3.open('${dir.path}/personal-memory.sqlite');
-      legacy.execute('DROP TABLE IF EXISTS mutation_runs');
-      legacy.execute('PRAGMA user_version = 1');
-      legacy.close();
-      c = await DesktopController.open(dir);
-      expect(c.personalMemory.entry(entry.id)!.statement, 'Travel by train.');
-      c.forgetPersonalMemory(entry.id);
-      expect(c.canRetry(id), isFalse);
-    },
-  );
-
   test('a read-only retry offers search and no mutation tools', () async {
     c.configure(offlineProvider());
     c.setPersonalMemoryEnabled(true);

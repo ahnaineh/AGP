@@ -66,15 +66,6 @@ class DesktopPersonalMemory {
       final empty = _db.select('SELECT name FROM sqlite_schema').isEmpty;
       if (empty && id == 0 && version == 0) {
         _transaction(_create);
-      } else if (id == _applicationId && version == 1) {
-        _transaction(() {
-          _createMutationReceipts();
-          _db.execute(
-            'INSERT INTO mutation_runs SELECT DISTINCT source_run FROM memories '
-            'WHERE source_run IS NOT NULL',
-          );
-          _db.execute('PRAGMA user_version = $_version');
-        });
       } else if (id != _applicationId || version != _version) {
         throw StateError('Unrecognized personal memory database.');
       }
@@ -84,7 +75,7 @@ class DesktopPersonalMemory {
     }
   }
 
-  static const _applicationId = 0x41475050, _version = 2;
+  static const _applicationId = 0x41475050, _version = 1;
   final Database _db;
 
   void _create() {
@@ -104,12 +95,10 @@ class DesktopPersonalMemory {
         edited INTEGER NOT NULL DEFAULT 0
       );
     ''');
-    _createMutationReceipts();
+    _db.execute(
+      'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
+    );
   }
-
-  void _createMutationReceipts() => _db.execute(
-    'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
-  );
 
   bool hasWritesFromTurn(String runId) => _db.select(
     'SELECT 1 FROM mutation_runs WHERE run_id=?',
