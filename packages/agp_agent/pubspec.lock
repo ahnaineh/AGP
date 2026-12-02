@@ -166,7 +166,7 @@ packages:
     source: hosted
     version: "2.0.0"
   drift:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: drift
       sha256: "3eafa443c385724806a8648129583b4b140b7472f3feb6d1f321bdcf0fc853d4"
@@ -478,7 +478,7 @@ packages:
     source: hosted
     version: "1.10.2"
   sqlite3:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: sqlite3
       sha256: "8765980411f9b6733534efe9d014fad0750fa649590598772c04692deb34886b"

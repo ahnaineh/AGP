@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 const _sourceId = 'synthetic-planning-transcript';
 
@@ -367,6 +368,44 @@ void main() {
     },
     skip: !DesktopX64E5Bundle.supported,
   );
+
+  test('derived-index rebuild on open advances sequence and the desktop rebuilds embeddings', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-e5-rebuild');
+    addTearDown(() => workspace.delete(recursive: true));
+    final fixture = _FixtureEncoder();
+    var c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    await c.seedSynthetic();
+    await c.enableEmbeddings();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.active?.complete, isTrue);
+    final id = c.embeddings.active!.generationId;
+    final seqBefore = await c.memory.sequence;
+    // The app is the archive's only writer: mark its indexes outdated while
+    // it is closed, as an older build would have left them.
+    await c.close();
+    final dbFile = File(p.join(workspace.path, 'memory.sqlite'));
+    final raw = sqlite3.open(dbFile.path);
+    raw.execute("UPDATE derived_indexes SET version='1' WHERE name='format'");
+    raw.close();
+
+    c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    addTearDown(c.close);
+    // The rebuild dropped serving coverage and advanced the sequence, so the
+    // desktop builder catches the same generation up on the new chunks.
+    expect(await c.memory.sequence, greaterThan(seqBefore));
+    c.embeddings.wake();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.message, isNull);
+    expect(c.embeddings.active?.generationId, id);
+    expect(c.embeddings.active?.complete, isTrue);
+    expect(c.embeddings.active?.indexed, 1);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   test('packaged E5 query matches the Linux x64 reference', () async {
     final reference = jsonDecode(

@@ -1,5 +1,6 @@
-import 'package:agp_capture_linux/agp_capture_linux.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -166,7 +167,14 @@ final class DesktopCapturePanel extends StatelessWidget {
               if (host.speech?.status case final status?)
                 Semantics(liveRegion: true, child: Text(status)),
               for (final text in host.speech?.liveText ?? const <String>[])
-                Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 112),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    reverse: true,
+                    child: Text(text),
+                  ),
+                ),
               if (host.selectionError case final error?) _CaptureError(error),
             ] else
               SwitchListTile(
@@ -206,8 +214,9 @@ class _CaptureError extends StatelessWidget {
 }
 
 String _routeSummary(DesktopCaptureHost host) {
-  if (!host.hasProbed) return 'Checking PipeWire audio routes…';
-  if (!host.audioAvailable) return 'PipeWire audio routes are unavailable.';
+  final service = _windows ? 'Windows audio' : 'PipeWire audio';
+  if (!host.hasProbed) return 'Checking $service routes…';
+  if (!host.audioAvailable) return '$service routes are unavailable.';
   if (host.needsReselection) {
     return 'A saved audio route is unavailable. Review Audio routes.';
   }
@@ -217,9 +226,12 @@ String _routeSummary(DesktopCaptureHost host) {
       .join('  •  ');
 }
 
+bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
+
 String _routeName(CaptureTargetKind kind) => switch (kind) {
   CaptureTargetKind.microphone => 'Microphone',
-  CaptureTargetKind.playbackStream => 'App playback',
+  CaptureTargetKind.playbackStream =>
+    _windows ? 'System audio' : 'App playback',
 };
 
 final class _RouteDialog extends StatefulWidget {
@@ -275,8 +287,10 @@ final class _RouteDialogState extends State<_RouteDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
+                Text(
+                  _windows
+                      ? 'Choose the default microphone, the system audio of the default output device, or both. Capture uses only the routes you save.'
+                      : 'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
                 ),
                 if (host.needsReselection)
                   const _CaptureError(
@@ -314,7 +328,7 @@ final class _RouteDialogState extends State<_RouteDialog> {
                                   value: target,
                                   child: Text(
                                     '${target.label} · ${target.channels == 1 ? 'mono' : 'stereo'}'
-                                    ' · #${target.nodeSerial}',
+                                    '${_windows ? '' : ' · #${target.nodeSerial}'}',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -477,6 +491,9 @@ final class _MediaDialogState extends State<_MediaDialog> {
       'routeUnverified' => 'The selected route changed or disappeared.',
       'pipeWireUnavailable' || 'recorderExited' => 'The recorder disconnected.',
       'storageFailure' => 'Saving audio failed.',
+      'deviceUnavailable' => 'The audio device was removed or unavailable.',
+      'deviceBusy' => 'Another app took exclusive control of the device.',
+      'accessDenied' => 'Microphone access was denied.',
       'noAudio' => 'The recorder delivered no more audio.',
       'mediaUnavailable' => 'A saved segment is unavailable.',
       _ => 'Capture was interrupted.',

@@ -150,18 +150,45 @@ String? ftsQuery(String text, {bool exact = false}) {
 typedef _ChunkKey = (String sourceId, int revision, int chunk);
 
 extension ChunkSearch on MemoryStore {
-  static List<SourceChunk> chunksFor(SourceInput input) => chunkSource(
-    input.content,
-    speakerLabel: input.speakerLabel,
-    baseOffsetMs: input.startMs,
-    baseEndMs: input.endMs,
-  );
+  static List<SourceChunk> chunksFor(SourceInput input) {
+    final timings = input.wordTimings;
+    final chunks = chunkSource(
+      input.content,
+      speakerLabel: input.speakerLabel ?? (timings.isEmpty ? null : ''),
+      baseOffsetMs: input.startMs,
+      baseEndMs: input.endMs,
+    );
+    if (timings.isEmpty) return chunks;
+    var first = 0;
+    return chunks.map((chunk) {
+      while (first < timings.length &&
+          timings[first].endChar <= chunk.startChar) {
+        first++;
+      }
+      var after = first;
+      int? endMs;
+      while (after < timings.length &&
+          timings[after].startChar < chunk.endChar) {
+        endMs = math.max(endMs ?? 0, timings[after++].endMs);
+      }
+      if (endMs == null) return chunk;
+      return SourceChunk(
+        index: chunk.index,
+        startChar: chunk.startChar,
+        endChar: chunk.endChar,
+        text: chunk.text,
+        speakers: chunk.speakers,
+        offsetStartMs: timings[first].startMs,
+        offsetEndMs: endMs,
+      );
+    }).toList();
+  }
 
   /// Ranked passages from current, active sources. Filters apply before
   /// ranking; optional semantic scores are fused by reciprocal rank.
   Future<ChunkSearchResult> searchChunks(
     ChunkSearchRequest r,
-  ) => _db.transaction(() async {
+  ) => _read(() async {
     final where = <String>["h.state = 'active'"];
     final args = <Object>[];
     void within(String column, Iterable<String> values) {
@@ -212,7 +239,7 @@ extension ChunkSearch on MemoryStore {
     if (r.browsing) {
       final direction = r.order == SearchOrder.oldest ? 'ASC' : 'DESC';
       final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index FROM source_chunks c $joins '
+        'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins '
         'WHERE $filter ORDER BY v.recorded_at $direction, '
         'COALESCE(c.offset_start_ms, 0) $direction, c.chunk_index $direction LIMIT ?',
         [...args, r.limit],
@@ -224,7 +251,7 @@ extension ChunkSearch on MemoryStore {
     }
 
     final lexical = <_ChunkKey, double>{};
-    final match = ftsQuery(r.query, exact: r.exact);
+    final match = r.includeLexical ? ftsQuery(r.query, exact: r.exact) : null;
     // For newest/oldest, keep the newest/oldest matches rather than the most
     // relevant ones, so a later decision ranked low by BM25 is not dropped.
     final chronological = r.order != SearchOrder.relevance;
@@ -235,10 +262,10 @@ extension ChunkSearch on MemoryStore {
         : 's';
     if (match != null) {
       final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index, bm25(chunk_fts, 1.0, 0.5) AS s '
-        'FROM chunk_fts f JOIN source_chunks c ON c.source_id = f.source_id '
+        'SELECT c.source_id, c.revision, c.chunk_index, bm25(retrieval_fts, 1.0, 0.5) AS s '
+        'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
         'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
-        'WHERE chunk_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
+        'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
         [match, ...args, r.candidateLimit],
       );
       for (final row in rows) {
@@ -250,12 +277,12 @@ extension ChunkSearch on MemoryStore {
     final semantic = <_ChunkKey, double>{};
     if (!r.exact && r.vectorScores != null && r.vectorScores!.isNotEmpty) {
       final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index FROM source_chunks c $joins WHERE $filter',
+        'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins WHERE $filter',
         args,
       );
       for (final row in rows) {
         final key = _key(row);
-        final score = r.vectorScores![(key.$1, key.$3)];
+        final score = r.vectorScores![key];
         if (score != null) semantic[key] = score;
       }
     }
@@ -313,37 +340,30 @@ extension ChunkSearch on MemoryStore {
     row.read<int>('chunk_index'),
   );
 
-  Future<Meeting?> _meeting(String id) async {
-    final rows = await _rows(
-      'SELECT payload FROM meeting_records WHERE id = ?',
-      [id],
-    );
-    return rows.isEmpty
-        ? null
-        : Meeting.fromJson(_decode(rows.single.read<String>('payload')));
-  }
-
   Future<ChunkPassage> _chunkPassage(
     _ChunkKey key,
     double score,
     Set<String> by,
   ) async {
     final (sourceId, revision, index) = key;
+    // Passage metadata comes from canonical columns, never by re-parsing the
+    // stored payload, so one odd revision cannot break a search.
     final chunk = (await _rows(
-      'SELECT * FROM source_chunks WHERE source_id=? AND revision=? AND chunk_index=?',
+      'SELECT c.*, h.kind, h.meeting_id, v.recorded_at, '
+      '(SELECT count(*) FROM retrieval_chunks n '
+      ' WHERE n.source_id = c.source_id AND n.revision = c.revision) AS n, '
+      "(SELECT json_extract(m.payload, '\$.title') FROM meeting_records m "
+      " WHERE m.id = h.meeting_id AND m.payload <> 'null') AS meeting_title "
+      'FROM retrieval_chunks c '
+      'JOIN source_heads h ON h.id = c.source_id '
+      'JOIN source_versions v '
+      'ON v.source_id = c.source_id AND v.revision = c.revision '
+      'WHERE c.source_id=? AND c.revision=? AND c.chunk_index=?',
       [sourceId, revision, index],
     )).single;
-    final count = (await _rows(
-      'SELECT count(*) AS n FROM source_chunks WHERE source_id=? AND revision=?',
-      [sourceId, revision],
-    )).single.read<int>('n');
-    final input = SourceInput.fromJson(
-      _decode(
-        (await _rows(
-          'SELECT payload FROM source_versions WHERE source_id=? AND revision=?',
-          [sourceId, revision],
-        )).single.read<String>('payload'),
-      ),
+    final recordedAt = DateTime.fromMicrosecondsSinceEpoch(
+      chunk.read<int>('recorded_at'),
+      isUtc: true,
     );
     final start = chunk.readNullable<int>('offset_start_ms');
     return ChunkPassage(
@@ -354,21 +374,19 @@ extension ChunkSearch on MemoryStore {
         endUtf16: chunk.read<int>('end_char'),
       ),
       chunkIndex: index,
-      chunkCount: count,
+      chunkCount: chunk.read<int>('n'),
       text: chunk.read<String>('body'),
       speakers: decodeSpeakers(chunk.read<String>('speakers')),
-      kind: input.kind,
+      kind: SourceKind.values.byName(chunk.read<String>('kind')),
       // recordedAt is when the recording started; chunk offsets (which
       // already include the source's own startMs) count from there.
       spokenAt: start == null
-          ? input.recordedAt
-          : input.recordedAt.add(Duration(milliseconds: start)),
+          ? recordedAt
+          : recordedAt.add(Duration(milliseconds: start)),
       score: score,
       matchedBy: by,
-      meetingId: input.meetingId,
-      meetingTitle: input.meetingId == null
-          ? null
-          : (await _meeting(input.meetingId!))?.title,
+      meetingId: chunk.readNullable<String>('meeting_id'),
+      meetingTitle: chunk.readNullable<String>('meeting_title'),
       offsetStartMs: start,
       offsetEndMs: chunk.readNullable<int>('offset_end_ms'),
     );
@@ -379,7 +397,7 @@ extension ChunkSearch on MemoryStore {
     DateTime? startedFrom,
     DateTime? startedBefore,
     int limit = 50,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     final meetings =
         (await _rows(
               "SELECT payload FROM meeting_records WHERE payload<>'null'",
@@ -396,7 +414,7 @@ extension ChunkSearch on MemoryStore {
     final result = <MeetingSummary>[];
     for (final meeting in meetings) {
       final chunks = await _rows(
-        "SELECT c.speakers, c.offset_end_ms, c.source_id FROM source_chunks c "
+        "SELECT c.speakers, c.offset_end_ms, c.source_id FROM retrieval_chunks c "
         "JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision "
         "WHERE h.state = 'active' AND h.meeting_id = ?",
         [meeting.id],
@@ -441,12 +459,12 @@ extension ChunkSearch on MemoryStore {
     int? offsetFromMs,
     int? offsetToMs,
     int maxChars = 6000,
-  }) => _db.transaction(() async {
+  }) => _read(() async {
     final snapshot = await readSource(id, revision: revision);
     if (snapshot == null) return null;
     final rev = snapshot.input.revision;
     final chunks = await _rows(
-      'SELECT * FROM source_chunks WHERE source_id=? AND revision=? ORDER BY chunk_index',
+      'SELECT * FROM retrieval_chunks WHERE source_id=? AND revision=? ORDER BY chunk_index',
       [id, rev],
     );
     if (chunks.isEmpty) return null;
@@ -502,36 +520,39 @@ extension ChunkSearch on MemoryStore {
   });
 
   /// Current state of cited references, for release decisions.
-  Future<ReleaseReport> checkCitations(
-    List<SourceRef> refs,
-  ) => _db.transaction(() async {
+  Future<ReleaseReport> checkCitations(List<SourceRef> refs) => _read(() async {
     final current = <SourceRef>[],
         superseded = <SourceRef>[],
-        withdrawn = <SourceRef>[];
+        withdrawn = <SourceRef>[],
+        unavailable = <SourceRef>[];
     for (final ref in refs) {
-      final heads = await _rows(
-        'SELECT revision,state FROM source_heads WHERE id = ?',
-        [ref.sourceId],
+      // The same check that reads and reopens source text.
+      final stored = await _storedRevision(
+        ref.sourceId,
+        revision: ref.revision,
       );
-      final versions = await _rows(
-        'SELECT ${ref.endUtf16 == null ? '1' : 'content'} FROM source_versions WHERE source_id=? AND revision=?',
-        [ref.sourceId, ref.revision],
-      );
-      if (versions.isNotEmpty && ref.endUtf16 != null) {
+      final content =
+          stored?.$2?.content ??
+          (await _rows(
+            'SELECT content FROM source_versions WHERE source_id=? AND revision=?',
+            [ref.sourceId, ref.revision],
+          )).singleOrNull?.read<String>('content');
+      if (content != null && ref.endUtf16 != null) {
         final end = ref.endUtf16!;
-        final content = versions.single.read<String>('content');
         if (end > content.length ||
-            !_scalarBoundary(content, ref.startUtf16!) ||
-            !_scalarBoundary(content, end)) {
+            !isScalarBoundary(content, ref.startUtf16!) ||
+            !isScalarBoundary(content, end)) {
           _fail('invalid_request', 'Citation span is outside the original');
         }
       }
-      if (heads.isEmpty ||
-          heads.single.read<String>('state') != 'active' ||
-          versions.isEmpty) {
+      if (stored == null) {
         withdrawn.add(ref);
+      } else if (stored.$2 == null) {
+        // Stored, but it does not read back as itself: it can never be
+        // shown, so it is withheld rather than released.
+        unavailable.add(ref);
       } else if (!ref.historical &&
-          heads.single.read<int>('revision') != ref.revision) {
+          stored.$1.read<int>('head_revision') != ref.revision) {
         superseded.add(ref);
       } else {
         current.add(ref);
@@ -541,27 +562,29 @@ extension ChunkSearch on MemoryStore {
       current: current,
       superseded: superseded,
       withdrawn: withdrawn,
+      unavailable: unavailable,
     );
   });
 }
 
 extension SemanticChunkScores on MemoryStore {
-  /// Cosine scores of the active embedding index against [query], projected
-  /// onto search chunks by span overlap (each chunk keeps its best score).
-  /// Every chunk of a current, active source is scored, so a filtered search
-  /// (meeting, date, speaker) still finds its in-scope candidates; the search
-  /// applies its filters before ranking. Null when no compatible index is
-  /// active.
-  Future<Map<(String, int), double>?> semanticChunkScores(
+  /// Cosine scores of the active embedding index against [query], joined
+  /// directly to search chunks by `(source_id, revision, chunk_index)` and
+  /// required to lie within that chunk's span. A chunk embedded as several
+  /// sub-spans scores as its best sub-span.
+  /// Every embedded chunk of a current, active source is scored, so a filtered
+  /// search (meeting, date, speaker) still finds its in-scope candidates; the
+  /// search applies its filters before ranking. Null when no compatible index
+  /// is active.
+  Future<Map<(String, int, int), double>?> semanticChunkScores(
     ProfileVector query,
-  ) => _db.transaction(() async {
+  ) => _read(() async {
     final active = await _rows(
       'SELECT generation_id FROM embedding_active WHERE id=1',
     );
     if (active.isEmpty) return null;
-    final generation = await _generation(
-      active.single.read<String>('generation_id'),
-    );
+    final generationId = active.single.read<String>('generation_id');
+    final generation = await _generation(generationId);
     if (generation.read<String>('profile_id') != query.profileId) return null;
     _validateVector(generation, query);
     final q = query.values;
@@ -570,15 +593,22 @@ extension SemanticChunkScores on MemoryStore {
       qNorm += x * x;
     }
     qNorm = math.sqrt(qNorm);
+    if (qNorm == 0) return const {};
     final rows = await _rows(
-      "SELECT e.source_id, e.start_utf16, e.end_utf16, e.vector, h.revision "
-      "FROM embedding_chunks e "
-      "JOIN embedding_manifests m ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
-      "JOIN source_heads h ON h.id = e.source_id AND h.revision = m.source_revision "
+      "SELECT c.source_id, c.revision, c.chunk_index, e.vector "
+      "FROM embedding_spans e "
+      "JOIN embedding_plans m "
+      "ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
+      "JOIN source_heads h "
+      "ON h.id = e.source_id AND h.revision = m.source_revision "
+      "JOIN retrieval_chunks c "
+      "ON c.source_id = h.id AND c.revision = h.revision "
+      "AND c.chunk_index = e.ordinal "
+      "AND e.start_utf16 >= c.start_char AND e.end_utf16 <= c.end_char "
       "WHERE e.generation_id = ? AND e.vector IS NOT NULL AND h.state = 'active'",
-      [active.single.read<String>('generation_id')],
+      [generationId],
     );
-    final spans = <(String, int, int, int, double)>[];
+    final scores = <(String, int, int), double>{};
     for (final row in rows) {
       final values = (jsonDecode(row.read<String>('vector')) as List)
           .cast<num>();
@@ -587,40 +617,15 @@ extension SemanticChunkScores on MemoryStore {
         dot += values[i] * q[i];
         norm += values[i] * values[i];
       }
-      if (norm == 0 || qNorm == 0) continue;
-      spans.add((
+      if (norm == 0) continue;
+      final score = dot / (math.sqrt(norm) * qNorm);
+      final key = (
         row.read<String>('source_id'),
         row.read<int>('revision'),
-        row.read<int>('start_utf16'),
-        row.read<int>('end_utf16'),
-        dot / (math.sqrt(norm) * qNorm),
-      ));
-    }
-    // One pass over the chunk table instead of a query per span.
-    final bySource = <(String, int), List<(int, int, int)>>{};
-    for (final row in await _rows(
-      'SELECT c.source_id, c.revision, c.chunk_index, c.start_char, c.end_char '
-      'FROM source_chunks c JOIN source_heads h ON h.id = c.source_id '
-      "AND h.revision = c.revision WHERE h.state = 'active'",
-    )) {
-      (bySource[(row.read<String>('source_id'), row.read<int>('revision'))] ??=
-              [])
-          .add((
-            row.read<int>('chunk_index'),
-            row.read<int>('start_char'),
-            row.read<int>('end_char'),
-          ));
-    }
-    final scores = <(String, int), double>{};
-    for (final (sourceId, revision, start, end, score) in spans) {
-      for (final (index, chunkStart, chunkEnd)
-          in bySource[(sourceId, revision)] ?? const <(int, int, int)>[]) {
-        if (chunkStart >= end || chunkEnd <= start) continue;
-        final key = (sourceId, index);
-        if ((scores[key] ?? double.negativeInfinity) < score) {
-          scores[key] = score;
-        }
-      }
+        row.read<int>('chunk_index'),
+      );
+      final best = scores[key];
+      if (best == null || score > best) scores[key] = score;
     }
     return scores;
   });
@@ -642,6 +647,9 @@ extension CitationFence on MemoryStore {
     final report = await checkCitations(citations);
     if (dependencies.withdrawn.isNotEmpty || report.withdrawn.isNotEmpty) {
       _fail('evidence_withdrawn', 'A delivered source was removed');
+    }
+    if (dependencies.unavailable.isNotEmpty || report.unavailable.isNotEmpty) {
+      _fail('evidence_unavailable', 'A cited source revision cannot be read');
     }
     // An uncited correction cannot be explained by a historical citation.
     if (dependencies.superseded.any(

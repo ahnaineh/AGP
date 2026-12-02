@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -27,6 +28,21 @@ typedef FinalizedSpeechTurn = ({
   int startMs,
   int endMs,
   String text,
+});
+
+const maxLiveSpeechTurnBytes = 1400;
+
+// Heads Up serializes the text into JSON inside a JSON request and reserves
+// bytes for envelope fields.
+int liveSpeechTurnBytes(String text) =>
+    utf8.encode(jsonEncode(jsonEncode(text))).length + 150;
+
+typedef _LiveSpeechSpan = ({
+  String text,
+  String? speaker,
+  bool overlap,
+  int startMs,
+  int endMs,
 });
 
 typedef SpeechRun = ({SpeechProfile profile, String? key, SpeechDispatch mode});
@@ -160,39 +176,26 @@ class DesktopSpeechRun extends ChangeNotifier {
         },
         onFinalizedTurns == null
             ? null
-            : (words, scope, speakers) {
+            : (spans, scope, speakers) {
                 if (_disposed ||
                     (_recording != null && _recording != captureId)) {
                   return;
                 }
-                final turns = <FinalizedSpeechTurn>[];
-                var first = 0;
-                while (first < words.length) {
-                  final word = words[first];
-                  final speaker = speakers[word.speaker];
-                  final after = _turnAfter(words, first);
-                  if (speaker != null && !word.overlap) {
-                    final span = words.getRange(first, after);
-                    turns.add((
-                      meetingId: captureId,
-                      track: track,
-                      epoch: epoch,
-                      connection: scope,
-                      speaker: 'Speaker $speaker',
-                      startMs: (word.start * 1000).floor(),
-                      endMs:
-                          (span.fold(
-                                    word.end,
-                                    (end, token) => max(end, token.end),
-                                  ) *
-                                  1000)
-                              .ceil(),
-                      text: span.map((token) => token.text).join(' '),
-                    ));
-                  }
-                  first = after;
-                }
-                onFinalizedTurns!(turns);
+                onFinalizedTurns!([
+                  for (final span in spans)
+                    if (!span.overlap)
+                      if (speakers[span.speaker] case final speaker?)
+                        (
+                          meetingId: captureId,
+                          track: track,
+                          epoch: epoch,
+                          connection: scope,
+                          speaker: 'Speaker $speaker',
+                          startMs: span.startMs,
+                          endMs: span.endMs,
+                          text: span.text,
+                        ),
+                ]);
               },
       ),
     );
@@ -553,7 +556,7 @@ class _LiveTrack {
   final SpeechRun config;
   final SpeechCloud cloud;
   final void Function(bool gap) changed;
-  final void Function(List<SpeechWord>, int, Map<String, int>)? finalized;
+  final void Function(List<_LiveSpeechSpan>, int, Map<String, int>)? finalized;
   final completed = <_ScopedWords>[];
   final _buffer = <(int, Uint8List)>[];
   List<SpeechWord> _current = [];
@@ -616,11 +619,7 @@ class _LiveTrack {
               }
             }
           }
-          final display = words.isEmpty
-              ? null
-              : '${finalResult ? 'Final' : 'Interim'} · ${_preview(words)}';
           if (finalResult) {
-            if (words.isNotEmpty) latestFinal = display;
             interim = null;
             if (_current.length + words.length > 250000) {
               throw const SpeechFailure(
@@ -639,9 +638,14 @@ class _LiveTrack {
                 ),
             ];
             _current.addAll(finalizedWords);
-            finalized?.call(finalizedWords, scope, _speakerNames);
+            final spans = _liveSpeechSpans(finalizedWords).toList();
+            if (spans.isNotEmpty) {
+              latestFinal =
+                  'Final · ${[for (final span in spans) '${_speakerLabel(span.speaker)} — ${span.text}'].join('\n')}';
+            }
+            finalized?.call(spans, scope, _speakerNames);
           } else {
-            interim = display;
+            interim = words.isEmpty ? null : 'Interim · ${_preview(words)}';
           }
           changed(false);
         },
@@ -680,13 +684,17 @@ class _LiveTrack {
     final preview = <String>[];
     String? last;
     for (final word in words.take(36)) {
-      final number = _speakerNames[word.speaker];
-      final speaker = number == null ? 'Unknown speaker' : 'Speaker $number';
+      final speaker = _speakerLabel(word.speaker);
       if (speaker != last) preview.add('$speaker —');
       last = speaker;
       preview.add(word.text);
     }
     return preview.join(' ');
+  }
+
+  String _speakerLabel(String? speaker) {
+    final number = _speakerNames[speaker];
+    return number == null ? 'Unknown speaker' : 'Speaker $number';
   }
 
   void _gap() {
@@ -749,73 +757,141 @@ DateTime _recordedAt(String id) {
   return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
 }
 
-/// Hard limits on one transcript passage.
-const _maxTurnWords = 64;
-const _maxTurnSeconds = 24.0;
-
-/// A passage longer than this ends at the next sentence end or pause.
-const _softTurnSeconds = 12.0;
-
-/// A pause this long ends a passage after a sentence end.
+const _softTurnSeconds = 45.0;
+const _maxTurnSeconds = 90.0;
+const _capLookbackSeconds = 5.0;
 const _turnPause = 1.2;
+const _shortPause = 0.25;
 
-/// A pause this long ends a passage anywhere.
-const _longTurnPause = 3.0;
+bool _speechBoundary(SpeechWord previous, SpeechWord next) =>
+    next.speaker != previous.speaker ||
+    next.overlap != previous.overlap ||
+    next.start < previous.start ||
+    next.start - previous.end > _turnPause;
 
-const _sentenceEnds = {'.', '?', '!', '\u061F', '\u2026', '\u3002'};
-const _closers = {'"', "'", ')', ']', '}', '\u201D', '\u2019', '\u00BB'};
-
-bool _endsSentence(String text) {
-  var end = text.length;
-  while (end > 0 && _closers.contains(text[end - 1])) {
-    end--;
-  }
-  return end > 0 && _sentenceEnds.contains(text[end - 1]);
-}
-
-/// Returns the index after the last word of the passage that starts at
-/// [first].
-///
-/// A passage never spans a capture break, a change of speaker or overlap, or
-/// out-of-order words. Otherwise it prefers to end at a sentence end, so a
-/// number or a negation is not split from the rest of its sentence. Past
-/// [_softTurnSeconds] it ends at the next sentence end or pause. At the hard
-/// limits it ends after its last sentence end, or where the limit falls when
-/// there is none.
-@visibleForTesting
-int speechTurnEnd(List<SpeechWord> words, int first, {double? nextBreak}) {
-  final word = words[first];
-  int? sentence = _endsSentence(word.text) ? first + 1 : null;
+/// Returns the exclusive end of an archive turn. Only a long monologue needs
+/// a length limit, since retrieval chunks the stored text separately.
+int _storedTurnEnd(List<SpeechWord> words, int first, {double? nextBreak}) {
+  final start = words[first].start;
+  int? nearCap;
   var after = first + 1;
   while (after < words.length) {
     final next = words[after];
     final previous = words[after - 1];
     if ((nextBreak != null && next.start >= nextBreak) ||
-        next.speaker != word.speaker ||
-        next.overlap != word.overlap ||
-        next.start < previous.start) {
+        _speechBoundary(previous, next)) {
       break;
     }
-    final pause = next.start - previous.end;
-    final ended = _endsSentence(previous.text);
-    final long = next.end - word.start > _softTurnSeconds;
-    if (pause > _longTurnPause ||
-        (pause > _turnPause && (ended || long)) ||
-        (ended && long)) {
+    final elapsed = previous.end - start;
+    final text = previous.text;
+    if (elapsed >= _softTurnSeconds &&
+        isSentenceEnd(text, 0, text.length, text.length)) {
       break;
     }
-    if (after - first >= _maxTurnWords ||
-        next.end - word.start > _maxTurnSeconds) {
-      return sentence ?? after;
+    if (elapsed >= _maxTurnSeconds - _capLookbackSeconds &&
+        (next.start - previous.end >= _shortPause ||
+            endsWithClauseBreak(text))) {
+      nearCap = after;
     }
+    if (next.end - start > _maxTurnSeconds) return nearCap ?? after;
     after++;
-    if (_endsSentence(next.text)) sentence = after;
   }
   return after;
 }
 
-int _turnAfter(List<SpeechWord> words, int first, {double? nextBreak}) =>
-    speechTurnEnd(words, first, nextBreak: nextBreak);
+({String text, List<TranscriptWordTiming> timings}) _speechText(
+  List<SpeechWord> words,
+  int first,
+  int after,
+) {
+  final text = StringBuffer();
+  final timings = <TranscriptWordTiming>[];
+  for (var i = first; i < after; i++) {
+    if (i > first) text.write(' ');
+    final word = words[i];
+    final startChar = text.length;
+    text.write(word.text);
+    timings.add((
+      startChar: startChar,
+      endChar: text.length,
+      startMs: (word.start * 1000).floor(),
+      endMs: (word.end * 1000).ceil(),
+    ));
+  }
+  return (text: text.toString(), timings: timings);
+}
+
+Iterable<_LiveSpeechSpan> _liveSpeechSpans(List<SpeechWord> words) sync* {
+  var first = 0;
+  while (first < words.length) {
+    var after = first + 1;
+    while (after < words.length &&
+        !_speechBoundary(words[after - 1], words[after])) {
+      after++;
+    }
+    final (:text, :timings) = _speechText(words, first, after);
+    final pauses = {
+      for (var i = first + 1; i < after; i++)
+        if (words[i].start - words[i - 1].end >= _shortPause)
+          timings[i - first - 1].endChar,
+    };
+    var start = 0, wordIndex = 0;
+    while (start < text.length) {
+      final end = _liveTextCut(text, start, pauses);
+      while (timings[wordIndex].endChar <= start) {
+        wordIndex++;
+      }
+      final startMs = timings[wordIndex].startMs;
+      var endMs = timings[wordIndex].endMs;
+      while (wordIndex + 1 < timings.length &&
+          timings[wordIndex + 1].startChar < end) {
+        endMs = max(endMs, timings[++wordIndex].endMs);
+      }
+      yield (
+        text: text.substring(start, end),
+        speaker: words[first].speaker,
+        overlap: words[first].overlap,
+        startMs: startMs,
+        endMs: endMs,
+      );
+      start = end;
+      while (start < text.length &&
+          isEmbeddingSplitSpace(text.codeUnitAt(start))) {
+        start++;
+      }
+    }
+    first = after;
+  }
+}
+
+int _liveTextCut(String text, int start, Set<int> pauses) {
+  var low = start;
+  var high = min(text.length, start + maxLiveSpeechTurnBytes);
+  while (low < high) {
+    final mid = (low + high + 1) ~/ 2;
+    final end = isScalarBoundary(text, mid) ? mid : mid - 1;
+    if (liveSpeechTurnBytes(text.substring(start, end)) <=
+        maxLiveSpeechTurnBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  final maxEnd = isScalarBoundary(text, low) ? low : low - 1;
+  if (maxEnd == text.length) return maxEnd;
+  int? pause, space;
+  for (var i = maxEnd; i > start; i--) {
+    final beforeSpace = isEmbeddingSplitSpace(text.codeUnitAt(i));
+    if (isSentenceEnd(text, start, i, beforeSpace ? i : text.length)) {
+      return i;
+    }
+    if (pauses.contains(i)) pause ??= i;
+    if (beforeSpace && !isEmbeddingSplitSpace(text.codeUnitAt(i - 1))) {
+      space ??= i;
+    }
+  }
+  return pause ?? space ?? maxEnd;
+}
 
 List<SourceInput> _sourceRows(
   String id,
@@ -837,7 +913,7 @@ List<SourceInput> _sourceRows(
           scope.breaks[boundary] <= word.start) {
         boundary++;
       }
-      final after = _turnAfter(
+      final after = _storedTurnEnd(
         words,
         first,
         nextBreak: boundary < scope.breaks.length
@@ -849,13 +925,9 @@ List<SourceInput> _sourceRows(
           : word.speaker == null
           ? null
           : 'Speaker ${numbers.putIfAbsent(word.speaker!, () => numbers.length + 1)}';
-      final start = (word.start * 1000).floor();
-      final end =
-          (words
-                      .getRange(first, after)
-                      .fold(word.end, (end, word) => max(end, word.end)) *
-                  1000)
-              .ceil();
+      final (:text, :timings) = _speechText(words, first, after);
+      final start = timings.first.startMs;
+      final end = timings.fold(start, (end, word) => max(end, word.endMs));
       if (end > start) {
         final channels = route.format.channels == 1 ? 'mono' : 'stereo-mix';
         final source =
@@ -872,10 +944,8 @@ List<SourceInput> _sourceRows(
             ingestedAt: now,
             startMs: start,
             endMs: end,
-            content: words
-                .getRange(first, after)
-                .map((word) => word.text)
-                .join(' '),
+            content: text,
+            wordTimings: timings,
             speakerLabel: label,
             attribution: label == null ? 'unknown' : 'provider_attributed',
           ),

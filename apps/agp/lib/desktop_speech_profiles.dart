@@ -111,10 +111,13 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         : saved?.model ?? provider.models.keys.firstOrNull ?? '';
     final languages = speechOptions(provider, model);
     final language = saved?.language;
+    final chosen = languages.contains(language)
+        ? language!
+        : defaultSpeechOption(languages);
     return (
       provider: provider,
       model: model,
-      language: languages.contains(language) ? language! : languages.first,
+      language: chosen,
       python: saved?.python ?? '',
       whisper: saved?.whisper ?? '',
       diarizer: saved?.diarizer ?? '',

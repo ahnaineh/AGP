@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "audio_capture.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "provider_keyring.h"
 
@@ -26,6 +27,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterProviderKeyring(flutter_controller_->engine()->messenger());
+  RegisterAudioCapture(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
@@ -42,6 +44,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ShutdownAudioCapture();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -64,6 +67,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case kAudioCaptureMessage:
+      DrainAudioCapture();
+      return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

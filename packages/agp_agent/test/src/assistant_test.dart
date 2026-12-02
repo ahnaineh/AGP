@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import '../../example/scripted_demo.dart';
@@ -193,8 +195,66 @@ void main() {
       contains('two dollars flat'),
     );
     expect(system, contains('2026-11-30'));
-    expect(system, contains('m1 | 2026-10-05 | Kickoff'));
+    expect(system, contains('"id":"m1","date":"2026-10-05","title":"Kickoff"'));
   });
+
+  Map<String, Object?> hostResults(ModelRequest r) {
+    final text = r.messages.last.text;
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    return jsonDecode(text.substring(start, end + 1)) as Map<String, Object?>;
+  }
+
+  test('single retrieval answers from one host search without tools', () async {
+    final requests = <ModelRequest>[];
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (r) {
+          requests.add(r);
+          // No tool messages: the passages arrive as plain text.
+          expect(toolOutputs(r), isEmpty);
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(hostResults(r))],
+          );
+        },
+        name: 'm${n++}',
+        singleRetrieval: true,
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(requests, hasLength(1));
+    expect(requests.single.tools ?? const [], isEmpty);
+    expect(outcome.modelCalls, 1);
+    expect(outcome.toolCalls, 2); // the meeting index and the one search
+    expect(outcome.answer!.sources, hasLength(1));
+    expect(outcome.answer!.limitations, isEmpty);
+  });
+
+  test(
+    'single retrieval with one model call keeps a malformed reply as partial',
+    () async {
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (_) => ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [TextPart(text: 'Two dollars flat, I think.')],
+            ),
+          ),
+          name: 'm${n++}',
+          singleRetrieval: true,
+        ),
+        maxModelCalls: 1,
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.answer!.status, AnswerStatus.partial);
+      expect(outcome.modelCalls, 1);
+    },
+  );
 
   test('tool mistakes come back as errors the model can fix', () async {
     final outcome = await ask(
@@ -459,6 +519,69 @@ void main() {
     // The deleted text is never sent to the model again.
     expect(outcome.modelCalls, 2);
   });
+
+  test('excluding a searched source stops the next model dispatch', () async {
+    var excluded = false;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        if (!excluded) {
+          excluded = true;
+          store.excludeSource('src-m1', operationId: 'hide');
+          return toolCall('agp_list_meetings', {});
+        }
+        return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+      }),
+    );
+    expect(outcome.failure, 'evidence_withdrawn');
+    expect(outcome.answer, isNull);
+    expect(outcome.modelCalls, 2);
+  });
+
+  test(
+    'a searched source that stops reading back stops the next model dispatch',
+    () async {
+      // A store over a raw handle, so the test can damage a stored payload.
+      final raw = sqlite3.openInMemory();
+      await store.close();
+      store = MemoryStore.withExecutor(
+        NativeDatabase.opened(raw, enableMigrations: false),
+      );
+      await store.ingest(
+        SourceInput(
+          eventId: 'e1',
+          sourceId: 'src-m1',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: _kickoff,
+          recordedAt: DateTime.utc(2026, 10, 5),
+          ingestedAt: DateTime.utc(2026, 10, 5),
+          finalized: true,
+        ),
+      );
+      var damaged = false;
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+          if (!damaged) {
+            damaged = true;
+            raw.execute(
+              "UPDATE source_versions SET payload='{broken' "
+              "WHERE source_id='src-m1'",
+            );
+            return toolCall('agp_list_meetings', {});
+          }
+          return answer('Two dollars.', citations: [firstCite(outputs.first)]);
+        }),
+      );
+      expect(outcome.failure, 'evidence_unavailable');
+      expect(outcome.answer, isNull);
+      // The unreadable text is never sent to the model again.
+      expect(outcome.modelCalls, 2);
+    },
+  );
 
   test('a correction after reading makes the citation historical', () async {
     var corrected = false;
@@ -930,24 +1053,55 @@ void main() {
   });
 
   test('semantic scores are fused into search when allowed', () async {
+    // A corrected source: only its current revision is searchable.
+    for (final (revision, content) in [
+      (1, 'Courier bonus rules were drafted.'),
+      (2, 'Courier bonus rules were finalized on Thursday.'),
+    ]) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sem-$revision',
+          sourceId: 'sem',
+          revision: revision,
+          kind: SourceKind.userMessage,
+          content: content,
+          recordedAt: DateTime.utc(2026, 10, 20),
+          ingestedAt: DateTime.utc(2026, 10, 20),
+          finalized: true,
+          reason: revision > 1 ? 'correction' : null,
+        ),
+      );
+    }
     String? query;
+    List<Object?>? passages;
     final outcome = await ask(
       agent(
         (r) {
           final outputs = toolOutputs(r);
           if (outputs.isEmpty) {
-            return toolCall('agp_search', {'query': 'price per delivery'});
+            // No word of this query occurs in the archive: any hit can only
+            // come from the forwarded semantic scores.
+            return toolCall('agp_search', {'query': 'qwzx vrrpt'});
           }
-          return answer('Two dollars.', citations: [firstCite(outputs.last)]);
+          passages = (outputs.last! as Map)['passages'] as List;
+          return answer('Finalized.', citations: [firstCite(outputs.last)]);
         },
         semantic: (q) async {
           query = q;
-          return {('src-m1', 0): 0.9};
+          return {('sem', 1, 0): 0.99, ('sem', 2, 0): 0.4};
         },
       ),
     );
-    expect(query, 'price per delivery');
+    expect(query, 'qwzx vrrpt');
     expect(outcome.encodingCalls, 1);
+    expect(outcome.failure, isNull);
+    // The stale revision's higher score is ignored; the current one is cited.
+    expect(passages, hasLength(1));
+    expect((passages!.single! as Map)['source_id'], 'sem');
+    final cited = outcome.answer!.sources.single;
+    expect(cited.sourceId, 'sem');
+    expect(cited.revision, 2);
+    expect(cited.historical, isFalse);
   });
 
   test('bursts of parallel searches cannot overflow the context', () async {
@@ -1159,4 +1313,262 @@ void main() {
     expect(p.citations, ['S1', 'N2']);
     expect(parseFinalAnswer('no json'), isNull);
   });
+
+  test(
+    'singleRetrieval ignores tool-schema size and sizes passages to remaining context',
+    () async {
+      for (var i = 0; i < 8; i++) {
+        await store.ingest(
+          SourceInput(
+            eventId: 'sr-tight-$i',
+            sourceId: 'sr-tight-$i',
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: List.filled(
+              45,
+              'delivery fee quote $i is two dollars flat.',
+            ).join(' '),
+            recordedAt: DateTime.utc(2026, 10, 1 + i),
+            ingestedAt: DateTime.utc(2026, 10, 1 + i),
+            finalized: true,
+          ),
+        );
+      }
+      var seenTools = -1;
+      final model = ai.defineModel(
+        name: 'sr-tight-${n++}',
+        fn: (r, _) async {
+          seenTools = r.tools?.length ?? 0;
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(hostResults(r))],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 6500,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-tight'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: 6500,
+          );
+      expect(outcome.failure, isNull);
+      expect(seenTools, 0);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(6500));
+    },
+  );
+
+  test(
+    'singleRetrieval repairs a malformed reply without retrieving again',
+    () async {
+      var calls = 0;
+      final model = ai.defineModel(
+        name: 'sr-repair-${n++}',
+        fn: (r, _) async {
+          calls++;
+          if (calls == 1) return text('Two dollars flat (not JSON)');
+          return answer('Two dollars flat.', citations: ['S1']);
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 40000,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-repair'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      expect(calls, 2);
+      expect(outcome.modelCalls, 2);
+      expect(outcome.recoveredErrors, 1);
+      // Meetings list + 1 host search only (no second retrieval on repair).
+      expect(outcome.toolCalls, 2);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+    },
+  );
+  test(
+    'singleRetrieval drops a last passage that does not fit instead of overflowing',
+    () async {
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-long',
+          sourceId: 'sr-long',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(
+            36,
+            'delivery fee quote is two dollars flat.',
+          ).join(' '),
+          recordedAt: DateTime.utc(2026, 10, 2),
+          ingestedAt: DateTime.utc(2026, 10, 2),
+          finalized: true,
+        ),
+      );
+      const limit = 5000;
+      final sizes = <int>[];
+      Map<String, Object?>? shown;
+      final model = ai.defineModel(
+        name: 'sr-fit-${n++}',
+        fn: (r, _) async {
+          sizes.add(
+            jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+          );
+          shown = hostResults(r);
+          final passages = shown!['passages']! as List;
+          return answer(
+            'I could not find that in the records.',
+            status: 'not_found',
+            citations: [
+              if (passages.isNotEmpty)
+                (passages.first as Map)['cite'] as String,
+            ],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: limit,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-fit'),
+            question: 'What is the delivery fee quote?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: limit,
+          );
+      expect(sizes, isNotEmpty, reason: '${outcome.failure}');
+      for (final s in sizes) {
+        expect(s, lessThanOrEqualTo(limit));
+      }
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(limit));
+      expect(shown!['passages'], isEmpty);
+      expect(shown!['truncated'], contains('No passage fit'));
+    },
+  );
+
+  test(
+    'singleRetrieval measures JSON-heavy passages as sent, not as raw results',
+    () async {
+      // Quotes and backslashes double again when the result is escaped into
+      // the message text.
+      await store.ingest(
+        SourceInput(
+          eventId: 'sr-json',
+          sourceId: 'sr-json',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: List.filled(40, r'delivery fee "\"\"\"\"\"" ').join(),
+          recordedAt: DateTime.utc(2026, 10, 3),
+          ingestedAt: DateTime.utc(2026, 10, 3),
+          finalized: true,
+        ),
+      );
+      for (var limit = 4500; limit <= 9000; limit += 250) {
+        final sizes = <int>[];
+        final model = ai.defineModel(
+          name: 'sr-json-${n++}',
+          fn: (r, _) async {
+            sizes.add(
+              jsonEncode(r.messages.map((m) => m.toJson()).toList()).length,
+            );
+            final passages = hostResults(r)['passages']! as List;
+            return answer(
+              'Two dollars.',
+              status: passages.isEmpty ? 'not_found' : 'answered',
+              citations: [
+                if (passages.isNotEmpty)
+                  (passages.first as Map)['cite'] as String,
+              ],
+            );
+          },
+        );
+        final outcome =
+            await AssistantAgent<dynamic>(
+              ai: ai,
+              model: model,
+              capabilities: ModelCapabilities(
+                modelName: model.name,
+                locality: ModelLocality.synthetic,
+                toolCalling: false,
+                maxContextCharacters: limit,
+              ),
+              singleRetrieval: true,
+            ).answer(
+              run: await AnswerRun.start(store, runId: 'sr-json-$limit'),
+              question: 'What is the delivery fee?',
+              budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+              allowedLocalities: {ModelLocality.synthetic},
+              maxContextCharacters: limit,
+            );
+        expect(outcome.failure, isNull, reason: 'limit $limit');
+        for (final s in sizes) {
+          expect(s, lessThanOrEqualTo(limit), reason: 'limit $limit');
+        }
+      }
+    },
+  );
+
+  test(
+    'checked sources drop a presentation quoting evidence that is no longer current',
+    () {
+      SourceRef ref(String id) =>
+          SourceRef(sourceId: id, revision: 1, startUtf16: 0, endUtf16: 10);
+      final answer = AssistantAnswer(
+        'Two dollars.',
+        sources: [ref('readable'), ref('unreadable')],
+        presentation: AnswerPresentation(AnswerPresentationKind.table, null, [
+          AnswerPresentationRow(ref('readable'), 'two dollars', null, null),
+          AnswerPresentationRow(ref('unreadable'), 'secret quote', null, null),
+        ]),
+      );
+      final mixed = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable')],
+          superseded: const [],
+          withdrawn: const [],
+          unavailable: [ref('unreadable')],
+        ),
+      );
+      expect(mixed.sources.map((s) => s.sourceId), ['readable']);
+      expect(mixed.presentation, isNull);
+
+      final allCurrent = answer.withCheckedSources(
+        ReleaseReport(
+          current: [ref('readable'), ref('unreadable')],
+          superseded: const [],
+          withdrawn: const [],
+        ),
+      );
+      expect(allCurrent.presentation?.rows, hasLength(2));
+    },
+  );
 }

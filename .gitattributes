@@ -3,3 +3,8 @@
 
 # Reports reference captured artifact digests; keep checkout bytes stable.
 /eval/speech/results/*.json text eol=lf
+
+# Benchmarks and recorded runs are hashed and replayed byte for byte; a CRLF
+# checkout would change every request. Keep them exactly as committed.
+/eval/benchmarks/** text eol=lf
+/eval/results/** -text

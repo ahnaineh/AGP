@@ -1,0 +1,33 @@
+id: c11
+title: Validation de la mise en salle
+started_at: 2026-09-29T07:30:00Z
+timezone: Europe/Paris
+---
+[00:00:05] Salomé: Vous pouvez éteindre la bouilloire ? J'ai cru que le bruit venait de l'installation pendant la visite du bailleur. J'avais déjà commencé à écrire un courrier pour le technicien.
+[00:00:28] Bastien: Voilà. On peut laisser les petites tasses ici mais la grande nappe doit partir. Elle a des fils qui pendent et on coince le bouton de la manche chaque fois qu'on se lève.
+[00:00:54] Maëlle: Avant de commencer je veux montrer le trajet avec la nouvelle main courante. Une chose qu'on ne voit pas sur la maquette, c'est l'ombre très nette au bout du muret quand il fait beau.
+[00:01:17] Salomé: J'y reviens après le go pour le public. La date ferme d'ouverture est le samedi dix octobre. Le trois reste une répétition privée, on fait tourner le parcours sans mettre d'affiche en vitrine.
+[00:01:46] Clémence: Donc on garde l'invitation du personnel, on retire le paragraphe qui demande de partager autour de soi. Sinon les amis vont quand même arriver le premier samedi avec leur manteau.
+[00:02:12] Bastien: Compris. Il faut aussi que le gardien sache où faire attendre les gens s'il voit la fumée de la machine voisine. Une flèche en carton n'explique pas si la rue est fermée ou s'ils doivent avancer.
+[00:02:37] Maëlle: Puisqu'on parle d'attente, on maintient l'accès des groupes par la cour. Hier la sortie du couloir de l'atelier était humide à nouveau. Le propriétaire veut voir comment le carrelage sèche, sans tapis posé dessus.
+[00:03:07] Salomé: J'ai marché jusque-là avec le plan neuf. La grille visée est derrière la borne carrée. Près du portillon suivant, si les commerçants ouvrent leurs fenêtres, on entend la radio et plus la personne qui aide.
+[00:03:35] Clémence: J'avais laissé des exemplaires en noir et blanc pour tester les petits dessins. Les points qui représentent les extincteurs font trois tailles différentes selon que l'imprimante décide d'économiser.
+[00:03:57] Bastien: Ça rejoint le plan technique. Le seuil a maintenant un passage utile de quatre-vingt-dix-huit centimètres. Plus large que notre première version, et la cote du vantail n'a rien à voir là-dedans.
+[00:04:22] Maëlle: Est-ce que le coin va dépasser à hauteur de cheville ? On voit très bien la grosse partie en regardant la flèche, mais on oublie où le bois revient sur le fer.
+[00:04:46] Bastien: J'arrondis le coin ce matin. Pour l'instant ne pose rien dessus, le mastic prend plus lentement avec le temps humide et on risque de refaire les deux côtés.
+[00:05:11] Clémence: Tiens, j'allais oublier : le coupon de retouche est dans le tube à dessin marqué Pluie. C'était le seul emballage sec quand j'ai rangé mes affaires, il n'est pas dans la chemise des dépenses.
+[00:05:37] Salomé: Merci. À la réception ils m'ont montré une housse au même format et je me réjouissais d'avoir retrouvé le mien. S'il y a encore du fusain dans le tube ne le vide pas sur l'échantillon.
+[00:06:01] Maëlle: L'attaché de prêt peut relire les noms avant que le mur parte à l'impression ? J'ai fait un essai de taille à quinze mètres, ce qui reste le plus visible ce sont les points parasites dans les accents.
+[00:06:28] Clémence: Oui. Pour les droits il faut relire le prénom du photographe même si le cartel n'affiche que le nom d'atelier. Quand on demande la signature il faut qu'une personne réelle sache que c'est pour elle.
+[00:06:56] Salomé: Justement, on écarte la retransmission en direct faute d'accord des artistes. Ne chargez pas de caméra pour la répétition, les photos fixes suivent leur circuit de signatures normal.
+[00:07:22] Bastien: Je peux donc récupérer le long câble destiné au coin de la régie ? Il me manque juste assez de longueur pour pousser l'écran du côté de la prise sans la multiprise qui glisse.
+[00:07:50] Maëlle: Prends-le, mais note ce que tu as déplacé. Quelqu'un a déjà débranché le minuteur pour charger un téléphone et les lumières étaient encore allumées quand je suis rentrée chez moi.
+[00:08:15] Salomé: Petit point d'argent. Le devis des visites a grossi et la médiation passe à deux mille cent euros. Le crédit pour réparer le pied de vitrine se lit sur la ligne suivante, je ne veux pas de total au crayon au milieu.
+[00:08:43] Clémence: Vous aurez le tableau relu dans l'après-midi. Ne scannez pas la feuille qui est sous le couvercle, on y voit des montants pour une proposition de l'année prochaine qui n'est jamais partie.
+[00:09:07] Bastien: J'avais cru que tout était prêt pour les visites en deux trajets. Sur le deuxième parcours, un bout de plafond descend bas au-dessus de la marche. Il faudra prévenir les grands avant et pas une fois qu'ils se sont relevés.
+[00:09:31] Maëlle: D'accord. Je vais refaire l'essai avec mon sac et mon manteau. Quand je n'ai rien dans les mains je sors toujours du côté où le plan indique qu'il ne faut pas passer.
+[00:10:02] Salomé: La vérification avec le gardien est jeudi de la semaine prochaine à quinze heures. On pourra laisser la rampe en place l'après-midi, mais il veut qu'on montre comment la ranger avant l'arrivée du cours.
+[00:10:29] Clémence: Vous pouvez la faire rentrer à deux. Mettez les pièces courtes en haut du support et retenez-les par le tissu. Quelqu'un les a rangées à l'envers lundi et a bloqué le loquet avec la tranche.
+[00:10:55] Bastien: Je vais mesurer la hauteur du support, j'ai des photos vraiment trompeuses de ce côté. La barre du fond a l'air de toucher le plafond, en vrai on passe la main au-dessus.
+[00:11:20] Maëlle: Si quelqu'un trouve ma règle ne la laissez pas dehors sur la brique. Je fais les légendes avec le bord intérieur, elle est un peu fendue près du trou et elle m'a déjà échappé des mains.
+[00:11:47] Salomé: Voilà. Il nous reste à sortir les chemises de la table et à rapprocher les chaises si on veut que le réparateur puisse déplier sa bâche complètement.

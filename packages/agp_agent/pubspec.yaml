@@ -17,5 +17,7 @@ dev_dependencies:
   agp_memory_embeddings:
     path: ../agp_memory_embeddings
   args: ^2.7.0
+  drift: ^2.35.4
   lints: ^6.0.0
+  sqlite3: ^3.9.1
   test: ^1.31.0
