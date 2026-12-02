@@ -1,5 +1,9 @@
 # Windows capture: research and implementation plan
 
+> Status: endpoint capture (default microphone and default-output loopback)
+> is implemented. See [Windows meeting capture](windows.md). Per-app process
+> loopback, endpoint-change notifications and timestamp anchors below remain open.
+
 This implementation proposal draws on research from 2026-11-25. The Windows evidence from that checkpoint covers a headless saved-audio run. [Real-audio report](../../../eval/speech/results/windows-audio-chain-2026-11-25.md).
 
 ## What the current code actually permits

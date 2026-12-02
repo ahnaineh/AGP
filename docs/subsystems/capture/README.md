@@ -2,9 +2,13 @@
 
 The Linux notebook supports explicit PipeWire capture, local WAV inspection,
 and presence offers. See [Linux notebook capture](desktop-tray.md) for use,
-limits, and verification. Windows capture and automatic joined-session detection
-remain open. The [Windows implementation plan](windows-plan.md) separates native
-capture work from the headless saved-audio path that has been validated.
+limits, and verification. The Windows app records the default microphone and
+the default output's system audio through WASAPI. See
+[Windows meeting capture](windows.md); real-device recording there still needs
+a manual test. Both backends implement `CaptureBackend` from `agp_capture`.
+Automatic joined-session detection remains open. The
+[Windows implementation plan](windows-plan.md) covers the remaining
+per-app loopback work.
 
 Support background detection/recording of online meetings and manual recording of in-person meetings. The Linux workflow uses app-managed PipeWire tools for capture and native playback presence hints.
 

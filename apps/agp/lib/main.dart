@@ -52,7 +52,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     );
     final DesktopCaptureHost? capture;
     try {
-      capture = Platform.isLinux
+      capture = Platform.isLinux || Platform.isWindows
           ? await DesktopCaptureHost.open(
               controller.directory,
               notes: controller.notes,
@@ -746,9 +746,12 @@ class _DesktopShellState extends State<DesktopShell>
               if (!p.isWithin(root, file)) {
                 throw StateError('Audio unavailable');
               }
-              final result = await Process.run('xdg-open', [
-                Uri.file(file).toString(),
-              ]);
+              final result = Platform.isWindows
+                  ? await Process.run('rundll32.exe', [
+                      'url.dll,FileProtocolHandler',
+                      file,
+                    ])
+                  : await Process.run('xdg-open', [Uri.file(file).toString()]);
               if (result.exitCode != 0) {
                 throw ArgumentError(
                   'Could not open this WAV in your audio player.',
@@ -937,14 +940,6 @@ class _DesktopShellState extends State<DesktopShell>
             ],
           ),
         ),
-        if (widget.capture == null &&
-            Theme.of(context).platform == TargetPlatform.windows)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
-            child: Text(
-              'Recording is not available on Windows yet. Use Import text to add a transcript.',
-            ),
-          ),
         const Divider(height: 1),
         Expanded(
           child: LayoutBuilder(

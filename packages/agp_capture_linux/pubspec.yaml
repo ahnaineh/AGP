@@ -5,6 +5,8 @@ publish_to: none
 environment:
   sdk: '>=3.12.0 <4.0.0'
 dependencies:
+  agp_capture:
+    path: ../agp_capture
   agp_media:
     path: ../agp_media
 dev_dependencies:
