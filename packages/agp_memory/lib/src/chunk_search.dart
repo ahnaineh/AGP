@@ -224,7 +224,7 @@ extension ChunkSearch on MemoryStore {
     }
 
     final lexical = <_ChunkKey, double>{};
-    final match = ftsQuery(r.query, exact: r.exact);
+    final match = r.includeLexical ? ftsQuery(r.query, exact: r.exact) : null;
     // For newest/oldest, keep the newest/oldest matches rather than the most
     // relevant ones, so a later decision ranked low by BM25 is not dropped.
     final chronological = r.order != SearchOrder.relevance;
