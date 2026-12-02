@@ -255,7 +255,7 @@ extension ChunkSearch on MemoryStore {
       );
       for (final row in rows) {
         final key = _key(row);
-        final score = r.vectorScores![(key.$1, key.$3)];
+        final score = r.vectorScores![key];
         if (score != null) semantic[key] = score;
       }
     }
@@ -554,7 +554,7 @@ extension SemanticChunkScores on MemoryStore {
   /// search (meeting, date, speaker) still finds its in-scope candidates; the
   /// search applies its filters before ranking. Null when no compatible index
   /// is active.
-  Future<Map<(String, int), double>?> semanticChunkScores(
+  Future<Map<(String, int, int), double>?> semanticChunkScores(
     ProfileVector query,
   ) => _db.transaction(() async {
     final active = await _rows(
@@ -573,7 +573,7 @@ extension SemanticChunkScores on MemoryStore {
     qNorm = math.sqrt(qNorm);
     if (qNorm == 0) return const {};
     final rows = await _rows(
-      "SELECT c.source_id, c.chunk_index, e.vector "
+      "SELECT c.source_id, c.revision, c.chunk_index, e.vector "
       "FROM embedding_chunks e "
       "JOIN embedding_manifests m "
       "ON m.generation_id = e.generation_id AND m.source_id = e.source_id "
@@ -586,7 +586,7 @@ extension SemanticChunkScores on MemoryStore {
       "WHERE e.generation_id = ? AND e.vector IS NOT NULL AND h.state = 'active'",
       [generationId],
     );
-    final scores = <(String, int), double>{};
+    final scores = <(String, int, int), double>{};
     for (final row in rows) {
       final values = (jsonDecode(row.read<String>('vector')) as List)
           .cast<num>();
@@ -597,7 +597,11 @@ extension SemanticChunkScores on MemoryStore {
       }
       if (norm == 0) continue;
       final score = dot / (math.sqrt(norm) * qNorm);
-      final key = (row.read<String>('source_id'), row.read<int>('chunk_index'));
+      final key = (
+        row.read<String>('source_id'),
+        row.read<int>('revision'),
+        row.read<int>('chunk_index'),
+      );
       final best = scores[key];
       if (best == null || score > best) scores[key] = score;
     }

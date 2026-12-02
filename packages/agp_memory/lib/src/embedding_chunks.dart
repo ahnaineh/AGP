@@ -121,23 +121,32 @@ class EmbeddingChunk {
 }
 
 extension ChunkEmbeddingIndexStore on MemoryStore {
-  /// Retrieval chunks persisted for one source revision (current revision when
-  /// [revision] is omitted), in `chunk_index` order.
+  /// Retrieval chunks persisted for one revision of an active source (current
+  /// revision when [revision] is omitted), in `chunk_index` order. Excluded,
+  /// deleted, or withdrawn revisions return an empty list.
   Future<List<SourceChunk>> sourceChunks(
     String sourceId, {
     int? revision,
-  }) => _db.transaction(() async {
-    final rev =
-        revision ??
-        (await _rows('SELECT revision FROM source_heads WHERE id=?', [
-          sourceId,
-        ])).singleOrNull?.read<int>('revision');
-    if (rev == null) return const [];
+  }) async {
+    final rows = revision == null
+        ? await _rows(
+            "SELECT c.* FROM source_chunks c "
+            "JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision "
+            "JOIN source_versions v ON v.source_id = c.source_id AND v.revision = c.revision "
+            "WHERE c.source_id = ? AND h.state = 'active' "
+            "ORDER BY c.chunk_index",
+            [sourceId],
+          )
+        : await _rows(
+            "SELECT c.* FROM source_chunks c "
+            "JOIN source_heads h ON h.id = c.source_id "
+            "JOIN source_versions v ON v.source_id = c.source_id AND v.revision = c.revision "
+            "WHERE c.source_id = ? AND c.revision = ? AND h.state = 'active' "
+            "ORDER BY c.chunk_index",
+            [sourceId, revision],
+          );
     return [
-      for (final row in await _rows(
-        'SELECT * FROM source_chunks WHERE source_id=? AND revision=? ORDER BY chunk_index',
-        [sourceId, rev],
-      ))
+      for (final row in rows)
         SourceChunk(
           index: row.read<int>('chunk_index'),
           startChar: row.read<int>('start_char'),
@@ -149,7 +158,7 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
           openEnd: row.read<int>('open_end') == 1,
         ),
     ];
-  });
+  }
 
   /// All planned embedding spans for [sourceId] in [generationId], in chunk
   /// id (`ordinal`) then `part` order.
@@ -247,9 +256,33 @@ extension ChunkEmbeddingIndexStore on MemoryStore {
         );
       }
       for (var p = 0; p < parts.length; p++) {
-        if (parts[p].part != p ||
-            (p > 0 && parts[p].start < parts[p - 1].end)) {
-          _fail('invalid_chunk_plan', 'Sub-spans must be ordered and disjoint');
+        final current = parts[p];
+        if (current.part != p ||
+            current.start < sourceChunk.startChar ||
+            current.end > sourceChunk.endChar ||
+            current.end > text.length ||
+            current.end <= current.start) {
+          _fail(
+            'invalid_chunk_plan',
+            'Sub-spans must be ordered, non-empty and within their chunk',
+          );
+        }
+        if (p > 0) {
+          final prevEnd = parts[p - 1].end;
+          if (current.start < prevEnd) {
+            _fail(
+              'invalid_chunk_plan',
+              'Sub-spans must be ordered and disjoint',
+            );
+          }
+          for (var i = prevEnd; i < current.start; i++) {
+            if (!isEmbeddingSplitSpace(text.codeUnitAt(i))) {
+              _fail(
+                'invalid_chunk_plan',
+                'Sub-span gaps may contain only splitter whitespace',
+              );
+            }
+          }
         }
       }
     }

@@ -164,9 +164,10 @@ class AssistantOutcome {
   };
 }
 
-/// Scores of (source id, chunk index) for a query from a semantic index.
+/// Scores of `(source id, revision, chunk index)` for a query from a semantic
+/// index.
 typedef SemanticScores =
-    Future<Map<(String, int), double>?> Function(String query);
+    Future<Map<(String, int, int), double>?> Function(String query);
 typedef UserNotesReader = Future<List<UserNote>> Function(String meetingId);
 
 /// The meeting assistant: one tool-using loop over the user's meetings,

@@ -308,6 +308,63 @@ void main() {
       expect(chunkSource(late).first.text, endsWith('end.'));
     });
 
+    test(
+      'early sentence and whitespace cuts keep at least half the span and preserve exact search',
+      () async {
+        final turn =
+            '[00:00:01] Sofia: Ok. so ${List.filled(260, 'word').join(' ')}';
+        final chunks = chunkSource(turn);
+        expect(chunks.length, greaterThan(1));
+        expect(
+          chunks.first.text.length,
+          greaterThanOrEqualTo(maxChunkChars ~/ 2),
+        );
+        expect(chunks.first.text, startsWith('[00:00:01] Sofia: Ok. so '));
+        for (final c in chunks) {
+          expect(turn.substring(c.startChar, c.endChar), c.text);
+        }
+
+        final store = MemoryStore.inMemory();
+        addTearDown(store.close);
+        await store.ingest(_source('ok-so', turn));
+        final exactHit = await store.searchChunks(
+          ChunkSearchRequest(query: 'Ok so', exact: true),
+        );
+        expect(exactHit.passages, isNotEmpty);
+        expect(exactHit.passages.first.text, contains('Ok. so'));
+
+        // Without any later space either, an early whitespace cut does not win:
+        // the split falls back to the max fitting scalar boundary.
+        final noSpaces = '[00:00:01] Sofia: Ok. ${'x' * 1200}';
+        final hardChunks = chunkSource(noSpaces);
+        expect(hardChunks.length, greaterThan(1));
+        expect(hardChunks.first.text.length, greaterThan(400));
+        expect(hardChunks.first.text, startsWith('[00:00:01] Sofia: Ok. xxx'));
+        for (final c in hardChunks) {
+          expect(noSpaces.substring(c.startChar, c.endChar), c.text);
+        }
+      },
+    );
+
+    test('splitting a 2 MiB unpunctuated paragraph runs in linear time', () {
+      final huge = 'a' * (2 * 1024 * 1024);
+      final watch = Stopwatch()..start();
+      final chunks = chunkSource(huge);
+      watch.stop();
+      expect(watch.elapsedMilliseconds, lessThan(1000));
+      expect(chunks.length, greaterThan(1500));
+      var total = 0;
+      for (final c in chunks) {
+        expect(c.endChar - c.startChar, lessThanOrEqualTo(maxChunkChars));
+        expect(
+          estimateE5Tokens(c.text),
+          lessThanOrEqualTo(maxChunkEstimatedTokens),
+        );
+        total += c.text.length;
+      }
+      expect(total, huge.length);
+    });
+
     test('words splits on punctuation and keeps non-ASCII letters', () {
       expect(words('QAMAR-OPS-9, café; مرحبا!'), [
         'qamar',
@@ -690,7 +747,7 @@ void main() {
         ))!;
         for (final c in bm25Chunks) {
           final expected = c.text.contains('!') ? 1.0 : 0.0;
-          expect(scores[('long-meeting', c.index)], closeTo(expected, 1e-9));
+          expect(scores[('long-meeting', 1, c.index)], closeTo(expected, 1e-9));
         }
       },
     );
@@ -699,7 +756,7 @@ void main() {
       final result = await store.searchChunks(
         ChunkSearchRequest(
           query: 'concurrent users',
-          vectorScores: {('src-m4', 0): 0.9, ('src-m1', 0): 0.8},
+          vectorScores: {('src-m4', 1, 0): 0.9, ('src-m1', 1, 0): 0.8},
           meetingIds: {'m4'},
         ),
       );
@@ -710,6 +767,49 @@ void main() {
         containsAll(['lexical', 'semantic']),
       );
     });
+
+    test(
+      'semantic scores carry revision and never apply to a newer revision',
+      () async {
+        await store.ingest(_source('rev-doc', 'launch update!'));
+        final encoder = SyntheticChunkEncoder();
+        while (!(await buildEmbeddingBatch(
+          store,
+          'g-rev',
+          encoder,
+        )).complete) {}
+        await store.activateEmbeddingGeneration('g-rev');
+        final rev1Scores = (await store.semanticChunkScores(
+          await encoder.encodeQuery('launch'),
+        ))!;
+        expect(rev1Scores.containsKey(('rev-doc', 1, 0)), isTrue);
+        expect(rev1Scores[('rev-doc', 1, 0)], closeTo(1.0, 1e-9));
+
+        // Correcting the source to revision 2 invalidates revision 1 scores.
+        await store.ingest(
+          _source('rev-doc', 'unrelated revised note', revision: 2),
+        );
+        final staleSearch = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'zzzqx',
+            vectorScores: {('rev-doc', 1, 0): 1.0},
+          ),
+        );
+        expect(staleSearch.passages, isEmpty);
+        expect(staleSearch.semantic, isFalse);
+
+        // A score tagged with revision 2 matches revision 2.
+        final freshSearch = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'zzzqx',
+            vectorScores: {('rev-doc', 2, 0): 1.0},
+          ),
+        );
+        expect(freshSearch.semantic, isTrue);
+        expect(freshSearch.passages.single.ref.sourceId, 'rev-doc');
+        expect(freshSearch.passages.single.ref.revision, 2);
+      },
+    );
 
     test('citation check flags corrected and withdrawn sources', () async {
       final m1 = SourceRef(sourceId: 'src-m1', revision: 1);

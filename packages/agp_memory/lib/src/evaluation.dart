@@ -257,7 +257,7 @@ Future<List<ChunkPassage>> lexicalAdapter(
 
 /// BM25 fused with semantic chunk scores from [scores] (e.g. the E5 index).
 RetrievalAdapter semanticAdapter(
-  Future<Map<(String, int), double>?> Function(String query) scores,
+  Future<Map<(String, int, int), double>?> Function(String query) scores,
 ) =>
     (q, run, k) async => (await run.search(
       ChunkSearchRequest(

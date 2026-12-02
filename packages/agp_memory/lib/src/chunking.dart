@@ -136,8 +136,25 @@ int _estimateTokensInRange(String text, int start, int end) {
 bool _isAsciiUpper(int c) => c >= 0x41 && c <= 0x5A;
 bool _isAsciiLetter(int c) =>
     (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
-bool _isAnyWhitespace(int c) =>
+
+/// ASCII whitespace dropped by the chunker and embedding sub-span splitter.
+bool isEmbeddingSplitSpace(int c) =>
     c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0B || c == 0x0C;
+
+/// Matches Dart's [String.trim] whitespace set without allocating a substring.
+bool _isTrimWhitespace(int c) =>
+    (c >= 0x09 && c <= 0x0D) ||
+    c == 0x20 ||
+    c == 0x85 ||
+    c == 0xA0 ||
+    c == 0x1680 ||
+    (c >= 0x2000 && c <= 0x200A) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202F ||
+    c == 0x205F ||
+    c == 0x3000 ||
+    c == 0xFEFF;
 
 String encodeSpeakers(List<String> speakers) =>
     speakers.isEmpty ? '' : '|${speakers.join('|')}|';
@@ -316,7 +333,7 @@ List<_Turn> _turns(String content, {required bool parseSpeakers}) {
   for (final raw in content.split('\n')) {
     final start = position, end = position + raw.length;
     position = end + 1;
-    if (raw.trim().isEmpty) {
+    if (_trimBounds(raw, 0, raw.length) == null) {
       lines.add(_Line(start, start, null, null, false));
       continue;
     }
@@ -387,13 +404,16 @@ bool _fitsCap(
     _estimateTokensInRange(content, start, end) <= maxEstimatedTokens;
 
 (int, int)? _trimBounds(String content, int rawStart, int rawEnd) {
-  if (rawEnd <= rawStart) return null;
-  final slice = content.substring(rawStart, rawEnd);
-  final trimmed = slice.trim();
-  if (trimmed.isEmpty) return null;
-  final lead = slice.length - slice.trimLeft().length;
-  final start = rawStart + lead;
-  return (start, start + trimmed.length);
+  var start = rawStart;
+  var end = rawEnd;
+  while (start < end && _isTrimWhitespace(content.codeUnitAt(start))) {
+    start++;
+  }
+  while (end > start && _isTrimWhitespace(content.codeUnitAt(end - 1))) {
+    end--;
+  }
+  if (end <= start) return null;
+  return (start, end);
 }
 
 int _findMaxFittingEnd(
@@ -475,7 +495,7 @@ bool _isCjkSentencePunct(int c) => c == 0x3002 || c == 0xFF01 || c == 0xFF1F;
 bool _isSentenceEnd(String content, int cursor, int i, int end) {
   final prev = content.codeUnitAt(i - 1);
   if (_isCjkSentencePunct(prev)) return true;
-  if (i >= end || !_isAnyWhitespace(content.codeUnitAt(i))) return false;
+  if (i >= end || !isEmbeddingSplitSpace(content.codeUnitAt(i))) return false;
   if (_isSentencePunct(prev)) return true;
   if (_isClosingQuoteOrParen(prev) &&
       i - 2 >= cursor &&
@@ -487,7 +507,8 @@ bool _isSentenceEnd(String content, int cursor, int i, int end) {
 
 /// Splits an oversized turn or paragraph into cap-bounded pieces: paragraph
 /// break (if multi-paragraph), then sentence boundary, then whitespace, then
-/// Unicode scalar boundary.
+/// Unicode scalar boundary. Each natural break is taken only when it keeps at
+/// least half of the fitting span, avoiding tiny fragments.
 List<(int, int)> _splitLong(
   String content,
   int start,
@@ -497,47 +518,41 @@ List<(int, int)> _splitLong(
 ) {
   final pieces = <(int, int)>[];
   var cursor = start;
-  while (cursor < end) {
-    while (cursor < end && _isAnyWhitespace(content.codeUnitAt(cursor))) {
+  var limit = end;
+  while (limit > cursor && _isTrimWhitespace(content.codeUnitAt(limit - 1))) {
+    limit--;
+  }
+  while (cursor < limit) {
+    while (cursor < limit && _isTrimWhitespace(content.codeUnitAt(cursor))) {
       cursor++;
     }
-    if (cursor >= end) break;
-    final trimmedRemainder = _trimBounds(content, cursor, end);
-    if (trimmedRemainder == null) break;
-    cursor = trimmedRemainder.$1;
-    end = trimmedRemainder.$2;
-    if (_fitsCap(content, cursor, end, maxChars, maxEstimatedTokens)) {
-      pieces.add((cursor, end));
+    if (cursor >= limit) break;
+    if (_fitsCap(content, cursor, limit, maxChars, maxEstimatedTokens)) {
+      pieces.add((cursor, limit));
       break;
     }
     final maxEnd = _findMaxFittingEnd(
       content,
       cursor,
-      end,
+      limit,
       maxChars,
       maxEstimatedTokens,
     );
+    final minCut = cursor + (maxEnd - cursor + 1) ~/ 2;
     int? paragraphCut, sentenceCut, spaceCut;
-    for (var i = math.min(maxEnd, end); i > cursor; i--) {
-      if (paragraphCut == null && _isParagraphBreak(content, i, end)) {
+    for (var i = math.min(maxEnd, limit); i >= minCut; i--) {
+      if (paragraphCut == null && _isParagraphBreak(content, i, limit)) {
         paragraphCut = i;
         break;
       }
-      if (sentenceCut == null && _isSentenceEnd(content, cursor, i, end)) {
+      if (sentenceCut == null && _isSentenceEnd(content, cursor, i, limit)) {
         sentenceCut = i;
       }
       if (spaceCut == null &&
-          i < end &&
-          _isAnyWhitespace(content.codeUnitAt(i))) {
+          i < limit &&
+          isEmbeddingSplitSpace(content.codeUnitAt(i))) {
         spaceCut = i;
       }
-    }
-    // A paragraph break just after the cursor would leave a tiny fragment;
-    // take it only when it keeps at least half of the fitting span.
-    if (paragraphCut != null &&
-        (sentenceCut != null || spaceCut != null) &&
-        (paragraphCut - cursor) * 2 < maxEnd - cursor) {
-      paragraphCut = null;
     }
     var cut = paragraphCut ?? sentenceCut ?? spaceCut ?? maxEnd;
     final piece = _trimBounds(content, cursor, cut);

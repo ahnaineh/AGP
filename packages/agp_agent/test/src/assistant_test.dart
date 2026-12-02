@@ -942,7 +942,7 @@ void main() {
         },
         semantic: (q) async {
           query = q;
-          return {('src-m1', 0): 0.9};
+          return {('src-m1', 1, 0): 0.9};
         },
       ),
     );

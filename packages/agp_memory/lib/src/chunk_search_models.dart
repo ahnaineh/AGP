@@ -18,7 +18,7 @@ class ChunkSearchRequest {
     this.order = SearchOrder.relevance,
     this.limit = 8,
     this.candidateLimit = 100,
-    Map<(String, int), double>? vectorScores,
+    Map<(String, int, int), double>? vectorScores,
   }) : meetingIds = meetingIds == null ? null : Set.unmodifiable(meetingIds),
        speakers = speakers == null ? null : Set.unmodifiable(speakers),
        kinds = kinds == null ? null : Set.unmodifiable(kinds),
@@ -45,9 +45,9 @@ class ChunkSearchRequest {
   final SearchOrder order;
   final int limit, candidateLimit;
 
-  /// Optional semantic scores keyed by (source id, chunk index), from an
-  /// embedding index. Fused with BM25 by reciprocal rank.
-  final Map<(String, int), double>? vectorScores;
+  /// Optional semantic scores keyed by `(source id, revision, chunk index)`,
+  /// from an embedding index. Fused with BM25 by reciprocal rank.
+  final Map<(String, int, int), double>? vectorScores;
   bool get browsing => query.trim().isEmpty;
 }
 

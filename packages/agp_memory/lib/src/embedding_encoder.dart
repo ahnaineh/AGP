@@ -252,7 +252,7 @@ Future<List<EmbeddingChunk>> _planEmbeddingChunks(
 /// halves at the whitespace nearest its middle, else at the middle scalar
 /// boundary. Null when the span is a single Unicode scalar.
 ((int, int), (int, int))? _splitSpan(String text, int start, int end) {
-  bool space(int i) => _isSplitSpace(text.codeUnitAt(i));
+  bool space(int i) => isEmbeddingSplitSpace(text.codeUnitAt(i));
   final middle = start + (end - start) ~/ 2;
   // The span is trimmed, so whitespace strictly inside leaves text both sides.
   for (var d = 0; d < end - start; d++) {
@@ -275,9 +275,6 @@ Future<List<EmbeddingChunk>> _planEmbeddingChunks(
   if (cut <= start || cut >= end) return null;
   return ((start, cut), (cut, end));
 }
-
-bool _isSplitSpace(int c) =>
-    c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x0B || c == 0x0C;
 
 Future<IndexCoverage> _buildChunkBatch(
   MemoryStore store,

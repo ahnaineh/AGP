@@ -141,16 +141,35 @@ extension EmbeddingIndexStore on MemoryStore {
           'SELECT * FROM embedding_generations WHERE id=?',
           [id],
         );
-        if (existing.isNotEmpty) {
-          if (existing.single.read<String>('profile_id') != profile.id) {
-            _fail('profile_mismatch', 'Generation identity is immutable');
+        if (existing.isNotEmpty &&
+            existing.single.read<String>('profile_id') != profile.id) {
+          _fail('profile_mismatch', 'Generation identity is immutable');
+        }
+        final canonicalPayload = jsonEncode(profile.toJson());
+        final storedProfile = await _rows(
+          'SELECT payload FROM embedding_profiles WHERE id=?',
+          [profile.id],
+        );
+        if (storedProfile.isEmpty) {
+          await _sql('INSERT INTO embedding_profiles VALUES (?,?)', [
+            profile.id,
+            canonicalPayload,
+          ]);
+        } else {
+          final storedPayload = storedProfile.single.read<String>('payload');
+          if (_readProfile(storedPayload) == null ||
+              EmbeddingIndexStore.inputHash(storedPayload) != profile.id) {
+            // Repair an unreadable or mismatched profile row using the
+            // encoder's canonical payload whose SHA-256 matches the stored id.
+            await _sql('UPDATE embedding_profiles SET payload=? WHERE id=?', [
+              canonicalPayload,
+              profile.id,
+            ]);
           }
+        }
+        if (existing.isNotEmpty) {
           return; // Idempotent restart never erases a completed batch.
         }
-        await _sql('INSERT OR IGNORE INTO embedding_profiles VALUES (?,?)', [
-          profile.id,
-          jsonEncode(profile.toJson()),
-        ]);
         await _sql('INSERT INTO embedding_generations VALUES (?,?,?,?)', [
           id,
           profile.id,

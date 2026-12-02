@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 const _sourceId = 'synthetic-planning-transcript';
 
@@ -367,6 +368,49 @@ void main() {
     },
     skip: !DesktopX64E5Bundle.supported,
   );
+
+  test('derived-index rebuild advances sequence and wakes the desktop embedding builder', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-e5-rebuild');
+    addTearDown(() => workspace.delete(recursive: true));
+    final fixture = _FixtureEncoder();
+    final c = await DesktopController.open(
+      workspace,
+      openEmbeddingWorker: fixture.open,
+    );
+    addTearDown(c.close);
+    await c.seedSynthetic();
+    await c.enableEmbeddings();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.active?.complete, isTrue);
+    final id = c.embeddings.active!.generationId;
+    final seqBefore = await c.memory.sequence;
+
+    // Trigger a derived-index rebuild from another connection, which clears
+    // embedding manifests for the active generation and advances sequence.
+    final dbFile = File(p.join(workspace.path, 'memory.sqlite'));
+    final raw = sqlite3.open(dbFile.path);
+    raw.execute("UPDATE derived_indexes SET version='1' WHERE name='format'");
+    raw.close();
+
+    final peer = MemoryStore.open(dbFile);
+    try {
+      expect(await peer.sequence, seqBefore + 1);
+      final dropped = (await peer.activeEmbeddingCoverage())!;
+      expect(dropped.generationId, id);
+      expect(dropped.indexed, 0);
+      expect(dropped.complete, isFalse);
+    } finally {
+      await peer.close();
+    }
+
+    // DesktopEmbeddings must notice the advanced sequence and rebuild.
+    c.embeddings.wake();
+    await c.embeddings.waitForMaintenance();
+    expect(c.embeddings.message, isNull);
+    expect(c.embeddings.active?.generationId, id);
+    expect(c.embeddings.active?.complete, isTrue);
+    expect(c.embeddings.active?.indexed, 1);
+  }, skip: !DesktopX64E5Bundle.supported);
 
   test('packaged E5 query matches the Linux x64 reference', () async {
     final reference = jsonDecode(
