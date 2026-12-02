@@ -4,17 +4,25 @@
 //     --benchmark ../../eval/benchmarks/qamar-pilot --split all \
 //     --model anthropic/claude-haiku-5.5 --spend-cap 1 --output out.json
 //
-// Every run also writes OUT.cassette.jsonl.gz (each model exchange, for
-// replay) and OUT.traces.jsonl.gz (each question's full trajectory). Replay a
-// recorded run offline, with no key, and check it reproduces exactly:
+// Every run also writes OUT.cassette.jsonl.gz (header, per-question metadata
+// and each model exchange, for replay) and OUT.traces.jsonl.gz (each
+// question's full trajectory). Replay a recorded run offline, with no key, and
+// check it reproduces strictly (requests, roles, question set, benchmark hash,
+// and deterministic result fields):
 //
 //   dart run tool/eval_answers.dart --benchmark ... --split all \
 //     --replay out.json.cassette.jsonl.gz --output replay.json
 //
+// Pass --reparse with --replay to deliberately re-derive results from saved
+// responses with the current parser/validator and report which fields changed
+// (without claiming exact reproduction).
+//
 // --system single-retrieval runs the simpler design: one host search with
-// the question, one model call, same citation checks. --max-model-calls and
-// --max-tool-calls vary the per-question budget. --now pins the date the
-// assistant sees, so recordings replay on any day.
+// the question, then the model answers with no tools (using repair turns up to
+// the model budget if a reply is malformed, truncated, or cites an unknown
+// handle). --max-model-calls and --max-tool-calls vary the per-question
+// budget. --now pins the date the assistant sees, so recordings replay on any
+// day.
 //
 // The agent gets the same budget the app uses (RequestBudget defaults).
 // With --e5 DIR (the installed embedding-models directory) the benchmark is
@@ -37,7 +45,18 @@ import 'cassette.dart';
 import 'judge.dart';
 import 'openrouter_model.dart';
 
-Future<void> main(List<String> args) async {
+Future<void> main(List<String> args) async => exit(await runEvalAnswers(args));
+
+Future<int> runEvalAnswers(
+  List<String> args, {
+  ChatTransport? liveTransport,
+  StringSink? outSink,
+  StringSink? errSink,
+  Map<String, String>? environment,
+}) async {
+  final outLog = outSink ?? stdout;
+  final errLog = errSink ?? stderr;
+  final env = environment ?? Platform.environment;
   final parser = ArgParser()
     ..addOption('benchmark', mandatory: true)
     ..addOption('output', mandatory: true)
@@ -55,42 +74,130 @@ Future<void> main(List<String> args) async {
     ..addOption('max-model-calls', defaultsTo: '24')
     ..addOption('max-tool-calls', defaultsTo: '120')
     ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
-    ..addOption('replay');
-  final o = parser.parse(args);
-  final replay = o.option('replay') == null
-      ? null
-      : readCassette(File(o.option('replay')!));
-  final key = Platform.environment['OPENROUTER_API_KEY'];
-  if (replay == null && (key == null || key.trim().isEmpty)) {
-    stderr.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
-    exit(78);
+    ..addOption('replay')
+    ..addFlag('reparse', negatable: false);
+  final ArgResults o;
+  try {
+    o = parser.parse(args);
+  } on FormatException catch (e) {
+    errLog.writeln(e.message);
+    return 64;
   }
-  final live = replay == null ? openRouterTransport(key!) : null;
+  final replayPath = o.option('replay');
+  final reparse = o.flag('reparse');
+  if (reparse && replayPath == null) {
+    errLog.writeln('--reparse requires --replay CASSETTE.');
+    return 64;
+  }
+  final replay = replayPath == null
+      ? null
+      : _loadReplaySpec(replayPath, errLog);
+  final key = env['OPENROUTER_API_KEY'];
+  if (replay == null &&
+      liveTransport == null &&
+      (key == null || key.trim().isEmpty)) {
+    errLog.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
+    return 78;
+  }
+  final live = replay == null
+      ? (liveTransport ?? openRouterTransport(key!))
+      : null;
   final system = o.option('system')!;
   final now = DateTime.parse(o.option('now')!).toUtc();
   final maxModelCalls = int.parse(o.option('max-model-calls')!);
   final maxToolCalls = int.parse(o.option('max-tool-calls')!);
   final out = File(o.option('output')!);
   if (out.existsSync()) {
-    stderr.writeln('Refusing to overwrite ${out.path}');
-    exit(73);
+    errLog.writeln('Refusing to overwrite ${out.path}');
+    return 73;
   }
   out.parent.createSync(recursive: true);
   final files = RunFiles(out.path);
   final divergences = <String>[];
+  final reparseChanges = <Map<String, Object?>>[];
   final ledger = SpendLedger(
     // A replay spends nothing, but refuses calls exactly where the recorded
     // run hit its own cap, so it uses that run's cap, not --spend-cap.
     capUsd: replay == null
         ? double.parse(o.option('spend-cap')!)
-        : _recordedCap(o.option('replay')!),
+        : replay.capUsd,
     journalPath: '${out.path}.journal.jsonl',
   );
   final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
   final split = o.option('split')!;
   final splits = split == 'all' ? {'dev', 'test'} : {split};
-  final only = o.option('only')?.split(',').map((s) => s.trim()).toSet();
+  final only = o
+      .option('only')
+      ?.split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toSet();
+  final selectedQuestions = [
+    for (final q in benchmark.questions)
+      if (splits.contains(q.split) && (only == null || only.contains(q.id))) q,
+  ];
+  final selectedIds = {for (final q in selectedQuestions) q.id};
+  if (only != null) {
+    final unknown = only.difference(selectedIds).toList()..sort();
+    if (unknown.isNotEmpty) {
+      if (replay == null) {
+        errLog.writeln(
+          'Unknown --only question id(s) for split "$split": ${unknown.join(', ')}',
+        );
+        return 64;
+      }
+      for (final id in unknown) {
+        divergences.add(
+          'MissingQuestion($id: requested by --only, absent from benchmark split "$split")',
+        );
+      }
+    }
+  }
+  if (replay != null) {
+    final recordedIdSet = replay.questionIds.toSet();
+    final Set<String> expectedIds;
+    if (only != null) {
+      expectedIds = only;
+    } else if (split == 'all') {
+      expectedIds = recordedIdSet;
+    } else {
+      if (replay.splits != null && !replay.splits!.contains(split)) {
+        divergences.add(
+          'SplitMismatch(requested "$split", recorded splits: ${replay.splits!.join(', ')})',
+        );
+      }
+      final hasSplitInfo = replay.questionIds.every(
+        (id) => replay.expectedQuestions[id]?.split != null,
+      );
+      expectedIds = hasSplitInfo
+          ? {
+              for (final id in replay.questionIds)
+                if (replay.expectedQuestions[id]?.split == split) id,
+            }
+          : recordedIdSet;
+    }
+    final missing = expectedIds.difference(selectedIds).toList()..sort();
+    for (final id in missing) {
+      divergences.add(
+        'MissingQuestion($id: present in recording, absent from benchmark selection)',
+      );
+    }
+    final extra = selectedIds.difference(recordedIdSet).toList()..sort();
+    for (final id in extra) {
+      divergences.add(
+        'ExtraQuestion($id: present in benchmark selection, absent from recording)',
+      );
+    }
+    if (!reparse &&
+        replay.benchmarkHash != null &&
+        replay.benchmarkHash != benchmark.hash) {
+      divergences.add(
+        'BenchmarkHashMismatch(expected ${replay.benchmarkHash}, got ${benchmark.hash})',
+      );
+    }
+  }
+
   final store = await benchmark.materialize();
   SemanticScores? semantic;
   OnnxE5EmbeddingEncoder? encoder;
@@ -109,13 +216,19 @@ Future<void> main(List<String> args) async {
   }
   final rows = <Map<String, Object?>>[];
   try {
-    for (final q in benchmark.questions) {
-      if (!splits.contains(q.split)) continue;
-      if (only != null && !only.contains(q.id)) continue;
+    for (final q in selectedQuestions) {
+      final expected = replay?.expectedQuestions[q.id];
+      if (replay != null && expected?.startingSpentUsd != null) {
+        ledger.spentUsd = expected!.startingSpentUsd!;
+      }
+      final startingSpentUsd = ledger.spentUsd;
       final watch = Stopwatch()..start();
       final tape = replay == null
           ? QuestionTape.record(q.id, live!)
-          : QuestionTape.replay(q.id, replay[q.id] ?? const []);
+          : QuestionTape.replay(
+              q.id,
+              replay.cassette.exchanges[q.id] ?? const [],
+            );
       final backoff = replay == null ? null : (int _) => Duration.zero;
       ModelRef<dynamic> openRouter(Genkit ai, String id, String role) =>
           backoff == null
@@ -198,6 +311,13 @@ Future<void> main(List<String> args) async {
           ? firstSatisfiedRank(cited, q.evidence) != null
           : null;
       final verdict = judgement?['verdict'] as String?;
+      final assistantCost = tape.exchanges
+          .where((e) => e.role == 'agent')
+          .fold<double>(0, (sum, e) => sum + exchangeCost(e));
+      final judgeCost = tape.exchanges
+          .where((e) => e.role == 'judge')
+          .fold<double>(0, (sum, e) => sum + exchangeCost(e));
+      final citationsJson = answer?.sources.map((r) => r.toJson()).toList();
       final row = <String, Object?>{
         'id': q.id,
         'split': q.split,
@@ -209,16 +329,12 @@ Future<void> main(List<String> args) async {
         'answer_status': answer == null
             ? null
             : answerStatusName(answer.status),
-        'citations': answer?.sources.map((r) => r.toJson()).toList(),
+        'citations': citationsJson,
         'limitations': answer?.limitations,
         'grounded_citations': grounded,
         'judgement': judgement,
         'judge_error': ?judgeError,
-        'score': switch (verdict) {
-          'correct' => 1.0,
-          'partial' => 0.5,
-          _ => 0.0,
-        },
+        'score': scoreForVerdict(verdict),
         'model_calls': outcome?.modelCalls,
         'tool_calls': outcome?.toolCalls,
         'encoding_calls': outcome?.encodingCalls,
@@ -227,47 +343,105 @@ Future<void> main(List<String> args) async {
         'model_latency_ms': tape.exchanges
             .where((e) => e.role == 'agent')
             .fold<int>(0, (sum, e) => sum + e.latencyMs),
-        'cost_usd': tape.exchanges.fold<double>(
-          0,
-          (sum, e) => sum + exchangeCost(e),
-        ),
+        'starting_spent_usd': startingSpentUsd,
+        'assistant_cost_usd': assistantCost,
+        'judge_cost_usd': judgeCost,
+        'cost_usd': assistantCost + judgeCost,
       };
-      String? divergence;
+      final rowDivergences = <String>[];
       try {
         tape.checkComplete();
       } on ReplayDivergence catch (e) {
-        divergence = '$e';
+        rowDivergences.add('$e');
       }
-      if (divergence != null) {
-        divergences.add(divergence);
-        row['replay_divergence'] = divergence;
+      if (replay != null) {
+        if (expected == null) {
+          if (!reparse && replay.questionIds.contains(q.id)) {
+            rowDivergences.add(
+              'ResultUnverifiable(${q.id}: no recorded result fields in cassette or sidecar report; use --reparse to re-derive)',
+            );
+          }
+        } else {
+          final changedFields = _diffResultFields(row, expected);
+          if (changedFields.isNotEmpty) {
+            if (reparse) {
+              reparseChanges.add({
+                'id': q.id,
+                'fields': changedFields,
+                if (changedFields.contains('score')) ...{
+                  'previous_score': expected.score,
+                  'score': row['score'],
+                },
+                if (changedFields.contains('judgement')) ...{
+                  'previous_verdict': expected.judgement?['verdict'],
+                  'verdict': judgement?['verdict'],
+                },
+              });
+            } else {
+              rowDivergences.add(
+                'ResultMismatch(${q.id}: ${changedFields.join(', ')})',
+              );
+            }
+          }
+        }
+      }
+      if (rowDivergences.isNotEmpty) {
+        divergences.addAll(rowDivergences);
+        row['replay_divergence'] = rowDivergences.join('; ');
       }
       rows.add(row);
-      files.add(tape, {
-        'id': q.id,
-        'split': q.split,
-        'category': q.category,
-        'query': q.query,
-        'system': system,
-        'outcome': outcome?.toMetadata(),
-        'failure': row['failure'],
-        'run_trace': run?.trace,
-        'answer': answer?.text,
-        'answer_status': row['answer_status'],
-        'citations': row['citations'],
-        'cited_text': cited,
-        'judgement': judgement,
-        'score': row['score'],
-        ...tape.trace(),
-      });
-      stdout.writeln(
+      files
+        ..add(tape, {
+          'id': q.id,
+          'split': q.split,
+          'category': q.category,
+          'query': q.query,
+          'system': system,
+          'outcome': outcome?.toMetadata(),
+          'failure': row['failure'],
+          'run_trace': run?.trace,
+          'answer': answer?.text,
+          'answer_status': row['answer_status'],
+          'citations': row['citations'],
+          'cited_text': cited,
+          'judgement': judgement,
+          'score': row['score'],
+          ...tape.trace(),
+        })
+        ..addQuestion(
+          RecordedQuestion(
+            id: q.id,
+            split: q.split,
+            startingSpentUsd: startingSpentUsd,
+            status: row['status'] as String?,
+            failure: row['failure'] as String?,
+            answer: row['answer'] as String?,
+            answerStatus: row['answer_status'] as String?,
+            citations: citationsJson,
+            judgement: judgement,
+            judgeError: judgeError,
+            score: row['score'] as double?,
+            groundedCitations: grounded,
+          ),
+        );
+      outLog.writeln(
         '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
         ' \$${ledger.spentUsd.toStringAsFixed(3)}  ${q.query}',
       );
     }
   } finally {
-    // Paid exchanges are kept even if the run stops early.
-    files.write();
+    // Paid exchanges and metadata are kept even if the run stops early.
+    files
+      ..setHeader(
+        CassetteHeader(
+          benchmark: benchmark.id,
+          benchmarkHash: benchmark.hash,
+          splits: splits.toList()..sort(),
+          capUsd: ledger.capUsd,
+          questionIds: [for (final r in rows) r['id']! as String],
+        ),
+      )
+      ..write();
     await encoder?.dispose();
     await store.close();
   }
@@ -286,15 +460,26 @@ Future<void> main(List<String> args) async {
       'max_model_calls': maxModelCalls,
       'max_tool_calls': maxToolCalls,
       'now': now.toIso8601String(),
-      'replay_of': ?o.option('replay'),
+      'replay_of': ?replayPath,
+      if (reparse) 'reparse': true,
     },
     if (replay != null)
       'replay': {
+        'mode': reparse ? 'reparse' : 'strict',
+        'exact_reproduction': !reparse && divergences.isEmpty,
         'questions': rows.length,
         'diverged': divergences.length,
         'divergences': divergences,
+        if (reparse) ...{
+          'benchmark_hash_changed':
+              replay.benchmarkHash != null &&
+              replay.benchmarkHash != benchmark.hash,
+          'changed_questions': reparseChanges.length,
+          'changes': reparseChanges,
+        },
       },
-    'splits': splits.toList(),
+    'splits': splits.toList()..sort(),
+    'question_ids': [for (final r in rows) r['id']! as String],
     'summary': summarizeRows(rows),
     'by_category': {
       for (final c in rows.map((r) => r['category'] as String).toSet())
@@ -304,39 +489,129 @@ Future<void> main(List<String> args) async {
     'questions': rows,
   };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
-  stdout.writeln(
+  outLog.writeln(
     const JsonEncoder.withIndent(
       '  ',
     ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
+  if (reparse && reparseChanges.isNotEmpty) {
+    outLog.writeln(
+      'Reparse changed ${reparseChanges.length} question(s); see replay.changes in ${out.path}.',
+    );
+  }
   // A replay that did not reproduce the recording is a failed check; the
   // report above still records which questions diverged and why.
   if (divergences.isNotEmpty) {
-    stderr.writeln(
-      'Replay diverged on ${divergences.length} question(s); see the report.',
+    errLog.writeln(
+      'Replay diverged with ${divergences.length} issue(s); see the report.',
     );
-    exit(1);
+    return 1;
   }
-  exit(0);
+  return 0;
 }
 
-/// The spend cap of the run a cassette recorded, from its report beside it
-/// (`OUT.cassette.jsonl.gz` next to `OUT`). Without the report the replay
-/// is uncapped.
-double _recordedCap(String cassette) {
-  const suffix = '.cassette.jsonl.gz';
-  final report = File(
-    cassette.endsWith(suffix)
-        ? cassette.substring(0, cassette.length - suffix.length)
-        : cassette,
-  );
-  try {
-    final json = jsonDecode(report.readAsStringSync()) as Map;
-    return ((json['spend'] as Map)['cap_usd'] as num).toDouble();
-  } on Object {
-    stderr.writeln(
-      'No report beside ${report.path}; replaying without a spend cap.',
-    );
-    return 1e9;
+List<String> _diffResultFields(
+  Map<String, Object?> row,
+  RecordedQuestion expected,
+) {
+  final changed = <String>[];
+  void check(String field, Object? actual, Object? exp) {
+    if (!jsonDeepEquals(actual, exp)) changed.add(field);
   }
+
+  check('status', row['status'], expected.status);
+  check('answer', row['answer'], expected.answer);
+  check('citations', row['citations'], expected.citations);
+  check('answer_status', row['answer_status'], expected.answerStatus);
+  check('judgement', row['judgement'], expected.judgement);
+  check('judge_error', row['judge_error'], expected.judgeError);
+  check('score', row['score'], expected.score);
+  check(
+    'grounded_citations',
+    row['grounded_citations'],
+    expected.groundedCitations,
+  );
+  return changed;
+}
+
+class _ReplaySpec {
+  _ReplaySpec({
+    required this.cassette,
+    required this.capUsd,
+    required this.questionIds,
+    required this.expectedQuestions,
+    this.benchmarkHash,
+    this.splits,
+  });
+  final CassetteData cassette;
+  final double capUsd;
+  final String? benchmarkHash;
+  final List<String>? splits;
+  final List<String> questionIds;
+  final Map<String, RecordedQuestion> expectedQuestions;
+}
+
+_ReplaySpec _loadReplaySpec(String cassettePath, StringSink errLog) {
+  final cassette = readCassetteData(File(cassettePath));
+  Map<String, Object?>? sidecar;
+  const suffix = '.cassette.jsonl.gz';
+  final reportFile = File(
+    cassettePath.endsWith(suffix)
+        ? cassettePath.substring(0, cassettePath.length - suffix.length)
+        : cassettePath,
+  );
+  if (reportFile.existsSync()) {
+    try {
+      sidecar =
+          jsonDecode(reportFile.readAsStringSync()) as Map<String, Object?>;
+    } on Object {
+      sidecar = null;
+    }
+  }
+  final expected = <String, RecordedQuestion>{};
+  final sidecarIds = <String>[];
+  if (sidecar != null && sidecar['questions'] is List) {
+    var cumulativeSpent = 0.0;
+    for (final raw in (sidecar['questions']! as List)) {
+      if (raw is! Map) continue;
+      final r = raw.cast<String, Object?>();
+      final id = r['id'] as String?;
+      if (id == null) continue;
+      sidecarIds.add(id);
+      final recordedStart = (r['starting_spent_usd'] as num?)?.toDouble();
+      expected[id] = RecordedQuestion.fromJson({
+        ...r,
+        'starting_spent_usd': recordedStart ?? cumulativeSpent,
+      });
+      cumulativeSpent += (r['cost_usd'] as num?)?.toDouble() ?? 0.0;
+    }
+  }
+  // Cassette question records take precedence over sidecar rows.
+  expected.addAll(cassette.questions);
+
+  final header = cassette.header;
+  final capUsd =
+      header?.capUsd ??
+      (((sidecar?['spend'] as Map?)?['cap_usd'] as num?)?.toDouble());
+  if (capUsd == null) {
+    errLog.writeln(
+      'No spend cap in cassette header or ${reportFile.path}; replaying without a spend cap.',
+    );
+  }
+  final questionIds =
+      header?.questionIds ??
+      (sidecarIds.isNotEmpty
+          ? sidecarIds
+          : cassette.questions.isNotEmpty
+          ? cassette.questions.keys.toList()
+          : cassette.exchanges.keys.toList());
+  return _ReplaySpec(
+    cassette: cassette,
+    capUsd: capUsd ?? 1e9,
+    benchmarkHash:
+        header?.benchmarkHash ?? sidecar?['benchmark_hash'] as String?,
+    splits: header?.splits ?? (sidecar?['splits'] as List?)?.cast<String>(),
+    questionIds: questionIds,
+    expectedQuestions: expected,
+  );
 }

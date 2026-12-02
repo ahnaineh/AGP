@@ -29,13 +29,14 @@ cd packages/agp_agent
 # Live (needs OPENROUTER_API_KEY; always set a spend cap).
 dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
   --spend-cap 3 --output ../../eval/results/RUN/agent-1.json
-# The simpler design: one host search, one model call, same checks.
+# The simpler design: one host search, model answers without tools (may repair malformed replies).
 dart run tool/eval_answers.dart ... --system single-retrieval --output .../single-1.json
-# Offline replay of a recorded run: no key, no network. Fails any question whose
-# requests differ from the recording, and exits 1 if any did, so a clean replay (exit 0) reproduces the run exactly.
+# Offline replay of a recorded run: no key, no network. Strictly verifies requests,
+# roles, question set, benchmark hash and deterministic result fields (exits 1 on any
+# mismatch). Pass --reparse to deliberately re-derive results with the current parser.
 dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur --split test \
   --replay ../../eval/results/RUN/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
-# Repeat runs, confidence intervals, paired differences, cost per correct answer.
+# Repeat runs, confidence intervals, paired differences, assistant cost per correct answer.
 dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json \
   --run single=s1.json,s2.json,s3.json --baseline single
 # One question's trajectory as Markdown.

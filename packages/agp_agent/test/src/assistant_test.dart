@@ -1217,4 +1217,99 @@ void main() {
     expect(p.citations, ['S1', 'N2']);
     expect(parseFinalAnswer('no json'), isNull);
   });
+
+  test(
+    'singleRetrieval ignores tool-schema size and sizes passages to remaining context',
+    () async {
+      for (var i = 0; i < 8; i++) {
+        await store.ingest(
+          SourceInput(
+            eventId: 'sr-tight-$i',
+            sourceId: 'sr-tight-$i',
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: List.filled(
+              45,
+              'delivery fee quote $i is two dollars flat.',
+            ).join(' '),
+            recordedAt: DateTime.utc(2026, 10, 1 + i),
+            ingestedAt: DateTime.utc(2026, 10, 1 + i),
+            finalized: true,
+          ),
+        );
+      }
+      var seenTools = -1;
+      final model = ai.defineModel(
+        name: 'sr-tight-${n++}',
+        fn: (r, _) async {
+          seenTools = r.tools?.length ?? 0;
+          return answer(
+            'Two dollars flat.',
+            citations: [firstCite(hostResults(r))],
+          );
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 6500,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-tight'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+            maxContextCharacters: 6500,
+          );
+      expect(outcome.failure, isNull);
+      expect(seenTools, 0);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(6500));
+    },
+  );
+
+  test(
+    'singleRetrieval repairs a malformed reply without retrieving again',
+    () async {
+      var calls = 0;
+      final model = ai.defineModel(
+        name: 'sr-repair-${n++}',
+        fn: (r, _) async {
+          calls++;
+          if (calls == 1) return text('Two dollars flat (not JSON)');
+          return answer('Two dollars flat.', citations: ['S1']);
+        },
+      );
+      final outcome =
+          await AssistantAgent<dynamic>(
+            ai: ai,
+            model: model,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.synthetic,
+              toolCalling: false,
+              maxContextCharacters: 40000,
+            ),
+            singleRetrieval: true,
+          ).answer(
+            run: await AnswerRun.start(store, runId: 'sr-repair'),
+            question: 'What is the delivery fee?',
+            budget: RequestBudget(maxModelCalls: 4, maxToolCalls: 10),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      expect(calls, 2);
+      expect(outcome.modelCalls, 2);
+      expect(outcome.recoveredErrors, 1);
+      // Meetings list + 1 host search only (no second retrieval on repair).
+      expect(outcome.toolCalls, 2);
+      expect(outcome.answer!.text, 'Two dollars flat.');
+    },
+  );
 }

@@ -26,6 +26,30 @@ class ReplayDivergence implements Exception {
   String toString() => 'ReplayDivergence($questionId #$sequence: $reason)';
 }
 
+/// Deep structural equality for decoded JSON values (order-independent maps,
+/// numeric int/double equality).
+bool jsonDeepEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is num && b is num) return a == b;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!jsonDeepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !jsonDeepEquals(a[key], b[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
+}
+
 /// One model exchange as seen by the harness.
 class Exchange {
   Exchange({
@@ -37,21 +61,30 @@ class Exchange {
     required this.latencyMs,
     this.error,
     this.request,
+    this.hasExplicitRole = true,
   });
-  factory Exchange.fromJson(Map<String, Object?> j) => Exchange(
-    sequence: j['seq']! as int,
-    hash: j['sha256']! as String,
-    role: j['role'] as String? ?? 'agent',
-    status: j['status'] as int?,
-    body: j['body'] as String?,
-    latencyMs: j['latency_ms']! as int,
-    error: j['error'] as String?,
-  );
+  factory Exchange.fromJson(Map<String, Object?> j) {
+    final recordedRole = j['role'] as String?;
+    return Exchange(
+      sequence: j['seq']! as int,
+      hash: j['sha256']! as String,
+      role: recordedRole ?? 'agent',
+      hasExplicitRole: recordedRole != null,
+      status: j['status'] as int?,
+      body: j['body'] as String?,
+      latencyMs: j['latency_ms']! as int,
+      error: j['error'] as String?,
+    );
+  }
   final int sequence;
   final String hash;
 
   /// Who sent the request: "agent" or "judge".
   final String role;
+
+  /// False only for legacy cassette lines written before exchanges recorded
+  /// their role.
+  final bool hasExplicitRole;
 
   /// Null status means the request failed before a response: [error] says how
   /// ("timeout", or the exception's type and message).
@@ -113,6 +146,9 @@ class QuestionTape {
     if (_replay case final recorded?) {
       if (seq >= recorded.length) _diverge(seq, 'more requests than recorded');
       final e = recorded[seq];
+      if (e.hasExplicitRole && e.role != role) {
+        _diverge(seq, 'role differs (expected ${e.role}, got $role)');
+      }
       if (e.hash != hash) _diverge(seq, 'request differs');
       exchanges.add(
         Exchange(
@@ -247,14 +283,119 @@ double exchangeCost(Exchange e) {
   }
 }
 
-/// Gzipped JSON Lines: one cassette line per exchange, one trace per question.
+/// Optional cassette-level metadata recorded alongside exchanges.
+class CassetteHeader {
+  CassetteHeader({
+    this.benchmark,
+    this.benchmarkHash,
+    this.splits,
+    this.capUsd,
+    this.questionIds,
+  });
+  factory CassetteHeader.fromJson(Map<String, Object?> j) => CassetteHeader(
+    benchmark: j['benchmark'] as String?,
+    benchmarkHash: j['benchmark_hash'] as String?,
+    splits: (j['splits'] as List?)?.cast<String>(),
+    capUsd: (j['cap_usd'] as num?)?.toDouble(),
+    questionIds: (j['question_ids'] as List?)?.cast<String>(),
+  );
+  final String? benchmark;
+  final String? benchmarkHash;
+  final List<String>? splits;
+  final double? capUsd;
+  final List<String>? questionIds;
+
+  Map<String, Object?> toJson() => {
+    'type': 'header',
+    if (benchmark != null) 'benchmark': benchmark,
+    if (benchmarkHash != null) 'benchmark_hash': benchmarkHash,
+    if (splits != null) 'splits': splits,
+    if (capUsd != null) 'cap_usd': capUsd,
+    if (questionIds != null) 'question_ids': questionIds,
+  };
+}
+
+/// Deterministic results and starting ledger spend recorded for one question.
+class RecordedQuestion {
+  RecordedQuestion({
+    required this.id,
+    this.split,
+    this.startingSpentUsd,
+    this.status,
+    this.failure,
+    this.answer,
+    this.answerStatus,
+    this.citations,
+    this.judgement,
+    this.judgeError,
+    this.score,
+    this.groundedCitations,
+  });
+  factory RecordedQuestion.fromJson(Map<String, Object?> j) => RecordedQuestion(
+    id: (j['question'] ?? j['id'])! as String,
+    split: j['split'] as String?,
+    startingSpentUsd: (j['starting_spent_usd'] as num?)?.toDouble(),
+    status: j['status'] as String?,
+    failure: j['failure'] as String?,
+    answer: j['answer'] as String?,
+    answerStatus: j['answer_status'] as String?,
+    citations: j['citations'] as List<Object?>?,
+    judgement: (j['judgement'] as Map?)?.cast<String, Object?>(),
+    judgeError: j['judge_error'] as String?,
+    score: (j['score'] as num?)?.toDouble(),
+    groundedCitations: j['grounded_citations'] as bool?,
+  );
+
+  final String id;
+  final String? split;
+  final double? startingSpentUsd;
+  final String? status;
+  final String? failure;
+  final String? answer;
+  final String? answerStatus;
+  final List<Object?>? citations;
+  final Map<String, Object?>? judgement;
+  final String? judgeError;
+  final double? score;
+  final bool? groundedCitations;
+
+  Map<String, Object?> toJson() => {
+    'type': 'question',
+    'question': id,
+    if (split != null) 'split': split,
+    if (startingSpentUsd != null) 'starting_spent_usd': startingSpentUsd,
+    'status': status,
+    'failure': failure,
+    'answer': answer,
+    'answer_status': answerStatus,
+    'citations': citations,
+    'judgement': judgement,
+    if (judgeError != null) 'judge_error': judgeError,
+    'score': score,
+    'grounded_citations': groundedCitations,
+  };
+}
+
+/// Parsed contents of a cassette file.
+class CassetteData {
+  CassetteData({required this.exchanges, required this.questions, this.header});
+  final CassetteHeader? header;
+  final Map<String, List<Exchange>> exchanges;
+  final Map<String, RecordedQuestion> questions;
+}
+
+/// Gzipped JSON Lines: cassette metadata + one line per exchange, and one
+/// trace per question.
 class RunFiles {
   RunFiles(String output)
     : cassette = File('$output.cassette.jsonl.gz'),
       traces = File('$output.traces.jsonl.gz');
   final File cassette, traces;
+  CassetteHeader? _header;
   final _cassetteLines = <String>[];
   final _traceLines = <String>[];
+
+  void setHeader(CassetteHeader header) => _header = header;
 
   void add(QuestionTape tape, Map<String, Object?> trace) {
     addExchanges(tape);
@@ -269,32 +410,59 @@ class RunFiles {
     }
   }
 
+  void addQuestion(RecordedQuestion question) =>
+      _cassetteLines.add(jsonEncode(question.toJson()));
+
   void addTrace(Map<String, Object?> trace) =>
       _traceLines.add(jsonEncode(trace));
 
   void write() {
-    cassette.writeAsBytesSync(
-      gzip.encode(utf8.encode('${_cassetteLines.join('\n')}\n')),
-    );
-    traces.writeAsBytesSync(
-      gzip.encode(utf8.encode('${_traceLines.join('\n')}\n')),
-    );
+    final allCassetteLines = <String>[
+      if (_header != null) jsonEncode(_header!.toJson()),
+      ..._cassetteLines,
+    ];
+    final cassettePayload = allCassetteLines.isEmpty
+        ? ''
+        : '${allCassetteLines.join('\n')}\n';
+    final tracePayload = _traceLines.isEmpty
+        ? ''
+        : '${_traceLines.join('\n')}\n';
+    cassette.writeAsBytesSync(gzip.encode(utf8.encode(cassettePayload)));
+    traces.writeAsBytesSync(gzip.encode(utf8.encode(tracePayload)));
   }
 }
 
-/// Recorded exchanges per question from a cassette file.
-Map<String, List<Exchange>> readCassette(File file) {
+/// Recorded header, per-question expectations and exchanges from a cassette.
+CassetteData readCassetteData(File file) {
+  CassetteHeader? header;
   final byQuestion = <String, List<Exchange>>{};
+  final questions = <String, RecordedQuestion>{};
   final text = utf8.decode(gzip.decode(file.readAsBytesSync()));
   for (final line in const LineSplitter().convert(text)) {
     if (line.trim().isEmpty) continue;
     final j = jsonDecode(line) as Map<String, Object?>;
-    byQuestion
-        .putIfAbsent(j['question']! as String, () => [])
-        .add(Exchange.fromJson(j));
+    switch (j['type']) {
+      case 'header':
+        header = CassetteHeader.fromJson(j);
+      case 'question':
+        final q = RecordedQuestion.fromJson(j);
+        questions[q.id] = q;
+      default:
+        byQuestion
+            .putIfAbsent(j['question']! as String, () => [])
+            .add(Exchange.fromJson(j));
+    }
   }
   for (final list in byQuestion.values) {
     list.sort((a, b) => a.sequence.compareTo(b.sequence));
   }
-  return byQuestion;
+  return CassetteData(
+    header: header,
+    exchanges: byQuestion,
+    questions: questions,
+  );
 }
+
+/// Recorded exchanges per question from a cassette file.
+Map<String, List<Exchange>> readCassette(File file) =>
+    readCassetteData(file).exchanges;

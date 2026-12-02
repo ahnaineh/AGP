@@ -191,4 +191,57 @@ void main() {
     await _ask(replay.transport, SpendLedger(capUsd: 1), 'a');
     expect(replay.checkComplete, throwsA(isA<ReplayDivergence>()));
   });
+
+  test('a flipped exchange role is reported as a divergence', () async {
+    final record = QuestionTape.record(
+      'q1',
+      (_) async => (status: 200, body: _completion('yes')),
+    );
+    await _ask(record.transportFor('agent'), SpendLedger(capUsd: 1), 'q');
+    final flipped = [
+      Exchange.fromJson({...record.exchanges.single.toJson(), 'role': 'judge'}),
+    ];
+    final replay = QuestionTape.replay('q1', flipped);
+    expect(
+      await _ask(replay.transportFor('agent'), SpendLedger(capUsd: 1), 'q'),
+      '',
+    );
+    expect(replay.divergence?.reason, contains('role differs'));
+    expect(replay.checkComplete, throwsA(isA<ReplayDivergence>()));
+  });
+
+  test('cassette header and per-question records round-trip', () {
+    final files = RunFiles('${dir.path}/meta.json')
+      ..setHeader(
+        CassetteHeader(
+          benchmark: 'mini',
+          benchmarkHash: 'abc123',
+          splits: ['dev', 'test'],
+          capUsd: 0.5,
+          questionIds: ['q1', 'q2'],
+        ),
+      )
+      ..addQuestion(
+        RecordedQuestion(
+          id: 'q1',
+          split: 'dev',
+          startingSpentUsd: 0.0,
+          status: 'answered',
+          answer: 'Two dollars.',
+          answerStatus: 'answered',
+          citations: const [],
+          judgement: const {'verdict': 'correct'},
+          score: 1.0,
+          groundedCitations: true,
+        ),
+      )
+      ..write();
+    final data = readCassetteData(files.cassette);
+    expect(data.header?.benchmarkHash, 'abc123');
+    expect(data.header?.capUsd, 0.5);
+    expect(data.header?.questionIds, ['q1', 'q2']);
+    expect(data.questions['q1']?.startingSpentUsd, 0.0);
+    expect(data.questions['q1']?.answer, 'Two dollars.');
+    expect(data.questions['q1']?.groundedCitations, isTrue);
+  });
 }

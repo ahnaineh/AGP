@@ -6,11 +6,11 @@
 //
 // For each configuration: the mean score of each run, the mean over runs with
 // a 95% bootstrap interval (questions resampled, each question's score
-// averaged over that configuration's runs), outcome counts, cost per correct
-// answer (all attempts' cost, failed ones included) and model latency. Each
-// configuration is compared with the baseline on the questions both answered,
-// as a paired difference with a bootstrap interval. "Unstable" counts the
-// questions whose score differs between repeat runs of one configuration.
+// averaged over that configuration's runs), outcome counts, assistant cost per
+// correct answer (all attempts' assistant cost, failed and partial included),
+// judge cost separately, and model latency. Repeat runs pooled into one
+// configuration must share the same question IDs, and compared runs must share
+// effective label hashes unless --allow-mixed-labels is passed.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -19,15 +19,47 @@ import 'package:args/args.dart';
 
 class Run {
   Run(this.path, Map<String, Object?> json)
-    : cost = ((json['spend'] as Map?)?['spent_usd'] as num?)?.toDouble() ?? 0,
+    : totalSpend = ((json['spend'] as Map?)?['spent_usd'] as num?)?.toDouble(),
+      benchmarkHash = json['benchmark_hash'] as String?,
+      originalBenchmarkHash =
+          ((json['rejudged'] as Map?)?['original_benchmark_hash'] as String?),
+      rejudgedBenchmarkHash =
+          ((json['rejudged'] as Map?)?['benchmark_hash'] as String?),
+      rejudgedQuestions = {
+        for (final id
+            in ((json['rejudged'] as Map?)?['questions'] as List? ?? const []))
+          if (id is String) id,
+      },
+      rejudgeTotalSpend =
+          (((json['rejudged'] as Map?)?['judge_spend'] as Map?)?['spent_usd']
+                  as num?)
+              ?.toDouble(),
       rows = {
         for (final r
             in (json['questions']! as List).cast<Map<String, Object?>>())
           r['id']! as String: r.cast<String, Object?>(),
       };
   final String path;
-  final double cost;
+  final double? totalSpend;
+  final String? benchmarkHash;
+  final String? originalBenchmarkHash;
+  final String? rejudgedBenchmarkHash;
+  final Set<String> rejudgedQuestions;
+  final double? rejudgeTotalSpend;
   final Map<String, Map<String, Object?>> rows;
+
+  /// Effective benchmark label hash used to grade [id] in this run: the
+  /// row's rejudge hash if re-graded, otherwise the original benchmark hash.
+  String? effectiveLabelHash(String id) {
+    final row = rows[id];
+    if (row == null) return null;
+    final rowRejudged = row['rejudged'] as Map?;
+    if (rowRejudged?['benchmark_hash'] case final String h) return h;
+    if (rejudgedQuestions.contains(id) && rejudgedBenchmarkHash != null) {
+      return rejudgedBenchmarkHash;
+    }
+    return originalBenchmarkHash ?? benchmarkHash;
+  }
 }
 
 class Config {
@@ -44,44 +76,139 @@ class Config {
   }
 }
 
-void main(List<String> args) {
+void main(List<String> args) => exit(runCompareRuns(args));
+
+int runCompareRuns(
+  List<String> args, {
+  StringSink? outSink,
+  StringSink? errSink,
+}) {
+  final outLog = outSink ?? stdout;
+  final errLog = errSink ?? stderr;
   final parser = ArgParser()
     ..addMultiOption('run', splitCommas: false)
     ..addOption('split', allowed: ['dev', 'test', 'all'], defaultsTo: 'test')
     ..addOption('baseline')
     ..addOption('samples', defaultsTo: '10000')
-    ..addOption('seed', defaultsTo: '503');
-  final o = parser.parse(args);
-  final configs = <Config>[
-    for (final spec in o.multiOption('run'))
-      () {
-        final i = spec.indexOf('=');
-        if (i < 1) {
-          throw FormatException('Use --run label=a.json,b.json: $spec');
-        }
-        return Config(spec.substring(0, i), [
-          for (final p in spec.substring(i + 1).split(','))
-            Run(
-              p,
-              jsonDecode(File(p).readAsStringSync()) as Map<String, Object?>,
-            ),
-        ]);
-      }(),
-  ];
+    ..addOption('seed', defaultsTo: '503')
+    ..addFlag('allow-mixed-labels', negatable: false);
+  final ArgResults o;
+  try {
+    o = parser.parse(args);
+  } on FormatException catch (e) {
+    errLog.writeln(e.message);
+    return 64;
+  }
+  final configs = <Config>[];
+  for (final spec in o.multiOption('run')) {
+    final i = spec.indexOf('=');
+    if (i < 1) {
+      errLog.writeln('Use --run label=a.json,b.json: $spec');
+      return 64;
+    }
+    final paths = spec
+        .substring(i + 1)
+        .split(',')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (paths.isEmpty) {
+      errLog.writeln('No report paths given for --run $spec');
+      return 64;
+    }
+    configs.add(
+      Config(spec.substring(0, i), [
+        for (final p in paths)
+          Run(
+            p,
+            jsonDecode(File(p).readAsStringSync()) as Map<String, Object?>,
+          ),
+      ]),
+    );
+  }
   if (configs.isEmpty) {
-    stderr.writeln(parser.usage);
-    exit(64);
+    errLog.writeln(parser.usage);
+    return 64;
   }
   final split = o.option('split')!;
   final samples = int.parse(o.option('samples')!);
   final random = Random(int.parse(o.option('seed')!));
+  final allowMixedLabels = o.flag('allow-mixed-labels');
 
   bool inSplit(Map<String, Object?> r) => split == 'all' || r['split'] == split;
-  List<String> ids(Config c) => [
-    for (final e in c.runs.first.rows.entries)
-      if (inSplit(e.value) && c.runs.every((r) => r.rows.containsKey(e.key)))
-        e.key,
-  ]..sort();
+  Set<String> splitIdsOf(Run r) => {
+    for (final e in r.rows.entries)
+      if (inSplit(e.value)) e.key,
+  };
+
+  // Repeat runs pooled into one configuration must share the exact same
+  // question IDs in the selected split.
+  final configIds = <Config, List<String>>{};
+  for (final c in configs) {
+    final firstIds = splitIdsOf(c.runs.first);
+    for (var i = 1; i < c.runs.length; i++) {
+      final otherIds = splitIdsOf(c.runs[i]);
+      final missing = firstIds.difference(otherIds).toList()..sort();
+      final extra = otherIds.difference(firstIds).toList()..sort();
+      if (missing.isNotEmpty || extra.isNotEmpty) {
+        errLog.writeln(
+          '${c.label}: repeat runs do not share question IDs in split "$split" '
+          '(${c.runs.first.path} vs ${c.runs[i].path}'
+          '${missing.isEmpty ? '' : '; missing: ${missing.join(', ')}'}${extra.isEmpty ? '' : '; extra: ${extra.join(', ')}'}).',
+        );
+        return 65;
+      }
+    }
+    if (firstIds.isEmpty) {
+      errLog.writeln('${c.label}: no question is in split "$split".');
+      return 65;
+    }
+    configIds[c] = firstIds.toList()..sort();
+  }
+
+  // Check effective label hashes within each configuration and across
+  // compared configurations on every shared question.
+  final labelMismatches = <String, Set<String>>{};
+  void checkLabelSet(String id, Iterable<Run> runs) {
+    final hashes = <String?>{for (final r in runs) r.effectiveLabelHash(id)};
+    if (hashes.length > 1) {
+      labelMismatches[id] = {for (final h in hashes) h ?? '(none)'};
+    }
+  }
+
+  final allIds = <String>{for (final list in configIds.values) ...list}.toList()
+    ..sort();
+  for (final id in allIds) {
+    final runsWithId = [
+      for (final c in configs)
+        if (configIds[c]!.contains(id)) ...c.runs,
+    ];
+    checkLabelSet(id, runsWithId);
+  }
+  if (labelMismatches.isNotEmpty && !allowMixedLabels) {
+    final sampleIds = (labelMismatches.keys.toList()..sort())
+        .take(8)
+        .join(', ');
+    errLog.writeln(
+      'Refusing to compare runs graded with mixed effective labels on '
+      '${labelMismatches.length} question(s) ($sampleIds'
+      '${labelMismatches.length > 8 ? ', …' : ''}). '
+      'Re-grade with matching labels or pass --allow-mixed-labels.',
+    );
+    return 65;
+  }
+
+  final baseline = o.option('baseline') == null
+      ? null
+      : configs.where((c) => c.label == o.option('baseline')).firstOrNull ??
+            (() {
+              errLog.writeln(
+                'Unknown --baseline ${o.option('baseline')}; labels: '
+                '${configs.map((c) => c.label).join(', ')}.',
+              );
+              return null;
+            })();
+  if (o.option('baseline') != null && baseline == null) return 64;
 
   (double, double) interval(List<double> values) {
     final means = <double>[];
@@ -109,22 +236,32 @@ void main(List<String> args) {
   final out = StringBuffer()
     ..writeln(
       'Split: $split. Score: 1 correct, 0.5 partial, 0 incorrect or failed.',
-    )
-    ..writeln()
-    ..writeln(
-      '| Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Cost per correct | Model latency p50 / p95 |',
-    )
-    ..writeln('|---|---|---|---|---|---|---|---|---|---|');
-  for (final c in configs) {
-    if (ids(c).isEmpty) {
-      stderr.writeln(
-        '${c.label}: no question is in split "$split" and in every run of it.',
+    );
+  if (allowMixedLabels) {
+    if (labelMismatches.isNotEmpty) {
+      final sampleIds = (labelMismatches.keys.toList()..sort())
+          .take(8)
+          .join(', ');
+      out.writeln(
+        'Note: --allow-mixed-labels enabled; compared runs use mixed effective '
+        'labels on ${labelMismatches.length} question(s) ($sampleIds'
+        '${labelMismatches.length > 8 ? ', …' : ''}).',
       );
-      exit(65);
+    } else {
+      out.writeln(
+        'Note: --allow-mixed-labels enabled (all effective labels matched).',
+      );
     }
   }
+  out
+    ..writeln()
+    ..writeln(
+      '| Configuration | Runs | Questions | Mean score (95% CI) | Run means | Run-to-run SD | Correct / partial / incorrect / failed (avg per run) | Unstable questions | Assistant cost / correct | Judge cost / run | Model latency p50 / p95 |',
+    )
+    ..writeln('|---|---|---|---|---|---|---|---|---|---|---|');
+
   for (final c in configs) {
-    final qs = ids(c);
+    final qs = configIds[c]!;
     final perQuestion = [for (final id in qs) c.score(id)!];
     final runMeans = [
       for (final r in c.runs)
@@ -144,27 +281,82 @@ void main(List<String> args) {
           (id) => c.runs.map((r) => r.rows[id]!['score']).toSet().length > 1,
         )
         .length;
-    // Cost per run: per-question costs when the report has them, else the
-    // run's total spend (only when the comparison covers all its rows).
-    double? cost = 0.0;
+
+    double? assistantCost = 0.0;
+    double? judgeCost = 0.0;
+    double? rejudgeCost = 0.0;
+    double? legacyTotalCost = 0.0;
     var correct = 0;
     final latencies = <int>[];
     for (final r in c.runs) {
-      final hasRowCost = r.rows.values.any((row) => row['cost_usd'] != null);
-      if (!hasRowCost) {
-        // A run's total spend covers all its rows, so it is the cost of
-        // the compared questions only when they are exactly those rows.
-        final covers =
-            split == 'all' &&
-            r.rows.length == qs.length &&
-            qs.every(r.rows.containsKey);
-        cost = covers && cost != null ? cost + r.cost : null;
+      final coversAllRows =
+          r.rows.length == qs.length && qs.every(r.rows.containsKey);
+      final allHaveAssistant = qs.every(
+        (id) => r.rows[id]!['assistant_cost_usd'] is num,
+      );
+      final allHaveJudge = qs.every(
+        (id) => r.rows[id]!['judge_cost_usd'] is num,
+      );
+      final allHaveTotal = qs.every((id) => r.rows[id]!['cost_usd'] is num);
+      if (allHaveAssistant && assistantCost != null) {
+        for (final id in qs) {
+          assistantCost =
+              assistantCost! +
+              (r.rows[id]!['assistant_cost_usd']! as num).toDouble();
+        }
+      } else {
+        assistantCost = null;
+      }
+      if (allHaveJudge && judgeCost != null) {
+        for (final id in qs) {
+          judgeCost =
+              judgeCost! + (r.rows[id]!['judge_cost_usd']! as num).toDouble();
+        }
+      } else {
+        judgeCost = null;
+      }
+      // Rejudge charges live under row['rejudged']['judge_cost_usd'] or top-level
+      // rejudged.judge_spend (when selection covers all rejudged questions).
+      final selectedRejudged = [
+        for (final id in qs)
+          if (r.rows[id]!['rejudged'] is Map) id,
+      ];
+      if (selectedRejudged.isNotEmpty && rejudgeCost != null) {
+        final allHaveRowRejudge = selectedRejudged.every(
+          (id) => (r.rows[id]!['rejudged']! as Map)['judge_cost_usd'] is num,
+        );
+        if (allHaveRowRejudge) {
+          for (final id in selectedRejudged) {
+            rejudgeCost =
+                rejudgeCost! +
+                ((r.rows[id]!['rejudged']! as Map)['judge_cost_usd']! as num)
+                    .toDouble();
+          }
+        } else if (r.rejudgeTotalSpend != null &&
+            r.rejudgedQuestions.isNotEmpty &&
+            r.rejudgedQuestions.every(qs.contains)) {
+          rejudgeCost = rejudgeCost + r.rejudgeTotalSpend!;
+        } else {
+          rejudgeCost = null;
+        }
+      }
+      // Combined cost fallback: require cost on every selected row, else use
+      // the run's total spend only when the selection covers all of the
+      // report's rows (any split), else unavailable.
+      if (legacyTotalCost != null) {
+        if (allHaveTotal) {
+          for (final id in qs) {
+            legacyTotalCost =
+                legacyTotalCost! + (r.rows[id]!['cost_usd']! as num).toDouble();
+          }
+        } else if (coversAllRows && r.totalSpend != null) {
+          legacyTotalCost = legacyTotalCost + r.totalSpend!;
+        } else {
+          legacyTotalCost = null;
+        }
       }
       for (final id in qs) {
         final row = r.rows[id]!;
-        if (hasRowCost && cost != null) {
-          cost += (row['cost_usd'] as num?)?.toDouble() ?? 0;
-        }
         if (verdict(row) == 'correct') correct++;
         if (row['model_latency_ms'] case final int ms) latencies.add(ms);
       }
@@ -173,30 +365,29 @@ void main(List<String> args) {
     String pct(double p) => latencies.isEmpty
         ? 'n/a'
         : '${(latencies[((latencies.length - 1) * p).round()] / 1000).toStringAsFixed(1)} s';
-    final costCell = cost == null
-        ? 'n/a (an older report has no per-question cost)'
-        : correct == 0
-        ? 'no correct answers'
-        : '\$${f(cost / correct, 4)}';
+    final assistantCostCell = assistantCost != null
+        ? (correct == 0
+              ? 'no correct answers'
+              : '\$${f(assistantCost / correct, 4)}')
+        : legacyTotalCost != null
+        ? (correct == 0
+              ? 'no correct answers'
+              : 'n/a (total: \$${f(legacyTotalCost / correct, 4)})')
+        : 'n/a';
+    final judgeCostCell = judgeCost == null
+        ? 'n/a'
+        : rejudgeCost != null && rejudgeCost > 0
+        ? '\$${f(judgeCost / c.runs.length, 4)} (+\$${f(rejudgeCost / c.runs.length, 4)} rejudge)'
+        : '\$${f(judgeCost / c.runs.length, 4)}';
     out.writeln(
       '| ${c.label} | ${c.runs.length} | ${qs.length} | ${f(mean(perQuestion))} (${f(lo)}–${f(hi)}) '
       '| ${runMeans.map(f).join(', ')} | ${f(sd(runMeans))} '
       '| ${f(avg((r) => verdict(r) == 'correct'), 1)} / ${f(avg((r) => verdict(r) == 'partial'), 1)} / '
       '${f(avg((r) => verdict(r) == 'incorrect'), 1)} / ${f(avg((r) => verdict(r) == 'failed'), 1)} '
-      '| $unstable of ${qs.length} | $costCell | ${pct(0.5)} / ${pct(0.95)} |',
+      '| $unstable of ${qs.length} | $assistantCostCell | $judgeCostCell | ${pct(0.5)} / ${pct(0.95)} |',
     );
   }
 
-  final baseline = o.option('baseline') == null
-      ? null
-      : configs.where((c) => c.label == o.option('baseline')).firstOrNull ??
-            (() {
-              stderr.writeln(
-                'Unknown --baseline ${o.option('baseline')}; labels: '
-                '${configs.map((c) => c.label).join(', ')}.',
-              );
-              exit(64);
-            })();
   if (baseline != null) {
     out
       ..writeln()
@@ -210,8 +401,12 @@ void main(List<String> args) {
       ..writeln('|---|---|---|---|');
     for (final c in configs) {
       if (c == baseline) continue;
-      final shared = ids(c).toSet().intersection(ids(baseline).toSet()).toList()
-        ..sort();
+      final shared =
+          configIds[c]!
+              .toSet()
+              .intersection(configIds[baseline]!.toSet())
+              .toList()
+            ..sort();
       if (shared.isEmpty) {
         out.writeln('| ${c.label} | 0 | no shared questions | – |');
         continue;
@@ -229,7 +424,8 @@ void main(List<String> args) {
 
   final categories = <String>{
     for (final c in configs)
-      for (final id in ids(c)) c.runs.first.rows[id]!['category']! as String,
+      for (final id in configIds[c]!)
+        c.runs.first.rows[id]!['category']! as String,
   }.toList()..sort();
   out
     ..writeln()
@@ -241,9 +437,9 @@ void main(List<String> args) {
     final cells = [
       for (final c in configs)
         () {
-          final qs = ids(
-            c,
-          ).where((id) => c.runs.first.rows[id]!['category'] == cat).toList();
+          final qs = configIds[c]!
+              .where((id) => c.runs.first.rows[id]!['category'] == cat)
+              .toList();
           return qs.isEmpty
               ? '–'
               : '${f(mean([for (final id in qs) c.score(id)!]), 2)} (n=${qs.length})';
@@ -251,5 +447,6 @@ void main(List<String> args) {
     ];
     out.writeln('| $cat | ${cells.join(' | ')} |');
   }
-  stdout.write(out);
+  outLog.write(out);
+  return 0;
 }

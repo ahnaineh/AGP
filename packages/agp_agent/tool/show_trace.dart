@@ -98,6 +98,53 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
       '${c['latency_ms']} ms, ${(c['usage'] as Map?)?['prompt_tokens'] ?? '?'} prompt tokens',
     );
   }
+  final rejudgeCalls = (t['rejudge_calls'] as List? ?? const [])
+      .map((e) => (e as Map).cast<String, Object?>())
+      .toList();
+  String? verdictSource;
+  if (rejudgeCalls.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('## Rejudge calls')
+      ..writeln();
+    for (final (idx, rc) in rejudgeCalls.indexed) {
+      final passNum = idx + 1;
+      final subCalls = (rc['calls'] as List? ?? const [])
+          .map((e) => (e as Map).cast<String, Object?>())
+          .toList();
+      final hash = rc['benchmark_hash'] as String?;
+      final error = rc['error'] as String?;
+      final succeeded = rc['succeeded'] is bool
+          ? rc['succeeded']! as bool
+          : (error == null && subCalls.any((c) => c['status'] == 200));
+      final hashNote = hash == null
+          ? ''
+          : ' (labels ${hash.length > 8 ? hash.substring(0, 8) : hash})';
+      final statusNote = succeeded
+          ? 'succeeded'
+          : 'failed${error == null ? '' : ': $error'}';
+      out.writeln('- **Rejudge #$passNum**$hashNote — $statusNote');
+      for (final c in subCalls) {
+        out.writeln(
+          '  - #${c['seq']} ${c['role'] ?? c['model']}: ${c['status']}, '
+          '${c['latency_ms']} ms, ${(c['usage'] as Map?)?['prompt_tokens'] ?? '?'} prompt tokens',
+        );
+      }
+      if (succeeded && subCalls.isNotEmpty) {
+        final lastCall = subCalls.last;
+        verdictSource =
+            'rejudge #$passNum call #${lastCall['seq']} (${lastCall['model'] ?? lastCall['role'] ?? 'judge'})';
+      }
+    }
+  }
+  if (verdictSource == null) {
+    final initialJudgeCalls = calls.where((c) => !isAgent(c)).toList();
+    if (initialJudgeCalls.isNotEmpty) {
+      final lastJudge = initialJudgeCalls.last;
+      verdictSource =
+          'initial judge call #${lastJudge['seq']} (${lastJudge['model'] ?? lastJudge['role'] ?? 'judge'})';
+    }
+  }
   out
     ..writeln()
     ..writeln('## Released answer')
@@ -128,12 +175,19 @@ String renderTrace(Map<String, Object?> t, {int maxResult = 600}) {
     out.writeln('- ledger: ${jsonEncode(op)}');
   }
   final judgement = (t['judgement'] as Map?) ?? const {};
+  final statedVerdict = judgement['stated_verdict'];
+  final verdict = judgement['verdict'];
+  final disagreementNote =
+      statedVerdict != null && verdict != null && statedVerdict != verdict
+      ? ', judge stated: $statedVerdict'
+      : '';
   out
     ..writeln()
     ..writeln('## Judge')
     ..writeln()
+    ..writeln('- Verdict source: ${verdictSource ?? 'none'}')
     ..writeln(
-      '- Verdict: **${judgement['verdict'] ?? 'none'}** (score ${t['score']})',
+      '- Verdict: **${verdict ?? 'none'}** (score ${t['score']}$disagreementNote)',
     )
     ..writeln(
       '- Propositions met: ${judgement['propositions']}; forbidden claims made: ${judgement['forbidden_violated']}',

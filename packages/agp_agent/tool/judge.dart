@@ -4,21 +4,42 @@ import 'dart:convert';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 
+double scoreForVerdict(String? verdict) => switch (verdict) {
+  'correct' => 1.0,
+  'partial' => 0.5,
+  _ => 0.0,
+};
+
 Map<String, Object?> summarizeRows(List<Map<String, Object?>> rs) {
   int count(String v) =>
       rs.where((r) => (r['judgement'] as Map?)?['verdict'] == v).length;
   final g = rs.where((r) => r['grounded_citations'] != null).toList();
+  final correct = count('correct');
+  final assistantCost = _sumIfComplete(rs, 'assistant_cost_usd');
+  final judgeCost = _sumIfComplete(rs, 'judge_cost_usd');
+  final totalCost = _sumIfComplete(rs, 'cost_usd');
+  final disagreements = rs.where((r) {
+    final j = r['judgement'] as Map?;
+    if (j == null) return false;
+    if (j['verdict_disagreed'] case final bool d) return d;
+    final stated = j['stated_verdict'];
+    final derived = j['derived_verdict'] ?? j['verdict'];
+    return stated != null && derived != null && stated != derived;
+  }).length;
   return {
     'questions': rs.length,
     'mean_score': rs.isEmpty
-        ? 0
-        : rs.map((r) => r['score'] as double).reduce((a, b) => a + b) /
+        ? 0.0
+        : rs
+                  .map((r) => (r['score'] as num).toDouble())
+                  .reduce((a, b) => a + b) /
               rs.length,
-    'correct': count('correct'),
+    'correct': correct,
     'partial': count('partial'),
     'incorrect': count('incorrect'),
     'failed_runs': rs.where((r) => r['status'] == 'failed').length,
     'judge_errors': rs.where((r) => r.containsKey('judge_error')).length,
+    'judge_verdict_disagreements': disagreements,
     // Proof that semantic search ran: E5 query encodings across answers.
     'encoding_calls': rs.fold<int>(
       0,
@@ -30,16 +51,29 @@ Map<String, Object?> summarizeRows(List<Map<String, Object?>> rs) {
     // Model time from the recorded exchanges (replays report the original).
     'model_latency_ms_p50': _percentile(rs, 'model_latency_ms', 0.5),
     'model_latency_ms_p95': _percentile(rs, 'model_latency_ms', 0.95),
-    'cost_usd': _sum(rs, 'cost_usd'),
-    // Every attempt's cost, failed and partial ones included.
-    'cost_usd_per_correct': count('correct') == 0
+    'assistant_cost_usd': assistantCost,
+    'assistant_cost_usd_per_correct': assistantCost == null || correct == 0
         ? null
-        : _sum(rs, 'cost_usd') / count('correct'),
+        : assistantCost / correct,
+    'judge_cost_usd': judgeCost,
+    'cost_usd': totalCost,
+    // Combined assistant + judge cost per correct answer (legacy metric).
+    'cost_usd_per_correct': totalCost == null || correct == 0
+        ? null
+        : totalCost / correct,
   };
 }
 
-double _sum(List<Map<String, Object?>> rs, String key) =>
-    rs.fold<double>(0, (sum, r) => sum + ((r[key] as num?) ?? 0));
+double? _sumIfComplete(List<Map<String, Object?>> rs, String key) {
+  if (rs.isEmpty) return 0.0;
+  var total = 0.0;
+  for (final r in rs) {
+    final v = r[key];
+    if (v is! num) return null;
+    total += v.toDouble();
+  }
+  return total;
+}
 
 int? _percentile(List<Map<String, Object?>> rs, String key, double p) {
   final values = [for (final r in rs) ?(r[key] as int?)]..sort();
@@ -88,11 +122,109 @@ Verdict rules: "correct" = every required proposition satisfied and no forbidden
       ),
     ],
   );
-  final j = parseJudgeReply(response.text);
-  if (!{'correct', 'partial', 'incorrect'}.contains(j['verdict'])) {
-    throw const FormatException('Judge returned an invalid verdict');
+  // Genkit reports a failed model call on the response instead of throwing.
+  if (response.cause case final Object cause) {
+    if (cause is Exception) throw cause;
+    if (cause is Error) throw cause;
+    throw StateError('$cause');
   }
-  return j;
+  return parseAndValidateJudgeReply(response.text, q);
+}
+
+/// Parses and validates a raw judge reply against [q]'s rubric, deriving the
+/// authoritative verdict from `propositions`, `forbidden_violated`, and
+/// `abstained`. Both `stated_verdict` and `derived_verdict` are recorded;
+/// `verdict` is always `derived_verdict`.
+Map<String, Object?> parseAndValidateJudgeReply(
+  String raw,
+  BenchmarkQuestion q,
+) {
+  final j = parseJudgeReply(raw);
+  return validateJudgeObject(j, q);
+}
+
+/// Validates a decoded judge JSON object against [q]'s rubric and derives the
+/// verdict from the rules. Throws [FormatException] on invalid field shapes.
+Map<String, Object?> validateJudgeObject(
+  Map<String, Object?> j,
+  BenchmarkQuestion q,
+) {
+  final stated = j['verdict'];
+  if (stated is! String ||
+      !const {'correct', 'partial', 'incorrect'}.contains(stated)) {
+    throw FormatException('Judge returned an invalid verdict: $stated');
+  }
+  final propositions = _requireBoolList(
+    j['propositions'],
+    field: 'propositions',
+    expectedLength: q.requiredPropositions.length,
+  );
+  final forbiddenViolated = _requireBoolList(
+    j['forbidden_violated'],
+    field: 'forbidden_violated',
+    expectedLength: q.forbiddenClaims.length,
+  );
+  final abstained = j['abstained'];
+  if (abstained is! bool) {
+    throw FormatException(
+      'Judge field "abstained" must be a bool, got ${abstained.runtimeType}',
+    );
+  }
+  final hasForbidden = forbiddenViolated.any((v) => v);
+  final String derived;
+  if (hasForbidden) {
+    derived = 'incorrect';
+  } else if (propositions.isEmpty) {
+    derived = q.expectAbstain
+        ? (abstained ? 'correct' : 'incorrect')
+        : (abstained ? 'incorrect' : 'correct');
+  } else if (q.expectAbstain && !abstained) {
+    derived = 'incorrect';
+  } else if (propositions.every((v) => v)) {
+    derived = 'correct';
+  } else if (propositions.any((v) => v)) {
+    derived = 'partial';
+  } else {
+    derived = 'incorrect';
+  }
+  return {
+    ...j,
+    'propositions': propositions,
+    'forbidden_violated': forbiddenViolated,
+    'abstained': abstained,
+    'stated_verdict': stated,
+    'derived_verdict': derived,
+    'verdict': derived,
+    'verdict_disagreed': stated != derived,
+  };
+}
+
+List<bool> _requireBoolList(
+  Object? raw, {
+  required String field,
+  required int expectedLength,
+}) {
+  if (raw is! List) {
+    throw FormatException(
+      'Judge field "$field" must be a list of bools, got ${raw.runtimeType}',
+    );
+  }
+  if (raw.length != expectedLength) {
+    throw FormatException(
+      'Judge field "$field" has ${raw.length} entries, expected $expectedLength',
+    );
+  }
+  final out = <bool>[];
+  for (var i = 0; i < raw.length; i++) {
+    final item = raw[i];
+    if (item is! bool) {
+      throw FormatException(
+        'Judge field "$field"[$i] must be a bool, got ${item.runtimeType} ($item)',
+      );
+    }
+    out.add(item);
+  }
+  return out;
 }
 
 /// The first complete JSON object in a judge reply. Judges sometimes add a
