@@ -181,8 +181,23 @@ void main() {
       }),
     );
 
-    test('checks a draft list and releases the newly found item', () async {
+    test('adds a newly found item and retains both cited draft items', () async {
       await store.ingest(syntheticSource());
+      await store.ingest(
+        SourceInput(
+          eventId: 'pickup-event',
+          sourceId: 'pickup-source',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'Pickup is at the north entrance from 9 to 11 a.m.',
+          recordedAt: DateTime.utc(2026, 11, 10),
+          ingestedAt: DateTime.utc(2026, 11, 10),
+          finalized: true,
+        ),
+      );
+      const draftItems =
+          'Delivery fee: two dollars flat. Pickup: north entrance, 9 to 11 a.m.';
+      const finalItems = '$draftItems Launch day: Friday.';
       final requests = <ModelRequest>[];
       final outcome = await ask(
         agent((r) {
@@ -193,39 +208,92 @@ void main() {
               expect(r.messages.first.text, contains('"coverage_required"'));
               return toolCall('agp_search', {'query': 'delivery fee'}, 'fee');
             case 2:
-              return draft(
-                'Delivery fee: two dollars flat.',
-                citations: [firstCite(outputs.single)],
-              );
+              return toolCall('agp_search', {'query': 'pickup'}, 'pickup');
             case 3:
-              expect(r.messages[r.messages.length - 2].text, contains('flat'));
-              expect(r.messages.last.text, contains('Run a new agp_search'));
+              return draft(
+                draftItems,
+                citations: outputs.map(firstCite).toList(),
+              );
+            case 4:
+              expect(
+                r.messages[r.messages.length - 2].text,
+                contains(draftItems),
+              );
+              final notice = r.messages.last.text;
+              expect(notice, contains('Keep every item and detail'));
+              expect(notice, contains('Do not re-verify those items'));
+              expect(notice, contains('only if new evidence contradicts it'));
+              expect(notice, contains('Run a new agp_search'));
               return toolCall('agp_search', {'query': 'launch'}, 'launch');
             default:
               expect(r.tools ?? const [], isEmpty);
               return draft(
-                'Delivery fee: two dollars flat. Launch day: Friday.',
+                finalItems,
                 citations: outputs.map(firstCite).toList(),
               );
           }
         }),
-        question: 'Which delivery and launch arrangements were agreed?',
-        maxModelCalls: 4,
-        maxToolCalls: 5,
+        question: 'Which arrangements were agreed for the pilot?',
+        maxModelCalls: 5,
+        maxToolCalls: 6,
       );
       expect(outcome.failure, isNull);
-      expect(outcome.modelCalls, 4);
-      expect(
-        outcome.toolCalls,
-        3,
-      ); // Meeting index, initial search, gap search.
+      expect(outcome.modelCalls, 5);
+      expect(outcome.toolCalls, 4); // Meeting index and three searches.
       expect(outcome.answer!.status, AnswerStatus.answered);
-      expect(outcome.answer!.text, contains('Friday'));
-      expect(outcome.answer!.sources, hasLength(2));
+      expect(outcome.answer!.text, finalItems);
+      expect(
+        outcome.answer!.sources.map((s) => s.sourceId),
+        unorderedEquals(['src-m1', 'pickup-source', 'source-1']),
+      );
       expect(
         outcome.answer!.limitations,
         isNot(contains(contains('coverage check'))),
       );
+    });
+
+    test('coverage preserves full tool results when the request fits', () async {
+      const context = 12000;
+      var calls = 0;
+      Object? original;
+      final outcome = await ask(
+        agent((r) {
+          final outputs = toolOutputs(r);
+          switch (++calls) {
+            case 1:
+              return toolCall('agp_search', {'query': 'delivery fee'}, 'fee');
+            case 2:
+              original = outputs.single;
+              final passage =
+                  ((original! as Map)['passages'] as List).first as Map;
+              expect((passage['text'] as String).length, greaterThan(300));
+              // The draft takes the coverage request past the usual 85%
+              // compaction threshold while it still fits the context limit.
+              return draft(
+                'The agreed fee was two dollars. ${'Delivery details. ' * 235}',
+                citations: [firstCite(original)],
+              );
+            case 3:
+              expect(outputs.single, equals(original));
+              expect(r.messages.last.text, contains('Run a new agp_search'));
+              return toolCall('agp_search', {'query': 'surcharge'}, 'gap');
+            default:
+              expect(outputs.first, equals(original));
+              return answer(
+                'Two dollars flat.',
+                citations: [firstCite(original)],
+              );
+          }
+        }, context: context),
+        question: 'Which fees did we agree to charge?',
+        maxModelCalls: 4,
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.modelCalls, 4);
+      expect(outcome.answer!.status, AnswerStatus.answered);
+      expect(outcome.answer!.sources.single.sourceId, 'src-m1');
+      expect(outcome.peakContextCharacters, greaterThan(context * 0.85));
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(context));
     });
 
     test('a repeated search does not establish coverage', () async {

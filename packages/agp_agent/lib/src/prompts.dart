@@ -93,11 +93,14 @@ const _coverageInstructions =
     'say that the answer may be incomplete, and use status "partial".';
 
 const coverageCheckNotice =
-    'Treat your last answer as a draft. Its items or parts are candidates. '
+    'Build on your draft. Keep every item and detail supported by evidence '
+    'you were already shown, along with its citations. Those citation handles '
+    'still work. Do not re-verify those items. Drop or change a supported item '
+    'or detail only if new evidence contradicts it. '
     'Run a new agp_search for an item, category, time period, cause or detail '
     'the draft may have missed. Choose terms or filters that go beyond the '
-    'searches you already ran. Then answer each requested part with the '
-    'supported details. Say explicitly if coverage may still be incomplete, '
+    'searches you already ran. Add newly supported items and details to the '
+    'final answer. Say explicitly if coverage may still be incomplete, '
     'and use status "partial" in that case.';
 
 String _personal(bool canSave, bool canForget) =>

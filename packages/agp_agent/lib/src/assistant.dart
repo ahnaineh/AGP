@@ -288,16 +288,16 @@ class AssistantAgent<C> {
     // Null means there is no batch pending dispatch. Shortened batches still
     // expose their evidence, so only full elision makes the batch invisible.
     bool? pendingBatchShown;
-    void compactForTurn({required bool withTools}) {
+    void compactForTurn({required bool withTools, required num ceiling}) {
       // Keep the extracts and their citation handles when they fit.
-      if (size(withTools: withTools) > limit * 0.85) {
+      if (size(withTools: withTools) > ceiling) {
         _compact(messages, shorten: true);
       }
-      if (size(withTools: withTools) > limit * 0.85) {
+      if (size(withTools: withTools) > ceiling) {
         _compact(messages, shorten: true, keepLatest: false);
       }
-      if (size(withTools: withTools) > limit * 0.85) _compact(messages);
-      if (size(withTools: withTools) > limit * 0.85) {
+      if (size(withTools: withTools) > ceiling) _compact(messages);
+      if (size(withTools: withTools) > ceiling) {
         _compact(messages, keepLatest: false);
         if (!singleRetrieval && pendingBatchShown != null) {
           pendingBatchShown = false;
@@ -381,6 +381,16 @@ class AssistantAgent<C> {
       var forced = false, wantFinal = false;
       var coverageRequired = false, coverageRequested = false;
       var coverageSearchInBatch = false, coverageSearchShown = false;
+      void forceFinal() {
+        forced = true;
+        messages.add(
+          Message(
+            role: Role.user,
+            content: [TextPart(text: finalTurnNotice)],
+          ),
+        );
+      }
+
       if (singleRetrieval) {
         // Plain text, not tool messages, so models without tool support can
         // use this mode too. Size the retrieved passages against the remaining
@@ -416,20 +426,17 @@ class AssistantAgent<C> {
       }
       while (true) {
         check();
-        compactForTurn(withTools: !forced);
-        final finalTurn =
+        final budgetFinal =
             wantFinal ||
             budget.remainingModelCalls <= 1 ||
-            budget.remainingToolCalls <= 2 ||
-            size(withTools: !forced) > limit * 0.85;
-        if (finalTurn && !forced) {
-          forced = true;
-          messages.add(
-            Message(
-              role: Role.user,
-              content: [TextPart(text: finalTurnNotice)],
-            ),
-          );
+            budget.remainingToolCalls <= 2;
+        // Keep the draft's evidence through the coverage search and answer
+        // whenever the outgoing request fits, including a tool-free final turn.
+        final ceiling = coverageRequested ? limit : limit * 0.85;
+        if (coverageRequested && budgetFinal && !forced) forceFinal();
+        compactForTurn(withTools: !forced, ceiling: ceiling);
+        if (!forced && (budgetFinal || size() > ceiling)) {
+          forceFinal();
         }
         final current = size(withTools: !forced);
         if (current > peak) peak = current;
@@ -548,8 +555,10 @@ class AssistantAgent<C> {
                 content: [TextPart(text: coverageCheckNotice)],
               ),
             );
-            compactForTurn(withTools: true);
-            if (size() <= limit * 0.85) {
+            if (size() > limit) {
+              compactForTurn(withTools: true, ceiling: limit);
+            }
+            if (size() <= limit) {
               coverageRequested = true;
               continue;
             }
