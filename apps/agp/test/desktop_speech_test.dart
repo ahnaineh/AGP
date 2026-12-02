@@ -169,6 +169,85 @@ void main() {
     expect(cloud.seen, [key]);
   });
 
+  group('transcript passages', () {
+    // One word every 0.4 s, each 0.3 s long, unless a gap is given.
+    List<SpeechWord> spoken(
+      List<String> texts, {
+      Map<int, double> gaps = const {},
+      String? Function(int)? speaker,
+    }) {
+      final out = <SpeechWord>[];
+      var at = 0.0;
+      for (final (i, text) in texts.indexed) {
+        at += gaps[i] ?? 0;
+        out.add(speechWord(at, at + 0.3, text, speaker?.call(i)));
+        at += 0.4;
+      }
+      return out;
+    }
+
+    List<String> passages(List<SpeechWord> words) {
+      final out = <String>[];
+      var first = 0;
+      while (first < words.length) {
+        final after = speechTurnEnd(words, first);
+        out.add(words.getRange(first, after).map((w) => w.text).join(' '));
+        first = after;
+      }
+      return out;
+    }
+
+    test('a long sentence is not cut inside a number', () {
+      final filler = List.filled(26, 'word');
+      final words = spoken([
+        ...filler,
+        'twelve',
+        'hundred',
+        'and',
+        'fifty',
+        'dollars.',
+        'Next',
+        'item.',
+      ]);
+      final out = passages(words);
+      expect(out.first, endsWith('twelve hundred and fifty dollars.'));
+      expect(out.last, 'Next item.');
+    });
+
+    test('a pause inside a sentence keeps the negation with its verb', () {
+      final words = spoken(
+        ['ما', 'وافقنا', 'على', 'السعر', 'الجديد.', 'Then', 'more.'],
+        gaps: {1: 1.5, 5: 1.5},
+      );
+      expect(passages(words), ['ما وافقنا على السعر الجديد.', 'Then more.']);
+    });
+
+    test('at the hard limit a passage ends after its last sentence', () {
+      final words = spoken([
+        ...List.filled(39, 'one'),
+        'end.',
+        ...List.filled(40, 'two'),
+      ]);
+      final out = passages(words);
+      expect(out.first.split(' '), hasLength(40));
+      expect(out.first, endsWith('end.'));
+    });
+
+    test('without punctuation a passage ends at the time limit', () {
+      final words = spoken(List.filled(70, 'word'));
+      expect(passages(words).map((p) => p.split(' ').length), [60, 10]);
+    });
+
+    test('a long pause or a new speaker still ends a passage', () {
+      final words = spoken(
+        ['first', 'part', 'second', 'part', 'other', 'voice'],
+        gaps: {2: 3.5},
+        speaker: (i) => i < 4 ? 'A' : 'B',
+      );
+      expect(passages(words), ['first part', 'second part', 'other voice']);
+    });
+  });
+
   test('Speechmatics polls jobs only for valid returned IDs', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
