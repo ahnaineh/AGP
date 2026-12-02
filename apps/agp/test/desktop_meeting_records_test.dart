@@ -511,9 +511,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: DesktopMeetingRecordsPage(controller: controller),
-        ),
+        MaterialApp(home: DesktopMeetingRecordsPage(controller: controller)),
       );
       final expected = defaultTargetPlatform == TargetPlatform.windows
           ? 'System audio'
