@@ -1,8 +1,15 @@
-# Windows recording and transcription check, 2026-12-02
+# Windows recording and Arabic–English transcription pilot, 2026-12-02
 
-Manual end-to-end test of PR #64 (`feat/windows-capture`, Desktop validation run #312,
-artifact `agp-windows-x64`) on a Windows 11 x64 laptop, with live cloud transcription.
-Tested by Aseel Mousa, with AI assistance for driving the app and writing up results.
+Manual pilot of Windows recording and Arabic–English transcription using the PR #64 branch
+(`feat/windows-capture`, Desktop validation run #312, artifact `agp-windows-x64`) before
+PR #64 merged into `main` as commit `019bb05`. Tested on a Windows 11 x64 laptop with live
+cloud transcription by Aseel Mousa, with AI assistance for driving the app and writing up
+results.
+
+**Scope.** This is a one-speaker pilot with a different recording per configuration, so it
+does not support choosing a default provider. Some misses in the tables below come from
+passage splitting rather than transcription itself (for example, numbers split across two
+passages, or an Arabic negation separated from its verb).
 
 **Summary.** Windows recording works and survives a network cut. English transcription is
 accurate. Mixed Arabic–English speech is not reliable: depending on the provider and
@@ -14,7 +21,7 @@ which breaks exact search and can separate a negation from its verb.
 
 | Item | Value |
 | --- | --- |
-| Build | PR #64, run #312, `agp-windows-x64` (main build `554876b` used for one comparison) |
+| Build | PR #64 branch (`feat/windows-capture`, run #312, `agp-windows-x64`), tested before merge into `main` as `019bb05` (`main` build `554876b` used for W1) |
 | Machine | Windows 11 x64 laptop |
 | Microphone route | Microphone Array (Intel Smart Sound Technology for Digital Microphones), default |
 | System audio route | Speaker (Realtek Audio), default, stereo |
@@ -75,12 +82,15 @@ boundary fell inside the number:
 The same split appeared later between an Arabic negation and its verb (section 4). Passages
 appear to be cut by time window, not at sentence boundaries.
 
-## 4. Arabic–English code-switching comparison
+## 4. Arabic–English code-switching pilot
 
 Ten prepared sentences (4 Arabic, 3 English, 3 mixed), each carrying one fact that must
 survive. The same speaker read them once per configuration, as a separate recording each
-time (so the audio differs slightly between runs). A sentence scores ✅ if its key fact is
-intact, ⚠️ if present but damaged, ❌ if lost or its meaning changed.
+time, so the audio differs between runs and cannot establish a default provider. A sentence
+scores ✅ if its key fact is intact, ⚠️ if present but damaged, ❌ if lost or its meaning
+changed. Some ⚠️ rows come from mid-sentence passage splitting rather than transcription
+errors (for example, M2 kept the right numbers but split the sentence across two passages,
+and A4 and M3 split a negation from its verb).
 
 | # | Sentence | Key fact |
 | --- | --- | --- |
@@ -134,23 +144,24 @@ In every case the app showed no warning that speech had produced no text or unce
    provider changes.
 5. **Windows capture and network recovery work as documented.**
 
-## Recommendations
+## Observations and follow-up ideas
 
-| Priority | Change | Why |
+| Area | Observation | Detail from this pilot |
 | --- | --- | --- |
-| 1 | Default to Speechmatics Enhanced with Arabic + English (best in this sample), and keep the language when the provider changes | 9/10 vs 7/10 and 6/10 |
-| 2 | Cut transcript passages at sentence or speaker-turn boundaries, not mid-sentence | Fixes the search miss and the separated negations |
-| 3 | Warn when a stretch of speech produced no text, and mark low-confidence words | Makes silent loss visible |
-| 4 | Let the user play the original audio for a cited passage | The user can check numbers and tenses before trusting an answer |
-| 5 | Show live interim text in the Windows window | Parity with Linux |
-| 6 | Focus the existing window when AGP is launched twice | Avoids a confusing second "Workspace unavailable" window |
+| Language setting & providers | Keep the chosen language when switching providers; run a controlled same-audio test before choosing a default provider | Language resets to English on provider switch; this pilot used separate recordings per configuration (9/10 vs 7/10 and 6/10) |
+| Passage boundaries | Cutting passages at sentence or speaker-turn boundaries would avoid mid-sentence splits | Avoids broken exact-phrase searches (numbers split across passages) and separated negations |
+| Silent-loss visibility | Warning when speech produces no text, or marking low-confidence words, would surface silent drops | Mixed-language drops happened without any warning |
+| Audio verification | Playing the original audio for a cited passage would let users verify critical facts | Helps catch changed numbers, dates, and verb tenses |
+| Windows live view | Showing live interim text in the Windows window would match Linux | Windows showed no live text while recording |
+| Single-instance launch | Focusing the existing window on a second launch would avoid a confusing error | Second launch opened a "Workspace unavailable" window |
 
-After a fix, re-run the same ten sentences and compare the counts above.
+To evaluate fixes cleanly, re-run the same ten sentences on shared recordings and compare the counts above.
 
 ## Limitations
 
 One speaker, one laptop microphone, ten short read sentences, one recording per
-configuration. Each configuration used a new recording, so audio differs slightly between
-runs. In one early attempt the speaker read the script differently; that run was repeated and
-only the repeat is reported. These are pilot observations to choose a default and to
-motivate fixes, not a formal accuracy measurement.
+configuration. Each configuration used a new recording, so audio differs between runs and
+this pilot does not support choosing a default provider. Some misses reflect passage
+splitting rather than transcription accuracy. In one early attempt the speaker read the
+script differently; that run was repeated and only the repeat is reported. These are pilot
+observations to surface failure modes and motivate fixes, not a formal accuracy measurement.
