@@ -33,6 +33,7 @@ String assistantInstructions({
   bool writeNotes = false,
   Meeting? activeRecording,
   Meeting? selectedMeeting,
+  List<String> extraGuidance = const [],
 }) {
   final index = StringBuffer();
   if (activeRecording != null) {
@@ -70,19 +71,19 @@ How to investigate:
 5. For "how many times" or "how often" questions, list each occurrence with its meeting and date before counting, and respect the boundary in the question (before/after an event).
 6. For time-in-meeting questions use at_from/at_to or the "at" field of passages.
 7. Meeting summaries (agp_find_summaries) are machine-written and may be incomplete: confirm important claims in the transcript before citing.${userNotes ? '\n8. The user may have written notes on a meeting (agp_user_notes); they are the user\'s own words and can be cited.' : ''}${writeNotes ? '\n9. When the user corrects something about a meeting ("actually it was Tuesday") or asks you to note something on a meeting, record it with agp_note_add on that meeting, citing the passage it corrects when you have one. To change one of their notes, read it with agp_user_notes and pass its N… handle to agp_note_revise. Say briefly what you recorded.' : ''}
-${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory) : ''}
+${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory) : ''}${extraGuidance.isEmpty ? '' : '\n${extraGuidance.join('\n\n')}\n'}
 If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
 
 When you are done, reply with ONLY this JSON object:
 {"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1", "N2"]}
-- answer: lead with the direct answer (yes or no first for a yes/no question, then the qualification), specific (names, numbers, dates, conditions), in the user's language.
-- status: "answered", "partial" (only part is answered) or "not_found". Plain conversation is "answered" with no citations.
-- citations: the handles (S…, N…, P…) shown next to the evidence you relied on. Use only handles you were given.
-- Optionally add "presentation" when a visual genuinely helps (2–6 rows, each from a different S… handle you cite):
-  table: {"kind": "table", "rows": [{"cite": "S1", "quote": "exact words from that passage"}]}
-  timeline: {"kind": "timeline", "rows": [{"cite": "S1", "quote": "...", "value": "14 May 2031"}]} (full dates as written in the quote)
-  chart: {"kind": "chart", "metric": "open tickets", "rows": [{"cite": "S1", "quote": "...", "value": "12"}]} (comparable explicit counts only; value is a plain number like "12" that appears in the quote, and the metric's words appear in each quote)
-  Each quote must be copied exactly from the cited passage. Omit presentation otherwise.''';
+- answer: lead with the direct answer (yes/no first if yes/no, then conditions), specific (names, numbers, dates), in the user's language. Use Markdown (headings, **bold**, lists, tables, code blocks) cleanly.
+- status: "answered", "partial", or "not_found". Plain chat is "answered" with [].
+- citations: only handles (S…, N…, P…) given by tools.
+- Optional "presentation" (ONLY cited S… rows, 2–6 distinct handles, exact quotes; never demo):
+  table: {"kind":"table","rows":[{"cite":"S1","quote":"exact quote"}]}
+  timeline: {"kind":"timeline","rows":[{"cite":"S1","quote":"...","value":"14 May 2031"}]} (full date in quote)
+  chart: {"kind":"chart","metric":"open tickets","rows":[{"cite":"S1","quote":"...","value":"12"}]} (number + metric words in quote)
+- Visuals in "answer": ```svg, ```mermaid (flowchart/sequence/state), and ```visual-canvas/```html (offline HTML/CSS/SVG/JS with var(--accent/--surface/--text/--muted/--border); no external URLs). Grounded meeting data only; demo/illustrative visuals belong in "answer" labeled illustrative, never "presentation".''';
 }
 
 String _personal(bool canSave, bool canForget) =>

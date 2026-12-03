@@ -4,6 +4,7 @@ import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_run.dart';
 import 'desktop_saved_recordings.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 class SpeechSettingsPanel extends StatefulWidget {
   const SpeechSettingsPanel(this.profiles, {super.key});
@@ -58,23 +59,31 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
           : 'Send new recordings after they finish to';
       final allowed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text('$use ${provider.label}?'),
-          content: const Text(
-            'This applies to every new recording during this session, including '
-            'recordings started automatically. You can switch back to manual at any time.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+        builder: (context) {
+          final tokens = AgpThemeTokens.of(context);
+          return AlertDialog(
+            title: Text('$use ${provider.label}?'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Text(
+                'This applies to every new recording during this session, including '
+                'recordings started automatically. You can switch back to manual at any time.',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tokens.textSecondary),
+              ),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Enable for this session'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Enable for this session'),
+              ),
+            ],
+          );
+        },
       );
       if (allowed != true || !mounted) return;
       if (key != null) await profiles.cloud.validate(profile, key);
@@ -91,9 +100,12 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final provider = profiles.batchProvider;
     final active = provider == null ? null : profiles.profile(provider);
     final notBusy = !_working;
+    final localReady = profiles.ready(SpeechProvider.local);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -123,44 +135,94 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
                 : null,
           ),
         if (provider == SpeechProvider.openrouter)
-          const Text(
-            'OpenRouter transcribes saved audio after you confirm each batch.',
-          ),
-        if (profiles.assignedProvider == null)
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Local speech engine'),
-            subtitle: Text(
-              profiles.ready(SpeechProvider.local)
-                  ? 'Ready for this session'
-                  : 'Faster Whisper + Community-1',
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.infoSoft,
+              borderRadius: BorderRadius.circular(tokens.radiusMd),
+              border: Border.all(color: tokens.info.withValues(alpha: 0.25)),
             ),
-            children: [
-              _path(_python, 'Python interpreter'),
-              _path(_whisper, 'Faster Whisper model directory'),
-              _path(_diarizer, 'Community-1 model directory'),
-              _languages(
-                local,
-                _localLanguage ?? local.language,
-                (value) => setState(() => _localLanguage = value),
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spaceMd),
+              child: Text(
+                'OpenRouter transcribes saved audio after you confirm each batch.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
               ),
-              TextButton(
-                onPressed: !notBusy
-                    ? null
-                    : () => _run(
-                        () => profiles.validateAndSave((
-                          provider: SpeechProvider.local,
-                          model: local.model,
-                          language: _localLanguage ?? local.language,
-                          python: _python.text.trim(),
-                          whisper: _whisper.text.trim(),
-                          diarizer: _diarizer.text.trim(),
-                        ), ''),
-                      ),
-                child: const Text('Check local models and use'),
-              ),
-            ],
+            ),
           ),
+        if (profiles.assignedProvider == null) ...[
+          SizedBox(height: tokens.spaceMd),
+          Material(
+            color: tokens.surfaceSubtle,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusMd),
+              side: BorderSide(color: tokens.borderSubtle),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: EdgeInsets.symmetric(
+                horizontal: tokens.spaceMd,
+                vertical: tokens.spaceXs,
+              ),
+              childrenPadding: EdgeInsets.fromLTRB(
+                tokens.spaceMd,
+                0,
+                tokens.spaceMd,
+                tokens.spaceMd,
+              ),
+              title: Text(
+                'Local speech engine',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: tokens.textPrimary,
+                ),
+              ),
+              subtitle: Text(
+                localReady
+                    ? 'Ready for this session'
+                    : 'Faster Whisper + Community-1',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: localReady ? tokens.success : tokens.textSecondary,
+                ),
+              ),
+              children: [
+                SizedBox(height: tokens.spaceXs),
+                _path(_python, 'Python interpreter'),
+                _path(_whisper, 'Faster Whisper model directory'),
+                _path(_diarizer, 'Community-1 model directory'),
+                _languages(
+                  local,
+                  _localLanguage ?? local.language,
+                  (value) => setState(() => _localLanguage = value),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.accentSoft,
+                      foregroundColor: tokens.accent,
+                    ),
+                    onPressed: !notBusy
+                        ? null
+                        : () => _run(
+                            () => profiles.validateAndSave((
+                              provider: SpeechProvider.local,
+                              model: local.model,
+                              language: _localLanguage ?? local.language,
+                              python: _python.text.trim(),
+                              whisper: _whisper.text.trim(),
+                              diarizer: _diarizer.text.trim(),
+                            ), ''),
+                          ),
+                    child: const Text('Check local models and use'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -197,13 +259,46 @@ class _Notice extends StatelessWidget {
   const _Notice(this.message);
   final String message;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Text(
-      message,
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: tokens.spaceSm, bottom: tokens.spaceSm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.dangerSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          border: Border.all(color: tokens.danger.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spaceMd,
+            vertical: tokens.spaceSm,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 16,
+                  color: tokens.danger,
+                ),
+              ),
+              SizedBox(width: tokens.spaceSm),
+              Expanded(
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: tokens.danger),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showSpeechBatch(
@@ -248,25 +343,33 @@ class _SpeechBatchState extends State<_SpeechBatch> {
     if (profile.provider.cloud) {
       final allowed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            'Send saved audio to ${router?.routeLabel ?? profile.provider.label}?',
-          ),
-          content: Text(
-            'The selected recording’s available audio routes will be sent for transcription and speaker diarization.'
-            '${router == null ? "" : " Each recording track must fit within 24 MiB."}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+        builder: (context) {
+          final tokens = AgpThemeTokens.of(context);
+          return AlertDialog(
+            title: Text(
+              'Send saved audio to ${router?.routeLabel ?? profile.provider.label}?',
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send and transcribe'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Text(
+                'The selected recording’s available audio routes will be sent for transcription and speaker diarization.'
+                '${router == null ? "" : " Each recording track must fit within 24 MiB."}',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tokens.textSecondary),
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Send and transcribe'),
+              ),
+            ],
+          );
+        },
       );
       if (allowed != true || !mounted) return;
     }
@@ -286,6 +389,8 @@ class _SpeechBatchState extends State<_SpeechBatch> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([run, run.profiles]),
     builder: (context, _) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
       final selected = run.profiles.batchProvider;
       final profile = selected == null ? null : run.profiles.profile(selected);
       final ready = selected != null && run.profiles.ready(selected);
@@ -298,15 +403,21 @@ class _SpeechBatchState extends State<_SpeechBatch> {
             future: _recordings,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return const Text(
+                return Text(
                   'Finish capture before opening saved recordings.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 );
               }
               final recordings = snapshot.data;
               if (recordings == null) return const LinearProgressIndicator();
               if (recordings.isEmpty) {
-                return const Text(
+                return Text(
                   'There are no finalized WAV files to transcribe.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 );
               }
               final capture = recordings.firstWhere(
@@ -317,7 +428,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (widget.captureId == null)
+                  if (widget.captureId == null) ...[
                     DropdownButtonFormField<String>(
                       initialValue: capture.id,
                       decoration: const InputDecoration(
@@ -344,21 +455,49 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                               _error = null;
                             }),
                     ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${capture.available} WAVs · ${capture.gaps} recorded discontinuities'
-                    '${capture.unavailable == 0 ? '' : ' · ${capture.unavailable} unavailable'}',
+                    SizedBox(height: tokens.spaceMd),
+                  ],
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${capture.available} WAVs · ${capture.gaps} recorded discontinuities'
+                            '${capture.unavailable == 0 ? '' : ' · ${capture.unavailable} unavailable'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceXs + 2),
+                          Text(
+                            run.profiles.routerSession?.routeLabel ??
+                                (profile == null
+                                    ? 'Choose a transcription provider in Settings.'
+                                    : '${profile.provider.label} · ${profile.provider.models[profile.model] ?? profile.model} · ${profile.language.label}'),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color:
+                                  profile == null &&
+                                      run.profiles.routerSession == null
+                                  ? tokens.warning
+                                  : tokens.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    run.profiles.routerSession?.routeLabel ??
-                        (profile == null
-                            ? 'Choose a transcription provider in Settings.'
-                            : '${profile.provider.label} · ${profile.provider.models[profile.model] ?? profile.model} · ${profile.language.label}'),
-                  ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: tokens.spaceMd),
                   Wrap(
-                    spacing: 8,
+                    spacing: tokens.spaceSm,
+                    runSpacing: tokens.spaceSm,
                     children: [
                       FilledButton(
                         onPressed: !ready || run.busy
@@ -367,7 +506,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                         child: const Text('Transcribe with speaker labels'),
                       ),
                       if (!ready && widget.onSettings != null)
-                        TextButton(
+                        OutlinedButton(
                           onPressed: run.busy
                               ? null
                               : () {
@@ -381,7 +520,30 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                   if (_error case final error?)
                     _Notice(error)
                   else if (run.status case final status?)
-                    Semantics(liveRegion: true, child: Text(status)),
+                    Padding(
+                      padding: EdgeInsets.only(top: tokens.spaceMd),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.infoSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.info.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.all(tokens.spaceSm + 2),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              status,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.info,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               );
             },

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duo — answer as a page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,400..700,100&amp;family=Bricolage+Grotesque:opsz,wght@12..96,400..700&amp;family=Instrument+Serif&amp;family=Figtree:wght@400..700&amp;family=Readex+Pro:wght@300..700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans+Arabic:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+button{font:inherit;cursor:pointer}
+@keyframes duoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes duoRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes duoPulse{0%,100%{box-shadow:0 0 0 0 rgba(217,96,59,.5)}60%{box-shadow:0 0 0 8px rgba(217,96,59,0)}}
+@keyframes duoBar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.duo-float{animation:duoFloat 5s ease-in-out infinite}
+.duo-rise{animation:duoRise .8s cubic-bezier(.2,.8,.2,1) both}
+.duo-rise2{animation:duoRise .8s .15s cubic-bezier(.2,.8,.2,1) both}
+.duo-lift{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
+.duo-lift:hover{transform:translateY(-3px);box-shadow:0 16px 32px -16px rgba(59,36,21,.4)}
+.duo-pulse{animation:duoPulse 2s ease-out infinite}
+.duo-bar{transform-origin:bottom;animation:duoBar 1.2s ease-in-out infinite}
+.duo-dot{animation:duoFloat 4s ease-in-out infinite}.duo-dot+.duo-dot{animation-delay:-2s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div style="min-height: 800px; background: {{pal.bg}}; color: {{pal.ink}}; font-family: {{bodyFont}}; display: flex; flex-wrap: wrap">
+
+  <nav aria-label="Main" style="flex: 0 0 64px; border-right: 1px solid {{pal.line}}; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0">
+    <span aria-hidden="true" style="display: inline-flex; gap: 2px; margin-bottom: 18px"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.primary}}"></span><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.accent}}"></span></span>
+    <a href="#" aria-label="Ask" style="width: 44px; height: 44px; border-radius: 10px; background: {{pal.selected}}; display: grid; place-items: center; color: {{pal.ink}}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></a>
+    <a href="#" aria-label="Meetings" style="width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; color: {{pal.muted}}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"></path></svg></a>
+    <a href="#" aria-label="Memory" style="width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; color: {{pal.muted}}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-6-4-6 4z"></path></svg></a>
+    <div style="flex-grow: 1"></div>
+    <button aria-label="Record" style="width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid {{pal.primary}}; background: {{pal.surface}}; display: grid; place-items: center"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 50%; background: {{pal.accent}}"></span></button>
+  </nav>
+
+  <aside style="flex: 1 1 220px; max-width: 260px; border-right: 1px solid {{pal.line}}; padding: 24px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="font: 500 12px 'IBM Plex Mono', monospace; color: {{pal.muted}}; letter-spacing: 0.04em; padding: 0 10px 10px">ASKED</div>
+    <a href="#" style="text-decoration: none; padding: 10px; border-radius: 8px; background: {{pal.selected}}; font-size: 16px; font-weight: 600">Remote price</a>
+    <a href="#" style="text-decoration: none; padding: 10px; border-radius: 8px; font-size: 16px; color: {{pal.text2}}">Battery choice</a>
+    <a href="#" style="text-decoration: none; padding: 10px; border-radius: 8px; font-size: 16px; color: {{pal.text2}}">Case material</a>
+    <a href="#" style="text-decoration: none; padding: 10px; border-radius: 8px; font-size: 16px; color: {{pal.text2}}">Who raised teletext</a>
+  </aside>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 56px 40px 32px; box-sizing: border-box; display: flex; flex-direction: column">
+    <div style="width: 100%; max-width: 860px; display: flex; flex-wrap: wrap; gap: 48px; flex-grow: 1">
+
+      <article style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+        <div style="font: 400 15px 'IBM Plex Mono', monospace; color: {{pal.muted}}">What price will the remote sell for?</div>
+        <h1 style="margin: 0; font-family: {{displayFont}}; font-weight: 600; font-size: 50px; line-height: 1.1; letter-spacing: -0.03em; font-weight: 700">€25 each.</h1>
+        <p style="margin: 0; font-family: {{displayFont}}; font-size: 21px; line-height: 1.6; color: {{pal.text2}}">Set at the kick-off, with a €15M profit target, so each remote can cost at most €12.50 to make<sup style="font: 600 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}">1</sup>. Repeated unchanged in the functional design meeting<sup style="font: 600 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}">2</sup>.</p>
+
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <div style="font: 500 12px 'IBM Plex Mono', monospace; color: {{pal.muted}}; letter-spacing: 0.04em">ACROSS MEETINGS</div>
+          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 2px solid {{pal.primary}}">
+            <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.accent}}; margin-top: -16px"></span><span style="font-size: 15px; font-weight: 600">Kick-off</span><span style="font-size: 13px; color: {{pal.muted}}">€25 · max €12.50</span></div>
+            <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.accent}}; margin-top: -16px"></span><span style="font-size: 15px; font-weight: 600">Functional</span><span style="font-size: 13px; color: {{pal.muted}}">€25, sold alone</span></div>
+            <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.surface}}; border: 1.5px solid {{pal.lineDash}}; margin-top: -17px"></span><span style="font-size: 15px; color: {{pal.muted}}">Conceptual</span><span style="font-size: 13px; color: {{pal.muted}}">not discussed</span></div>
+            <div style="padding-top: 10px; display: flex; flex-direction: column; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{pal.surface}}; border: 1.5px solid {{pal.lineDash}}; margin-top: -17px"></span><span style="font-size: 15px; color: {{pal.muted}}">Detailed</span><span style="font-size: 13px; color: {{pal.muted}}">not discussed</span></div>
+          </div>
+        </div>
+      </article>
+
+      <aside aria-label="Sources" style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 22px; padding-top: 34px">
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid {{pal.primary}}; padding-left: 14px">
+          <figcaption style="font: 500 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}">1 · KICK-OFF 07:25</figcaption>
+          <blockquote style="margin: 0; font-size: 16px; line-height: 1.5; color: {{pal.text2}}">“…sell it for about twenty five Euro with the profit aim of fifteen million…”</blockquote>
+          <span style="font-size: 13px; color: {{pal.muted}}">Project Manager</span>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid {{pal.primary}}; padding-left: 14px">
+          <figcaption style="font: 500 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}">2 · FUNCTIONAL 24:32</figcaption>
+          <blockquote style="margin: 0; font-size: 16px; line-height: 1.5; color: {{pal.text2}}">“It's gonna be twenty five Euro remember…”</blockquote>
+          <span style="font-size: 13px; color: {{pal.muted}}">Project Manager</span>
+        </figure>
+      </aside>
+    </div>
+
+    <label style="max-width: 860px; margin-top: 40px; display: flex; align-items: center; gap: 12px; border: 1px solid {{pal.lineStrong}}; border-radius: 12px; padding: 0 8px 0 18px; height: 52px">
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Ask a follow-up</span>
+      <input placeholder="Ask a follow-up" style="flex-grow: 1; min-width: 0; border: 0; outline: none; font: 400 17px {{bodyFont}}; background: transparent">
+      <button aria-label="Send" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: {{pal.primary}}; color: {{pal.onPrimary}}; display: grid; place-items: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+    </label>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","default":"Avocado","options":["Avocado","Figs","Sea","Sunflower"]},"mode":{"editor":"enum","default":"Light","options":["Light","Dark"]},"font":{"editor":"enum","default":"Fraunces + Bricolage","options":["Fraunces + Bricolage","Instrument Serif + Figtree","Bricolage only","Readex Pro (Arabic-ready)"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const P = {"Avocado": {"light": {"bg": "#FBFCF5", "surface": "#FFFFFF", "panel": "#F4F7E8", "line": "#E2E7D0", "lineStrong": "#CFD6B8", "lineDash": "#B5BE98", "ink": "#3B2415", "inkHover": "#2A190E", "text2": "#3C4432", "muted": "#5E6650", "primary": "#6B3E23", "onPrimary": "#FFFFFF", "accent": "#9DB84A", "accentLine": "#C9D79A", "accentSoft": "#EEF3D6", "selected": "#E6EECB", "cite": "#4F6B22", "verified": "#3E5418", "rec": "#D9603B", "sh": "59,36,21", "ash": "79,107,34"}, "dark": {"bg": "#141810", "surface": "#1E2418", "panel": "#192014", "line": "#2E3622", "lineStrong": "#3F4A2E", "lineDash": "#56624A", "ink": "#EEF2E2", "inkHover": "#FFFFFF", "text2": "#D3DAC2", "muted": "#A3AD8E", "primary": "#C08A5C", "onPrimary": "#1E120A", "accent": "#A9C45A", "accentLine": "#4A5A2A", "accentSoft": "#2A3419", "selected": "#323D20", "cite": "#B9D46E", "verified": "#C6DB8A", "rec": "#E0734F", "sh": "0,0,0", "ash": "0,0,0"}}, "Figs": {"light": {"bg": "#FCF9FB", "surface": "#FFFFFF", "panel": "#F6EEF3", "line": "#EBDDE6", "lineStrong": "#D9C3D2", "lineDash": "#BFA2B6", "ink": "#2E1A2A", "inkHover": "#1E0F1B", "text2": "#4A3646", "muted": "#6E5A69", "primary": "#6E2F5E", "onPrimary": "#FFFFFF", "accent": "#D9668C", "accentLine": "#EDB9C9", "accentSoft": "#FBE7EE", "selected": "#F3DDE8", "cite": "#8E2F52", "verified": "#7A2346", "rec": "#D9603B", "sh": "46,26,42", "ash": "142,47,82"}, "dark": {"bg": "#17101A", "surface": "#221824", "panel": "#1D1520", "line": "#33263A", "lineStrong": "#46354D", "lineDash": "#5E4A66", "ink": "#F4EAF2", "inkHover": "#FFFFFF", "text2": "#DCCAD7", "muted": "#B09CAD", "primary": "#C98BB8", "onPrimary": "#24101F", "accent": "#E77C9F", "accentLine": "#5A2E43", "accentSoft": "#33192A", "selected": "#3D2135", "cite": "#F29AB8", "verified": "#F2B1C8", "rec": "#E0734F", "sh": "0,0,0", "ash": "0,0,0"}}, "Sea": {"light": {"bg": "#F6FAFB", "surface": "#FFFFFF", "panel": "#EBF4F6", "line": "#D8E6EA", "lineStrong": "#BCD3DA", "lineDash": "#9BBBC5", "ink": "#0E2A33", "inkHover": "#061B21", "text2": "#2A4650", "muted": "#4E6A73", "primary": "#0F5E73", "onPrimary": "#FFFFFF", "accent": "#3FB5C2", "accentLine": "#A8DDE3", "accentSoft": "#DDF2F4", "selected": "#CFEBEF", "cite": "#0B6577", "verified": "#0A5262", "rec": "#E06A4F", "sh": "14,42,51", "ash": "11,101,119"}, "dark": {"bg": "#0B171C", "surface": "#112229", "panel": "#0E1D23", "line": "#1E343C", "lineStrong": "#2B4852", "lineDash": "#3E5F6A", "ink": "#E6F2F5", "inkHover": "#FFFFFF", "text2": "#C3D8DE", "muted": "#8FAAB2", "primary": "#5CC6D3", "onPrimary": "#052028", "accent": "#4FC9D6", "accentLine": "#1E4D56", "accentSoft": "#12323A", "selected": "#163C45", "cite": "#7DDAE5", "verified": "#9DE4EC", "rec": "#E8795C", "sh": "0,0,0", "ash": "0,0,0"}}, "Sunflower": {"light": {"bg": "#FFFCF0", "surface": "#FFFFFF", "panel": "#FFF6D6", "line": "#F1E4B5", "lineStrong": "#E3CD86", "lineDash": "#CBB25E", "ink": "#1C1B17", "inkHover": "#000000", "text2": "#3A382F", "muted": "#5F5B4C", "primary": "#1C1B17", "onPrimary": "#FFFFFF", "accent": "#F2B705", "accentLine": "#F5D978", "accentSoft": "#FFF1C2", "selected": "#FDE9A6", "cite": "#7A5A00", "verified": "#6A4E00", "rec": "#D9603B", "sh": "28,27,23", "ash": "122,90,0"}, "dark": {"bg": "#121211", "surface": "#1C1C1A", "panel": "#171715", "line": "#2E2D29", "lineStrong": "#403E38", "lineDash": "#57554C", "ink": "#F7F3E6", "inkHover": "#FFFFFF", "text2": "#DEDACB", "muted": "#A9A595", "primary": "#F2C230", "onPrimary": "#1C1B17", "accent": "#F5C518", "accentLine": "#5C4A12", "accentSoft": "#33290C", "selected": "#3F3210", "cite": "#F7D460", "verified": "#F9DE85", "rec": "#EF7A5A", "sh": "0,0,0", "ash": "0,0,0"}}};
+    const pairs = {
+      'Fraunces + Bricolage': ["'Fraunces', Georgia, serif", "'Bricolage Grotesque', 'IBM Plex Sans Arabic', sans-serif"],
+      'Instrument Serif + Figtree': ["'Instrument Serif', Georgia, serif", "'Figtree', 'IBM Plex Sans Arabic', sans-serif"],
+      'Bricolage only': ["'Bricolage Grotesque', sans-serif", "'Bricolage Grotesque', 'IBM Plex Sans Arabic', sans-serif"],
+      'Readex Pro (Arabic-ready)': ["'Readex Pro', sans-serif", "'Readex Pro', sans-serif"]
+    };
+    const f = pairs[this.props.font ?? 'Fraunces + Bricolage'] || pairs['Fraunces + Bricolage'];
+    const theme = P[(this.state && this.state.theme) ?? this.props.theme ?? 'Avocado'] ? ((this.state && this.state.theme) ?? this.props.theme ?? 'Avocado') : 'Avocado';
+    const mode = ((this.state && this.state.mode) ?? this.props.mode ?? 'Light') === 'Dark' ? 'dark' : 'light';
+    const t = P[theme][mode];
+    const themes = Object.keys(P).map((name) => ({
+      label: name + ' theme',
+      swatch: 'linear-gradient(135deg, ' + P[name].light.primary + ' 50%, ' + P[name].light.accent + ' 50%)',
+      ring: name === theme ? '0 0 0 2px ' + t.surface + ', 0 0 0 4px ' + t.ink : '0 0 0 1px ' + t.line,
+      pick: () => this.setState({ theme: name })
+    }));
+    const extra = { notDark: mode !== 'dark' };
+    return Object.assign({ pal: t, displayFont: f[0], bodyFont: f[1], themes: themes, isDark: mode === 'dark',
+      modeLabel: mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+      toggleMode: () => this.setState({ mode: mode === 'dark' ? 'Light' : 'Dark' }) }, extra);
+  }
+}
+</script>
+</body>
+</html>

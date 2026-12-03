@@ -30,8 +30,9 @@ Future<T?> openSettingsDetail<T>({
 }
 
 class SettingsScroll extends StatelessWidget {
-  const SettingsScroll({super.key, required this.child});
+  const SettingsScroll({super.key, required this.child, this.maxWidth = 670});
   final Widget child;
+  final double maxWidth;
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface,
@@ -40,7 +41,7 @@ class SettingsScroll extends StatelessWidget {
       child: Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 670),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: SizedBox(width: double.infinity, child: child),
         ),
       ),

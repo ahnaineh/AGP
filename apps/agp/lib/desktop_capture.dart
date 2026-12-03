@@ -51,7 +51,8 @@ final class DesktopCaptureController extends ChangeNotifier {
     required this._autoStart,
     required this._preferenceError,
     required this._routesReady,
-  });
+    Stopwatch? elapsedStopwatch,
+  }) : _elapsedWatch = elapsedStopwatch ?? Stopwatch();
 
   static const _linuxChannel = MethodChannel(
     'org.agp.notebook/desktop_capture',
@@ -67,6 +68,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     StopDesktopCapture? resume,
     Object? Function(String, Object?)? notesCommand,
     bool routesReady = true,
+    @visibleForTesting Stopwatch? elapsedStopwatch,
   }) async {
     var autoStart = false;
     String? preferenceError;
@@ -91,6 +93,7 @@ final class DesktopCaptureController extends ChangeNotifier {
       autoStart: autoStart,
       preferenceError: preferenceError,
       routesReady: routesReady,
+      elapsedStopwatch: elapsedStopwatch,
     );
   }
 
@@ -116,10 +119,15 @@ final class DesktopCaptureController extends ChangeNotifier {
   bool _savingPreference = false;
   String? _preferenceError;
   String? _captureError;
+  final Stopwatch _elapsedWatch;
   DesktopCaptureState _state = DesktopCaptureState.idle;
 
   DesktopMeetingOffer? get offer => _offer;
   DesktopCaptureState get state => _state;
+
+  /// Authoritative active recording elapsed duration, paused while capture is
+  /// paused and reset when capture returns to [DesktopCaptureState.idle].
+  Duration get elapsed => _elapsedWatch.elapsed;
   String? get captureError => _captureError;
   String? get preferenceError => _preferenceError;
   bool get autoStart => _autoStart;
@@ -152,7 +160,11 @@ final class DesktopCaptureController extends ChangeNotifier {
   }
 
   Future<void> connectLinux() async {
-    if (!Platform.isLinux || _linuxConnected || _disposed) return;
+    if (!(Platform.isLinux || Platform.isWindows) ||
+        _linuxConnected ||
+        _disposed) {
+      return;
+    }
     _linuxConnected = true;
     _linuxChannel.setMethodCallHandler(_onLinuxAction);
     addListener(_updateLinux);
@@ -271,7 +283,7 @@ final class DesktopCaptureController extends ChangeNotifier {
       _endedDuringStart = true;
       _captureError = message;
     } else if (state == DesktopCaptureState.recording) {
-      _state = DesktopCaptureState.idle;
+      _setState(DesktopCaptureState.idle);
       _captureError = message;
       notifyListeners();
     } else if (state == DesktopCaptureState.stopping) {
@@ -322,6 +334,26 @@ final class DesktopCaptureController extends ChangeNotifier {
     failureMessage: 'Could not stop capture. Retry before quitting.',
   );
 
+  void _setState(DesktopCaptureState next) {
+    _state = next;
+    switch (next) {
+      case DesktopCaptureState.recording:
+        if (!_elapsedWatch.isRunning) {
+          _elapsedWatch.start();
+        }
+      case DesktopCaptureState.paused:
+      case DesktopCaptureState.pausing:
+      case DesktopCaptureState.resuming:
+      case DesktopCaptureState.stopping:
+        _elapsedWatch.stop();
+      case DesktopCaptureState.idle:
+      case DesktopCaptureState.starting:
+        _elapsedWatch
+          ..stop()
+          ..reset();
+    }
+  }
+
   Future<void> _transition({
     required DesktopCaptureState pending,
     required DesktopCaptureState success,
@@ -331,20 +363,21 @@ final class DesktopCaptureController extends ChangeNotifier {
   }) async {
     final done = Completer<void>();
     _operation = done.future;
-    _state = pending;
+    _setState(pending);
     _captureError = null;
     notifyListeners();
     try {
       await action();
-      _state =
-          (pending == DesktopCaptureState.starting ||
-                  pending == DesktopCaptureState.resuming ||
-                  pending == DesktopCaptureState.pausing) &&
-              _endedDuringStart
-          ? DesktopCaptureState.idle
-          : success;
+      _setState(
+        (pending == DesktopCaptureState.starting ||
+                    pending == DesktopCaptureState.resuming ||
+                    pending == DesktopCaptureState.pausing) &&
+                _endedDuringStart
+            ? DesktopCaptureState.idle
+            : success,
+      );
     } catch (error) {
-      _state = failure;
+      _setState(failure);
       _captureError = error is DesktopCaptureFailure
           ? error.message
           : failureMessage;
@@ -368,7 +401,10 @@ final class DesktopCaptureController extends ChangeNotifier {
         state == DesktopCaptureState.paused) {
       await _finishRecording();
     }
-    if (state == DesktopCaptureState.idle) return true;
+    if (state == DesktopCaptureState.idle) {
+      await _notifyNativePrepareToExit();
+      return true;
+    }
     _exiting = false;
     _exitAttempt = null;
     notifyListeners();
@@ -448,6 +484,17 @@ final class DesktopCaptureController extends ChangeNotifier {
     }
   }
 
+  Future<void> _notifyNativePrepareToExit() async {
+    if (!_linuxConnected) return;
+    try {
+      await _linuxChannel.invokeMethod<void>('prepareToExit');
+    } on PlatformException {
+      // Allow exit even if the native bridge rejects or is unavailable.
+    } on MissingPluginException {
+      // Tests and hosts without a native exit hook can still exit cleanly.
+    }
+  }
+
   Future<void> _sendLinuxState() async {
     try {
       await _linuxChannel.invokeMethod<void>('update', {
@@ -472,6 +519,7 @@ final class DesktopCaptureController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _elapsedWatch.stop();
     _clearOffer();
     if (_linuxConnected) _linuxChannel.setMethodCallHandler(null);
     super.dispose();
