@@ -12,6 +12,7 @@ import 'package:agp/desktop_retention.dart';
 import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/ui/chat/evidence_inspector.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
+import 'package:agp/ui/settings/privacy_data_section.dart' show formatDataSize;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -397,7 +398,7 @@ void main() {
   }
 
   testWidgets(
-    'settings shows immediate counts and requires the exact erase word',
+    'privacy and reset show storage, nonzero counts and a separate danger zone',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1280, 1000);
@@ -406,6 +407,13 @@ void main() {
       final retention = await tester.runAsync(() async {
         await _meeting(controller, 'old-meeting', _old);
         await controller.refresh();
+        final model = File(
+          p.join(workspace.path, 'embedding-models', 'model.bin'),
+        );
+        await model.parent.create();
+        final handle = await model.open(mode: FileMode.write);
+        await handle.truncate(440100);
+        await handle.close();
         return _service(controller);
       });
       final resets = <DataReset>[];
@@ -424,8 +432,21 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Privacy & data').first);
-      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Privacy & data').first);
+        await tester.pumpAndSettle();
+        await Future<void>.delayed(const Duration(milliseconds: 70));
+        await tester.pumpAndSettle();
+      });
+      expect(find.text('Storage'), findsOneWidget);
+      expect(find.text('Downloaded models'), findsOneWidget);
+      expect(find.text('440.1 KB'), findsOneWidget);
+      expect(find.text('Keep audio recordings'), findsOneWidget);
+      expect(find.text('Keep meetings and transcripts'), findsOneWidget);
+      expect(
+        find.byType(DropdownButtonFormField<MeetingRetention>),
+        findsNothing,
+      );
       await tester.tap(find.byType(DropdownButton<MeetingRetention>));
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
@@ -442,15 +463,71 @@ void main() {
       await tester.pumpAndSettle();
       expect(retention.policy, defaultRetention);
       await tester.runAsync(() async {
-        await tester.tap(find.text('Reset'));
+        await tester.ensureVisible(find.text('Reset and delete data'));
+        await tester.tap(find.text('Reset and delete data'));
         await tester.pumpAndSettle();
         await Future<void>.delayed(const Duration(milliseconds: 70));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Erase everything'));
-        await tester.tap(find.text('Erase everything'));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      final zone = find.byKey(const ValueKey('reset-danger-zone'));
+      expect(
+        find.descendant(of: zone, matching: find.text('Danger zone')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: zone, matching: find.text('Erase everything…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: zone, matching: find.text('Settings')),
+        findsNothing,
+      );
+      expect(
+        tester.getBottomLeft(find.text('Settings')).dy,
+        lessThan(tester.getTopLeft(zone).dy),
+      );
+
+      Future<void> openConfirmation(String action, String question) async {
+        await tester.runAsync(() async {
+          await tester.ensureVisible(find.text(action));
+          await tester.tap(find.text(action));
+          for (var attempt = 0; attempt < 50; attempt++) {
+            await tester.pumpAndSettle();
+            if (find.text(question).evaluate().isNotEmpty) break;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+      }
+
+      await openConfirmation('Chat history', 'Delete chat history?');
+      expect(find.text('Delete chat history?'), findsOneWidget);
+      expect(find.text('Nothing is stored yet.'), findsOneWidget);
+      expect(find.text("This can't be undone."), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
       });
+
+      await openConfirmation('Erase everything…', 'Erase everything?');
+      expect(find.text('Erase everything?'), findsOneWidget);
+      expect(find.text('• 1 meeting'), findsOneWidget);
+      expect(find.text('Nothing is stored yet.'), findsNothing);
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.textContaining(
+            RegExp(r'• 0 |0 (chat messages|recordings|assistant notes)'),
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.text(
+          "You'll be signed out of connected accounts, and AGP will restart with an empty workspace.",
+        ),
+        findsOneWidget,
+      );
       final erase = find.widgetWithText(FilledButton, 'Erase everything');
       expect(tester.widget<FilledButton>(erase).onPressed, isNull);
       await tester.enterText(find.byType(TextField), 'Erase');
@@ -465,4 +542,10 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  test('storage sizes use decimal units with one decimal place', () {
+    expect(formatDataSize(0), '0 B');
+    expect(formatDataSize(440100), '440.1 KB');
+    expect(formatDataSize(5400000), '5.4 MB');
+    expect(formatDataSize(1200000000), '1.2 GB');
+  });
 }

@@ -9,41 +9,24 @@ import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
 
 enum DataReset {
-  audio(
-    'Delete all audio recordings',
-    'Deletes saved WAVs, partial recordings and the audio catalog. Keeps transcripts and notes.',
-  ),
-  meetings(
-    'Delete all meetings and transcripts',
-    'Deletes meetings, transcripts, indexes, meeting records, linked notes and Heads Up items. Keeps audio and chat history.',
-  ),
-  chat(
-    'Delete chat history',
-    'Deletes conversations, bookmarks, saved answers, chat context and chat request logs.',
-  ),
-  assistant(
-    'Delete assistant notes and preferences',
-    'Deletes assistant-authored notes, note suggestion history and saved personal memory. Keeps your meeting notes.',
-  ),
-  integrations(
-    'Clear integrations',
-    'Disconnects integrations and clears local credentials, grants, extensions and action receipts.',
-  ),
-  settings(
-    'Reset settings to defaults',
-    'Resets appearance, retention, capture, models, provider connections and consent settings. Removes remembered provider keys.',
-  ),
-  everything(
-    'Erase everything',
-    'Deletes the whole local workspace, including all recordings, meetings, notes, chat, integrations, settings and model downloads.',
-  );
-
-  const DataReset(this.label, this.description);
-  final String label;
-  final String description;
+  audio,
+  meetings,
+  chat,
+  assistant,
+  integrations,
+  settings,
+  everything;
 
   bool get clearsProviderKeys => this == settings || this == everything;
 }
+
+enum StorageCategory { recordings, meetings, chat, notes, models, other }
+
+typedef WorkspaceStorage = ({
+  Map<StorageCategory, int> bytes,
+  Map<DataReset, ResetUsage> reset,
+  ({int count, int bytes}) recordings,
+});
 
 typedef DataUsage = ({int files, int bytes});
 typedef ResetUsage = ({DataUsage affected, DataUsage removed, DataUsage audio});
@@ -143,7 +126,9 @@ final class DesktopDataReset {
     // Desktop open replays the tombstones into notes, Heads Up and chat.
   }
 
-  Future<Map<DataReset, ResetUsage>> usage() async {
+  Future<Map<DataReset, ResetUsage>> usage() async => (await storage()).reset;
+
+  Future<WorkspaceStorage> storage() async {
     final entries = <_DiskEntry>[];
     await for (final entity in workspace.list(
       recursive: true,
@@ -156,9 +141,47 @@ final class DesktopDataReset {
         entries.add((path: relative, bytes: stat.size));
       }
     }
-    return {
-      for (final action in DataReset.values) action: _usageFor(action, entries),
-    };
+    final bytes = {for (final category in StorageCategory.values) category: 0};
+    final recordingIds = <String>{};
+    var recordingBytes = 0;
+    for (final entry in entries) {
+      final parts = p.split(entry.path);
+      final root = parts.first;
+      if (!_removes(DataReset.everything, root)) continue;
+      final category = _category(root);
+      bytes.update(category, (value) => value + entry.bytes);
+      if (root == 'media' &&
+          parts.length > 1 &&
+          (entry.path.endsWith('.wav') ||
+              entry.path.endsWith('.wav.partial'))) {
+        recordingIds.add(parts[1].replaceFirst(RegExp(r'\.partial$'), ''));
+        recordingBytes += entry.bytes;
+      }
+    }
+    return (
+      bytes: bytes,
+      reset: {
+        for (final action in DataReset.values)
+          action: _usageFor(action, entries),
+      },
+      recordings: (count: recordingIds.length, bytes: recordingBytes),
+    );
+  }
+
+  static StorageCategory _category(String root) {
+    if (_removes(DataReset.audio, root)) return StorageCategory.recordings;
+    if (_removes(DataReset.chat, root)) return StorageCategory.chat;
+    if (_removes(DataReset.assistant, root) ||
+        _db(root, 'meeting-notes.sqlite')) {
+      return StorageCategory.notes;
+    }
+    if (_removes(DataReset.meetings, root) ||
+        _db(root, 'memory.sqlite') ||
+        _db(root, 'heads-up-v1.sqlite')) {
+      return StorageCategory.meetings;
+    }
+    if (root == 'embedding-models') return StorageCategory.models;
+    return StorageCategory.other;
   }
 
   static ResetUsage _usageFor(DataReset action, List<_DiskEntry> entries) {

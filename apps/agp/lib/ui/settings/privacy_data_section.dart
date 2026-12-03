@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop_controller.dart';
@@ -25,6 +26,8 @@ class PrivacyDataSection extends StatefulWidget {
 
 class _PrivacyDataSectionState extends State<PrivacyDataSection> {
   bool _working = false;
+  late final _store = DesktopDataReset(retention.controller.directory);
+  late Future<WorkspaceStorage> _storage = _store.storage();
 
   DesktopRetention get retention => widget.retention;
 
@@ -57,7 +60,12 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
         );
       }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _storage = _store.storage();
+        });
+      }
     }
   }
 
@@ -70,6 +78,8 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _StorageCard(storage: _storage),
+          SizedBox(height: tokens.spaceMd),
           _DataCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -79,23 +89,14 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 SizedBox(height: tokens.spaceSm),
-                Text(
-                  'AGP checks on startup and hourly. It keeps recordings whose '
-                  'transcription is unfinished or needs retry.',
-                  style: TextStyle(color: tokens.textSecondary),
-                ),
-                SizedBox(height: tokens.spaceLg),
-                DropdownButtonFormField<AudioRetention>(
-                  key: ValueKey((retention.policy.audio, _working)),
-                  isExpanded: true,
-                  initialValue: retention.policy.audio,
-                  decoration: const InputDecoration(
-                    labelText: 'Audio retention',
-                  ),
-                  items: [
+                _RetentionRow<AudioRetention>(
+                  title: 'Keep audio recordings',
+                  description: 'Transcripts stay. Recordings still being transcribed are never deleted.',
+                  selected: retention.policy.audio,
+                  options: {
                     for (final value in AudioRetention.values)
-                      DropdownMenuItem(value: value, child: Text(value.label)),
-                  ],
+                      value: value.label,
+                  },
                   onChanged: enabled
                       ? (audio) {
                           if (audio != null) {
@@ -107,18 +108,15 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                         }
                       : null,
                 ),
-                SizedBox(height: tokens.spaceMd),
-                DropdownButtonFormField<MeetingRetention>(
-                  key: ValueKey((retention.policy.meetings, _working)),
-                  isExpanded: true,
-                  initialValue: retention.policy.meetings,
-                  decoration: const InputDecoration(
-                    labelText: 'Transcript and meeting data retention',
-                  ),
-                  items: [
+                const Divider(),
+                _RetentionRow<MeetingRetention>(
+                  title: 'Keep meetings and transcripts',
+                  description: 'Deletes the meeting, its transcript and its Heads Up items.',
+                  selected: retention.policy.meetings,
+                  options: {
                     for (final value in MeetingRetention.values)
-                      DropdownMenuItem(value: value, child: Text(value.label)),
-                  ],
+                      value: value.label,
+                  },
                   onChanged: enabled
                       ? (meetings) {
                           if (meetings != null) {
@@ -164,9 +162,9 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
           _DataCard(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Reset'),
+              title: const Text('Reset and delete data'),
               subtitle: const Text(
-                'Review local storage and delete selected data.',
+                'Delete specific kinds of data, or erase everything.',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push<void>(
@@ -188,6 +186,184 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
   );
 }
 
+const _storageLabels = {
+  StorageCategory.recordings: 'Recordings (audio)',
+  StorageCategory.meetings: 'Meetings & transcripts',
+  StorageCategory.chat: 'Chat history',
+  StorageCategory.notes: 'Notes & memory',
+  StorageCategory.models: 'Downloaded models',
+  StorageCategory.other: 'Other',
+};
+
+class _StorageCard extends StatelessWidget {
+  const _StorageCard({required this.storage});
+  final Future<WorkspaceStorage> storage;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return _DataCard(
+      child: FutureBuilder<WorkspaceStorage>(
+        future: storage,
+        builder: (context, snapshot) {
+          final bytes = snapshot.data?.bytes;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Storage', style: theme.textTheme.titleMedium),
+              SizedBox(height: tokens.spaceXs),
+              Text(
+                bytes == null
+                    ? (snapshot.hasError
+                          ? 'Storage size unavailable'
+                          : 'Measuring storage…')
+                    : 'AGP is using ${formatDataSize(bytes.values.fold(0, (total, size) => total + size))} on this computer',
+              ),
+              SizedBox(height: tokens.spaceSm),
+              for (final category in _storageLabels.entries)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(category.value)),
+                      Text(
+                        bytes == null
+                            ? '—'
+                            : formatDataSize(bytes[category.key]!),
+                        style: TextStyle(color: tokens.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _RetentionRow<T> extends StatelessWidget {
+  const _RetentionRow({
+    required this.title,
+    required this.description,
+    required this.selected,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String title, description;
+  final T selected;
+  final Map<T, String> options;
+  final ValueChanged<T?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final label = _RowCopy(title: title, description: description);
+    final dropdown = Semantics(
+      label: title,
+      child: SizedBox(
+        width: 200,
+        child: InputDecorator(
+          decoration: const InputDecoration(isDense: true),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<T>(
+              isDense: true,
+              isExpanded: true,
+              value: selected,
+              items: [
+                for (final item in options.entries)
+                  DropdownMenuItem(value: item.key, child: Text(item.value)),
+              ],
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth < 430
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label,
+                  SizedBox(height: tokens.spaceSm),
+                  dropdown,
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: label),
+                  SizedBox(width: tokens.spaceMd),
+                  dropdown,
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+typedef _ResetCopy = ({
+  String title,
+  String summary,
+  String question,
+  String confirm,
+});
+const _resetCopy = <DataReset, _ResetCopy>{
+  DataReset.audio: (
+    title: 'Recordings (audio only)',
+    summary: 'Delete saved audio and keep your transcripts and notes.',
+    question: 'Delete all recordings?',
+    confirm: 'Delete recordings',
+  ),
+  DataReset.meetings: (
+    title: 'Meetings & transcripts',
+    summary: 'Delete meetings, transcripts and their notes and Heads Up items.',
+    question: 'Delete all meetings and transcripts?',
+    confirm: 'Delete meetings',
+  ),
+  DataReset.chat: (
+    title: 'Chat history',
+    summary: 'Delete your chats and bookmarked answers.',
+    question: 'Delete chat history?',
+    confirm: 'Delete chat history',
+  ),
+  DataReset.assistant: (
+    title: 'Notes & personal memory',
+    summary: 'Delete assistant notes and saved memories while keeping your own notes.',
+    question: 'Delete notes and personal memory?',
+    confirm: 'Delete notes and memories',
+  ),
+  DataReset.integrations: (
+    title: 'Connections',
+    summary: 'Disconnect accounts and remove installed extensions.',
+    question: 'Clear connections?',
+    confirm: 'Clear connections',
+  ),
+  DataReset.settings: (
+    title: 'Settings',
+    summary: 'Restore defaults and remove saved provider connections.',
+    question: 'Reset settings?',
+    confirm: 'Reset settings',
+  ),
+  DataReset.everything: (
+    title: 'Erase everything',
+    summary: 'Delete all local data, settings and downloaded models.',
+    question: 'Erase everything?',
+    confirm: 'Erase everything',
+  ),
+};
+
+typedef _StoredItem = ({int count, String label, int? bytes});
+typedef _ResetPreview = ({
+  WorkspaceStorage storage,
+  Map<DataReset, List<_StoredItem>> items,
+});
+
 class _ResetPage extends StatefulWidget {
   const _ResetPage({required this.controller, required this.resetWorkspace});
   final DesktopController controller;
@@ -199,77 +375,89 @@ class _ResetPage extends StatefulWidget {
 
 class _ResetPageState extends State<_ResetPage> {
   late final _store = DesktopDataReset(widget.controller.directory);
-  late Future<Map<DataReset, ResetUsage>> _usage = _store.usage();
+  late Future<_ResetPreview> _preview = _load();
   bool _working = false;
 
-  Future<String> _counts(DataReset action) async {
+  Future<_ResetPreview> _load() async {
     final c = widget.controller;
-    final labels = <String>[];
-    if (action == DataReset.meetings || action == DataReset.everything) {
-      final ids = {
-        ...c.meetings.map((meeting) => meeting.id),
-        ...c.notes.meetingIds,
-      };
-      final organizer = DesktopMeetingRecordsController(
-        workspace: c.directory,
-        inspectMedia: () async => null,
-      );
-      final organized = await File(organizer.databasePath).exists()
-          ? (await organizer.meetingIds()).length
-          : 0;
-      final passages = await c.memory.liveMeetingSourceCount();
-      labels.add(
-        '${_count(ids.length, 'archive meeting')}, '
-        '${_count(organized, 'organized meeting')}, '
-        '${_count(passages, 'transcript and source record')}',
-      );
-    }
-    if (action == DataReset.chat || action == DataReset.everything) {
-      labels.add('${c.turns.length} chat turns');
-    }
-    if (action == DataReset.assistant || action == DataReset.everything) {
-      labels.add(
-        '${c.notes.assistantNoteCount} assistant notes, '
-        '${c.personalMemory.entries().length} personal memory entries',
-      );
-    }
-    if (action == DataReset.integrations || action == DataReset.everything) {
-      labels.add(
-        '${c.integrations.connectedCount} connected accounts, '
-        '${_count(c.integrations.extensionCount, 'installed extension')}',
-      );
-    }
-    if (action.clearsProviderKeys) {
-      labels.add('${c.providerProfiles.length} provider profiles');
-    }
-    return labels.isEmpty ? '' : '${labels.join('\n')}\n\n';
+    final storage = await _store.storage();
+    final ids = {
+      ...c.meetings.map((meeting) => meeting.id),
+      ...c.notes.meetingIds,
+    };
+    final organizer = DesktopMeetingRecordsController(
+      workspace: c.directory,
+      inspectMedia: () async => null,
+    );
+    final organized = await File(organizer.databasePath).exists()
+        ? (await organizer.meetingIds()).length
+        : 0;
+
+    _StoredItem item(int count, String label, [int? bytes]) =>
+        (count: count, label: label, bytes: bytes);
+
+    final items = <DataReset, List<_StoredItem>>{
+      DataReset.audio: [
+        item(storage.recordings.count, 'recording', storage.recordings.bytes),
+      ],
+      DataReset.meetings: [
+        item(ids.length + organized, 'meeting'),
+        item(await c.memory.liveMeetingSourceCount(), 'transcript passage'),
+      ],
+      DataReset.chat: [
+        item(
+          c.turns.length + c.turns.where((turn) => turn.answer != null).length,
+          'chat message',
+        ),
+      ],
+      DataReset.assistant: [
+        item(c.notes.assistantNoteCount, 'assistant note'),
+        item(c.personalMemory.entries().length, 'saved memory'),
+      ],
+      DataReset.integrations: [
+        item(c.integrations.connectedCount, 'connected account'),
+        item(c.integrations.extensionCount, 'installed extension'),
+      ],
+      DataReset.settings: [
+        item(storage.reset[DataReset.settings]!.removed.files, 'settings file'),
+        item(c.providerProfiles.length, 'saved provider connection'),
+      ],
+    };
+    items[DataReset.everything] = [
+      ...items.values.expand((items) => items),
+      if (storage.bytes[StorageCategory.models]! > 0)
+        item(
+          1,
+          'set of downloaded models',
+          storage.bytes[StorageCategory.models],
+        ),
+    ];
+    return (storage: storage, items: items);
   }
 
   Future<void> _confirm(DataReset action) async {
     setState(() => _working = true);
     try {
-      final counts = await _counts(action);
-      final stats = (await _store.usage())[action]!;
-      final audio = action == DataReset.audio || action == DataReset.everything
-          ? '${_count(stats.audio.files, 'WAV or partial file')} '
-                '(${formatDataSize(stats.audio.bytes)})\n'
-          : '';
+      final preview = await _load();
+      final copy = _resetCopy[action]!;
+      final items = preview.items[action]!;
       if (!mounted) return;
       final accepted = await showDataConfirmation(
         context,
-        title: action.label,
-        description:
-            '${action.description}\n\n'
-            '$audio$counts${_count(stats.removed.files, 'file')} will be removed '
-            '(${formatDataSize(stats.removed.bytes)}). '
-            'Affected stores use ${formatDataSize(stats.affected.bytes)} on disk. '
-            'AGP will reopen the workspace and end session-only connections.',
-        action: action == DataReset.settings ? 'Reset settings' : action.label,
+        title: copy.question,
+        description: copy.summary,
+        action: copy.confirm,
+        items: [
+          for (final item in items)
+            if (item.count > 0)
+              '${_count(item.count, item.label)}${item.bytes == null ? '' : ' (${formatDataSize(item.bytes!)})'}',
+        ],
         requireErase: action == DataReset.everything,
       );
       if (!accepted || !mounted) return;
-      if (counts != await _counts(action) ||
-          stats != (await _store.usage())[action]) {
+      final current = await _load();
+      if (!listEquals(items, current.items[action]) ||
+          preview.storage.reset[action] != current.storage.reset[action]) {
         if (mounted) {
           showDataError(
             context,
@@ -290,7 +478,7 @@ class _ResetPageState extends State<_ResetPage> {
       if (mounted) {
         setState(() {
           _working = false;
-          _usage = _store.usage();
+          _preview = _load();
         });
       }
     }
@@ -299,43 +487,136 @@ class _ResetPageState extends State<_ResetPage> {
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Reset', style: Theme.of(context).textTheme.titleLarge),
-        SizedBox(height: tokens.spaceSm),
-        Text(
-          'Usage shows the size of affected local stores. Shared databases may '
-          'keep their allocated space after rows are removed.',
-          style: TextStyle(color: tokens.textSecondary),
-        ),
-        SizedBox(height: tokens.spaceMd),
-        FutureBuilder<Map<DataReset, ResetUsage>>(
-          future: _usage,
-          builder: (context, snapshot) => _DataCard(
-            child: Column(
-              children: [
-                for (final action in DataReset.values) ...[
-                  if (action != DataReset.values.first) const Divider(),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      action.label,
-                      style: action == DataReset.everything
-                          ? TextStyle(color: tokens.danger)
-                          : null,
+    final theme = Theme.of(context);
+    return FutureBuilder<_ResetPreview>(
+      future: _preview,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final enabled = !_working && data != null;
+        final erase = _resetCopy[DataReset.everything]!;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Reset', style: theme.textTheme.titleLarge),
+            SizedBox(height: tokens.spaceMd),
+            _DataCard(
+              child: Column(
+                children: [
+                  for (final action in DataReset.values)
+                    if (action != DataReset.everything) ...[
+                      if (action != DataReset.audio) const Divider(),
+                      _actionRow(
+                        context,
+                        action,
+                        data,
+                        enabled,
+                        snapshot.hasError,
+                      ),
+                    ],
+                ],
+              ),
+            ),
+            SizedBox(height: tokens.spaceMd),
+            _DataCard(
+              key: const ValueKey('reset-danger-zone'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Danger zone', style: theme.textTheme.titleMedium),
+                  SizedBox(height: tokens.spaceSm),
+                  _RowCopy(
+                    title: erase.title,
+                    description: erase.summary,
+                    danger: true,
+                  ),
+                  SizedBox(height: tokens.spaceMd),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
                     ),
-                    subtitle: Text(
-                      '${action.description}\n'
-                      '${_usageLabel(snapshot, action)}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    enabled: !_working && snapshot.hasData,
-                    onTap: () => _confirm(action),
+                    onPressed: enabled
+                        ? () => _confirm(DataReset.everything)
+                        : null,
+                    child: const Text('Erase everything…'),
                   ),
                 ],
-              ],
+              ),
             ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _actionRow(
+    BuildContext context,
+    DataReset action,
+    _ResetPreview? data,
+    bool enabled,
+    bool failed,
+  ) {
+    final tokens = AgpThemeTokens.of(context);
+    final copy = _resetCopy[action]!;
+    final count = data?.items[action]?.fold(
+      0,
+      (total, item) => total + item.count,
+    );
+    final usage = data?.storage.reset[action];
+    final stats = count == null || usage == null
+        ? (failed ? 'Unavailable' : 'Measuring…')
+        : '${_count(count, 'item')} · ${formatDataSize(usage.affected.bytes)}';
+    return InkWell(
+      onTap: enabled ? () => _confirm(action) : null,
+      borderRadius: BorderRadius.circular(tokens.radiusSm),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+        child: Row(
+          children: [
+            Expanded(
+              child: _RowCopy(title: copy.title, description: copy.summary),
+            ),
+            SizedBox(width: tokens.spaceSm),
+            Text(
+              stats,
+              style: TextStyle(color: tokens.textMuted),
+              textAlign: TextAlign.end,
+            ),
+            SizedBox(width: tokens.spaceXs),
+            Icon(Icons.chevron_right, color: tokens.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RowCopy extends StatelessWidget {
+  const _RowCopy({
+    required this.title,
+    required this.description,
+    this.danger = false,
+  });
+  final String title, description;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: danger ? theme.colorScheme.error : tokens.textPrimary,
+          ),
+        ),
+        SizedBox(height: tokens.spaceXs),
+        Text(
+          description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: tokens.textSecondary,
           ),
         ),
       ],
@@ -343,21 +624,8 @@ class _ResetPageState extends State<_ResetPage> {
   }
 }
 
-String _usageLabel(
-  AsyncSnapshot<Map<DataReset, ResetUsage>> snapshot,
-  DataReset action,
-) {
-  final usage = snapshot.data?[action];
-  if (usage == null) {
-    return snapshot.hasError
-        ? 'Storage size unavailable'
-        : 'Measuring storage…';
-  }
-  return '${formatDataSize(usage.affected.bytes)} · ${usage.affected.files} local files';
-}
-
 class _DataCard extends StatelessWidget {
-  const _DataCard({required this.child});
+  const _DataCard({super.key, required this.child});
   final Widget child;
 
   @override
@@ -375,12 +643,18 @@ class _DataCard extends StatelessWidget {
 }
 
 String formatDataSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+  if (bytes < 1000) return '$bytes B';
+  if (bytes < 1000000) return '${(bytes / 1000).toStringAsFixed(1)} KB';
+  if (bytes < 1000000000) return '${(bytes / 1000000).toStringAsFixed(1)} MB';
+  return '${(bytes / 1000000000).toStringAsFixed(1)} GB';
 }
 
-String _count(int count, String item) => '$count $item${count == 1 ? '' : 's'}';
+String _count(int count, String item) =>
+    '$count ${count == 1
+        ? item
+        : item == 'saved memory'
+        ? 'saved memories'
+        : '${item}s'}';
 
 void showDataError(BuildContext context, String message) =>
     ScaffoldMessenger.of(context)
@@ -391,6 +665,7 @@ Future<bool> showDataConfirmation(
   required String title,
   required String description,
   required String action,
+  List<String>? items,
   bool requireErase = false,
 }) async {
   var input = '';
@@ -406,6 +681,25 @@ Future<bool> showDataConfirmation(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(description),
+                  if (items != null) ...[
+                    const SizedBox(height: 12),
+                    if (items.isEmpty)
+                      const Text('Nothing is stored yet.')
+                    else
+                      for (final label in items)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text('• $label'),
+                        ),
+                    const SizedBox(height: 12),
+                    const Text("This can't be undone."),
+                    if (requireErase) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        "You'll be signed out of connected accounts, and AGP will restart with an empty workspace.",
+                      ),
+                    ],
+                  ],
                   if (requireErase) ...[
                     const SizedBox(height: 16),
                     TextField(
