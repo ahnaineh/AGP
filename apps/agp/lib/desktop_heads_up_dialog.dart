@@ -5,6 +5,7 @@ import 'desktop_heads_up_actions.dart';
 import 'desktop_heads_up_calendar.dart';
 import 'desktop_integration_review.dart';
 import 'desktop_integrations.dart';
+import 'iana_time_zones.dart';
 
 Future<void> showHeadsUp(
   BuildContext context,
@@ -55,8 +56,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       final visible = items.where((item) => _dismissed || !item.dismissed);
       final zone = detector.timeZone;
       final drafts = {
-        for (final item in visible)
-          if (!item.dismissed) item.id: headsUpCalendarFields(item),
+        for (final item in visible) item.id: headsUpCalendarFields(item),
       };
       return AlertDialog(
         title: const Text('Meeting heads-up'),
@@ -108,7 +108,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   ),
                   subtitle: Text(
                     [
-                      _kind(item.history.last),
+                      _kind(item.history.last, drafts[item.id]),
                       if (item.editedTitle != null) 'Edited',
                       if (item.dismissed) 'Dismissed',
                     ].join(' · '),
@@ -338,12 +338,14 @@ String _recordingLabel(String id) {
   return 'Recording · ${local.toString().substring(0, 16)}';
 }
 
-String _kind(HeadsUpRevision revision) {
+/// With a [draft], a structured action shows what the draft will contain.
+String _kind(HeadsUpRevision revision, [HeadsUpCalendarFields? draft]) {
   if (revision.action case final action?) {
     if (headsUpAction(action.name) case final type?) {
       return [
         type.label,
-        if (action.args case final args?)
+        if (action.args case final args?
+            when draft == null || (draft.event?.date.isNotEmpty ?? false))
           type.describe(args)
         else
           'Date and time need review',
@@ -509,7 +511,7 @@ class _CalendarDraftState extends State<_CalendarDraft> {
         title: _title.trim(),
         start: _start.trim(),
         end: _end.trim(),
-        timezone: _zone.trim(),
+        timezone: canonicalTimeZone(_zone.trim())!,
         attendees: List.unmodifiable(_emails),
       ));
       if (!mounted) return;

@@ -1,5 +1,6 @@
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_actions.dart';
+import 'iana_time_zones.dart';
 
 /// [event] is set when the model chose a structured calendar_event; its date
 /// and times then come from the validated arguments, never from the quote.
@@ -143,7 +144,7 @@ int? _zoneEnd(String text, int start) {
   return end;
 }
 
-bool validHeadsUpTimezone(String value) => _zoneEnd(value, 0) == value.length;
+bool validHeadsUpTimezone(String value) => validIanaTimeZone(value);
 
 bool validHeadsUpEmail(String value) {
   final at = value.indexOf('@');
@@ -493,8 +494,11 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
       .toSet();
   final schedules = <_Schedule>{};
   final inviteLists = <String, List<String>>{};
+  var hasUsableSource = false;
   for (final source in revision.evidence) {
-    if (revision.kind == HeadsUpKind.corrected &&
+    // A structured revision restates the action, so it replaces earlier
+    // evidence the same way a correction does.
+    if ((revision.kind == HeadsUpKind.corrected || action != null) &&
         previous.contains(source.turn)) {
       continue;
     }
@@ -504,6 +508,7 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
     final turn = source.turn.text;
     final folded = _foldAsciiCase(turn);
     if (_hasUnsafeWording(turn, folded)) continue;
+    hasUsableSource = true;
     if (action == null) {
       schedules.addAll(_explicitSchedules(quote));
       schedules.addAll(_spokenSchedules(quote));
@@ -529,7 +534,8 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
       ? inviteLists.values.single
       : const <String>[];
   if (action != null) {
-    final args = action.args;
+    // Negated or uncertain wording in every source leaves the times blank.
+    final args = hasUsableSource ? action.args : null;
     final times = args == null ? null : calendarEventTimes(args);
     return (
       start: times?.start ?? '',
@@ -546,7 +552,7 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
   return (
     start: validRange ? schedule!.start : '',
     end: validRange ? schedule!.end : '',
-    timezone: validRange ? schedule!.timezone : '',
+    timezone: validRange ? canonicalTimeZone(schedule!.timezone) ?? '' : '',
     attendees: attendees,
     event: null,
   );

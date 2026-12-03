@@ -359,6 +359,26 @@ void main() {
     },
   );
 
+  test('Calendar event payloads use the shared IANA zone rules', () {
+    CalendarEventAction action(String timezone) => CalendarEventAction(
+      title: 'Synthetic event',
+      start: '2026-12-02T14:00Z',
+      end: '2026-12-02T15:00Z',
+      timezone: timezone,
+    );
+    for (final (input, expected) in [
+      ('Asia/Calcutta', 'Asia/Kolkata'),
+      ('US/Eastern', 'America/New_York'),
+      ('EST5EDT', 'EST5EDT'),
+    ]) {
+      expect(action(input).toJson()['start'], {
+        'dateTime': '2026-12-02T14:00:00Z',
+        'timeZone': expected,
+      });
+    }
+    expect(() => action('Asia/Nowhere'), throwsA(isA<IntegrationFailure>()));
+  });
+
   test('Calendar OAuth, refresh, exact read, reviewed concurrent write and durable receipt', () async {
     fixture.expireCalendar = true;
     await _connect(host, IntegrationProvider.calendar);

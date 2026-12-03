@@ -1,20 +1,19 @@
 import 'dart:convert';
-import 'dart:io';
 
-// Saved meetings can outlive the date window of the 10-year dataset.
-import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'desktop_heads_up.dart';
+import 'iana_time_zones.dart';
 
-/// What the host knows when it checks a structured action: the meeting's
-/// local date (YYYY-MM-DD) and the user's IANA time zone ('' when unknown).
+/// The local date (YYYY-MM-DD) of the turn stating the date or time,
+/// and the user's IANA time zone ('' when unknown).
 typedef HeadsUpActionContext = ({String meetingDate, String timeZone});
 
 /// One structured action the Heads Up model may choose; adding an action is
 /// one entry in [headsUpActions]. `storedAs` gives the review behaviour the
 /// item inherits. `validate` returns normalized args, or null to keep the item
-/// with blank structured fields. `describe` is the UI line for valid args.
+/// with blank structured fields. `describe` is the UI line for args whose
+/// times resolve.
 typedef HeadsUpActionType = ({
   String name,
   HeadsUpKind storedAs,
@@ -58,10 +57,16 @@ final headsUpActions = <HeadsUpActionType>[
     label: 'Calendar event',
     describe: (args) {
       final start = args['start'] as String;
+      final times = calendarEventTimes(args);
       return [
-        start.replaceFirst('T', ' '),
-        if (start.length > 10) '${args['duration_minutes']} min',
-        args['time_zone'] as String,
+        if (times.start.isNotEmpty) ...[
+          start.replaceFirst('T', ' '),
+          '${args['duration_minutes']} min',
+        ] else ...[
+          times.date,
+          if (start.length > 10) 'Time needs review',
+        ],
+        if (times.timezone.isNotEmpty) times.timezone,
       ].join(' · ');
     },
   ),
@@ -70,53 +75,40 @@ final headsUpActions = <HeadsUpActionType>[
 HeadsUpActionType? headsUpAction(String? name) =>
     headsUpActions.where((action) => action.name == name).firstOrNull;
 
-final _timeZones = (() {
-  tzdata.initializeTimeZones();
-  return tz.timeZoneDatabase;
-})();
-
-bool validIanaTimeZone(String name) =>
-    name == 'UTC' || _timeZones.locations.containsKey(name);
-
-tz.Location _location(String name) =>
-    name == 'UTC' ? tz.UTC : tz.getLocation(name);
-
-/// Best-effort IANA name of the system zone, or '' when it is not exposed.
-String systemTimeZone() {
-  var name = Platform.environment['TZ']?.replaceFirst(':', '') ?? '';
-  try {
-    // Linux and macOS link /etc/localtime into the zoneinfo tree.
-    if (!validIanaTimeZone(name)) {
-      name = Link('/etc/localtime').targetSync().split('zoneinfo/').last;
-    }
-  } on FileSystemException {
-    return '';
-  }
-  return validIanaTimeZone(name) ? name : '';
+/// YYYY-MM-DD and weekday of [instant] in [zone] (the system zone if
+/// [zone] is invalid), e.g. "2026-11-30 Monday".
+String localDay(DateTime instant, String zone) {
+  final location = timeZoneLocation(zone);
+  final local = location == null
+      ? instant.toLocal()
+      : tz.TZDateTime.from(instant, location);
+  return '${local.toIso8601String().substring(0, 10)} '
+      '${_weekdays[local.weekday - 1]}';
 }
 
-/// YYYY-MM-DD of [instant] in [zone] (the system zone if [zone] is invalid).
-String localDate(DateTime instant, String zone) =>
-    (validIanaTimeZone(zone)
-            ? tz.TZDateTime.from(instant, _location(zone))
-            : instant.toLocal())
-        .toIso8601String()
-        .substring(0, 10);
-
-const _weekdays = 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday';
+const _weekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
 
 /// The catalogue as prompt text, plus the facts needed to resolve dates.
-String renderHeadsUpActions(HeadsUpActionContext context) {
-  final day = DateTime.parse(context.meetingDate);
+String renderHeadsUpActions(String timeZone) {
   return [
     'Structured actions: when one fits, emit its name as "kind" instead of '
         '"action" and fill "args" exactly; every other kind uses "args":null. '
         'To revise one, emit it again with the item id and new args.',
     for (final action in headsUpActions)
       '- ${action.name}: ${action.whenToUse} args: ${action.arguments}',
-    'The meeting is on ${_weekdays.split(' ')[day.weekday - 1]} '
-        '${context.meetingDate}. The user\'s time zone is '
-        '${context.timeZone.isEmpty ? 'unknown' : context.timeZone}.',
+    'Each turn has its local date and weekday in "day". The user\'s time '
+        'zone is ${timeZone.isEmpty ? 'unknown' : timeZone}.',
+    'For a structured action, cite the turn that states the date or time '
+        'first. Resolve relative dates using that turn\'s "day".',
+    'Keep separate events separate even when they share a title.',
   ].join('\n');
 }
 
@@ -124,21 +116,22 @@ Map<String, Object?>? _validateCalendarEvent(
   Object? raw,
   HeadsUpActionContext context,
 ) {
-  if (raw is! Map) return null;
-  if (raw case {'title': final String title, 'start': final String start}
+  // Every key is required, so a misspelt zone cannot fall back silently.
+  if (raw is! Map<Object?, Object?> || raw.length != 4) return null;
+  if (raw
+      case {
+        'title': final String title,
+        'start': final String start,
+        'time_zone': final String? spoken,
+        'duration_minutes': final int? duration,
+      }
       when title.trim().isNotEmpty && title.length <= 140) {
-    final zone = switch (raw['time_zone']) {
-      null => context.timeZone,
-      final String spoken => spoken,
-      _ => '',
-    };
-    final minutes = switch (raw['duration_minutes']) {
-      null => 15,
-      final int value => value,
-      _ => 0,
-    };
+    final zone = canonicalTimeZone(spoken ?? context.timeZone);
+    final minutes = duration ?? 15;
     final wall = _wallTime(start);
-    final first = DateTime.parse(context.meetingDate);
+    // Compare plain calendar dates, independent of the host's zone.
+    final first = _wallTime(context.meetingDate);
+    if (first == null) return null;
     final last = DateTime.utc(first.year + 1, first.month, first.day);
     final day = wall == null
         ? null
@@ -146,7 +139,7 @@ Map<String, Object?>? _validateCalendarEvent(
     if (day != null &&
         !day.isBefore(first) &&
         !day.isAfter(last) &&
-        validIanaTimeZone(zone) &&
+        zone != null &&
         minutes >= 1 &&
         minutes <= 24 * 60) {
       return {
@@ -171,28 +164,25 @@ DateTime? _wallTime(String value) {
 }
 
 /// Calendar times for valid `calendar_event` args: offset timestamps, or
-/// blank start/end when only a date was given or the wall clock does not
-/// occur exactly once in that zone.
+/// blank start/end when only a date was given or the start does not occur
+/// exactly once in that zone. The duration is elapsed time.
 ({String start, String end, String timezone, String date}) calendarEventTimes(
   Map<String, Object?> args,
 ) {
   final start = args['start'] as String;
-  final zoneName = args['time_zone'] as String;
-  final blank = (start: '', end: '', timezone: zoneName, date: start);
-  if (start.length == 10) return blank;
-  final zone = _location(zoneName);
-  final wall = _wallTime(start)!;
-  final duration = Duration(minutes: args['duration_minutes'] as int);
-  final from = _uniqueLocalTime(zone, wall);
-  final to = _uniqueLocalTime(zone, wall.add(duration));
-  if (from == null || to == null || to.difference(from) != duration) {
-    return blank;
-  }
+  final zoneName = canonicalTimeZone(args['time_zone'] as String);
+  final date = start.substring(0, 10);
+  final blank = (start: '', end: '', timezone: zoneName ?? '', date: date);
+  if (start.length == 10 || zoneName == null) return blank;
+  final zone = timeZoneLocation(zoneName)!;
+  final from = _uniqueLocalTime(zone, _wallTime(start)!);
+  if (from == null) return blank;
+  final to = from.add(Duration(minutes: args['duration_minutes'] as int));
   return (
     start: _offsetTimestamp(from),
     end: _offsetTimestamp(to),
     timezone: zoneName,
-    date: start.substring(0, 10),
+    date: date,
   );
 }
 

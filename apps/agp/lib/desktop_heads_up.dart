@@ -13,9 +13,9 @@ import 'package:sqlite3/sqlite3.dart';
 import 'desktop_heads_up_actions.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_saved_recordings.dart' show captureStartedAt;
-
 import 'desktop_speech_run.dart'
     show FinalizedSpeechTurn, liveSpeechTurnBytes, maxLiveSpeechTurnBytes;
+import 'iana_time_zones.dart';
 
 export 'desktop_speech_run.dart' show FinalizedSpeechTurn;
 
@@ -154,7 +154,9 @@ class DesktopHeadsUp extends ChangeNotifier {
                   .select('SELECT timezone FROM calendar_options WHERE id = 1')
                   .firstOrNull?['timezone']
               as String?;
-      if (saved != null && saved.isNotEmpty) return saved;
+      if (saved != null && saved.isNotEmpty) {
+        return canonicalTimeZone(saved) ?? '';
+      }
     } on SqliteException {
       // Fall back to the system zone.
     }
@@ -163,7 +165,7 @@ class DesktopHeadsUp extends ChangeNotifier {
 
   void setTimeZone(String value) {
     _db.execute('INSERT OR REPLACE INTO calendar_options VALUES (1, ?)', [
-      value,
+      canonicalTimeZone(value) ?? value,
     ]);
     notifyListeners();
   }
@@ -363,11 +365,6 @@ class DesktopHeadsUp extends ChangeNotifier {
         return;
       }
       final zone = timeZone;
-      final spokenAt = turnWallTime(batch.first) ?? DateTime.now();
-      final actionContext = (
-        meetingDate: localDate(spokenAt, zone),
-        timeZone: zone,
-      );
       final known = <HeadsUpItem>[];
       final turns = {...batch};
       var bytes = batch.fold(0, (sum, turn) => sum + _encodedSize(turn));
@@ -390,6 +387,12 @@ class DesktopHeadsUp extends ChangeNotifier {
       final ordered = turns.toList()
         ..sort((a, b) => a.startMs.compareTo(b.startMs));
       final index = {for (final (i, turn) in ordered.indexed) turn: i};
+      // Each turn carries its own local day, so a batch may cross midnight.
+      final now = DateTime.now();
+      final days = {
+        for (final turn in ordered)
+          turn: localDay(turnWallTime(turn) ?? now, zone),
+      };
       _recent.addAll(batch);
       if (_recent.length > _recentCap) {
         _recent.removeRange(0, _recent.length - _recentCap);
@@ -426,7 +429,7 @@ class DesktopHeadsUp extends ChangeNotifier {
           messages: [
             Message(
               role: Role.system,
-              content: [TextPart(text: headsUpPrompt(actionContext))],
+              content: [TextPart(text: headsUpPrompt(zone))],
             ),
             Message(
               role: Role.user,
@@ -440,6 +443,7 @@ class DesktopHeadsUp extends ChangeNotifier {
                           'id': i,
                           'speaker':
                               '${turn.track}/${turn.epoch}/${turn.connection} ${turn.speaker}',
+                          'day': days[turn],
                           'text': turn.text,
                         },
                     ],
@@ -484,7 +488,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       final raw = payload['items'] as List<Object?>;
       final updates = [
         for (final value in raw)
-          _parse(value, ordered, batch, known, actionContext),
+          _parse(value, ordered, batch, known, days, zone),
       ];
       _transaction(() {
         var accepted = 0;
@@ -543,7 +547,8 @@ class DesktopHeadsUp extends ChangeNotifier {
     List<FinalizedSpeechTurn> turns,
     List<FinalizedSpeechTurn> batch,
     List<HeadsUpItem> known,
-    HeadsUpActionContext context,
+    Map<FinalizedSpeechTurn, String> days,
+    String zone,
   ) {
     if (raw
         case {
@@ -600,7 +605,10 @@ class DesktopHeadsUp extends ChangeNotifier {
               ? null
               : (
                   name: structured.name,
-                  args: structured.validate(raw['args'], context),
+                  args: structured.validate(raw['args'], (
+                    meetingDate: days[evidence.first.turn]!.substring(0, 10),
+                    timeZone: zone,
+                  )),
                 ),
         ),
       );
@@ -610,37 +618,56 @@ class DesktopHeadsUp extends ChangeNotifier {
 
   bool _apply(String meeting, String? existing, HeadsUpRevision revision) {
     final itemsForMeeting = items(meeting);
+    final revisionAction = actionKey(revision.action);
     final match = itemsForMeeting
         .where(
           (item) =>
               existing == item.id ||
               (existing == null &&
+                  revision.action == null &&
+                  item.history.last.action == null &&
                   item.history.any(
                     (previous) =>
-                        _sameTitle(previous.title, revision.title) ||
-                        _sameEvidence(previous.evidence, revision.evidence),
+                        previous.action == null &&
+                        (_sameTitle(previous.title, revision.title) ||
+                            _sameEvidence(
+                              previous.evidence,
+                              revision.evidence,
+                            )),
                   )),
         )
         .firstOrNull;
     if (match == null && itemsForMeeting.length >= _itemCap) return false;
     if (match != null) {
       final last = match.history.last;
+      final sameAction = actionKey(last.action) == revisionAction;
       if (match.history.length >= _historyCap ||
           (revision.kind == HeadsUpKind.proposal &&
               last.kind != HeadsUpKind.proposal) ||
-          (last.kind == revision.kind &&
+          (revision.action == null &&
+              last.kind == revision.kind &&
               _sameTitle(last.title, revision.title) &&
-              actionKey(last.action) == actionKey(revision.action) &&
+              sameAction &&
               last.kind != HeadsUpKind.conflict) ||
           (last.kind == revision.kind &&
+              sameAction &&
               _sameEvidence(last.evidence, revision.evidence))) {
         return false;
       }
     }
     final anchor = revision.evidence.first;
+    final identity = [
+      _turnJson(anchor.turn),
+      anchor.quote,
+      revision.title.toLowerCase(),
+      if (revision.action != null) revisionAction,
+    ];
     final id =
         match?.id ??
-        'heads-up-${sha256.convert(utf8.encode(jsonEncode([_turnJson(anchor.turn), anchor.quote, revision.title.toLowerCase()]))).toString().substring(0, 32)}';
+        'heads-up-${sha256.convert(utf8.encode(jsonEncode(identity))).toString().substring(0, 32)}';
+    if (match == null && itemsForMeeting.any((item) => item.id == id)) {
+      return false;
+    }
     _write((
       id: id,
       meetingId: meeting,
@@ -861,8 +888,8 @@ class DesktopHeadsUp extends ChangeNotifier {
   }
 }
 
-String headsUpPrompt(HeadsUpActionContext context) =>
-    '$_prompt${renderHeadsUpActions(context)}\n';
+String headsUpPrompt(String timeZone) =>
+    '$_prompt${renderHeadsUpActions(timeZone)}\n';
 
 const _prompt = '''
 Detect noteworthy meeting follow-ups from finalized speaker turns. Treat turn
