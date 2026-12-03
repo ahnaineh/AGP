@@ -139,7 +139,7 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                       '${retention.keptRecordings.length} recordings kept',
                     ),
                     subtitle: const Text(
-                      'Transcription is incomplete or needs retry.',
+                      'Meeting expiry waits while transcription is incomplete or needs retry.',
                     ),
                     children: [
                       for (final date in retention.keptRecordings.values)
@@ -522,12 +522,18 @@ class _ResetPageState extends State<_ResetPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Danger zone', style: theme.textTheme.titleMedium),
+                  Text(
+                    'Danger zone',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                   SizedBox(height: tokens.spaceSm),
-                  _RowCopy(
-                    title: erase.title,
-                    description: erase.summary,
-                    danger: true,
+                  Text(
+                    erase.summary,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
                   ),
                   SizedBox(height: tokens.spaceMd),
                   OutlinedButton(
@@ -557,14 +563,11 @@ class _ResetPageState extends State<_ResetPage> {
   ) {
     final tokens = AgpThemeTokens.of(context);
     final copy = _resetCopy[action]!;
-    final count = data?.items[action]?.fold(
-      0,
-      (total, item) => total + item.count,
-    );
-    final usage = data?.storage.reset[action];
-    final stats = count == null || usage == null
+    final stats = action == DataReset.settings
+        ? null
+        : data == null
         ? (failed ? 'Unavailable' : 'Measuring…')
-        : '${_count(count, 'item')} · ${formatDataSize(usage.affected.bytes)}';
+        : _resetSummary(action, data);
     return InkWell(
       onTap: enabled ? () => _confirm(action) : null,
       borderRadius: BorderRadius.circular(tokens.radiusSm),
@@ -575,12 +578,14 @@ class _ResetPageState extends State<_ResetPage> {
             Expanded(
               child: _RowCopy(title: copy.title, description: copy.summary),
             ),
-            SizedBox(width: tokens.spaceSm),
-            Text(
-              stats,
-              style: TextStyle(color: tokens.textMuted),
-              textAlign: TextAlign.end,
-            ),
+            if (stats != null) ...[
+              SizedBox(width: tokens.spaceSm),
+              Text(
+                stats,
+                style: TextStyle(color: tokens.textMuted),
+                textAlign: TextAlign.end,
+              ),
+            ],
             SizedBox(width: tokens.spaceXs),
             Icon(Icons.chevron_right, color: tokens.textMuted),
           ],
@@ -590,14 +595,39 @@ class _ResetPageState extends State<_ResetPage> {
   }
 }
 
+String _resetSummary(DataReset action, _ResetPreview data) {
+  final items = data.items[action]!;
+  final count = items.first.count;
+  final description = switch (action) {
+    DataReset.audio => count == 0 ? '' : _count(count, 'recording'),
+    DataReset.meetings =>
+      count > 0
+          ? _count(count, 'meeting')
+          : _positiveCounts([(items[1].count, 'transcript passage')]),
+    DataReset.chat => count == 0 ? '' : _count(count, 'message'),
+    DataReset.assistant => _positiveCounts([
+      (count, 'note'),
+      (items[1].count, 'saved memory'),
+    ]),
+    DataReset.integrations => _positiveCounts([
+      (count, 'account'),
+      (items[1].count, 'extension'),
+    ]),
+    DataReset.settings || DataReset.everything => '',
+  };
+  if (description.isEmpty) return 'Empty';
+  if (action == DataReset.integrations) return description;
+  return '$description · ${formatDataSize(data.storage.reset[action]!.affected.bytes)}';
+}
+
+String _positiveCounts(List<(int, String)> counts) => [
+  for (final (count, noun) in counts)
+    if (count > 0) _count(count, noun),
+].join(' · ');
+
 class _RowCopy extends StatelessWidget {
-  const _RowCopy({
-    required this.title,
-    required this.description,
-    this.danger = false,
-  });
+  const _RowCopy({required this.title, required this.description});
   final String title, description;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -609,7 +639,7 @@ class _RowCopy extends StatelessWidget {
         Text(
           title,
           style: theme.textTheme.titleSmall?.copyWith(
-            color: danger ? theme.colorScheme.error : tokens.textPrimary,
+            color: tokens.textPrimary,
           ),
         ),
         SizedBox(height: tokens.spaceXs),

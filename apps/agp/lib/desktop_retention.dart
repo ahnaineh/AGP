@@ -154,7 +154,10 @@ final class DesktopRetention extends ChangeNotifier {
       if (controller.notes.transcriptionState(id) !=
               RecordingTranscription.complete ||
           recordings.incomplete.contains(id)) {
-        if (audioExpired || meetings.contains(id) || deleted.contains(id)) {
+        // A retry needs the original meeting ID. Keep it live until
+        // transcription finishes and the next retention pass can expire it.
+        final meetingDeferred = meetings.remove(id);
+        if (audioExpired || meetingDeferred || deleted.contains(id)) {
           kept[id] = date;
         }
         continue;
