@@ -1,0 +1,11 @@
+Harness 1189d75ce6c9d2d5a4dd1dfe5baf4396f5abef9f. Original labels b55ff385478af73eb12d84085b9313acc250a8f6.
+Dart SDK version: 3.13.5 (stable) (Tue Sep 29 01:00:52 2026 -0700) on "linux_x64". PowerShell 7.5.5.
+agent-1 matched 110 rows and the run summary. Reparse changed 110 rows.
+agent-1 strict replay matched 110 questions.
+agent-2 matched 110 rows and the run summary. Reparse changed 110 rows.
+agent-3 matched 110 rows and the run summary. Reparse changed 110 rows.
+single-text-1 matched 110 rows and the run summary. Reparse changed 110 rows.
+single-text-1 strict replay matched 110 questions.
+single-text-2 matched 110 rows and the run summary. Reparse changed 110 rows.
+single-text-3 matched 110 rows and the run summary. Reparse changed 109 rows.
+Matched 660 question rows, 6 summaries and both UTF-8 tables (SHA-256 9A553301F109BBF77C66C1F2E50B2906F33BE4343763074532D985E9EFDFD1E0).
