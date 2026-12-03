@@ -21,6 +21,7 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
   late final _diarizer = TextEditingController(text: local.diarizer);
   SpeechProfile get local => profiles.profile(SpeechProvider.local);
   SpeechOption? _localLanguage;
+  (SpeechProvider?, SpeechOption)? _shownFor;
   String? _error;
   bool _working = false;
 
@@ -103,6 +104,12 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final provider = profiles.batchProvider;
+    // When the provider or the language in effect changes, the local editor
+    // starts again from the language in effect, not from an earlier pick.
+    if (_shownFor != (provider, local.language)) {
+      _shownFor = (provider, local.language);
+      _localLanguage = null;
+    }
     final active = provider == null ? null : profiles.profile(provider);
     final notBusy = !_working;
     final localReady = profiles.ready(SpeechProvider.local);

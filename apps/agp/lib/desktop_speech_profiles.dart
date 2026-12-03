@@ -79,6 +79,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     _connections = controller;
     controller?.addListener(_syncConnections);
     _syncConnections();
+    // Older files kept the language only on each provider. Take it from the
+    // provider in use at startup: the shared route's, else the selected one.
+    _language ??= _saved[batchProvider]?.language;
   }
 
   void _syncConnections() {
@@ -89,9 +92,6 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       return;
     }
     _routerAssignment = route;
-    // Older files kept the language only on each provider. Carry the
-    // current provider's language to the next one.
-    _language ??= _saved[batchProvider]?.language;
     final provider = route == null
         ? null
         : _connections!.providerProfiles
@@ -240,9 +240,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         if (!profiles.containsKey(selected)) throw const FormatException();
       }
       _saved.addAll(profiles);
-      _language = language == null
-          ? profiles[selected]?.language
-          : SpeechOption.values.byName(language);
+      if (language != null) _language = SpeechOption.values.byName(language);
     } catch (_) {
       selected = null;
       loadError = 'Saved transcription profiles are unreadable. Repair or move transcription-profiles-v1.json before saving settings.';

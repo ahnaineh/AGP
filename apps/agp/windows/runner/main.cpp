@@ -16,26 +16,44 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr wchar_t kWindowTitle[] = L"AGP Meeting notebook";
 
+constexpr wchar_t kMutexName[] = L"Local\\AGPMeetingNotebook.SingleInstance";
+
 // Hands this launch to an AGP that is already running. Returns the exit
 // code when this process should exit. Otherwise this process now owns
 // |*mutex| and continues as the running AGP.
 std::optional<int> HandOffToRunningInstance(HANDLE* mutex) {
-  *mutex = ::CreateMutexW(nullptr, TRUE,
-                          L"Local\\AGPMeetingNotebook.SingleInstance");
-  const DWORD error = ::GetLastError();
+  *mutex = ::CreateMutexW(nullptr, TRUE, kMutexName);
+  DWORD error = ::GetLastError();
   if (*mutex != nullptr && error != ERROR_ALREADY_EXISTS) return std::nullopt;
   // An elevated AGP's mutex cannot be opened here, but that AGP is running.
   if (*mutex == nullptr && error != ERROR_ACCESS_DENIED) return std::nullopt;
   // The running AGP may still be creating its window, or closing it.
-  for (int attempt = 0; attempt < 100; ++attempt) {
-    if (HWND window = ::FindWindowW(kWindowClass, kWindowTitle)) {
-      DWORD process = 0;
-      ::GetWindowThreadProcessId(window, &process);
-      ::AllowSetForegroundWindow(process);
-      // Posting never waits on the other AGP's UI thread.
-      if (::PostMessageW(window, ShowRunningWindowMessage(), 0, 0)) {
-        return EXIT_SUCCESS;
+  HWND signalled = nullptr;
+  ULONGLONG deadline = ::GetTickCount64() + 20'000;
+  while (::GetTickCount64() < deadline) {
+    if (*mutex == nullptr) {
+      // The elevated owner may have exited since the last try.
+      *mutex = ::CreateMutexW(nullptr, TRUE, kMutexName);
+      error = ::GetLastError();
+      if (*mutex != nullptr && error != ERROR_ALREADY_EXISTS) {
+        return std::nullopt;
       }
+    }
+    if (signalled == nullptr) {
+      if (HWND window = ::FindWindowW(kWindowClass, kWindowTitle)) {
+        DWORD process = 0;
+        ::GetWindowThreadProcessId(window, &process);
+        ::AllowSetForegroundWindow(process);
+        // Posting never waits on the other AGP's UI thread.
+        if (::PostMessageW(window, ShowRunningWindowMessage(), 0, 0)) {
+          signalled = window;
+          deadline = ::GetTickCount64() + 20'000;
+        }
+      }
+    }
+    // A closing AGP may take the message and exit without showing itself.
+    if (signalled != nullptr && ::IsWindowVisible(signalled)) {
+      return EXIT_SUCCESS;
     }
     if (*mutex == nullptr) {
       ::Sleep(200);

@@ -71,5 +71,37 @@ try {
     }
     if ([Win32.User]::IsIconic($hwnd)) { throw 'A second launch did not restore the running window.' }
 } finally {
-    if (!$app.HasExited) { Stop-Process -Id $app.Id }
+    if (!$app.HasExited) {
+        Stop-Process -Id $app.Id
+        $app.WaitForExit()
+    }
 }
+
+# A launch while another AGP holds the single-instance mutex opens its own
+# window once that AGP is gone.
+Add-Type -TypeDefinition (Get-Content -Raw "$PSScriptRoot/fake_agp_instance.cs")
+function Assert-OpensWindow([string]$case) {
+    $next = Start-Process "$release/agp.exe" -WorkingDirectory $release -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            Start-Sleep -Milliseconds 250
+            $next.Refresh()
+        } until ($next.HasExited -or $next.MainWindowHandle -ne 0 -or [DateTime]::UtcNow -ge $deadline)
+        if ($next.MainWindowHandle -eq 0) {
+            $state = if ($next.HasExited) { "exit code $($next.ExitCode)" } else { 'no window' }
+            throw "AGP did not open its window after $case ($state)."
+        }
+    } finally {
+        if (!$next.HasExited) {
+            Stop-Process -Id $next.Id
+            $next.WaitForExit()
+        }
+    }
+}
+# The running AGP takes the request while closing and exits without a window.
+[FakeAgp]::StartClosing()
+Assert-OpensWindow 'a closing AGP took the request'
+# An elevated AGP, whose mutex this user cannot open, exits after 3 s.
+[FakeAgp]::StartDenied(3000)
+Assert-OpensWindow 'an elevated AGP exited'
