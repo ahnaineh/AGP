@@ -89,11 +89,19 @@ class Benchmark {
   }
 
   /// A fresh in-memory store containing every meeting.
-  Future<MemoryStore> materialize() async {
+  /// An in-memory store of every meeting. [languages] maps a meeting id to
+  /// the single language its recording was configured for (see
+  /// [SourceInput.language]).
+  Future<MemoryStore> materialize({
+    Map<String, String> languages = const {},
+  }) async {
     final store = MemoryStore.inMemory();
     try {
       for (final m in meetings) {
-        await store.ingestMeetingSource(m.meeting, m.source);
+        await store.ingestMeetingSource(
+          m.meeting,
+          m.source(language: languages[m.meeting.id]),
+        );
       }
       return store;
     } catch (_) {
@@ -110,7 +118,7 @@ class BenchmarkMeeting {
 
   String get sourceId => 'meeting:${meeting.id}';
 
-  SourceInput get source => SourceInput(
+  SourceInput source({String? language}) => SourceInput(
     eventId: 'ingest:${meeting.id}:1',
     sourceId: sourceId,
     revision: 1,
@@ -120,6 +128,7 @@ class BenchmarkMeeting {
     ingestedAt: meeting.startedAt,
     finalized: true,
     meetingId: meeting.id,
+    language: language,
   );
 
   static BenchmarkMeeting parse(String id, String raw) {

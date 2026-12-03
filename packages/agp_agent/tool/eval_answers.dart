@@ -31,6 +31,14 @@
 // budget. --now pins the date the assistant sees, so recordings replay on any
 // day.
 //
+// --query-translation translates each search query with the agent's model
+// into the archive's languages, as the app does, and searches every wording.
+// Translation calls are recorded under the role "translate" and count toward
+// the assistant's cost. --meeting-languages FILE (a JSON object of meeting id
+// to language) declares the language a recording was configured for; other
+// passages are tagged by script, so Latin-script meetings without one add no
+// target.
+//
 // The agent gets the same budget the app uses (RequestBudget defaults).
 // With --e5 DIR (the installed embedding-models directory) the benchmark is
 // indexed with the native E5 model and search fuses its scores, as the app
@@ -51,6 +59,7 @@ import 'package:genkit/genkit.dart';
 import 'cassette.dart';
 import 'judge.dart';
 import 'openrouter_model.dart';
+import 'query_translation.dart';
 
 Future<void> main(List<String> args) async => exit(await runEvalAnswers(args));
 
@@ -82,7 +91,9 @@ Future<int> runEvalAnswers(
     ..addOption('max-tool-calls', defaultsTo: '120')
     ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
     ..addOption('replay')
-    ..addFlag('reparse', negatable: false);
+    ..addFlag('reparse', negatable: false)
+    ..addFlag('query-translation', negatable: false)
+    ..addOption('meeting-languages');
   final ArgResults o;
   try {
     o = parser.parse(args);
@@ -123,6 +134,7 @@ Future<int> runEvalAnswers(
       ? (liveTransport ?? openRouterTransport(credential!))
       : null;
   final system = o.option('system')!;
+  final translating = o.flag('query-translation');
   final now = DateTime.parse(o.option('now')!).toUtc();
   final maxModelCalls = int.parse(o.option('max-model-calls')!);
   final maxToolCalls = int.parse(o.option('max-tool-calls')!);
@@ -233,7 +245,10 @@ Future<int> runEvalAnswers(
     }
   }
 
-  final store = await benchmark.materialize();
+  final store = await benchmark.materialize(
+    languages: meetingLanguagesOption(o.option('meeting-languages')),
+  );
+  final targets = translationTargets(await store.archiveLanguages());
   SemanticScores? semantic;
   OnnxE5EmbeddingEncoder? encoder;
   if (o.option('e5') case final dir?) {
@@ -284,6 +299,9 @@ Future<int> runEvalAnswers(
               backoff: backoff,
             );
       final ai = Genkit(isDevEnv: false, promptDir: null);
+      // A separate instance, so the translation model can share the agent's
+      // model name while its exchanges are tagged "translate".
+      final translationAi = Genkit(isDevEnv: false, promptDir: null);
       AssistantOutcome? outcome;
       AnswerRun? run;
       String? crash;
@@ -303,6 +321,12 @@ Future<int> runEvalAnswers(
                 maxContextCharacters: 120000,
               ),
               semanticScores: semantic,
+              queryTranslator: translating
+                  ? evalQueryTranslator(
+                      translationAi,
+                      openRouter(translationAi, modelId, 'translate'),
+                    )
+                  : null,
             ).answer(
               run: run,
               question: q.query,
@@ -320,6 +344,7 @@ Future<int> runEvalAnswers(
         crash = '$e';
       } finally {
         await ai.shutdown();
+        await translationAi.shutdown();
       }
       final answer = outcome?.answer;
       final cited = <String>[];
@@ -357,7 +382,9 @@ Future<int> runEvalAnswers(
       final verdict = judgement?['verdict'] as String?;
       // Null when any response lacked a reported cost. Requests that got no
       // response may also have been charged; they are counted, not priced.
-      final agentExchanges = tape.exchanges.where((e) => e.role == 'agent');
+      final agentExchanges = tape.exchanges.where(
+        (e) => e.role == 'agent' || e.role == 'translate',
+      );
       final judgeExchanges = tape.exchanges.where((e) => e.role == 'judge');
       final assistantCost = sumExchangeCosts(agentExchanges);
       final judgeCost = sumExchangeCosts(judgeExchanges);
@@ -386,11 +413,13 @@ Future<int> runEvalAnswers(
         'model_calls': outcome?.modelCalls,
         'tool_calls': outcome?.toolCalls,
         'encoding_calls': outcome?.encodingCalls,
+        'translation_calls': outcome?.translationCalls,
         'recovered_errors': outcome?.recoveredErrors,
         'elapsed_ms': watch.elapsedMilliseconds,
-        'model_latency_ms': tape.exchanges
-            .where((e) => e.role == 'agent')
-            .fold<int>(0, (sum, e) => sum + e.latencyMs),
+        'model_latency_ms': agentExchanges.fold<int>(
+          0,
+          (sum, e) => sum + e.latencyMs,
+        ),
         'starting_spent_usd': startingSpentUsd,
         'assistant_cost_usd': assistantCost,
         'judge_cost_usd': judgeCost,
@@ -522,7 +551,7 @@ Future<int> runEvalAnswers(
     // corpus change.
     'corpus_hash': corpusHash(benchmark),
     'system':
-        '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}',
+        '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}${translating ? '+translation' : ''}',
     'judge_model': judgeId,
     'grading': gradingFor(judgeId),
     'config': {
@@ -530,6 +559,9 @@ Future<int> runEvalAnswers(
       'model': modelId,
       'judge_model': judgeId,
       'e5': semantic != null,
+      'query_translation': translating,
+      'meeting_languages': ?o.option('meeting-languages'),
+      if (translating) 'translation_targets': targets,
       'max_model_calls': maxModelCalls,
       'max_tool_calls': maxToolCalls,
       'now': now.toIso8601String(),

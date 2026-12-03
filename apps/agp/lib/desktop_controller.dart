@@ -1262,6 +1262,7 @@ class DesktopController extends ChangeNotifier {
         attribution: current.attribution,
         startMs: current.startMs,
         endMs: current.endMs,
+        language: current.language,
         reason: reason.trim(),
         replaces: [
           SourceRef(sourceId: current.sourceId, revision: current.revision),
@@ -1323,6 +1324,7 @@ class DesktopController extends ChangeNotifier {
       attribution: head?.input.attribution ?? 'unknown',
       startMs: head?.input.startMs,
       endMs: head?.input.endMs,
+      language: head?.input.language,
       reason: reason,
     );
     await memory.ingestMeetingSource(meeting, input);
@@ -1799,6 +1801,9 @@ class DesktopController extends ChangeNotifier {
             model: registration.model,
             capabilities: registration.capabilities,
             semanticScores: semanticScores,
+            // Searches also run in the archive's other languages; no call is
+            // made while the archive has one language.
+            queryTranslator: QueryTranslator(ai: ai, model: registration.model),
             userNotes: (meetingId) async => [
               for (final note in notes.list(meetingId))
                 if (note.author == 'user')

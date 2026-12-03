@@ -159,6 +159,11 @@ class SourceInput {
   final int? startMs;
   final int? endMs;
   final List<TranscriptWordTiming> wordTimings;
+
+  /// The spoken language, when the speech provider reported it or the
+  /// recording was configured for exactly one language (a short tag such as
+  /// `en` or `ar`). Search uses it to choose translation targets.
+  final String? language;
   final String? reason;
   final List<SourceRef> replaces;
   SourceInput({
@@ -177,6 +182,7 @@ class SourceInput {
     this.startMs,
     this.endMs,
     List<TranscriptWordTiming> wordTimings = const [],
+    this.language,
     this.reason,
     List<SourceRef> replaces = const [],
   }) : wordTimings = List.unmodifiable(wordTimings),
@@ -187,6 +193,10 @@ class SourceInput {
     _id(content, 'content');
     if (meetingId != null) _id(meetingId!, 'meetingId');
     if (speakerPersonId != null) _id(speakerPersonId!, 'speakerPersonId');
+    if (language != null &&
+        !RegExp(r'^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$').hasMatch(language!)) {
+      throw ArgumentError.value(language, 'language');
+    }
     if (!const [
       'unknown',
       'suggested',
@@ -247,6 +257,7 @@ class SourceInput {
         for (final word in wordTimings)
           [word.startChar, word.endChar, word.startMs, word.endMs],
       ],
+    'language': ?language,
     if (reason != null) 'reason': reason,
     'replaces': replaces.map((v) => v.toJson()).toList(),
   };
@@ -268,6 +279,7 @@ class SourceInput {
       'start_ms',
       'end_ms',
       'word_timings',
+      'language',
       'reason',
       'replaces',
     ];
@@ -304,6 +316,7 @@ class SourceInput {
             _ => throw const FormatException('Invalid transcript word timing'),
           },
       ],
+      language: json['language'] as String?,
       reason: json['reason'] as String?,
       replaces: _list(json['replaces'], SourceRef.fromJson),
     );

@@ -30,6 +30,9 @@ class SpeechFixture {
   bool failClose = false;
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
+
+  /// The spoken-language option Deepgram requests must carry.
+  SpeechOption deepgramLanguage = SpeechOption.bilingual;
   int streams = 0;
   int audioBytes = 0;
   int batches = 0;
@@ -132,12 +135,16 @@ class SpeechFixture {
   void _checkDg(Uri uri, String version) {
     final query = uri.queryParameters;
     _check(
-      query['language'] == 'multi' &&
+      query['language'] ==
+              (deepgramLanguage == SpeechOption.bilingual
+                  ? 'multi'
+                  : deepgramLanguage.code) &&
           query['model'] == 'nova-3' &&
           query['mip_opt_out'] == 'true' &&
           query['diarize_model'] == version &&
           !query.containsKey('diarize') &&
-          uri.queryParametersAll['language_hint']!.join(',') == 'ar,en',
+          (uri.queryParametersAll['language_hint']?.join(',') ?? '') ==
+              (deepgramLanguage == SpeechOption.bilingual ? 'ar,en' : ''),
       'invalid Deepgram model, privacy or diarization query',
     );
   }
@@ -155,6 +162,7 @@ class SpeechFixture {
               'start': word.start,
               'end': word.end,
               if (word.speaker case final label?) 'speaker': int.parse(label),
+              if (word.language case final language?) 'language': language,
             },
         ],
       },

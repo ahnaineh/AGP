@@ -846,6 +846,174 @@ void main() {
       },
     );
 
+    group('query variants', () {
+      setUp(() async {
+        final m = _meeting('mx', 60, 'Mixed');
+        for (var i = 0; i < 4; i++) {
+          await store.ingestMeetingSource(
+            m,
+            _source('en-$i', 'courier invoice batch $i', meetingId: 'mx'),
+          );
+          await store.ingestMeetingSource(
+            m,
+            _source('ar-$i', 'فاتورة الشحن رقم $i', meetingId: 'mx'),
+          );
+        }
+      });
+
+      ChunkSearchRequest request(
+        int limit, [
+        List<String> alternatives = const ['فاتورة الشحن'],
+      ]) => ChunkSearchRequest(
+        query: 'courier invoice',
+        meetingIds: {'mx'},
+        limit: limit,
+        alternatives: [for (final a in alternatives) QueryVariant(a)],
+      );
+
+      test(
+        'each wording counts equally, so one language cannot fill the list',
+        () async {
+          final onlyEnglish = await store.searchChunks(
+            ChunkSearchRequest(
+              query: 'courier invoice',
+              meetingIds: {'mx'},
+              limit: 4,
+            ),
+          );
+          expect(
+            onlyEnglish.passages.map((p) => p.ref.sourceId),
+            everyElement(startsWith('en-')),
+          );
+          final mixed = await store.searchChunks(request(4));
+          final ids = mixed.passages.map((p) => p.ref.sourceId).toList();
+          // Each wording's first and second hits.
+          expect(ids.where((id) => id.startsWith('ar-')), hasLength(2));
+          expect(ids.where((id) => id.startsWith('en-')), hasLength(2));
+        },
+      );
+
+      test('more wordings never lower the query\'s own scores', () async {
+        Future<double> top(List<String> alternatives) async =>
+            (await store.searchChunks(request(8, alternatives))).passages
+                .where((p) => p.ref.sourceId.startsWith('en-'))
+                .first
+                .score;
+        final one = await top(['فاتورة الشحن']);
+        expect(await top(['فاتورة الشحن', 'Rechnung', 'factura']), one);
+      });
+
+      test(
+        'a chunk several wordings found appears once, ranked first',
+        () async {
+          // A second wording that also finds the English chunks.
+          final result = await store.searchChunks(
+            request(8, ['فاتورة الشحن', 'courier invoice']),
+          );
+          final ids = [for (final p in result.passages) p.ref.sourceId];
+          expect(ids.toSet(), hasLength(8));
+          expect(ids.take(4), everyElement(startsWith('en-')));
+          expect(ids.skip(4), everyElement(startsWith('ar-')));
+          final scores = [for (final p in result.passages) p.score];
+          expect(
+            scores,
+            orderedEquals(
+              List<double>.of(scores)..sort((a, b) => b.compareTo(a)),
+            ),
+          );
+        },
+      );
+
+      test('each wording brings its own semantic scores', () async {
+        final result = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'zzzqx',
+            meetingIds: {'mx'},
+            limit: 2,
+            alternatives: [
+              QueryVariant('yyyqx', vectorScores: {('ar-2', 1, 0): 0.9}),
+            ],
+          ),
+        );
+        expect(result.semantic, isTrue);
+        expect(result.passages.single.ref.sourceId, 'ar-2');
+        expect(result.passages.single.matchedBy, {'semantic'});
+      });
+
+      test('time order keeps every wording\'s matches', () async {
+        final result = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'courier invoice',
+            meetingIds: {'mx'},
+            order: SearchOrder.newest,
+            limit: 8,
+            alternatives: [QueryVariant('فاتورة الشحن')],
+          ),
+        );
+        expect(result.passages, hasLength(8));
+      });
+    });
+
+    test('passages carry a declared language or a script tag', () async {
+      expect(passageLanguage('فاتورة الشحن رقم ٤٧'), 'ar');
+      expect(passageLanguage('Les frais de livraison'), unknownLatinLanguage);
+      expect(passageLanguage('Le budget, يعني, ok'), unknownLatinLanguage);
+      expect(passageLanguage('١٢:٣٠ — 12:30'), 'ar');
+      expect(passageLanguage('12:30 — 47'), isNull);
+      expect(passageLanguage('Les frais', declared: 'fr'), 'fr');
+
+      final store = MemoryStore.inMemory();
+      addTearDown(store.close);
+      for (final (id, text, language) in [
+        ('a', 'one two', 'en'),
+        ('b', 'three four', 'en'),
+        ('c', 'واحد اثنان', null),
+        ('d', 'cinq six', null),
+        ('e', 'sept', 'fr'),
+      ]) {
+        await store.ingest(
+          SourceInput(
+            eventId: 'e-$id',
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: text,
+            recordedAt: _t0,
+            ingestedAt: _t0,
+            finalized: true,
+            language: language,
+          ),
+        );
+      }
+      await store.deleteSource('e', operationId: 'gone');
+      expect(await store.archiveLanguages(), [
+        (language: 'en', passages: 2),
+        (language: 'ar', passages: 1),
+        (language: unknownLatinLanguage, passages: 1),
+      ]);
+      // Correcting a source keeps its declared language.
+      expect(
+        SourceInput.fromJson(
+          (await store.readSource('a'))!.input.toJson(),
+        ).language,
+        'en',
+      );
+      expect(
+        () => SourceInput(
+          eventId: 'x',
+          sourceId: 'x',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'x',
+          recordedAt: _t0,
+          ingestedAt: _t0,
+          finalized: true,
+          language: 'English',
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('citation check flags corrected and withdrawn sources', () async {
       final m1 = SourceRef(sourceId: 'src-m1', revision: 1);
       final m4 = SourceRef(sourceId: 'src-m4', revision: 1);

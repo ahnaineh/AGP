@@ -422,7 +422,15 @@ class DesktopSpeechRun extends ChangeNotifier {
         }
         final sources = <SourceInput>[];
         for (final track in tracks) {
-          sources.addAll(_sourceRows(id, track.route, 'live', track.completed));
+          sources.addAll(
+            _sourceRows(
+              id,
+              track.route,
+              'live',
+              track.completed,
+              configuredLanguage: config.profile.language.language,
+            ),
+          );
         }
         await _commit(
           id,
@@ -625,7 +633,7 @@ class DesktopSpeechRun extends ChangeNotifier {
                   range.first / route.format.sampleRate,
               ],
             ),
-          ]),
+          ], configuredLanguage: routed ? null : profile.language.language),
         );
         await wav.delete();
       }
@@ -801,6 +809,7 @@ class _LiveTrack {
                 text: word.text,
                 speaker: word.speaker,
                 overlap: word.overlap,
+                language: word.language,
               ),
           ];
           final spans = _liveSpeechSpans(clocked).toList();
@@ -1090,12 +1099,16 @@ int _liveTextCut(String text, int start, Set<int> pauses) {
   return pause ?? space ?? maxEnd;
 }
 
+/// [configuredLanguage] is the recording's one configured language, if it
+/// had exactly one. Each stored turn takes the language its provider reported
+/// for most of its words, else that one.
 List<SourceInput> _sourceRows(
   String id,
   SpeechTrack route,
   String mode,
-  List<_ScopedWords> scopes,
-) {
+  List<_ScopedWords> scopes, {
+  String? configuredLanguage,
+}) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(id);
   final now = DateTime.now().toUtc();
@@ -1145,6 +1158,9 @@ List<SourceInput> _sourceRows(
             wordTimings: timings,
             speakerLabel: label,
             attribution: label == null ? 'unknown' : 'provider_attributed',
+            language:
+                _reportedLanguage(words.sublist(first, after)) ??
+                configuredLanguage,
           ),
         );
       }
@@ -1152,6 +1168,18 @@ List<SourceInput> _sourceRows(
     }
   }
   return sources;
+}
+
+/// The language most of [words] were reported in, if any was.
+String? _reportedLanguage(List<SpeechWord> words) {
+  final counts = <String, int>{};
+  for (final word in words) {
+    if (word.language case final language?) {
+      counts[language] = (counts[language] ?? 0) + 1;
+    }
+  }
+  if (counts.isEmpty) return null;
+  return counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
 }
 
 Future<({List<SpeechRange> ranges})> _joinTrack(
@@ -1274,6 +1302,7 @@ List<SpeechWord> _mapWords(
         text: word.text,
         speaker: end > packedEnd ? null : word.speaker,
         overlap: word.overlap,
+        language: word.language,
       ));
       break;
     }

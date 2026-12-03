@@ -21,6 +21,7 @@ export 'src/chunking.dart'
 export 'src/database.dart' show archiveExecutor, archiveFormatVersion;
 export 'src/memory_store.dart';
 export 'src/models.dart';
+export 'src/passage_language.dart';
 export 'src/timestamps.dart' show isUtcOffset, parseTimestamp;
 
 export 'src/answer_run.dart';

@@ -250,8 +250,6 @@ extension ChunkSearch on MemoryStore {
       ], semantic: false);
     }
 
-    final lexical = <_ChunkKey, double>{};
-    final match = r.includeLexical ? ftsQuery(r.query, exact: r.exact) : null;
     // For newest/oldest, keep the newest/oldest matches rather than the most
     // relevant ones, so a later decision ranked low by BM25 is not dropped.
     final chronological = r.order != SearchOrder.relevance;
@@ -260,56 +258,88 @@ extension ChunkSearch on MemoryStore {
         ? 'v.recorded_at $direction, COALESCE(c.offset_start_ms, 0) $direction, '
               'c.chunk_index $direction'
         : 's';
-    if (match != null) {
-      final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index, bm25(retrieval_fts, 1.0, 0.5) AS s '
-        'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
-        'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
-        'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
-        [match, ...args, r.candidateLimit],
-      );
-      for (final row in rows) {
-        // bm25() is lower-is-better; negate it.
-        lexical[_key(row)] = -row.read<double>('s');
-      }
-    }
-    // Semantic candidates must also satisfy the filters.
-    final semantic = <_ChunkKey, double>{};
-    if (!r.exact && r.vectorScores != null && r.vectorScores!.isNotEmpty) {
-      final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins WHERE $filter',
-        args,
-      );
-      for (final row in rows) {
-        final key = _key(row);
-        final score = r.vectorScores![key];
-        if (score != null) semantic[key] = score;
-      }
-    }
-    final fused = <_ChunkKey, double>{};
+    // Chunks that satisfy the filters, for semantic candidates; read once.
+    Set<_ChunkKey>? inScope;
+    // Each wording (the query, then any translations) fuses its own BM25 and
+    // semantic candidates by reciprocal rank, as a single query always has.
     final matchedBy = <_ChunkKey, Set<String>>{};
-    void fuse(Map<_ChunkKey, double> branch, String name) {
-      final ranked = branch.keys.toList()
-        ..sort((a, b) => branch[b]!.compareTo(branch[a]!));
-      for (final (i, key) in ranked.take(r.candidateLimit).indexed) {
-        fused[key] = (fused[key] ?? 0) + 1 / (60 + i + 1);
-        (matchedBy[key] ??= {}).add(name);
+    final perVariant = <Map<_ChunkKey, double>>[];
+    var anySemantic = false;
+    for (final variant in r.variants) {
+      final lexical = <_ChunkKey, double>{};
+      final match = r.includeLexical
+          ? ftsQuery(variant.query, exact: r.exact)
+          : null;
+      if (match != null) {
+        final rows = await _rows(
+          'SELECT c.source_id, c.revision, c.chunk_index, bm25(retrieval_fts, 1.0, 0.5) AS s '
+          'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
+          'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
+          'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
+          [match, ...args, r.candidateLimit],
+        );
+        for (final row in rows) {
+          // bm25() is lower-is-better; negate it.
+          lexical[_key(row)] = -row.read<double>('s');
+        }
+      }
+      // Semantic candidates must also satisfy the filters.
+      final semantic = <_ChunkKey, double>{};
+      final scores = variant.vectorScores;
+      if (!r.exact && scores != null && scores.isNotEmpty) {
+        inScope ??= {
+          for (final row in await _rows(
+            'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins WHERE $filter',
+            args,
+          ))
+            _key(row),
+        };
+        for (final key in inScope) {
+          if (scores[key] case final score?) semantic[key] = score;
+        }
+      }
+      anySemantic |= semantic.isNotEmpty;
+      final own = <_ChunkKey, double>{};
+      void fuse(Map<_ChunkKey, double> branch, String name) {
+        final ranked = branch.keys.toList()
+          ..sort((a, b) => branch[b]!.compareTo(branch[a]!));
+        for (final (i, key) in ranked.take(r.candidateLimit).indexed) {
+          final score = 1 / (60 + i + 1);
+          own[key] = (own[key] ?? 0) + score;
+          (matchedBy[key] ??= {}).add(name);
+        }
+      }
+
+      fuse(lexical, 'lexical');
+      // Semantic scores exist for every chunk; in time order only the closest
+      // ones count as matches.
+      fuse(
+        chronological
+            ? Map.fromEntries(
+                (semantic.entries.toList()
+                      ..sort((a, b) => b.value.compareTo(a.value)))
+                    .take(math.max(r.limit * 3, 15)),
+              )
+            : semantic,
+        'semantic',
+      );
+      perVariant.add(own);
+    }
+    // Several wordings fuse by reciprocal rank again, each ranked list with
+    // weight one, so a translation counts as much as the query and adding
+    // translations never scales the query's own contribution down.
+    final fused = perVariant.length == 1
+        ? perVariant.single
+        : <_ChunkKey, double>{};
+    if (perVariant.length > 1) {
+      for (final own in perVariant) {
+        final ranked = own.keys.toList()
+          ..sort((a, b) => own[b]!.compareTo(own[a]!));
+        for (final (i, key) in ranked.indexed) {
+          fused[key] = (fused[key] ?? 0) + 1 / (60 + i + 1);
+        }
       }
     }
-
-    fuse(lexical, 'lexical');
-    // Semantic scores exist for every chunk; in time order only the closest
-    // ones count as matches.
-    fuse(
-      chronological
-          ? Map.fromEntries(
-              (semantic.entries.toList()
-                    ..sort((a, b) => b.value.compareTo(a.value)))
-                  .take(math.max(r.limit * 3, 15)),
-            )
-          : semantic,
-      'semantic',
-    );
     final ranked = fused.keys.toList()
       ..sort((a, b) => fused[b]!.compareTo(fused[a]!));
     // Time order sorts every match before truncating.
@@ -330,9 +360,24 @@ extension ChunkSearch on MemoryStore {
     );
     return ChunkSearchResult(
       passages.take(r.limit).toList(),
-      semantic: semantic.isNotEmpty,
+      semantic: anySemantic,
     );
   });
+
+  /// Languages of the passages of current, active sources, most passages
+  /// first: a declared language, or a script tag such as `ar` or
+  /// [unknownLatinLanguage]. Passages with no letters are not counted.
+  Future<List<({String language, int passages})>> archiveLanguages() => _read(
+    () async => [
+      for (final row in await _rows(
+        'SELECT c.language, count(*) AS n FROM retrieval_chunks c '
+        'JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision '
+        "WHERE h.state = 'active' AND c.language IS NOT NULL "
+        'GROUP BY c.language ORDER BY n DESC, c.language',
+      ))
+        (language: row.read<String>('language'), passages: row.read<int>('n')),
+    ],
+  );
 
   static _ChunkKey _key(QueryRow row) => (
     row.read<String>('source_id'),

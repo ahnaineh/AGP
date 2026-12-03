@@ -53,12 +53,15 @@ void main() {
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
 
-  SpeechProfile profile(SpeechProvider provider) {
+  SpeechProfile profile(
+    SpeechProvider provider, {
+    SpeechOption language = SpeechOption.bilingual,
+  }) {
     final p = profiles.profile(provider);
     return (
       provider: provider,
       model: p.model,
-      language: SpeechOption.bilingual,
+      language: language,
       python: '',
       whisper: '',
       diarizer: '',
@@ -162,9 +165,12 @@ void main() {
   Future<void> archiveDeepgram(
     List<SpeechWord> words, {
     int tailSeconds = 3,
+    SpeechOption language = SpeechOption.bilingual,
   }) async {
-    fixture.deepgramFinal = words;
-    final deepgram = profile(SpeechProvider.deepgram);
+    fixture
+      ..deepgramFinal = words
+      ..deepgramLanguage = language;
+    final deepgram = profile(SpeechProvider.deepgram, language: language);
     await profiles.validateAndSave(deepgram, 'fixture-dg');
     await saveAudio(tailSeconds: tailSeconds);
     await run.batch(id, deepgram);
@@ -194,6 +200,54 @@ void main() {
       Uint8List(rate * 4),
     );
     await _until(() => liveTurns.isNotEmpty);
+  }
+
+  test(
+    'turns keep the language the provider reported for most words',
+    () async {
+      expect(speechLanguage('en-US'), 'en');
+      expect(speechLanguage('AR'), 'ar');
+      expect(speechLanguage('multi'), isNull);
+      expect(speechLanguage(7), isNull);
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0', language: 'en-US'),
+        speechWord(0.5, 1.0, 'yalla', '0', language: 'ar'),
+        speechWord(1.0, 1.5, 'invoice.', '0', language: 'en'),
+        speechWord(25.0, 25.5, 'فاتورة', '1', language: 'ar'),
+        speechWord(25.5, 26.0, 'الشحن.', '1'),
+      ]);
+      final sources = await memory.listSources(meetingId: id);
+      expect(
+        {for (final s in sources) s.input.speakerLabel: s.input.language},
+        {'Speaker 1': 'en', 'Speaker 2': 'ar'},
+      );
+      expect(await memory.archiveLanguages(), [
+        (language: 'ar', passages: 1),
+        (language: 'en', passages: 1),
+      ]);
+    },
+  );
+
+  for (final (option, expected) in [
+    (SpeechOption.english, 'en'),
+    (SpeechOption.bilingual, null),
+    (SpeechOption.multilingual, null),
+  ]) {
+    test(
+      'unreported turns take a single configured language: $option',
+      () async {
+        await archiveDeepgram([
+          speechWord(0.0, 0.5, 'Shipping', '0'),
+          speechWord(0.5, 1.0, 'invoice.', '0'),
+        ], language: option);
+        final source = (await memory.listSources(meetingId: id)).single.input;
+        expect(source.language, expected);
+        // Without a language, the passage is tagged by its script.
+        expect(await memory.archiveLanguages(), [
+          (language: expected ?? unknownLatinLanguage, passages: 1),
+        ]);
+      },
+    );
   }
 
   test('the archive keeps a sentence crossing 12 s and 64 words', () async {

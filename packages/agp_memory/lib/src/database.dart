@@ -8,6 +8,7 @@ import 'package:drift/remote.dart' show DriftRemoteException;
 import 'arabic_search.dart';
 import 'chunking.dart';
 import 'models.dart';
+import 'passage_language.dart';
 
 part 'database.g.dart';
 
@@ -22,16 +23,17 @@ part 'database.g.dart';
 /// - Format 3: the same layout under new physical names (see
 ///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
 /// - Format 4: Arabic spelling folded in keyword index bodies and speakers.
+/// - Format 5: a language tag on every retrieval chunk.
 ///
 /// Opening an archive with a format newer than [archiveFormatVersion] fails
 /// closed so older binaries never overwrite or erase newer archives. Opening
 /// an older one drops every derived table, including older diagnostics, and
 /// rebuilds them from the canonical source text.
-const archiveFormatVersion = 4;
+const archiveFormatVersion = 5;
 
 /// Current derived-index marker version for [archiveFormatVersion].
 const derivedIndexVersion =
-    '$chunkingVersion;embedding-parts-v1;arabic-fold-v1';
+    '$chunkingVersion;embedding-parts-v1;arabic-fold-v1;passage-language-v1';
 
 /// Derived tables of earlier formats. Dropped whenever derived data is
 /// rebuilt, so nothing an older layout recorded (including diagnostics) can
@@ -136,10 +138,11 @@ class MemoryDatabase extends _$MemoryDatabase {
     int revision,
     List<SourceChunk> chunks, {
     required bool indexed,
+    String? language,
   }) async {
     for (final c in chunks) {
       await customStatement(
-        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -151,6 +154,7 @@ class MemoryDatabase extends _$MemoryDatabase {
           c.openEnd ? 1 : 0,
           encodeSpeakers(c.speakers),
           c.text,
+          passageLanguage(c.text, declared: language),
         ],
       );
       if (indexed) {
