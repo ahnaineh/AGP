@@ -520,11 +520,15 @@ extension ChunkSearch on MemoryStore {
   });
 
   /// Current state of cited references, for release decisions.
-  Future<ReleaseReport> checkCitations(List<SourceRef> refs) => _read(() async {
+  Future<ReleaseReport> checkCitations(
+    List<SourceRef> refs, {
+    Set<String> allowRetentionTombstones = const {},
+  }) => _read(() async {
     final current = <SourceRef>[],
         superseded = <SourceRef>[],
         withdrawn = <SourceRef>[],
-        unavailable = <SourceRef>[];
+        unavailable = <SourceRef>[],
+        retained = <SourceRef>[];
     for (final ref in refs) {
       // The same check that reads and reopens source text.
       final stored = await _storedRevision(
@@ -546,7 +550,15 @@ extension ChunkSearch on MemoryStore {
         }
       }
       if (stored == null) {
-        withdrawn.add(ref);
+        if (allowRetentionTombstones.isNotEmpty &&
+            allowRetentionTombstones.contains(
+              await sourceMeetingId(ref.sourceId),
+            ) &&
+            await sourceDeletedByRetention(ref.sourceId)) {
+          retained.add(ref);
+        } else {
+          withdrawn.add(ref);
+        }
       } else if (stored.$2 == null) {
         // Stored, but it does not read back as itself: it can never be
         // shown, so it is withheld rather than released.
@@ -563,6 +575,7 @@ extension ChunkSearch on MemoryStore {
       superseded: superseded,
       withdrawn: withdrawn,
       unavailable: unavailable,
+      retained: retained,
     );
   });
 }
@@ -639,12 +652,28 @@ extension CitationFence on MemoryStore {
     Future<T> Function(ReleaseReport report) publish, {
     required List<SourceRef> delivered,
     required int expectedPolicy,
+    Set<String> allowRetentionTombstones = const {},
   }) => _write(() async {
     if (await policyVersion != expectedPolicy) {
       _fail('policy_denied', 'Processing policy changed');
     }
-    final dependencies = await checkCitations(delivered);
-    final report = await checkCitations(citations);
+    final dependencies = await checkCitations(
+      delivered,
+      allowRetentionTombstones: allowRetentionTombstones,
+    );
+    final report = await checkCitations(
+      citations,
+      allowRetentionTombstones: allowRetentionTombstones,
+    );
+    if (dependencies.retained.any(
+      (ref) => !report.retained.any(
+        (citation) =>
+            citation.sourceId == ref.sourceId &&
+            citation.revision == ref.revision,
+      ),
+    )) {
+      _fail('evidence_withdrawn', 'Uncited evidence was deleted by retention');
+    }
     if (dependencies.withdrawn.isNotEmpty || report.withdrawn.isNotEmpty) {
       _fail('evidence_withdrawn', 'A delivered source was removed');
     }

@@ -23,7 +23,11 @@ final class DesktopSavedRecordings {
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
       final startedAt = captureStartedAt(session);
-      if (startedAt == null || await memory.isMeetingDeleted(session)) continue;
+      if (startedAt == null ||
+          (await memory.isMeetingDeleted(session) &&
+              !await memory.audioKeptByMeetingReset(session))) {
+        continue;
+      }
       final entries = catalog.segments.where(
         (e) => e.spec.sessionId == session,
       );
@@ -46,6 +50,22 @@ final class DesktopSavedRecordings {
 
   static bool _available(RecoveryEntry e) =>
       e.isPlayable && (e.frames ?? 0) > 0 && e.sha256 != null;
+}
+
+const _resetRetrySuffix = '-retained-audio';
+
+String resetRetryMeetingId(String id, [int generation = 0]) => generation == 0
+    ? '$id$_resetRetrySuffix'
+    : '$id$_resetRetrySuffix-$generation';
+
+String recordingIdForMeeting(String id) {
+  final index = id.lastIndexOf(_resetRetrySuffix);
+  if (index < 0) return id;
+  final suffix = id.substring(index + _resetRetrySuffix.length);
+  return suffix.isEmpty ||
+          (suffix.startsWith('-') && int.tryParse(suffix.substring(1)) != null)
+      ? id.substring(0, index)
+      : id;
 }
 
 DateTime? captureStartedAt(String id) {

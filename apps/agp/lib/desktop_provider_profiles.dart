@@ -222,6 +222,10 @@ class ProviderProfiles {
     try {
       if (!await _file.exists()) return;
       final decoded = jsonDecode(await _file.readAsString());
+      if (decoded case {'version': 1, 'profiles': []}) {
+        final retired = decoded['retiredKeyringIds'];
+        if (retired == null || (retired is List && retired.isEmpty)) return;
+      }
       if (decoded case {
         'version': 2,
         'profiles': List<dynamic> rows,

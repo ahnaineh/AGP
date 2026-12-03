@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'desktop_heads_up.dart';
 import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_saved_recordings.dart'
+    show captureStartedAt, recordingIdForMeeting;
 
 enum DataReset {
   audio,
@@ -32,6 +34,32 @@ typedef DataUsage = ({int files, int bytes});
 typedef ResetUsage = ({DataUsage affected, DataUsage removed, DataUsage audio});
 typedef _DiskEntry = ({String path, int bytes});
 
+final class UnsafeWorkspacePath implements Exception {
+  const UnsafeWorkspacePath(this.message);
+  final String message;
+}
+
+Future<FileSystemEntityType> _lstat(String path) =>
+    FileSystemEntity.type(path, followLinks: false);
+
+Future<void> _unlinkTree(String path) async {
+  switch (await _lstat(path)) {
+    case FileSystemEntityType.link:
+      await Link(path).delete();
+    case FileSystemEntityType.directory:
+      await for (final child in Directory(path).list(followLinks: false)) {
+        await _unlinkTree(child.path);
+      }
+      await Directory(path).delete();
+    case FileSystemEntityType.file:
+    case FileSystemEntityType.pipe:
+    case FileSystemEntityType.unixDomainSock:
+      await File(path).delete();
+    case FileSystemEntityType.notFound:
+      break;
+  }
+}
+
 /// Pending work lives outside the reset's deletion targets. Recovery runs
 /// under the desktop lock, before any app-owned database or settings is opened.
 final class DesktopDataReset {
@@ -41,8 +69,31 @@ final class DesktopDataReset {
   static const _markerName = '.pending-data-reset';
   File get _marker => File(p.join(workspace.path, _markerName));
 
+  Future<void> requireRealWorkspace() async {
+    if (await _lstat(workspace.path) == FileSystemEntityType.link) {
+      throw const UnsafeWorkspacePath(
+        'AGP cannot open or erase a workspace folder that is a symbolic link.',
+      );
+    }
+  }
+
+  Future<void> cleanOrphanedSpeech() async {
+    await requireRealWorkspace();
+    await for (final entity in workspace.list(followLinks: false)) {
+      if (p.basename(entity.path).startsWith('local-speech-')) {
+        await _unlinkTree(entity.path);
+      }
+    }
+  }
+
   Future<void> stage(DataReset action) async {
-    if (await _marker.exists()) throw StateError('A reset is already pending.');
+    await requireRealWorkspace();
+    final type = await _lstat(_marker.path);
+    if (type == FileSystemEntityType.link) {
+      await Link(_marker.path).delete();
+    } else if (type != FileSystemEntityType.notFound) {
+      throw StateError('A reset is already pending.');
+    }
     await writeDataFile(_marker, action.name);
   }
 
@@ -50,19 +101,55 @@ final class DesktopDataReset {
     ProviderKeyring keyring, {
     void Function(String boundary)? afterStep,
   }) async {
-    if (!await _marker.exists()) return;
-    final action = DataReset.values.byName(await _marker.readAsString());
+    await requireRealWorkspace();
+    final markerType = await _lstat(_marker.path);
+    if (markerType == FileSystemEntityType.link) {
+      await Link(_marker.path).delete();
+      return;
+    }
+    if (markerType != FileSystemEntityType.file) return;
+    final markerValue = await _marker.readAsString();
+    final action = DataReset.values
+        .where((value) => value.name == markerValue)
+        .firstOrNull;
+    if (action == null) {
+      await _marker.delete();
+      return;
+    }
+    // SQLite and the profile loader must never open reset targets via links.
+    await for (final entity in workspace.list(followLinks: false)) {
+      if (await _lstat(entity.path) != FileSystemEntityType.link) continue;
+      final name = p.basename(entity.path);
+      if (_removes(action, name) ||
+          _db(name, 'meeting-notes.sqlite') ||
+          (action == DataReset.meetings &&
+              (_db(name, 'memory.sqlite') ||
+                  _db(name, 'heads-up-v1.sqlite'))) ||
+          (action == DataReset.settings && _db(name, 'heads-up-v1.sqlite'))) {
+        await Link(entity.path).delete();
+      }
+    }
+
+    if (action == DataReset.audio) await _deferMeetingsLosingAudio();
 
     if (action.clearsProviderKeys) {
       final profiles = ProviderProfiles(workspace, keyring);
       await profiles.load();
       if (profiles.loadError != null) {
-        throw StateError('The provider key inventory could not be read.');
+        await _marker.delete();
+        throw StateError(
+          'Reset cancelled because the provider key inventory could not be read.',
+        );
       }
       for (final profile in profiles.profiles) {
         await profiles.delete(profile.id);
       }
-      await profiles.cleanUp();
+      try {
+        await profiles.cleanUp();
+      } on ProviderKeyringException {
+        await _marker.delete();
+        rethrow;
+      }
       afterStep?.call('provider keys');
     }
 
@@ -93,10 +180,34 @@ final class DesktopDataReset {
 
     await for (final entity in workspace.list(followLinks: false)) {
       if (!_removes(action, p.basename(entity.path))) continue;
-      await entity.delete(recursive: true);
+      await _unlinkTree(entity.path);
       afterStep?.call(p.basename(entity.path));
     }
     await _marker.delete();
+  }
+
+  Future<void> _deferMeetingsLosingAudio() async {
+    final media = Directory(p.join(workspace.path, 'media'));
+    if (await _lstat(media.path) != FileSystemEntityType.directory) return;
+    final candidates = <String>[];
+    final notes = DesktopNotes.open(workspace);
+    try {
+      await for (final entity in media.list(followLinks: false)) {
+        final id = p.basename(entity.path);
+        if (entity is Directory &&
+            captureStartedAt(id) != null &&
+            (notes.transcriptionState(id)?.finished != true ||
+                notes.transcribedWavs(id).isEmpty)) {
+          candidates.add(id);
+        }
+      }
+      notes.giveRetentionGrace(
+        candidates,
+        DateTime.now().toUtc().add(const Duration(days: 7)),
+      );
+    } finally {
+      notes.close();
+    }
   }
 
   Future<void> _retireArchive() async {
@@ -111,6 +222,10 @@ final class DesktopDataReset {
         final page = await archive.listMeetings();
         if (page.isEmpty) break;
         for (final meeting in page) {
+          final recordingId = recordingIdForMeeting(meeting.id);
+          if (captureStartedAt(recordingId) != null) {
+            notes.resetRecordingTranscription(recordingId);
+          }
           await archive.deleteMeeting(meeting.id, keepAudio: true);
         }
       }
@@ -232,7 +347,8 @@ final class DesktopDataReset {
   static bool _removes(DataReset action, String name) => switch (action) {
     DataReset.audio => name == 'media' || name.startsWith('speech-batch-'),
     DataReset.meetings =>
-      _db(name, 'meeting-records-v1.sqlite') ||
+      name.startsWith('local-speech-') ||
+          _db(name, 'meeting-records-v1.sqlite') ||
           name.startsWith('synthesis-') && name.endsWith('.jsonl') ||
           name == 'heads-up-requests' ||
           name.startsWith('note-suggestion-') && name.endsWith('.jsonl'),
@@ -264,6 +380,16 @@ final class DesktopDataReset {
 /// Publish a complete journal or policy even if the process stops mid-write.
 Future<void> writeDataFile(File file, String content) async {
   final temporary = File('${file.path}.tmp');
+  final existing = await _lstat(temporary.path);
+  if (existing == FileSystemEntityType.link) {
+    await Link(temporary.path).delete();
+  } else if (existing == FileSystemEntityType.file) {
+    await temporary.delete(); // A crash may have left an unpublished write.
+  }
+  await temporary.create(exclusive: true);
   await temporary.writeAsBytes(utf8.encode(content), flush: true);
+  if (await _lstat(file.path) == FileSystemEntityType.link) {
+    await Link(file.path).delete();
+  }
   await temporary.rename(file.path);
 }

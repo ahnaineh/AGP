@@ -394,6 +394,47 @@ final class MediaLibrary {
     return (files: result, incomplete: incomplete);
   });
 
+  /// Recheck the exact bytes the transcription job processed. An asset that
+  /// was skipped, changed, or only partially written cannot be retired here.
+  Future<bool> matchesTranscribedWav(String id, String path, String digest) =>
+      _run(() => _matchesTranscribedWav(id, path, digest));
+
+  Future<bool> _matchesTranscribedWav(
+    String id,
+    String path,
+    String digest,
+  ) async {
+    final row = await _db
+        .customSelect(
+          "SELECT metadata,digest FROM assets WHERE relative_path=? AND state IN ('ready','sealed') "
+          "AND json_extract(metadata,'\$.sessionId')=?",
+          variables: [Variable(path), Variable(id)],
+        )
+        .getSingleOrNull();
+    if (row == null || row.readNullable<String>('digest') != digest)
+      return false;
+    final spec = SegmentSpec.fromJson(
+      jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+    );
+    try {
+      if (await (await _file('$path.partial')).exists()) return false;
+      return (await _inspect(await _file(path), spec)).$2 == digest;
+    } on Exception {
+      return false;
+    }
+  }
+
+  Future<void> deleteTranscribedWav(String id, String path, String digest) =>
+      _run(() async {
+        if (_writers.isNotEmpty)
+          throw StateError('Stop capture before deleting audio');
+        if (!await _matchesTranscribedWav(id, path, digest)) return;
+        await (await _file(path)).delete();
+        await _db.customStatement('DELETE FROM assets WHERE relative_path=?', [
+          path,
+        ]);
+      });
+
   /// Retire the recording before unlinking its managed WAV and partial files.
   /// Catalog rows remain until their files are gone so restart can retry.
   /// A separately organized meeting may still use specific recording assets.

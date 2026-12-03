@@ -58,13 +58,45 @@ final class DesktopRetention extends ChangeNotifier {
     required this.headsUp,
     required this.transcribing,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+    Duration Function()? elapsed,
+  }) : _wall = now ?? DateTime.now,
+       _elapsed = elapsed ?? _monotonicClock();
 
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopHeadsUp headsUp;
   final bool Function() transcribing;
-  final DateTime Function() _now;
+  final DateTime Function() _wall;
+  final Duration Function() _elapsed;
+  DateTime? _clockAnchor;
+  Duration _elapsedAnchor = Duration.zero;
+  bool _clockAhead = false;
+
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
+  ({DateTime time, bool jumped}) _sampleClock({bool preview = false}) {
+    final wall = _wall();
+    final elapsed = _elapsed();
+    final assumed = _clockAnchor?.add(elapsed - _elapsedAnchor);
+    if (assumed != null && wall.difference(assumed) > const Duration(days: 1)) {
+      if (preview) return (time: assumed, jumped: false);
+      final jumped = !_clockAhead;
+      _clockAhead = true;
+      if (jumped) {
+        debugPrint('AGP skipped retention after a forward clock jump.');
+      }
+      return (time: assumed, jumped: jumped);
+    }
+    if (preview) return (time: wall, jumped: false);
+    _clockAhead = false;
+    _clockAnchor = wall;
+    _elapsedAnchor = elapsed;
+    return (time: wall, jumped: false);
+  }
+
   Future<void>? _operation;
   Timer? _timer;
   bool _stopped = false;
@@ -113,14 +145,17 @@ final class DesktopRetention extends ChangeNotifier {
   static bool expired(DateTime date, DateTime now, int? days) =>
       days != null && !date.add(Duration(days: days)).isAfter(now);
 
-  Future<RetentionPlan> preview(RetentionPolicy selection) =>
-      _exclusive(() => _withMedia((library) => _plan(selection, library)));
+  Future<RetentionPlan> preview(RetentionPolicy selection) => _exclusive(
+    () => _withMedia(
+      (library) => _plan(selection, library, _sampleClock(preview: true).time),
+    ),
+  );
 
   Future<RetentionPlan> _plan(
     RetentionPolicy selection,
     MediaLibrary? library,
+    DateTime now,
   ) async {
-    final now = _now();
     final open = <String>{};
     final dates = {
       for (final meeting in controller.meetings) meeting.id: meeting.startedAt,
@@ -132,6 +167,10 @@ final class DesktopRetention extends ChangeNotifier {
     final meetings = {
       for (final entry in dates.entries)
         if (!open.contains(entry.key) &&
+            !(controller.notes
+                    .retentionGrace(recordingIdForMeeting(entry.key))
+                    ?.isAfter(now) ??
+                false) &&
             expired(entry.value, now, selection.meetings.days))
           entry.key,
     };
@@ -141,31 +180,40 @@ final class DesktopRetention extends ChangeNotifier {
     final kept = <String, DateTime>{};
     final deleted = controller.deletedMeetings;
     final recordings =
-        await library?.recordingFiles() ??
-        (
-          files: const <String, Map<String, int>>{},
-          incomplete: const <String>{},
-        );
-    for (final entry in recordings.files.entries) {
+        (await library?.recordingFiles())?.files ??
+        const <String, Map<String, int>>{};
+    for (final entry in recordings.entries) {
       final id = entry.key;
       final date = dates[id] ?? captureStartedAt(id);
       if (open.contains(id) || date == null) continue;
       final audioExpired = expired(date, now, selection.audio.days);
-      if (controller.notes.transcriptionState(id) !=
-              RecordingTranscription.complete ||
-          recordings.incomplete.contains(id)) {
-        // A retry needs the original meeting ID. Keep it live until
-        // transcription finishes and the next retention pass can expire it.
-        final meetingDeferred = meetings.remove(id);
-        if (audioExpired || meetingDeferred || deleted.contains(id)) {
+      final proofs = controller.notes.transcribedWavs(id);
+      final state = controller.notes.transcriptionState(id);
+      if (state?.finished != true ||
+          (state != RecordingTranscription.completeWithGaps &&
+              proofs.isEmpty)) {
+        final deferred = meetings.remove(id);
+        final retryDeferred = meetings.any(
+          (meeting) => recordingIdForMeeting(meeting) == id,
+        );
+        meetings.removeWhere((meeting) => recordingIdForMeeting(meeting) == id);
+        if (audioExpired || deferred || retryDeferred || deleted.contains(id)) {
           kept[id] = date;
         }
         continue;
       }
       if (!audioExpired) continue;
-      audio[id] = entry.value;
-      files += entry.value.length;
-      bytes += entry.value.values.fold(0, (sum, size) => sum + size);
+      for (final file in entry.value.entries) {
+        final digest = proofs[file.key];
+        if (digest == null ||
+            !await library!.matchesTranscribedWav(id, file.key, digest)) {
+          kept[id] = date;
+          continue;
+        }
+        (audio[id] ??= {})[file.key] = file.value;
+        files++;
+        bytes += file.value;
+      }
     }
     return (
       meetings: meetings,
@@ -175,40 +223,43 @@ final class DesktopRetention extends ChangeNotifier {
     );
   }
 
-  Future<void> apply(RetentionPolicy selection, RetentionPlan confirmed) =>
-      _exclusive(
-        () => _withMedia((library) async {
-          final current = await _plan(selection, library);
-          if (!setEquals(current.meetings, confirmed.meetings) ||
-              current.files != confirmed.files ||
-              !mapEquals(current.keptRecordings, confirmed.keptRecordings) ||
-              !setEquals(_fileEntries(current), _fileEntries(confirmed))) {
-            throw StateError(
-              'Workspace data changed. Review the updated counts.',
-            );
-          }
-          await writeDataFile(
-            _settings,
-            jsonEncode({
-              'audio': selection.audio.name,
-              'meetings': selection.meetings.name,
-            }),
-          );
-          policy = selection;
-          await _delete(confirmed, library);
+  Future<void> apply(
+    RetentionPolicy selection,
+    RetentionPlan confirmed,
+  ) => _exclusive(
+    () => _withMedia((library) async {
+      final clock = _sampleClock();
+      if (clock.jumped) {
+        throw StateError('Retention was skipped after a forward clock jump.');
+      }
+      final current = await _plan(selection, library, clock.time);
+      if (!setEquals(current.meetings, confirmed.meetings) ||
+          current.files != confirmed.files ||
+          !mapEquals(current.keptRecordings, confirmed.keptRecordings) ||
+          !setEquals(_fileEntries(current), _fileEntries(confirmed))) {
+        throw StateError('Workspace data changed. Review the updated counts.');
+      }
+      await writeDataFile(
+        _settings,
+        jsonEncode({
+          'audio': selection.audio.name,
+          'meetings': selection.meetings.name,
         }),
       );
+      policy = selection;
+      await _delete(current, library);
+    }),
+  );
 
   Future<void> sweep() async {
     if (!available) return;
     try {
       await _exclusive(() async {
+        final clock = _sampleClock();
         if (policy == defaultRetention && !await _pending.exists()) return;
+        if (clock.jumped) return;
         await _withMedia((library) async {
-          await _finishAudio(library);
-          if (policy != defaultRetention) {
-            await _delete(await _plan(policy, library), library);
-          }
+          await _delete(await _plan(policy, library, clock.time), library);
         });
       });
     } catch (_) {
@@ -247,10 +298,15 @@ final class DesktopRetention extends ChangeNotifier {
 
   Future<void> _delete(RetentionPlan plan, MediaLibrary? library) async {
     keptRecordings = plan.keptRecordings;
-    await _finishAudio(library);
-    if (plan.audio.isNotEmpty) {
-      await writeDataFile(_pending, jsonEncode(plan.audio.keys.toList()));
-      await _finishAudio(library);
+    // A queued file is a hint, never approval to bypass the current plan.
+    await _finishAudio(library, plan);
+    if (plan.audio.isNotEmpty && library != null) {
+      final journal = {
+        for (final session in plan.audio.entries)
+          session.key: _proofsFor(session.key, session.value.keys),
+      };
+      await writeDataFile(_pending, jsonEncode(journal));
+      await _finishAudio(library, plan);
     }
     for (final id in plan.meetings) {
       await controller.deleteMeeting(
@@ -263,12 +319,28 @@ final class DesktopRetention extends ChangeNotifier {
     }
   }
 
-  Future<void> _finishAudio(MediaLibrary? library) async {
+  Map<String, String> _proofsFor(String id, Iterable<String> paths) {
+    final proofs = controller.notes.transcribedWavs(id);
+    return {for (final path in paths) path: ?proofs[path]};
+  }
+
+  Future<void> _finishAudio(MediaLibrary? library, RetentionPlan plan) async {
     if (!await _pending.exists()) return;
-    final ids = (jsonDecode(await _pending.readAsString()) as List)
-        .cast<String>();
-    for (final id in ids) {
-      await library?.deleteSession(id);
+    final queued = jsonDecode(await _pending.readAsString());
+    for (final session in plan.audio.entries) {
+      final id = session.key;
+      if (controller.notes.transcriptionState(id)?.finished != true) continue;
+      final proofs = _proofsFor(id, session.value.keys);
+      for (final file in proofs.entries) {
+        final requested = queued is List
+            ? queued.contains(id)
+            : queued is Map &&
+                  queued[id] is Map &&
+                  (queued[id] as Map)[file.key] == file.value;
+        if (requested) {
+          await library?.deleteTranscribedWav(id, file.key, file.value);
+        }
+      }
     }
     await _pending.delete();
   }

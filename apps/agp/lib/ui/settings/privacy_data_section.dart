@@ -47,7 +47,7 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                 '${_count(plan.files.files, 'audio file')} '
                 '(${formatDataSize(plan.files.bytes)}) will be deleted now. '
                 '${_count(plan.keptRecordings.length, 'recording')} will be kept '
-                'because transcription is incomplete or needs retry. '
+                'because some audio has no verified transcription. '
                 'This policy also applies to future data.',
             action: 'Apply retention',
           );
@@ -111,7 +111,7 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                 const Divider(),
                 _RetentionRow<MeetingRetention>(
                   title: 'Keep meetings and transcripts',
-                  description: 'Deletes the meeting, its transcript and its Heads Up items.',
+                  description: 'Deletes the meeting, its transcript and its Heads Up items. Your notes are kept.',
                   selected: retention.policy.meetings,
                   options: {
                     for (final value in MeetingRetention.values)
@@ -139,7 +139,7 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
                       '${retention.keptRecordings.length} recordings kept',
                     ),
                     subtitle: const Text(
-                      'Meeting expiry waits while transcription is incomplete or needs retry.',
+                      'Some audio has no verified transcription.',
                     ),
                     children: [
                       for (final date in retention.keptRecordings.values)

@@ -25,6 +25,12 @@ class AnswerRun {
   final String runId;
   final int policyVersion;
   bool _cancelled = false, _released = false;
+  final _lateRetention = <String>{};
+
+  Set<String> get lateRetentionMeetings => Set.unmodifiable(_lateRetention);
+
+  void allowLateRetentionCitation(String meetingId) =>
+      _lateRetention.add(meetingId);
   final _delivered = <(String, int), SourceRef>{};
   final _spans = <(String, int, int?, int?)>{};
   // Older revisions the model asked for by number. A later correction cannot
@@ -60,7 +66,13 @@ class AnswerRun {
   /// the run before that text is sent again, as does one whose stored
   /// revision no longer reads back. Corrections do not: the earlier
   /// revision remains readable as history.
-  Future<void> checkpoint({bool requireCurrent = false}) async {
+  Future<void> checkpoint({bool requireCurrent = false}) =>
+      _checkpoint(requireCurrent: requireCurrent);
+
+  Future<void> _checkpoint({
+    bool requireCurrent = false,
+    bool releasing = false,
+  }) async {
     if (_cancelled) _fail('cancelled');
     if (_released) _fail('run_closed');
     if (await store.policyVersion != policyVersion) {
@@ -68,7 +80,11 @@ class AnswerRun {
       _fail('policy_denied');
     }
     if (_delivered.isNotEmpty) {
-      final report = await store.checkCitations(deliveredRevisions);
+      final report = await store.checkCitations(
+        deliveredRevisions,
+        allowRetentionTombstones: releasing ? _lateRetention : const {},
+      );
+
       if (requireCurrent && report.superseded.isNotEmpty) {
         _fail('context_conflict');
       }
@@ -214,10 +230,13 @@ class AnswerRun {
 
   /// Final gate before an answer leaves the host. Closes the run.
   Future<ReleaseReport> release(List<SourceRef> citations) async {
-    await checkpoint();
+    await _checkpoint(releasing: true);
     _released = true;
     if (!citations.every(showedPassage)) _fail('unshown_citation');
-    final report = await store.checkCitations(citations);
+    final report = await store.checkCitations(
+      citations,
+      allowRetentionTombstones: _lateRetention,
+    );
     _trace.add({
       'operation': 'release',
       'citations': citations.length,

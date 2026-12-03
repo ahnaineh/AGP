@@ -503,6 +503,8 @@ class DesktopController extends ChangeNotifier {
   String? error;
   CancellationController? _cancellation;
   Completer<void>? _active;
+  Future<bool> Function(String)? _activeUsesMeeting;
+  void Function(String)? _allowLateRetentionCitation;
   bool _closing = false;
   Future<void>? _closeFuture;
   String? _activeRunId;
@@ -563,6 +565,8 @@ class DesktopController extends ChangeNotifier {
     DesktopIntegrations? integrations,
     UiPreferencesStore? uiPreferences,
   }) async {
+    final reset = DesktopDataReset(directory);
+    await reset.requireRealWorkspace();
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
     if (Platform.isLinux) {
@@ -571,8 +575,14 @@ class DesktopController extends ChangeNotifier {
         throw StateError('Cannot protect support directory');
       }
     }
-    final lock = await File(p.join(directory.path, 'desktop.lock'))
-        .open(mode: FileMode.append);
+    final lockPath = p.join(directory.path, 'desktop.lock');
+    if (await FileSystemEntity.type(lockPath, followLinks: false) ==
+        FileSystemEntityType.link) {
+      throw const UnsafeWorkspacePath(
+        'AGP cannot open a workspace with a symbolic-link lock file.',
+      );
+    }
+    final lock = await File(lockPath).open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
     } catch (_) {
@@ -581,7 +591,8 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
-      await DesktopDataReset(directory).recover(providerKeyring);
+      await reset.cleanOrphanedSpeech();
+      await reset.recover(providerKeyring);
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
       );
@@ -628,6 +639,9 @@ class DesktopController extends ChangeNotifier {
         controller.notes.deleteMeeting(
           id,
           keepAudio: retainedAudio.contains(id),
+          retainUserNotes: await controller.memory.meetingDeletedByRetention(
+            id,
+          ),
         );
         await controller.chat.retireMeetingActivity(controller._writer, id);
       }
@@ -1113,16 +1127,42 @@ class DesktopController extends ChangeNotifier {
     final drain = _backgroundDrain;
     _backgroundWake = false;
     _backgroundCancellation?.cancel();
-    cancel();
     meetingDeletionError = null;
     notifyListeners();
     try {
+      final cancelAnswer =
+          !byRetention || (await _activeUsesMeeting?.call(id) ?? false);
+      if (cancelAnswer) {
+        cancel();
+      } else {
+        _allowLateRetentionCitation?.call(id);
+      }
       // This is the publication fence. Late transcription, synthesis, and
       // answer publication cannot put the retired archive evidence back.
+      if (byRetention) {
+        final meeting = meetings
+            .where((meeting) => meeting.id == id)
+            .firstOrNull;
+        final started =
+            meeting?.startedAt ??
+            notes.captures
+                .where((capture) => capture.id == id)
+                .firstOrNull
+                ?.startedAt;
+        final date = started?.toUtc().toIso8601String().split('T').first;
+        notes.prepareRetainedNotes(
+          id,
+          [meeting?.title ?? 'Meeting notes', ?date].join(' · '),
+        );
+      }
       await memory.deleteMeeting(id, byRetention: byRetention);
       _deletedMeetings.add(id);
       if (byRetention) _retentionDeletedMeetings.add(id);
-      notes.deleteMeeting(id, keepAudio: byRetention);
+      notes.deleteMeeting(
+        id,
+        keepAudio: byRetention,
+        retainUserNotes: byRetention,
+      );
       _noteSuggestions?.removeMeeting(id);
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;
@@ -1130,7 +1170,7 @@ class DesktopController extends ChangeNotifier {
       }
       if (selectedSource?.input.meetingId == id) selectedSource = null;
       _backgroundSynthesisRevision++;
-      await _active?.future;
+      if (cancelAnswer) await _active?.future;
       await drain;
       await _recordingTimelineWrite;
       await chat.retireMeetingActivity(_writer, id);
@@ -1606,6 +1646,11 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
     final attemptId = newId();
     final id = retryRunId ?? attemptId;
+    final scopeAtSend = useExplicitScope
+        ? scopedMeetingId
+        : selectedMeeting?.id;
+    _activeUsesMeeting = (meeting) async =>
+        meeting == scopeAtSend || meeting == activeRecordingId;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal, compactionJournal;
     var started = false;
@@ -1645,9 +1690,26 @@ class DesktopController extends ChangeNotifier {
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
       ChatContext? answerContext;
       final run = await AnswerRun.start(memory, runId: id);
+      _allowLateRetentionCitation = run.allowLateRetentionCitation;
       PersonalMemoryTools? personalTools;
       // Revision of every note shown to the model or written by this Send.
       final deliveredNotes = <NoteLink, String>{};
+      _activeUsesMeeting = (meeting) async {
+        if (meeting == scopeAtSend ||
+            meeting == activeRecordingId ||
+            deliveredNotes.keys.any((note) => note.meetingId == meeting)) {
+          return true;
+        }
+        final sources = {
+          for (final ref in run.deliveredRevisions) ref.sourceId,
+          if (answerContext case final context?)
+            for (final ref in context.checkedReferences) ref.sourceId,
+        };
+        for (final source in sources) {
+          if (await memory.sourceMeetingId(source) == meeting) return true;
+        }
+        return false;
+      };
       bool notesUnchanged() => deliveredNotes.entries.every(
         (e) => notes.readNote(e.key)?.revision == e.value,
       );
@@ -1789,15 +1851,10 @@ class DesktopController extends ChangeNotifier {
                     .where((c) => c.id == activeRecordingId && c.open)
                     .map((c) => recordingMeeting(c.id, c.startedAt))
                     .firstOrNull;
-      final openMeeting = useExplicitScope
-          ? (scopedMeetingId == null ||
-                    _deletedMeetings.contains(scopedMeetingId)
-                ? null
-                : meetings.where((m) => m.id == scopedMeetingId).firstOrNull)
-          : (selectedMeeting == null ||
-                    _deletedMeetings.contains(selectedMeeting!.id)
-                ? null
-                : selectedMeeting);
+      final openMeeting =
+          scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
+          ? null
+          : meetings.where((meeting) => meeting.id == scopeAtSend).firstOrNull;
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&
@@ -1921,6 +1978,7 @@ class DesktopController extends ChangeNotifier {
             // answers whose dependencies cannot be preserved.
             final automaticContext =
                 !outcome.usedPrivateEvidence &&
+                report.retained.isEmpty &&
                 directRefs.length + inheritedRefs.length <= 64;
             final encoded = jsonEncode({
               'version': 2,
@@ -1994,6 +2052,7 @@ class DesktopController extends ChangeNotifier {
           },
           delivered: run.deliveredRevisions,
           expectedPolicy: run.policyVersion,
+          allowRetentionTombstones: run.lateRetentionMeetings,
         );
         published = true;
         _activeRunId = null;
@@ -2041,6 +2100,8 @@ class DesktopController extends ChangeNotifier {
       } finally {
         _cancelWrite = null;
         _activeRunId = null;
+        _activeUsesMeeting = null;
+        _allowLateRetentionCitation = null;
         _cancellation = null;
         try {
           await refresh(notify: false);

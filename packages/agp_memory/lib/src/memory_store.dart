@@ -503,6 +503,19 @@ class MemoryStore {
     };
   }
 
+  Future<bool> audioKeptByMeetingReset(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM meeting_deletion_reasons WHERE id=? AND reason='reset'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<String?> sourceMeetingId(String id) async => (await _rows(
+    'SELECT meeting_id FROM source_heads WHERE id=?',
+    [id],
+  )).firstOrNull?.readNullable<String>('meeting_id');
+
   Future<bool> sourceDeletedByRetention(String id) async {
     if (!await _hasMeetingDeletionReasons()) return false;
     return (await _rows(

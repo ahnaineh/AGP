@@ -150,6 +150,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     if (widget.speech?.jobRecording == id) return 'Transcribing';
     return switch (c.notes.transcriptionState(id)) {
       RecordingTranscription.complete => 'Transcript ready',
+      RecordingTranscription.completeWithGaps => 'Transcript ready with gaps',
       RecordingTranscription.running ||
       RecordingTranscription.retry => 'Transcription needs retry',
       null => 'Recording saved',
@@ -267,7 +268,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           if (widget.speech?.jobRecording == meeting.id) {
             await widget.speech?.wait();
           }
-          await capture?.deleteMeetingAudio(meeting.id);
+          await capture?.deleteMeetingAudio(recordingIdForMeeting(meeting.id));
         },
       );
       if (!mounted) return;

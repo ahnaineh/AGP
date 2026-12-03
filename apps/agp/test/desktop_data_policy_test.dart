@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -39,6 +40,7 @@ Future<String> _writeAudio(
   String id, {
   String part = 'part',
   int frames = 2,
+  List<MediaGap> gaps = const [],
 }) async {
   final spec = SegmentSpec(
     sessionId: id,
@@ -49,6 +51,7 @@ Future<String> _writeAudio(
     format: PcmFormat(sampleRate: 48000, channels: 1),
     startFrame: 0,
     maxFrames: frames,
+    gaps: gaps,
   );
   final writer = await library.begin(spec);
   await writer.write(Uint8List(frames * 2));
@@ -81,6 +84,7 @@ class _RetrySpeechCloud extends SpeechCloud {
 Future<DesktopRetention> _service(
   DesktopController controller, {
   bool Function()? transcribing,
+  DateTime Function()? now,
 }) async {
   final capture = await DesktopCaptureHost.open(controller.directory);
   final headsUp = DesktopHeadsUp(controller.directory, connection: () => null);
@@ -89,7 +93,7 @@ Future<DesktopRetention> _service(
     capture: capture,
     headsUp: headsUp,
     transcribing: transcribing ?? () => false,
-    now: () => _now,
+    now: now ?? () => _now,
   );
   addTearDown(() async {
     await retention.stop();
@@ -132,6 +136,11 @@ void main() {
           RecordingTranscription.complete,
         );
         await _writeAudio(library, id);
+      }
+      for (final entry in (await library.reconcileCatalog()).segments) {
+        controller.notes.markTranscribedWavs(entry.spec.sessionId, {
+          entry.spec.relativePath: entry.sha256!,
+        });
       }
       await library.close();
       await controller.refresh();
@@ -185,6 +194,12 @@ void main() {
     }
     final missing = await _writeAudio(library, legacyPartial, part: 'missing');
     await File(p.join(workspace.path, 'media', missing)).delete();
+    final ready = (await library.reconcileCatalog()).segments.firstWhere(
+      (entry) => entry.spec.sessionId == complete,
+    );
+    controller.notes.markTranscribedWavs(complete, {
+      ready.spec.relativePath: ready.sha256!,
+    });
     await library.close();
     controller.notes.setTranscriptionState(
       active,
@@ -269,6 +284,7 @@ void main() {
       inspectMedia: capture.inspectMedia,
       save: controller.withFinalizedSourceBatch,
       onRecordingState: controller.notes.setTranscriptionState,
+      recordingNotes: controller.notes,
       onSaved: (_, _, _) async => controller.refresh(),
     );
     addTearDown(speech.dispose);
@@ -301,6 +317,354 @@ void main() {
     expect(await controller.memory.isMeetingDeleted(id), isTrue);
     expect(await File(p.join(root.path, wav)).exists(), isFalse);
   });
+
+  const monthAndAudio = (
+    audio: AudioRetention.afterTranscription,
+    meetings: MeetingRetention.month,
+  );
+  const monthOnly = (
+    audio: AudioRetention.forever,
+    meetings: MeetingRetention.month,
+  );
+
+  Future<(String, File)> oldRecording({List<MediaGap> gaps = const []}) async {
+    final id = _id(_old, 1);
+    final root = Directory(p.join(workspace.path, 'media'));
+    final library = await MediaLibrary.open(libraryRoot: root);
+    final wav = await _writeAudio(library, id, frames: 4800, gaps: gaps);
+    await library.close();
+    await _meeting(controller, id, _old);
+    await controller.refresh();
+    return (id, File(p.join(root.path, wav)));
+  }
+
+  Future<void> finishBatch(DesktopRetention retention, String id) async {
+    final capture = retention.capture!;
+    final profiles = DesktopSpeechProfiles(
+      workspace,
+      cloud: _RetrySpeechCloud()..failing = false,
+    );
+    final profile = profiles.profile(SpeechProvider.deepgram);
+    await profiles.validateAndSave(profile, 'fixture-key');
+    final speech = DesktopSpeechRun(
+      profiles: profiles,
+      memory: controller.memory,
+      mediaRoot: capture.mediaRoot,
+      inspectMedia: capture.inspectMedia,
+      save: controller.withFinalizedSourceBatch,
+      onRecordingState: controller.notes.setTranscriptionState,
+      recordingNotes: controller.notes,
+      onSaved: (_, _, _) => controller.refresh(),
+    );
+    try {
+      await speech.batch(id, profile);
+    } finally {
+      speech.dispose();
+    }
+  }
+
+  test(
+    'a permanent capture gap expires under the 30-day meeting policy',
+    () async {
+      final (id, _) = await oldRecording(
+        gaps: [MediaGap(beforeFrame: 1200, reason: 'fixture gap')],
+      );
+      final retention = await _service(controller);
+      await finishBatch(retention, id);
+      expect(
+        controller.notes.transcriptionState(id),
+        RecordingTranscription.completeWithGaps,
+      );
+
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    },
+  );
+
+  test('journal replay drops audio newly queued for retry', () async {
+    final (id, wav) = await oldRecording();
+    controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+    await File(p.join(workspace.path, 'retention.json'))
+        .writeAsString('{"audio":"afterTranscription","meetings":"month"}');
+    final journal = File(p.join(workspace.path, 'retention-pending.json'));
+    await journal.writeAsString('["$id"]');
+    final retention = await _service(controller);
+    await retention.start();
+    expect(await wav.exists(), isTrue);
+    expect(await journal.exists(), isFalse);
+    expect((await retention.preview(monthAndAudio)).audio, isEmpty);
+  });
+
+  test(
+    'a recording with only damaged WAVs keeps its audio and expires',
+    () async {
+      final (id, wav) = await oldRecording();
+      await wav.writeAsString('damaged WAV');
+      final retention = await _service(controller);
+      await finishBatch(retention, id);
+      expect(
+        controller.notes.transcriptionState(id),
+        RecordingTranscription.completeWithGaps,
+      );
+
+      await retention.apply(
+        monthAndAudio,
+        await retention.preview(monthAndAudio),
+      );
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+      expect(await wav.exists(), isTrue);
+    },
+  );
+
+  test(
+    'expiry preserves a user note and audio reset gives its meeting grace',
+    () async {
+      final (id, _) = await oldRecording();
+      controller.notes.addUser(id, 'grace-note', 'Keep my note');
+      await controller.memory.ingest(source('grace-transcript', meeting: id));
+      controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+      final first = await _service(controller);
+      await first.apply(monthOnly, await first.preview(monthOnly));
+      await first.stop();
+      await first.capture!.close();
+      await DesktopDataReset(workspace).stage(DataReset.audio);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final launch = DateTime.now();
+      final next = await _service(controller, now: () => launch);
+      await next.start();
+      expect(await controller.memory.readSource('grace-transcript'), isNotNull);
+      expect(controller.notes.list(id).single.text, 'Keep my note');
+      await next.stop();
+      await next.capture!.close();
+      final later = await _service(
+        controller,
+        now: () => launch.add(const Duration(days: 8)),
+      );
+      await later.start();
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+      expect(controller.notes.list(id).single.text, 'Keep my note');
+      expect(
+        controller.notes.standaloneNoteTitles[id],
+        contains(_old.toIso8601String().split('T').first),
+      );
+    },
+  );
+
+  test(
+    'an upgraded session without per-WAV proof keeps healthy audio',
+    () async {
+      final (id, healthy) = await oldRecording();
+      final library = await MediaLibrary.open(
+        libraryRoot: healthy.parent.parent,
+      );
+      final bad = await _writeAudio(library, id, part: 'damaged');
+      await library.close();
+      await File(p.join(healthy.parent.parent.path, bad))
+          .writeAsBytes([0], mode: FileMode.append);
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      final retention = await _service(controller);
+      await retention.apply(
+        monthAndAudio,
+        await retention.preview(monthAndAudio),
+      );
+      expect(await healthy.exists(), isTrue);
+      await finishBatch(retention, id);
+      await retention.sweep();
+      expect(await healthy.exists(), isFalse);
+      expect(
+        await File(p.join(healthy.parent.parent.path, bad)).exists(),
+        isTrue,
+      );
+    },
+  );
+
+  test('legacy v1 provider inventory permits two launches after settings reset and erase', () async {
+    for (final action in [DataReset.settings, DataReset.everything]) {
+      await File(p.join(workspace.path, 'provider-profiles-v1.json'))
+          .writeAsString('{"version":1,"profiles":[],"retiredKeyringIds":[]}');
+      await DesktopDataReset(workspace).stage(action);
+      for (var launch = 0; launch < 2; launch++) {
+        await controller.close();
+        controller = await DesktopController.open(workspace);
+        expect(
+          await File(p.join(workspace.path, '.pending-data-reset')).exists(),
+          isFalse,
+        );
+      }
+    }
+  });
+
+  test(
+    'reset unlinks symlinks and refuses a symlinked workspace root',
+    () async {
+      if (Platform.isWindows) return;
+      final outside = await Directory.systemTemp.createTemp('agp-outside-');
+      addTearDown(() => outside.delete(recursive: true));
+      final target = File(p.join(outside.path, 'sentinel'));
+      await target.writeAsString('unchanged');
+      final link = await Link(p.join(workspace.path, 'workspace-v1'))
+          .create(outside.path);
+      await expectLater(
+        DesktopDataReset(Directory(link.path)).stage(DataReset.everything),
+        throwsA(isA<UnsafeWorkspacePath>()),
+      );
+      await expectLater(
+        DesktopController.open(Directory(link.path)),
+        throwsA(isA<UnsafeWorkspacePath>()),
+      );
+      expect(await target.readAsString(), 'unchanged');
+    },
+  );
+
+  test(
+    'erase unlinks nested and marker symlinks without touching their targets',
+    () async {
+      if (Platform.isWindows) return;
+      final outside = await Directory.systemTemp.createTemp('agp-outside-');
+      addTearDown(() => outside.delete(recursive: true));
+      final target = File(p.join(outside.path, 'sentinel'));
+      await target.writeAsString('unchanged');
+      await Link(p.join(workspace.path, '.pending-data-reset'))
+          .create(target.path);
+      final nested = Directory(p.join(workspace.path, 'extra'));
+      await nested.create();
+      await Link(p.join(nested.path, 'outside')).create(outside.path);
+      final providerLink = await Link(
+        p.join(workspace.path, 'provider-profiles-v1.json'),
+      ).create(target.path);
+      final tempLink = await Link(
+        p.join(workspace.path, '.pending-data-reset.tmp'),
+      ).create(target.path);
+      final reset = DesktopDataReset(workspace);
+      await reset.stage(DataReset.everything);
+      expect(await target.readAsString(), 'unchanged');
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      expect(await providerLink.exists(), isFalse);
+      expect(await tempLink.exists(), isFalse);
+      expect(await target.readAsString(), 'unchanged');
+    },
+  );
+
+  test('reset and startup purge orphaned local speech words', () async {
+    for (final action in [null, DataReset.meetings, DataReset.everything]) {
+      final scratch = await workspace.createTemp('local-speech-');
+      await File(p.join(scratch.path, 'words.json'))
+          .writeAsString('private words');
+      if (action != null) {
+        final reset = DesktopDataReset(workspace);
+        await reset.stage(action);
+        await controller.close();
+        await reset.recover(const DesktopProviderKeyring());
+        expect(await scratch.exists(), isFalse);
+      }
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      expect(await scratch.exists(), isFalse);
+    }
+  });
+
+  test('a 31-day wall clock jump cannot expire a recent meeting', () async {
+    var wall = _now;
+    await _meeting(controller, 'recent', wall);
+    await controller.refresh();
+    final retention = await _service(controller, now: () => wall);
+    await retention.apply(monthOnly, await retention.preview(monthOnly));
+    wall = wall.add(const Duration(days: 31));
+    await retention.sweep();
+    expect(await controller.memory.isMeetingDeleted('recent'), isFalse);
+    await retention.sweep();
+    expect(await controller.memory.isMeetingDeleted('recent'), isFalse);
+  });
+
+  test('meetings reset keeps audio listed and batch retry archives it under a fresh meeting', () async {
+    final (id, _) = await oldRecording();
+    await controller.memory.ingest(source('before-reset', meeting: id));
+    await DesktopDataReset(workspace).stage(DataReset.meetings);
+    await controller.close();
+    controller = await DesktopController.open(workspace);
+    final retention = await _service(controller);
+    final picker = DesktopSavedRecordings(
+      memory: controller.memory,
+      inspectMedia: retention.capture!.inspectMedia,
+    );
+    expect((await picker.recordings()).map((entry) => entry.id), [id]);
+    await finishBatch(retention, id);
+    expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    expect(await controller.memory.readSource('before-reset'), isNull);
+    expect(
+      await controller.memory.listSources(meetingId: resetRetryMeetingId(id)),
+      isNotEmpty,
+    );
+  });
+
+  test(
+    'expiry of an unrelated meeting lets the streaming answer finish',
+    () async {
+      final (id, _) = await oldRecording();
+      controller.configure(offlineProvider());
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final ask = controller.ask(
+        'Say hello',
+        client: MockClient((_) async {
+          if (!entered.isCompleted) entered.complete();
+          await release.future;
+          return reply('Hello.');
+        }),
+      );
+      try {
+        await entered.future.timeout(const Duration(seconds: 10));
+        await controller
+            .deleteMeeting(id, byRetention: true)
+            .timeout(const Duration(seconds: 3));
+      } finally {
+        release.complete();
+        await ask;
+      }
+      expect(controller.turns.single.status.name, 'succeeded');
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    },
+  );
+
+  test(
+    'a late retention citation keeps only an unavailable source marker',
+    () async {
+      const meeting = 'late-retention';
+      await _meeting(controller, meeting, _old);
+      await controller.memory.ingest(source('late-passage', meeting: meeting));
+      final run = await AnswerRun.start(controller.memory, runId: 'late');
+      run.allowLateRetentionCitation(meeting);
+      final ref = SourceRef(
+        sourceId: 'late-passage',
+        revision: 1,
+        startUtf16: 0,
+        endUtf16: 4,
+      );
+      run.recordShown([ref]);
+      await controller.deleteMeeting(meeting, byRetention: true);
+      final report = await run.release([ref]);
+      expect(report.current, isEmpty);
+      expect(report.retained.single.sourceId, ref.sourceId);
+      expect(await controller.memory.readSource(ref.sourceId), isNull);
+      expect(
+        await controller.memory.sourceDeletedByRetention(ref.sourceId),
+        isTrue,
+      );
+      final published = await controller.memory.publishWithCitations(
+        [ref],
+        (latest) async => latest.retained.single.sourceId,
+        delivered: run.deliveredRevisions,
+        expectedPolicy: run.policyVersion,
+        allowRetentionTombstones: run.lateRetentionMeetings,
+      );
+      expect(published, ref.sourceId);
+    },
+  );
 
   test('confirmed policy is loaded and applied on next startup', () async {
     final retention = await _service(controller);
@@ -480,11 +844,15 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       Future<void> waitFor(Finder finder) async {
-        for (var attempt = 0; attempt < 100; attempt++) {
-          await tester.pumpAndSettle();
+        final clock = Stopwatch()..start();
+        while (clock.elapsed < const Duration(seconds: 20)) {
+          await tester.pump(const Duration(milliseconds: 100));
           if (finder.evaluate().isNotEmpty) return;
           await Future<void>.delayed(const Duration(milliseconds: 25));
         }
+        fail(
+          'Timed out after 20 seconds waiting for ${finder.describeMatch(Plurality.many)}.',
+        );
       }
 
       final retention = await tester.runAsync(() async {
@@ -551,6 +919,7 @@ void main() {
         await tester.tap(find.text('Reset and delete data'));
         await waitFor(find.textContaining(RegExp(r'^1 recording · ')));
       });
+      await tester.pumpAndSettle();
       final zone = find.byKey(const ValueKey('reset-danger-zone'));
       final dangerTitle = find.descendant(
         of: zone,

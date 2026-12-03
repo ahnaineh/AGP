@@ -687,7 +687,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           if (widget.speech?.jobRecording == widget.meeting.id) {
             await widget.speech?.wait();
           }
-          await capture?.deleteMeetingAudio(widget.meeting.id);
+          await capture?.deleteMeetingAudio(
+            recordingIdForMeeting(widget.meeting.id),
+          );
         },
       ),
     );
@@ -1458,7 +1460,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     return catalog?.segments
             .where(
               (entry) =>
-                  entry.spec.sessionId == widget.meeting.id &&
+                  entry.spec.sessionId ==
+                      recordingIdForMeeting(widget.meeting.id) &&
                   entry.isPlayable &&
                   (entry.frames ?? 0) > 0,
             )
@@ -1547,7 +1550,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       }
                       final busy = widget.speech?.busy ?? false;
                       final needsRetry =
-                          c.notes.transcriptionState(widget.meeting.id) ==
+                          c.notes.transcriptionState(
+                            recordingIdForMeeting(widget.meeting.id),
+                          ) ==
                           RecordingTranscription.retry;
                       final clipCount = entries.length;
                       final openAudioLabel = clipCount == 1

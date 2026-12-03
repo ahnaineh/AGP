@@ -78,7 +78,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
       ),
     );
-  } catch (_) {
+  } catch (error) {
     runApp(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -102,8 +102,8 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 8),
-                      const SelectableText(
-                        'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
+                      SelectableText(
+                        error is UnsafeWorkspacePath ? error.message : 'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
                       ),
                     ],
                   ),
@@ -329,6 +329,7 @@ class _DesktopShellState extends State<DesktopShell>
         save: c.withFinalizedSourceBatch,
         onFinalizedTurns: _headsUp.acceptFinalizedTurns,
         onRecordingState: c.notes.setTranscriptionState,
+        recordingNotes: c.notes,
         canStartJob: () => !_resetting && !(_retention?.running ?? false),
         onSaved: (id, firstSource, focus) async {
           if (firstSource != null) {

@@ -10,7 +10,9 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_openrouter.dart';
-import 'desktop_notes.dart' show RecordingTranscription;
+import 'desktop_notes.dart' show DesktopNotes, RecordingTranscription;
+import 'desktop_saved_recordings.dart'
+    show recordingIdForMeeting, resetRetryMeetingId;
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
@@ -166,6 +168,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     this.onFinalizedTurns,
     this.routerClient,
     this.onRecordingState,
+    this.recordingNotes,
     this.canStartJob,
   }) {
     profiles.addListener(_profilesChanged);
@@ -199,6 +202,8 @@ class DesktopSpeechRun extends ChangeNotifier {
   final void Function(String id, RecordingTranscription state)?
   onRecordingState;
   String? get jobRecording => _jobRecording;
+  final DesktopNotes? recordingNotes;
+  bool _jobHasGaps = false;
   bool _jobNeedsRetry = false;
   bool _jobCancelled = false;
   void stopMeeting(String id) {
@@ -432,6 +437,37 @@ class DesktopSpeechRun extends ChangeNotifier {
           transcriptionDigest([config.profile.toString(), id]),
           sources,
         );
+        if (recordingNotes != null) {
+          final catalog = await inspectMedia();
+          final entries =
+              catalog?.segments
+                  .where((entry) => entry.spec.sessionId == id)
+                  .toList() ??
+              <RecoveryEntry>[];
+          final verified = <String, String>{};
+          for (final entry in entries) {
+            final spec = entry.spec;
+            final covered = tracks.any(
+              (track) =>
+                  track.route.track == spec.trackId &&
+                  track.route.epoch == spec.epochId &&
+                  track._base <= spec.startFrame &&
+                  track._after >= spec.startFrame + (entry.frames ?? 0),
+            );
+            if (covered && entry.isPlayable && entry.sha256 != null) {
+              verified[spec.relativePath] = entry.sha256!;
+            }
+            if (spec.gaps.isNotEmpty || !covered || !entry.isPlayable) {
+              _jobHasGaps = true;
+            }
+          }
+          _jobHasGaps |=
+              catalog?.tracks.any(
+                (track) => track.sessionId == id && track.gap != null,
+              ) ??
+              false;
+          recordingNotes!.markTranscribedWavs(id, verified);
+        }
         _report(
           sources.isEmpty
               ? 'Live transcription finished. No speech detected.'
@@ -462,6 +498,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobRecording = id;
     _jobCancelled = false;
     _jobNeedsRetry = false;
+    _jobHasGaps = false;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
@@ -470,6 +507,8 @@ class DesktopSpeechRun extends ChangeNotifier {
           id,
           _jobNeedsRetry
               ? RecordingTranscription.retry
+              : _jobHasGaps
+              ? RecordingTranscription.completeWithGaps
               : RecordingTranscription.complete,
         );
       } catch (_) {
@@ -518,12 +557,19 @@ class DesktopSpeechRun extends ChangeNotifier {
         'Validate a transcription API key before sending audio.',
       );
     }
+    var meetingId = id;
+    if (await memory.audioKeptByMeetingReset(id)) {
+      var generation = 0;
+      do {
+        meetingId = resetRetryMeetingId(id, generation++);
+      } while (await memory.isMeetingDeleted(meetingId));
+    }
     final decoder = 'diarized-batch-v1/${profile.provider.name}';
     _report(
       automatic ? 'Automatic transcription started.' : 'Preparing saved audio…',
     );
     try {
-      await memory.checkCaptureTranscription(id, decoder);
+      await memory.checkCaptureTranscription(meetingId, decoder);
     } on MemoryException catch (error) {
       if (error.code != 'idempotency_conflict') rethrow;
       throw const SpeechFailure(
@@ -531,36 +577,49 @@ class DesktopSpeechRun extends ChangeNotifier {
       );
     }
     final catalog = await inspectMedia();
-    final entries = [
+    final captured = [
       for (final entry in catalog?.segments ?? <RecoveryEntry>[])
-        if (entry.spec.sessionId == id &&
-            entry.isPlayable &&
-            (entry.frames ?? 0) > 0 &&
-            entry.sha256 != null)
+        if (entry.spec.sessionId == id) entry,
+    ];
+    final entries = [
+      for (final entry in captured)
+        if (entry.isPlayable && (entry.frames ?? 0) > 0 && entry.sha256 != null)
           entry,
     ];
     if (entries.isEmpty) {
+      if (captured.isNotEmpty &&
+          captured.every((entry) => entry.state != RecoveryState.interrupted)) {
+        _jobHasGaps = true;
+        _report('No playable WAVs remain. The capture gaps are permanent.');
+        return;
+      }
       throw const SpeechFailure(
         'No finalized audio is available for this recording.',
       );
     }
-    final missing = catalog!.segments.any(
-      (entry) => entry.spec.sessionId == id && !entries.contains(entry),
-    );
+    final missing = captured.length != entries.length;
     final gaps =
         entries.any((entry) => entry.spec.gaps.isNotEmpty) ||
-        catalog.tracks.any(
+        catalog!.tracks.any(
           (track) => track.sessionId == id && track.gap != null,
         );
-    _jobNeedsRetry = missing || gaps;
+    _jobHasGaps = missing || gaps;
     entries.sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
     final fingerprint = transcriptionDigest([
       for (final entry in entries)
         [entry.spec.toJson(), entry.sha256, entry.frames],
     ]);
-    final prior = await memory.readCaptureWindow('$id/diarized', fingerprint);
+    final prior = await memory.readCaptureWindow(
+      '$meetingId/diarized',
+      fingerprint,
+    );
     if (prior != null) {
-      await onSaved(id, null, !automatic);
+      // The receipt's exact fingerprint binds the independently revalidated WAVs
+      // to a successful batch through the same decoder and bounds.
+      recordingNotes?.markTranscribedWavs(id, {
+        for (final entry in entries) entry.spec.relativePath: entry.sha256!,
+      });
+      await onSaved(meetingId, null, !automatic);
       _report('This recording already has a saved transcript.');
       return;
     }
@@ -630,7 +689,7 @@ class DesktopSpeechRun extends ChangeNotifier {
               );
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
         sources.addAll(
-          _sourceRows(id, route, 'batch', [
+          _sourceRows(meetingId, route, 'batch', [
             (
               scope: 1,
               words: mapped,
@@ -643,7 +702,16 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
         await wav.delete();
       }
-      await _commit(id, decoder, fingerprint, sources, focus: !automatic);
+      await _commit(
+        meetingId,
+        decoder,
+        fingerprint,
+        sources,
+        focus: !automatic,
+      );
+      recordingNotes?.markTranscribedWavs(id, {
+        for (final entry in entries) entry.spec.relativePath: entry.sha256!,
+      });
       _report(
         sources.isEmpty
             ? 'Transcription finished. No speech detected.'
@@ -958,7 +1026,7 @@ class _LiveTrack {
 }
 
 DateTime _recordedAt(String id) {
-  final micros = _captureMicros(id);
+  final micros = _captureMicros(recordingIdForMeeting(id));
   if (micros == null) {
     throw const SpeechFailure('This recording has an invalid capture ID.');
   }

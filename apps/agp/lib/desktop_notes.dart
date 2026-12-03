@@ -79,7 +79,14 @@ typedef NoteLink = ({String meetingId, String noteId});
 
 typedef NotesCapture = ({String id, DateTime startedAt, bool open});
 
-enum RecordingTranscription { running, complete, retry }
+enum RecordingTranscription {
+  running,
+  complete,
+  completeWithGaps,
+  retry;
+
+  bool get finished => this == complete || this == completeWithGaps;
+}
 
 typedef PendingMeetingEvent = ({
   int sequence,
@@ -100,6 +107,16 @@ final class DesktopNotes {
         );
         CREATE TABLE IF NOT EXISTS recording_transcription (
           capture_id TEXT PRIMARY KEY, state TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS transcribed_wavs (
+          capture_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
+          PRIMARY KEY (capture_id, path)
+        );
+        CREATE TABLE IF NOT EXISTS retention_grace (
+          meeting_id TEXT PRIMARY KEY, until_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS retained_note_titles (
+          meeting_id TEXT PRIMARY KEY, title TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS notes (
           id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -133,7 +150,11 @@ final class DesktopNotes {
       _db.execute(
         'CREATE TABLE IF NOT EXISTS deleted_meetings (id TEXT PRIMARY KEY)',
       );
+      _db.execute(
+        'DROP TRIGGER IF EXISTS deleted_meeting_recording_transcription',
+      );
       for (final (table, column) in _meetingTables) {
+        if (table == 'recording_transcription') continue;
         final action = table == 'notes'
             ? "ABORT, 'Meeting was deleted'"
             : 'IGNORE';
@@ -194,6 +215,64 @@ final class DesktopNotes {
       [id, state.name],
     );
   }
+
+  Map<String, String> transcribedWavs(String id) => {
+    for (final row in _db.select(
+      'SELECT path,digest FROM transcribed_wavs WHERE capture_id=?',
+      [id],
+    ))
+      row['path'] as String: row['digest'] as String,
+  };
+
+  void markTranscribedWavs(String id, Map<String, String> files) =>
+      _transaction(() {
+        for (final file in files.entries) {
+          _db.execute(
+            'INSERT OR REPLACE INTO transcribed_wavs VALUES (?,?,?)',
+            [id, file.key, file.value],
+          );
+        }
+      });
+
+  void resetRecordingTranscription(String id) => _transaction(() {
+    _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
+    setTranscriptionState(id, RecordingTranscription.retry);
+  });
+
+  void giveRetentionGrace(Iterable<String> ids, DateTime until) =>
+      _transaction(() {
+        for (final id in ids) {
+          _db.execute('INSERT OR IGNORE INTO retention_grace VALUES (?,?)', [
+            id,
+            _iso(until),
+          ]);
+        }
+      });
+
+  DateTime? retentionGrace(String id) {
+    final row = _db.select(
+      'SELECT until_at FROM retention_grace WHERE meeting_id=?',
+      [id],
+    ).firstOrNull;
+    return row == null ? null : DateTime.parse(row['until_at'] as String);
+  }
+
+  void prepareRetainedNotes(String id, String title) {
+    _db.execute(
+      "INSERT OR IGNORE INTO retained_note_titles SELECT ?,? "
+      "WHERE EXISTS (SELECT 1 FROM notes WHERE meeting_id=? AND author='user')",
+      [id, title, id],
+    );
+  }
+
+  Map<String, String> get standaloneNoteTitles => {
+    for (final row in _db.select(
+      'SELECT t.meeting_id,t.title FROM retained_note_titles t '
+      'JOIN deleted_meetings d ON d.id=t.meeting_id '
+      'WHERE EXISTS (SELECT 1 FROM notes n WHERE n.meeting_id=t.meeting_id)',
+    ))
+      row['meeting_id'] as String: row['title'] as String,
+  };
 
   static const _noteProjection = '''
     SELECT n.*, c.run_id AS correction_run_id, c.corrected_at
@@ -689,9 +768,31 @@ final class DesktopNotes {
     ('recording_transcription', 'capture_id'),
   ];
 
-  void deleteMeeting(String id, {bool keepAudio = false}) => _transaction(() {
+  void deleteMeeting(
+    String id, {
+    bool keepAudio = false,
+    bool retainUserNotes = false,
+  }) => _transaction(() {
     _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
+    if (retainUserNotes) {
+      _db.execute(
+        "UPDATE notes SET citation=NULL,offset_ms=NULL,track=NULL,epoch=NULL,frame=NULL,anchor_lost=0 WHERE meeting_id=? AND author='user'",
+        [id],
+      );
+    } else {
+      _db.execute('DELETE FROM retained_note_titles WHERE meeting_id=?', [id]);
+    }
+    _db.execute('DELETE FROM retention_grace WHERE meeting_id=?', [id]);
+    if (!keepAudio) {
+      _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
+    }
     for (final (table, column) in _meetingTables) {
+      if (retainUserNotes && table == 'notes') {
+        _db.execute("DELETE FROM notes WHERE meeting_id=? AND author<>'user'", [
+          id,
+        ]);
+        continue;
+      }
       if (keepAudio && table == 'recording_transcription') continue;
       _db.execute('DELETE FROM $table WHERE $column=?', [id]);
     }
@@ -707,7 +808,7 @@ final class DesktopNotes {
 
   Set<String> get meetingIds => {
     for (final row in _db.select(
-      'SELECT id FROM captures UNION SELECT meeting_id FROM notes',
+      'SELECT id FROM captures UNION SELECT meeting_id FROM notes WHERE meeting_id NOT IN (SELECT id FROM deleted_meetings)',
     ))
       row['id'] as String,
   };
