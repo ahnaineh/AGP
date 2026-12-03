@@ -107,7 +107,7 @@ void main() {
     });
   });
 
-  test('rebuild folds existing FTS rows and keeps original citations', () async {
+  test('index repair folds FTS and preserves citations', () async {
     const body = 'الميزانيّة ٣٠٠٠';
     const speaker = 'أحمد';
     final dir = await Directory.systemTemp.createTemp('agp-arabic-rebuild-');
