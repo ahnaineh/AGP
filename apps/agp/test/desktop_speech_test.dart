@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:agp/desktop_heads_up.dart' show DesktopHeadsUp;
+import 'package:agp/desktop_live_caption.dart' show liveCaptionSpeaker;
 import 'package:agp/desktop_provider_profiles.dart' show SessionProvider;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
@@ -47,6 +48,7 @@ void main() {
   late DesktopSpeechProfiles profiles;
   late DesktopSpeechRun run;
   late List<FinalizedSpeechTurn> liveTurns;
+  var finalResults = 0;
   late MemoryStore memory;
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
@@ -71,6 +73,7 @@ void main() {
     memoryClosed = false;
     memory = MemoryStore.open(File('${root.path}/archive.sqlite'));
     liveTurns = [];
+    finalResults = 0;
     run = DesktopSpeechRun(
       profiles: profiles,
       memory: memory,
@@ -85,8 +88,10 @@ void main() {
       },
       save: (fn) => fn(),
       onSaved: (_, _, _) async {},
-      onFinalizedTurns: (turns, {required frameZeroAt}) =>
-          liveTurns.addAll(turns),
+      onFinalizedTurns: (turns, {required frameZeroAt}) {
+        finalResults++;
+        liveTurns.addAll(turns);
+      },
     );
   });
 
@@ -613,6 +618,212 @@ Path(sys.argv[7]).write_text(json.dumps([
     );
   }
 
+  group('live captions', () {
+    List<LiveCaptionLine> drafts() => [
+      for (final line in run.liveCaptions.lines)
+        if (line.interim) line,
+    ];
+    List<LiveCaptionLine> finals() => [
+      for (final line in run.liveCaptions.lines)
+        if (!line.interim) line,
+    ];
+    Future<void> live(SpeechProvider provider) async {
+      await profiles.validateAndSave(
+        profile(provider),
+        provider == SpeechProvider.deepgram ? 'fixture-dg' : 'fixture-sm',
+      );
+      profiles.setDispatch(SpeechDispatch.live);
+      run.startCapture(id);
+    }
+
+    void send(String track, String epoch, int frame, int frames) =>
+        run.addPcm(track, epoch, format, frame, Uint8List(frames * 4));
+
+    test(
+      'order both routes on one recording clock and label each route',
+      () async {
+        await live(SpeechProvider.deepgram);
+        expect(run.liveCaptioning, isTrue);
+        // The host starts the microphone, then system audio 500 ms later.
+        run.startRoute('microphone', 'initial', 0);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        run.startRoute('playbackStream', 'initial', 0);
+        for (final track in ['playbackStream', 'microphone']) {
+          send(track, 'initial', 0, rate ~/ 10);
+        }
+        await _until(() => drafts().length == 2);
+        for (final track in ['playbackStream', 'microphone']) {
+          send(track, 'initial', rate ~/ 10, rate);
+        }
+        await _until(() => finals().length == 4);
+        expect(drafts(), isEmpty);
+        // Both routes heard the same words at 0.1 s and 0.5 s of their own
+        // audio, so the later route's lines come after the earlier route's.
+        expect(
+          [for (final line in finals()) line.turn.track],
+          ['microphone', 'microphone', 'playbackStream', 'playbackStream'],
+        );
+        expect(
+          finals()[2].at - finals()[0].at,
+          greaterThan(const Duration(milliseconds: 400)),
+        );
+        // Saved transcript rows and Heads Up keep the route's own clock.
+        expect(finals()[2].turn.startMs, 100);
+        // Each route numbers its own speakers, so labels name the route.
+        expect(
+          {for (final line in finals()) liveCaptionSpeaker(line.turn)},
+          {
+            'Microphone · Speaker 1',
+            'Microphone · Speaker 2',
+            'App playback · Speaker 1',
+            'App playback · Speaker 2',
+          },
+        );
+
+        // The routes saved different frame counts before the pause. On resume
+        // both are anchored when the host starts them again.
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        run.startRoute('microphone', 'resume-000000000001', rate * 60);
+        run.startRoute('playbackStream', 'resume-000000000001', rate * 58);
+        send('microphone', 'resume-000000000001', rate * 60, rate * 11 ~/ 10);
+        send(
+          'playbackStream',
+          'resume-000000000001',
+          rate * 58,
+          rate * 11 ~/ 10,
+        );
+        await _until(() => finals().length == 8);
+        expect(
+          [for (final line in finals().skip(4)) line.turn.text],
+          ['Orchard plan', 'Orchard plan', 'Cedar budget', 'Cedar budget'],
+        );
+        expect(finals().skip(4).first.at, greaterThan(finals()[3].at));
+        expect(
+          liveCaptionSpeaker(finals().last.turn),
+          endsWith('Speaker 2 · Resume 1'),
+        );
+
+        // Interim words of a paused route disappear.
+        send('microphone', 'resume-000000000002', rate * 62, rate ~/ 10);
+        await _until(() => drafts().isNotEmpty);
+        run.pauseEpoch('resume-000000000002');
+        expect(drafts(), isEmpty);
+        expect(run.liveCaptioning, isTrue);
+        run.endCapture(id, false);
+        expect(run.liveCaptioning, isFalse);
+        expect(run.liveCaptions.lines, isEmpty);
+        await run.wait();
+      },
+    );
+
+    for (final (empty, covers, kept) in [
+      (false, null, true),
+      (false, 2.5, false),
+      (true, null, true),
+      (true, 1.5, true),
+      (true, 2.5, false),
+    ]) {
+      test(
+        'a ${empty ? 'silent' : 'spoken'} final covering ${covers ?? 'its words'} '
+        '${kept ? 'keeps' : 'clears'} a draft at 2 s',
+        () async {
+          fixture
+            ..interimStart = 2
+            ..finalCovers = covers
+            ..deepgramFinal = empty ? const [] : null;
+          await live(SpeechProvider.deepgram);
+          // One chunk: the draft is at 2.0 s, the words end at 0.65 s.
+          send('playbackStream', 'initial', 0, rate * 5 ~/ 2);
+          await _until(() => finalResults > 0);
+          expect(finals(), hasLength(empty ? 0 : 2));
+          expect(
+            [for (final line in drafts()) line.turn.text],
+            [if (kept) 'interim-preview'],
+          );
+          if (kept) expect(drafts().single.turn.startMs, 2000);
+          run.endCapture(id, false);
+          await run.wait();
+        },
+      );
+    }
+
+    test('a first interim keeps its speaker label', () async {
+      await live(SpeechProvider.speechmatics);
+      send('playbackStream', 'initial', 0, rate ~/ 10);
+      await _until(() => drafts().isNotEmpty);
+      expect(
+        liveCaptionSpeaker(drafts().single.turn),
+        'App playback · Speaker 1',
+      );
+      run.endCapture(id, false);
+      await run.wait();
+    });
+
+    test(
+      'a disconnect clears interim text and recovery clears the warning',
+      () async {
+        fixture.disconnectAfterInterim = true;
+        await live(SpeechProvider.deepgram);
+        var sawDraft = false;
+        run.addListener(() => sawDraft |= drafts().isNotEmpty);
+        send('playbackStream', 'initial', 0, rate ~/ 10);
+        await _until(() => run.status?.contains('Live gap') == true);
+        expect(sawDraft, isTrue);
+        expect(drafts(), isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 2100));
+        send('playbackStream', 'initial', rate * 3, rate * 11 ~/ 10);
+        await _until(() => finals().isNotEmpty);
+        expect(
+          run.status,
+          'Live transcription · provider results may be revised.',
+        );
+        expect(
+          liveCaptionSpeaker(finals().last.turn),
+          endsWith('Connection 2'),
+        );
+        run.endCapture(id, false);
+        await run.wait();
+        // The archive still marks the recording incomplete.
+        expect(run.status, contains('incomplete'));
+      },
+    );
+
+    test('a failed close of a paused epoch keeps the current status', () async {
+      fixture.failClose = true;
+      await live(SpeechProvider.deepgram);
+      send('microphone', 'initial', 0, rate ~/ 10);
+      await _until(() => run.liveText.length == 1);
+      send('microphone', 'resume-000000000001', rate, rate ~/ 10);
+      await _until(() => run.liveText.length == 2);
+      const healthy = 'Live transcription · provider results may be revised.';
+      expect(run.status, healthy);
+      run.pauseEpoch('initial');
+      // The failed close clears the old epoch's text.
+      await _until(() => run.liveText.length == 1);
+      expect(run.status, healthy);
+      run.endCapture(id, false);
+      await run.wait();
+      expect(run.status, contains('incomplete'));
+    });
+
+    test('a final that arrives after stop is not shown', () async {
+      fixture.finalOnClose = true;
+      await live(SpeechProvider.deepgram);
+      send('playbackStream', 'initial', 0, rate ~/ 10);
+      send('playbackStream', 'initial', rate ~/ 10, rate);
+      await _until(() => drafts().isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(finals(), isEmpty);
+      run.endCapture(id, false);
+      expect(run.liveCaptions.lines, isEmpty);
+      await run.wait();
+      // The provider did send the final: Heads Up and the archive got it.
+      expect(liveTurns, isNotEmpty);
+      expect(run.status, contains('2 live transcript passages'));
+      expect(run.liveCaptions.lines, isEmpty);
+    });
+  });
+
   test('network gap reconnects, preserves WAVs and permits explicit batch recovery', () async {
     fixture.disconnectFirst = true;
     final p = profile(SpeechProvider.deepgram);
@@ -638,6 +849,10 @@ Path(sys.argv[7]).write_text(json.dumps([
     );
     await _until(() => run.liveText.join().contains('Final'));
     expect(run.liveText.join(), contains('Connection 2'));
+    expect(
+      liveCaptionSpeaker(run.liveCaptions.lines.last.turn),
+      endsWith('Connection 2'),
+    );
     run.endCapture(id, false);
     await run.wait();
     expect(run.status, contains('incomplete'));

@@ -99,7 +99,14 @@ typedef SpeechWord = ({
   String? speaker,
   bool overlap,
 });
-typedef SpeechUpdate = void Function(List<SpeechWord> words, bool finalResult);
+
+/// [until] is the end of the audio the result covers, in seconds, when the
+/// provider reports it. A result can cover more audio than its last word.
+typedef SpeechUpdate = void Function(
+  List<SpeechWord> words,
+  bool finalResult,
+  double? until,
+);
 
 class SpeechCloud {
   SpeechCloud({
@@ -484,6 +491,7 @@ class SpeechSocket {
                 requireDiarization: finalResult,
               ),
               finalResult,
+              ((data['metadata'] as Map?)?['end_time'] as num?)?.toDouble(),
             );
           case 'EndOfTranscript':
             if (!_finishing) throw const FormatException();
@@ -501,6 +509,12 @@ class SpeechSocket {
                 requireDiarization: finalResult,
               ),
               finalResult,
+              switch ((data['start'], data['duration'])) {
+                // Whole milliseconds: 0.8 + 1.6 must not end past 2.4.
+                (final num start, final num duration) =>
+                  ((start + duration) * 1000).round() / 1000,
+                _ => null,
+              },
             );
           case 'Metadata':
             _metadata = true;

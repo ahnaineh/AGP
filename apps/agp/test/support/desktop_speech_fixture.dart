@@ -13,6 +13,21 @@ class SpeechFixture {
   final requests = <Map<String, Object?>>[];
   final failures = <Object>[];
   bool disconnectFirst = false;
+
+  /// Drops the first stream right after its interim result.
+  bool disconnectAfterInterim = false;
+
+  /// Holds the final result until the client closes the stream.
+  bool finalOnClose = false;
+
+  /// Start of the Deepgram interim word, in seconds.
+  double interimStart = 0;
+
+  /// Seconds of audio the Deepgram final reports covering from 0, if set.
+  double? finalCovers;
+
+  /// Drops the stream instead of closing it normally after CloseStream.
+  bool failClose = false;
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
   int streams = 0;
@@ -183,6 +198,10 @@ class SpeechFixture {
           : {
               'type': 'Results',
               'is_final': isFinal,
+              if (isFinal && finalCovers != null) ...{
+                'start': 0.0,
+                'duration': finalCovers,
+              },
               'channel': {
                 'alternatives': isFinal
                     ? _deepgramWords()
@@ -192,8 +211,8 @@ class SpeechFixture {
                           'words': [
                             {
                               'word': 'interim-preview',
-                              'start': 0.0,
-                              'end': 0.1,
+                              'start': interimStart,
+                              'end': interimStart + 0.1,
                             },
                           ],
                         },
@@ -219,6 +238,10 @@ class SpeechFixture {
           if (!partial && samples >= 4800) {
             words(false);
             partial = true;
+            if (disconnectAfterInterim && stream == 1) {
+              await socket.close(WebSocketStatus.goingAway);
+              return;
+            }
           }
           if (!sm && scriptedFinals != null && messages % 12 == 0) {
             final script = scriptedFinals!();
@@ -252,7 +275,10 @@ class SpeechFixture {
               },
             });
             emitted = after;
-          } else if (scriptedFinals == null && !finalized && samples >= 48000) {
+          } else if (scriptedFinals == null &&
+              !finalOnClose &&
+              !finalized &&
+              samples >= 48000) {
             words(true);
             finalized = true;
           }
@@ -280,6 +306,10 @@ class SpeechFixture {
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else if (!sm && json['type'] == 'CloseStream') {
+          if (failClose) {
+            await socket.close(WebSocketStatus.goingAway);
+            return;
+          }
           if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
           }
