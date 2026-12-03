@@ -74,12 +74,8 @@ class VerifiedEvidenceEntry {
   final SourceRef? sourceRef;
   final Future<void> Function()? save;
 
-  EvidencePreview toEvidencePreview() => (
-    label: label,
-    text: text,
-    newerRevision: newerRevision,
-    save: save,
-  );
+  EvidencePreview toEvidencePreview() =>
+      (label: label, text: text, newerRevision: newerRevision, save: save);
 }
 
 /// Re-verifies a pinned [SourceRef] against [DesktopController.memory] before
@@ -162,8 +158,10 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
 
 /// Callback invoked when the user jumps from a verified citation to its
 /// source meeting in the Meetings library.
-typedef OpenEvidenceMeetingCallback =
-    Future<void> Function(String meetingId, SourceRef? ref);
+typedef OpenEvidenceMeetingCallback = Future<void> Function(
+  String meetingId,
+  SourceRef? ref,
+);
 
 /// Sleek right-hand desktop Evidence Inspector panel (340–380px wide).
 ///
@@ -534,11 +532,7 @@ class _VerifiedCitationCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(
-                Icons.verified_outlined,
-                size: 14,
-                color: tokens.success,
-              ),
+              Icon(Icons.verified_outlined, size: 14, color: tokens.success),
             ],
           ),
           SizedBox(height: tokens.spaceSm),
@@ -562,10 +556,7 @@ class _VerifiedCitationCard extends StatelessWidget {
                     label: speaker,
                   ),
                 if (entry.timeRange case final time?)
-                  _MetadataPill(
-                    icon: Icons.schedule_rounded,
-                    label: time,
-                  ),
+                  _MetadataPill(icon: Icons.schedule_rounded, label: time),
               ],
             ),
           ] else if (entry.meetingTitle != null &&
@@ -627,9 +618,7 @@ class _VerifiedCitationCard extends StatelessWidget {
           // Verified excerpt quote
           DecoratedBox(
             decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: tokens.accent, width: 3),
-              ),
+              border: Border(left: BorderSide(color: tokens.accent, width: 3)),
             ),
             child: Padding(
               padding: const EdgeInsets.only(left: 12),

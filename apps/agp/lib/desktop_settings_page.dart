@@ -222,8 +222,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             context,
             eyebrow: 'Audio & speech',
             title: 'Speech & transcription',
-            subtitle:
-                'Configure local or cloud transcription engines for recorded meetings.',
+            subtitle: 'Configure local or cloud transcription engines for recorded meetings.',
           ),
           _surfaceCard(
             context,
@@ -255,8 +254,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             context,
             eyebrow: 'Workspace memory',
             title: 'Memory, notes & personal recall',
-            subtitle:
-                'Control which model assists note refinement and what AGP remembers across sessions.',
+            subtitle: 'Control which model assists note refinement and what AGP remembers across sessions.',
           ),
           _surfaceCard(
             context,
@@ -284,8 +282,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             context,
             eyebrow: 'External tools',
             title: 'Connected integrations',
-            subtitle:
-                'Review read/write session permissions for calendars and messaging tools.',
+            subtitle: 'Review read/write session permissions for calendars and messaging tools.',
           ),
           DesktopIntegrationSettings(c.integrations),
         ],
@@ -297,8 +294,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             context,
             eyebrow: 'Workspace controls',
             title: 'Overrides, synthesis & workspace',
-            subtitle:
-                'Configure per-role model overrides, background synthesis consent, and workspace paths.',
+            subtitle: 'Configure per-role model overrides, background synthesis consent, and workspace paths.',
           ),
           _expansionCard(
             context,

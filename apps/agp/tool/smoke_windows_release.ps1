@@ -2,6 +2,23 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, System.Drawing
 $release = (Resolve-Path 'build/windows/x64/runner/Release').Path
+
+# Open the default microphone and output loopback through the native capture
+# code. A runner without audio hardware must fail cleanly with noDevice.
+$probe = "$PWD/capture-probe.txt"
+$check = Start-Process "$release/agp.exe" -ArgumentList "--probe-audio-capture `"$probe`"" -Wait -PassThru
+if ($check.ExitCode -ne 0) { throw "Audio capture probe failed ($($check.ExitCode))." }
+$codes = @{}
+foreach ($line in Get-Content $probe) {
+    $kind, $code = $line.Split('=', 2)
+    $codes[$kind] = $code
+}
+Write-Host "Audio capture probe: microphone=$($codes.microphone) playbackStream=$($codes.playbackStream)"
+foreach ($kind in 'microphone', 'playbackStream') {
+    if ($codes[$kind] -notin 'ok', 'noDevice', 'deviceBusy', 'accessDenied') {
+        throw "Audio capture probe for $kind returned '$($codes[$kind])'."
+    }
+}
 $app = Start-Process "$release/agp.exe" -WorkingDirectory $release -PassThru
 try {
     $deadline = [DateTime]::UtcNow.AddSeconds(60)

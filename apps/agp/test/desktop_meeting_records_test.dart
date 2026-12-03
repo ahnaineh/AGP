@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_meeting_records.dart';
@@ -7,6 +6,7 @@ import 'package:agp/desktop_workspace.dart';
 import 'package:agp/desktop_meeting_records_controller.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_meeting_records/agp_meeting_records.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -473,6 +473,60 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
+  );
+
+  testWidgets(
+    'labels saved playbackStream as System audio on Windows and App playback on Linux',
+    (tester) async {
+      final playback = SegmentSpec(
+        sessionId: 'capture-1',
+        trackId: 'playbackStream',
+        epochId: 'initial',
+        segmentId: 'part-1',
+        relativePath: 'capture-1/playbackStream/part-1.wav',
+        format: PcmFormat(sampleRate: 8000, channels: 2),
+        startFrame: 0,
+        maxFrames: 17000,
+      );
+      await tester.runAsync(() async {
+        final library = await MediaLibrary.open(libraryRoot: media);
+        try {
+          await library.beginTrack(playback);
+          await _write(library, playback, 8000);
+          await library.endTrack(playback);
+        } finally {
+          await library.close();
+        }
+        final recordings = await controller.recordings();
+        final capture = recordings.singleWhere(
+          (item) => item.id == 'capture/capture-1',
+        );
+        await controller.createMeeting('Playback label check');
+        await controller.saveIntervals(
+          meetingId: 'Playback label check',
+          recording: capture,
+          expectedRevision: 0,
+          intervals: [RecordingInterval(0, 1000)],
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(home: DesktopMeetingRecordsPage(controller: controller)),
+      );
+      final expected = defaultTargetPlatform == TargetPlatform.windows
+          ? 'System audio'
+          : 'App playback';
+      final other = defaultTargetPlatform == TargetPlatform.windows
+          ? 'App playback'
+          : 'System audio';
+      await _waitFor(tester, find.text(expected));
+      expect(find.text(expected), findsOneWidget);
+      expect(find.text(other), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
   );
 }
 

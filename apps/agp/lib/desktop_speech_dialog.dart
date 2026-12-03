@@ -68,9 +68,8 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
               child: Text(
                 'This applies to every new recording during this session, including '
                 'recordings started automatically. You can switch back to manual at any time.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tokens.textSecondary),
               ),
             ),
             actions: [
@@ -290,9 +289,8 @@ class _Notice extends StatelessWidget {
               Expanded(
                 child: Text(
                   message,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: tokens.danger),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: tokens.danger),
                 ),
               ),
             ],
@@ -356,9 +354,8 @@ class _SpeechBatchState extends State<_SpeechBatch> {
               child: Text(
                 'The selected recording’s available audio routes will be sent for transcription and speaker diarization.'
                 '${router == null ? "" : " Each recording track must fit within 24 MiB."}',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tokens.textSecondary),
               ),
             ),
             actions: [
@@ -485,7 +482,8 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                                     ? 'Choose a transcription provider in Settings.'
                                     : '${profile.provider.label} · ${profile.provider.models[profile.model] ?? profile.model} · ${profile.language.label}'),
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              color: profile == null &&
+                              color:
+                                  profile == null &&
                                       run.profiles.routerSession == null
                                   ? tokens.warning
                                   : tokens.textPrimary,

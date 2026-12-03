@@ -559,10 +559,8 @@ class _SourceSection extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: tokens.textMuted,
-          letterSpacing: 0.4,
-        ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: tokens.textMuted, letterSpacing: 0.4),
       ),
     );
   }

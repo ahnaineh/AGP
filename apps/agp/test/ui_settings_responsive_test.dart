@@ -38,10 +38,7 @@ void main() {
     }
   });
 
-  Widget buildApp({
-    required Widget child,
-    UiPreferencesStore? store,
-  }) {
+  Widget buildApp({required Widget child, UiPreferencesStore? store}) {
     final activeStore = store ?? preferences;
     return ValueListenableBuilder<UiPreferences>(
       valueListenable: activeStore,

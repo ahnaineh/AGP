@@ -31,8 +31,7 @@ class UiPreferencesTool {
       'action': <String, Object?>{
         'type': 'string',
         'enum': <String>['get', 'update', 'reset'],
-        'description':
-            'get to read current preferences and theme IDs, update to change fields, or reset to restore defaults.',
+        'description': 'get to read current preferences and theme IDs, update to change fields, or reset to restore defaults.',
       },
       'theme_mode': <String, Object?>{
         'type': 'string',
@@ -367,10 +366,10 @@ class UiPreferencesTool {
         '$field must be one of: ${AgpPalettes.ids.join(', ')}.',
       );
     }
-    final normalized = raw
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s\-]+'), '_');
+    final normalized = raw.trim().toLowerCase().replaceAll(
+      RegExp(r'[\s\-]+'),
+      '_',
+    );
     final palette = AgpPalettes.tryById(normalized);
     if (palette == null) {
       throw FormatException(
@@ -394,9 +393,12 @@ class UiPreferencesTool {
           'density' => 'density to ${prefs.density.label.toLowerCase()}',
           'font_scale' => 'font scale to ${prefs.fontScale}',
           'contrast' => 'contrast to ${(prefs.contrast * 100).round()}%',
-          'chat_width' => 'chat width to ${prefs.chatWidth.label.toLowerCase()}',
+          'chat_width' =>
+            'chat width to ${prefs.chatWidth.label.toLowerCase()}',
           'sidebar_collapsed' =>
-            prefs.sidebarCollapsed ? 'sidebar to collapsed' : 'sidebar to expanded',
+            prefs.sidebarCollapsed
+                ? 'sidebar to collapsed'
+                : 'sidebar to expanded',
           'send_with_enter' =>
             prefs.sendWithEnter
                 ? 'chat send shortcut to Enter'

@@ -65,6 +65,7 @@ AssistantAgent<dynamic> scriptedAgent(
   MeetingNotesWriter? notesWriter,
   SemanticScores? semanticScores,
   int maxToolResultCharacters = 7000,
+  bool singleRetrieval = false,
 }) {
   final model = ai.defineModel(
     name: name,
@@ -79,6 +80,7 @@ AssistantAgent<dynamic> scriptedAgent(
     notesWriter: notesWriter,
     semanticScores: semanticScores,
     maxToolResultCharacters: maxToolResultCharacters,
+    singleRetrieval: singleRetrieval,
     semanticLocality: ModelLocality.synthetic,
     capabilities: ModelCapabilities(
       modelName: model.name,

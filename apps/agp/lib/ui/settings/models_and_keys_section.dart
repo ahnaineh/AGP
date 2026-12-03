@@ -46,8 +46,7 @@ class ChatProviderSettingsSection extends StatelessWidget {
         _ModelsAndKeysBanner(
           eyebrow: 'Models & keys',
           title: 'Active chat model',
-          description:
-              'Choose which saved model answers questions in Chat. Keys and model catalogs live in your saved connections.',
+          description: 'Choose which saved model answers questions in Chat. Keys and model catalogs live in your saved connections.',
           statusColor: statusTone,
           statusText: statusText,
           actionKey: openConnectionsButtonKey,
@@ -109,8 +108,7 @@ class ConnectionsSettingsSection extends StatelessWidget {
         _ModelsAndKeysBanner(
           eyebrow: 'Models & keys',
           title: 'Keys & saved models',
-          description:
-              'Store provider connections locally, unlock keys for this session, and curate models reusable across roles.',
+          description: 'Store provider connections locally, unlock keys for this session, and curate models reusable across roles.',
           statusColor: active != null ? tokens.success : tokens.textMuted,
           statusText: '$countLabel · $unlockedCount active this session',
           actionKey: openChatProviderButtonKey,

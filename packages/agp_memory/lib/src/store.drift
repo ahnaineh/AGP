@@ -98,30 +98,6 @@ CREATE TABLE embedding_active (
 
 CREATE INDEX embedding_vectors_by_source ON embedding_vectors(source_id);
 
-CREATE TABLE embedding_manifests (
-  generation_id TEXT NOT NULL REFERENCES embedding_generations(id),
-  source_id TEXT NOT NULL REFERENCES source_heads(id),
-  source_revision INTEGER NOT NULL,
-  content_hash TEXT NOT NULL,
-  manifest_hash TEXT NOT NULL,
-  chunk_count INTEGER NOT NULL CHECK(chunk_count > 0),
-  PRIMARY KEY(generation_id,source_id)
-);
-CREATE INDEX embedding_manifests_by_source ON embedding_manifests(source_id);
-CREATE TABLE embedding_chunks (
-  generation_id TEXT NOT NULL,
-  source_id TEXT NOT NULL,
-  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
-  start_utf16 INTEGER NOT NULL CHECK(start_utf16 >= 0),
-  end_utf16 INTEGER NOT NULL CHECK(end_utf16 >= start_utf16),
-  text_hash TEXT NOT NULL,
-  prepared_hash TEXT NOT NULL,
-  token_count INTEGER NOT NULL CHECK(token_count > 0),
-  vector TEXT,
-  PRIMARY KEY(generation_id,source_id,ordinal),
-  FOREIGN KEY(generation_id,source_id) REFERENCES embedding_manifests(generation_id,source_id) ON DELETE CASCADE
-);
-
 -- Execution/coverage metadata is deliberately outside the semantic sequence.
 CREATE TABLE synthesis_state (
   job_id TEXT NOT NULL PRIMARY KEY REFERENCES outbox_jobs(id),
@@ -154,10 +130,17 @@ CREATE TABLE archive_identity (
   identity TEXT NOT NULL
 );
 
+-- Derived indexes: everything below is rebuilt from `source_versions` and
+-- holds nothing canonical. When `derived_indexes` or the archive format
+-- disagrees with this build, every table in this section is dropped and
+-- recreated wholesale (see `MemoryDatabase.derivedTables`). The physical names
+-- change with the layout so that a writer from an older build that is still
+-- connected cannot add rows in its own layout after the migration.
+
 -- Retrieval units: speaker-turn windows of one source revision. Chunks of every
 -- retained revision are kept so historical citations stay readable; only the
 -- current active revision is in the full-text index.
-CREATE TABLE source_chunks (
+CREATE TABLE retrieval_chunks (
   source_id TEXT NOT NULL,
   revision INTEGER NOT NULL,
   chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
@@ -170,11 +153,57 @@ CREATE TABLE source_chunks (
   body TEXT NOT NULL,
   PRIMARY KEY (source_id, revision, chunk_index)
 ) AS SourceChunkRow;
-CREATE VIRTUAL TABLE chunk_fts USING fts5(
+CREATE VIRTUAL TABLE retrieval_fts USING fts5(
   body,
   speakers,
   source_id UNINDEXED,
   revision UNINDEXED,
   chunk_index UNINDEXED,
   tokenize = 'porter unicode61 remove_diacritics 2'
+);
+
+-- Markers of the derived layout: `format` (the archive format) and
+-- `retrieval` (chunker and embedding-span layout).
+CREATE TABLE derived_indexes (
+  name TEXT NOT NULL PRIMARY KEY,
+  version TEXT NOT NULL
+) AS DerivedIndexRow;
+
+-- Source revisions that could not be read back when indexed. Holds only a
+-- diagnostic code, never source text, and is purged with the source.
+CREATE TABLE derived_index_skips (
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  PRIMARY KEY (source_id, revision)
+) AS DerivedIndexSkipRow;
+
+-- One embedding plan per (generation, source revision).
+CREATE TABLE embedding_plans (
+  generation_id TEXT NOT NULL REFERENCES embedding_generations(id),
+  source_id TEXT NOT NULL REFERENCES source_heads(id),
+  source_revision INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  manifest_hash TEXT NOT NULL,
+  chunk_count INTEGER NOT NULL CHECK(chunk_count > 0),
+  PRIMARY KEY(generation_id,source_id)
+);
+CREATE INDEX embedding_plans_by_source ON embedding_plans(source_id);
+
+-- One row per encoded span. `ordinal` is the retrieval chunk id
+-- (`retrieval_chunks.chunk_index`); a chunk the encoder cannot take whole is
+-- stored as several contained sub-spans numbered by `part`.
+CREATE TABLE embedding_spans (
+  generation_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  part INTEGER NOT NULL CHECK(part >= 0),
+  start_utf16 INTEGER NOT NULL CHECK(start_utf16 >= 0),
+  end_utf16 INTEGER NOT NULL CHECK(end_utf16 >= start_utf16),
+  text_hash TEXT NOT NULL,
+  prepared_hash TEXT NOT NULL,
+  token_count INTEGER NOT NULL CHECK(token_count > 0),
+  vector TEXT,
+  PRIMARY KEY(generation_id,source_id,ordinal,part),
+  FOREIGN KEY(generation_id,source_id) REFERENCES embedding_plans(generation_id,source_id) ON DELETE CASCADE
 );

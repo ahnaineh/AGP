@@ -308,7 +308,10 @@ MermaidDiagram parseMermaidDiagram(String rawSource) {
     return _parseSequenceDiagram(body, rawSource, title);
   }
 
-  if (RegExp(r'^stateDiagram(?:-v2)?\b', caseSensitive: false).hasMatch(header)) {
+  if (RegExp(
+    r'^stateDiagram(?:-v2)?\b',
+    caseSensitive: false,
+  ).hasMatch(header)) {
     return _parseStateDiagram(body, rawSource, title);
   }
 
@@ -340,8 +343,10 @@ List<String> _preprocessLines(String rawSource) {
     final stripped = _stripComment(rawLine).trim();
     if (stripped.isEmpty) continue;
     // Skip accessibility directives after title extraction.
-    if (RegExp(r'^acc(?:Title|Descr)\b', caseSensitive: false)
-        .hasMatch(stripped)) {
+    if (RegExp(
+      r'^acc(?:Title|Descr)\b',
+      caseSensitive: false,
+    ).hasMatch(stripped)) {
       continue;
     }
     // Split semicolon-separated statements outside quotes/brackets.
@@ -544,9 +549,8 @@ MermaidDiagram _parseFlowchart(
       final rest = subMatch.group(1)!.trim();
       String id;
       String subTitle;
-      final idTitleMatch = RegExp(
-        r'^([A-Za-z0-9_.-]+)\s*\[(.+)\]$',
-      ).firstMatch(rest);
+      final idTitleMatch = RegExp(r'^([A-Za-z0-9_.-]+)\s*\[(.+)\]$')
+          .firstMatch(rest);
       if (idTitleMatch != null) {
         id = idTitleMatch.group(1)!;
         subTitle = _unquote(idTitleMatch.group(2)!);
@@ -969,7 +973,10 @@ MermaidDiagram _parseSequenceDiagram(
 
     final note = noteRe.firstMatch(line);
     if (note != null) {
-      final posRaw = note.group(1)!.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+      final posRaw = note
+          .group(1)!
+          .toLowerCase()
+          .replaceAll(RegExp(r'\s+'), ' ');
       final position = switch (posRaw) {
         'left of' => MermaidNotePosition.leftOf,
         'right of' => MermaidNotePosition.rightOf,
@@ -1011,7 +1018,8 @@ MermaidDiagram _parseSequenceDiagram(
           to: to,
           label: label,
           dashed: arrow.startsWith('--'),
-          hasArrow: arrow.contains('>') || arrow.contains(')') || arrow.contains('x'),
+          hasArrow:
+              arrow.contains('>') || arrow.contains(')') || arrow.contains('x'),
         ),
       );
       continue;
@@ -1026,7 +1034,8 @@ MermaidDiagram _parseSequenceDiagram(
     return MermaidUnsupportedDiagram(
       rawSource: rawSource.trim(),
       detectedHeader: 'sequenceDiagram',
-      reason: 'No participants or messages were found in this sequence diagram.',
+      reason:
+          'No participants or messages were found in this sequence diagram.',
       title: title,
     );
   }
@@ -1104,8 +1113,10 @@ MermaidDiagram _parseStateDiagram(
       continue;
     }
 
-    if (RegExp(r'^(?:note|end\s+note|classDef|class)\b', caseSensitive: false)
-        .hasMatch(line)) {
+    if (RegExp(
+      r'^(?:note|end\s+note|classDef|class)\b',
+      caseSensitive: false,
+    ).hasMatch(line)) {
       continue;
     }
 
@@ -1127,8 +1138,9 @@ MermaidDiagram _parseStateDiagram(
       final fromId = ensureState(trans.group(1)!, asSource: true);
       final toId = ensureState(trans.group(2)!, asSource: false);
       final rawLabel = trans.group(3)?.trim();
-      final label =
-          (rawLabel != null && rawLabel.isNotEmpty) ? _cleanMermaidLabel(rawLabel) : null;
+      final label = (rawLabel != null && rawLabel.isNotEmpty)
+          ? _cleanMermaidLabel(rawLabel)
+          : null;
       transitions.add(
         MermaidStateTransition(from: fromId, to: toId, label: label),
       );
@@ -1254,7 +1266,9 @@ _LayeredGraphLayout _layoutLayeredGraph({
   }
 
   // 1. Cycle-safe DAG edge extraction via DFS.
-  final color = <String, int>{for (final id in ids) id: 0}; // 0=white,1=gray,2=black
+  final color = <String, int>{
+    for (final id in ids) id: 0,
+  }; // 0=white,1=gray,2=black
   final dagOut = <String, List<String>>{for (final id in ids) id: <String>[]};
   final dagIn = <String, List<String>>{for (final id in ids) id: <String>[]};
 
@@ -1584,8 +1598,12 @@ class _AgpMermaidLayeredPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scaleX = _layout.size.width > 0 ? size.width / _layout.size.width : 1.0;
-    final scaleY = _layout.size.height > 0 ? size.height / _layout.size.height : 1.0;
+    final scaleX = _layout.size.width > 0
+        ? size.width / _layout.size.width
+        : 1.0;
+    final scaleY = _layout.size.height > 0
+        ? size.height / _layout.size.height
+        : 1.0;
     final scale = math.min(scaleX, scaleY);
     final dx = (size.width - _layout.size.width * scale) / 2.0;
     final dy = (size.height - _layout.size.height * scale) / 2.0;
@@ -1622,7 +1640,9 @@ class _AgpMermaidLayeredPainter extends CustomPainter {
       Radius.circular(tokens.radiusMd),
     );
     final fillPaint = Paint()
-      ..color = tokens.surfaceSubtle.withValues(alpha: tokens.isDark ? 0.55 : 0.65)
+      ..color = tokens.surfaceSubtle.withValues(
+        alpha: tokens.isDark ? 0.55 : 0.65,
+      )
       ..style = PaintingStyle.fill;
     canvas.drawRRect(rrect, fillPaint);
 
@@ -1814,7 +1834,12 @@ class _AgpMermaidLayeredPainter extends CustomPainter {
     final shapePath = _buildNodeShapePath(rect, node.shape);
 
     if (!tokens.isDark) {
-      canvas.drawShadow(shapePath, Colors.black.withValues(alpha: 0.14), 3, false);
+      canvas.drawShadow(
+        shapePath,
+        Colors.black.withValues(alpha: 0.14),
+        3,
+        false,
+      );
     }
     canvas.drawPath(shapePath, fillPaint);
     canvas.drawPath(shapePath, strokePaint);
@@ -1861,7 +1886,9 @@ class _AgpMermaidLayeredPainter extends CustomPainter {
         canvas,
         Offset(
           rect.center.dx - tp.width / 2,
-          rect.center.dy - tp.height / 2 + (node.shape == MermaidNodeShape.cylinder ? 4 : 0),
+          rect.center.dy -
+              tp.height / 2 +
+              (node.shape == MermaidNodeShape.cylinder ? 4 : 0),
         ),
       );
     } else {
@@ -2003,7 +2030,10 @@ class _AgpMermaidLayeredPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0,
     );
-    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    tp.paint(
+      canvas,
+      Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+    );
   }
 
   @override
@@ -2054,25 +2084,21 @@ _SequenceLayout _layoutSequenceDiagram(
     final tp = TextPainter(
       text: TextSpan(
         text: p.label,
-        style: TextStyle(
-          fontSize: 13 * fontScale,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(fontSize: 13 * fontScale, fontWeight: FontWeight.w600),
       ),
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: 160);
     boxWidths[p.id] = math.max(108.0, tp.width + 28);
-    headerHeight = math.max(
-      headerHeight,
-      tp.height + (p.isActor ? 34 : 20),
-    );
+    headerHeight = math.max(headerHeight, tp.height + (p.isActor ? 34 : 20));
   }
 
   // Ensure adjacent column spacing accommodates message labels between them.
   final gapAfter = List<double>.filled(participants.length, 38.0);
   for (final item in diagram.items) {
-    if (item is MermaidSequenceMessage && !item.isSelf && item.label.isNotEmpty) {
+    if (item is MermaidSequenceMessage &&
+        !item.isSelf &&
+        item.label.isNotEmpty) {
       final a = indexOf[item.from];
       final b = indexOf[item.to];
       if (a != null && b != null && (a - b).abs() == 1) {
@@ -2171,8 +2197,12 @@ class _AgpMermaidSequencePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scaleX = _layout.size.width > 0 ? size.width / _layout.size.width : 1.0;
-    final scaleY = _layout.size.height > 0 ? size.height / _layout.size.height : 1.0;
+    final scaleX = _layout.size.width > 0
+        ? size.width / _layout.size.width
+        : 1.0;
+    final scaleY = _layout.size.height > 0
+        ? size.height / _layout.size.height
+        : 1.0;
     final scale = math.min(scaleX, scaleY);
     final dx = (size.width - _layout.size.width * scale) / 2.0;
     final dy = (size.height - _layout.size.height * scale) / 2.0;
@@ -2224,11 +2254,7 @@ class _AgpMermaidSequencePainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _paintParticipantBox(
-    Canvas canvas,
-    MermaidParticipant p,
-    Rect rect,
-  ) {
+  void _paintParticipantBox(Canvas canvas, MermaidParticipant p, Rect rect) {
     final rrect = RRect.fromRectAndRadius(
       rect,
       Radius.circular(tokens.radiusSm + 2),
@@ -2341,10 +2367,20 @@ class _AgpMermaidSequencePainter extends CustomPainter {
         canvas.drawPath(path, paint);
       }
       if (msg.hasArrow) {
-        _drawArrowhead(canvas, Offset(fromX + 20, y + 24), Offset(fromX + 1, y + 24), color);
+        _drawArrowhead(
+          canvas,
+          Offset(fromX + 20, y + 24),
+          Offset(fromX + 1, y + 24),
+          color,
+        );
       }
       if (msg.label.isNotEmpty) {
-        _paintMessageLabel(canvas, Offset(fromX + 42, y + 12), msg.label, leftAligned: true);
+        _paintMessageLabel(
+          canvas,
+          Offset(fromX + 42, y + 12),
+          msg.label,
+          leftAligned: true,
+        );
       }
       return;
     }
@@ -2387,13 +2423,25 @@ class _AgpMermaidSequencePainter extends CustomPainter {
     )..layout(maxWidth: 190);
 
     final rect = leftAligned
-        ? Rect.fromLTWH(anchor.dx, anchor.dy - tp.height / 2 - 2, tp.width + 10, tp.height + 4)
-        : Rect.fromCenter(center: anchor, width: tp.width + 12, height: tp.height + 4);
+        ? Rect.fromLTWH(
+            anchor.dx,
+            anchor.dy - tp.height / 2 - 2,
+            tp.width + 10,
+            tp.height + 4,
+          )
+        : Rect.fromCenter(
+            center: anchor,
+            width: tp.width + 12,
+            height: tp.height + 4,
+          );
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(5)),
       Paint()..color = tokens.surfaceElevated.withValues(alpha: 0.92),
     );
-    tp.paint(canvas, Offset(rect.left + (rect.width - tp.width) / 2, rect.top + 2));
+    tp.paint(
+      canvas,
+      Offset(rect.left + (rect.width - tp.width) / 2, rect.top + 2),
+    );
   }
 
   void _paintNote(Canvas canvas, MermaidSequenceNote note, double y) {
@@ -2626,13 +2674,22 @@ class _ResponsiveDiagramFrame extends StatelessWidget {
 
         if (expanded) {
           final scale = math.min(1.15, math.min(fitScaleW, fitScaleH));
-          final renderW = math.max(intrinsicSize.width * math.max(scale, 0.7), 120.0);
-          final renderH = math.max(intrinsicSize.height * math.max(scale, 0.7), 80.0);
+          final renderW = math.max(
+            intrinsicSize.width * math.max(scale, 0.7),
+            120.0,
+          );
+          final renderH = math.max(
+            intrinsicSize.height * math.max(scale, 0.7),
+            80.0,
+          );
           return Center(
             child: SizedBox(
               width: renderW,
               height: renderH,
-              child: CustomPaint(size: Size(renderW, renderH), painter: painter),
+              child: CustomPaint(
+                size: Size(renderW, renderH),
+                painter: painter,
+              ),
             ),
           );
         }
@@ -2648,12 +2705,18 @@ class _ResponsiveDiagramFrame extends StatelessWidget {
             child: SizedBox(
               width: math.min(renderW, availW),
               height: renderH,
-              child: CustomPaint(size: Size(renderW, renderH), painter: painter),
+              child: CustomPaint(
+                size: Size(renderW, renderH),
+                painter: painter,
+              ),
             ),
           );
         }
 
-        final readableScale = math.min(1.0, math.max(minReadableScale, fitScaleH));
+        final readableScale = math.min(
+          1.0,
+          math.max(minReadableScale, fitScaleH),
+        );
         final renderW = intrinsicSize.width * readableScale;
         final renderH = math.min(
           maxInlineHeight,
@@ -2668,7 +2731,10 @@ class _ResponsiveDiagramFrame extends StatelessWidget {
               child: SizedBox(
                 width: renderW,
                 height: renderH,
-                child: CustomPaint(size: Size(renderW, renderH), painter: painter),
+                child: CustomPaint(
+                  size: Size(renderW, renderH),
+                  painter: painter,
+                ),
               ),
             ),
           ),

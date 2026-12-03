@@ -138,7 +138,7 @@ void main() {
 
   group('MeetingsWorkspace', () {
     testWidgets(
-      'Windows notice shown with capture == null and no Record button',
+      'Windows library omits obsolete capture notice and offers transcript import',
       (tester) async {
         await _setSize(tester, const Size(1024, 720));
         await tester.pumpWidget(
@@ -147,10 +147,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Meetings library'), findsOneWidget);
-        expect(
-          find.textContaining('Recording is not available on Windows yet.'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('not available on Windows'), findsNothing);
         expect(find.text('Record'), findsNothing);
         expect(find.text('Import text'), findsOneWidget);
       },
@@ -313,7 +310,10 @@ void main() {
         );
         await tester.pump();
         await tester.tap(find.widgetWithText(FilledButton, 'Save revision'));
-        await _waitFor(tester, () => controller.selectedSource?.input.revision == 2);
+        await _waitFor(
+          tester,
+          () => controller.selectedSource?.input.revision == 2,
+        );
         await tester.pumpAndSettle();
         expect(
           find.text('We approved the Project Aurora budget for Q2.'),
@@ -362,14 +362,18 @@ void main() {
         await tester.tap(find.text('Meeting account'));
         await tester.runAsync(() async {
           await tester.pump();
-          final fb = tester.widget<
-            FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
-          >(
-            find.byWidgetPredicate(
-              (w) =>
-                  w is FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>,
-            ),
-          );
+          final fb = tester
+              .widget<
+                FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
+              >(
+                find.byWidgetPredicate(
+                  (w) =>
+                      w
+                          is FutureBuilder<
+                            (PageSnapshot?, List<MeetingSynthesisJob>)
+                          >,
+                ),
+              );
           await fb.future;
         });
         await tester.pumpAndSettle();
@@ -445,23 +449,24 @@ void main() {
             );
           });
           addTearDown(client.close);
-          await controller.synthesizeMeeting(
-            'meeting-aurora',
-            client: client,
-          );
+          await controller.synthesizeMeeting('meeting-aurora', client: client);
         });
 
         await tester.tap(find.text('Meeting account'));
         await tester.runAsync(() async {
           await tester.pump();
-          final fb = tester.widget<
-            FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
-          >(
-            find.byWidgetPredicate(
-              (w) =>
-                  w is FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>,
-            ),
-          );
+          final fb = tester
+              .widget<
+                FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
+              >(
+                find.byWidgetPredicate(
+                  (w) =>
+                      w
+                          is FutureBuilder<
+                            (PageSnapshot?, List<MeetingSynthesisJob>)
+                          >,
+                ),
+              );
           await fb.future;
         });
         await tester.pumpAndSettle();
@@ -876,10 +881,7 @@ void main() {
         await _setSize(tester, size);
         await tester.pumpWidget(
           _themedScaffold(
-            MeetingsWorkspace(
-              controller: controller,
-              onScopeInChat: (_) {},
-            ),
+            MeetingsWorkspace(controller: controller, onScopeInChat: (_) {}),
             brightness: index.isEven ? Brightness.light : Brightness.dark,
             palette: index.isEven
                 ? AgpPalettes.warmEditorial

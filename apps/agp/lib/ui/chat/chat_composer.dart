@@ -128,8 +128,7 @@ class _ChatComposerState extends State<ChatComposer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 520;
-        final showHint =
-            constraints.maxWidth >= (showScope ? 760 : 700);
+        final showHint = constraints.maxWidth >= (showScope ? 760 : 700);
         final hintText = widget.sendWithEnter
             ? 'Enter to send · Shift+Enter for new line'
             : 'Ctrl+Enter to send';
@@ -149,7 +148,9 @@ class _ChatComposerState extends State<ChatComposer> {
               borderRadius: BorderRadius.circular(tokens.radiusLg + 2),
               border: Border.all(
                 color: _focused
-                    ? tokens.accent.withValues(alpha: tokens.isDark ? 0.65 : 0.55)
+                    ? tokens.accent.withValues(
+                        alpha: tokens.isDark ? 0.65 : 0.55,
+                      )
                     : tokens.borderSubtle,
                 width: _focused ? 1.25 : 1.0,
               ),
@@ -405,7 +406,9 @@ class _ModelSelectorButton extends StatelessWidget {
         } else {
           final picked = route as ProviderRoute;
           if (controller.connectionAuthorized(picked.connectionId)) {
-            onAct(() => controller.assignProviderRole(ProviderRole.chat, picked));
+            onAct(
+              () => controller.assignProviderRole(ProviderRole.chat, picked),
+            );
           }
         }
       },
@@ -451,11 +454,7 @@ class _ModelSelectorButton extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
-            Icon(
-              Icons.expand_more_rounded,
-              size: 15,
-              color: tokens.textMuted,
-            ),
+            Icon(Icons.expand_more_rounded, size: 15, color: tokens.textMuted),
           ],
         ),
       ),

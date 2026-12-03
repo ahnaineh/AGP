@@ -13,8 +13,10 @@ import 'audio_popover.dart';
 
 /// Callback invoked when the user saves a quick timestamped note from
 /// [FloatingRecordingPill].
-typedef QuickNoteSaveCallback =
-    FutureOr<void> Function(String text, RecordingNoteAnchor? anchor);
+typedef QuickNoteSaveCallback = FutureOr<void> Function(
+  String text,
+  RecordingNoteAnchor? anchor,
+);
 
 /// Sleek in-app floating recording & transcription pill overlaid over the
 /// workspace canvas whenever capture is active, paused, or transcribing.
@@ -171,17 +173,16 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
   bool get _canTakeQuickNote {
     if (widget.onSaveQuickNote != null) return true;
     final host = widget.capture;
-    return host != null &&
-        host.notes != null &&
-        host.activeMeetingId != null;
+    return host != null && host.notes != null && host.activeMeetingId != null;
   }
 
   void _toggleQuickNote() {
     if (!_noteOpen) {
       final host = widget.capture;
       final meetingId = host?.activeMeetingId;
-      final anchor =
-          (host != null && meetingId != null) ? host.markNow(meetingId) : null;
+      final anchor = (host != null && meetingId != null)
+          ? host.markNow(meetingId)
+          : null;
       setState(() {
         _noteOpen = true;
         _noteError = null;
@@ -587,10 +588,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
     );
   }
 
-  Widget _buildQuickNoteCard(
-    BuildContext context, {
-    required double maxWidth,
-  }) {
+  Widget _buildQuickNoteCard(BuildContext context, {required double maxWidth}) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final cardWidth = math.min(340.0, math.max(240.0, maxWidth - 24.0));
@@ -635,9 +633,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          stamp == null
-                              ? 'Quick note'
-                              : 'Quick note · $stamp',
+                          stamp == null ? 'Quick note' : 'Quick note · $stamp',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelLarge?.copyWith(

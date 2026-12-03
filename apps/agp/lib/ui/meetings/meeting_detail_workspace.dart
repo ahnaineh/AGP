@@ -243,9 +243,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           : e is MemoryException
           ? 'Transcript action rejected (${e.code}). Reopen the current transcript.'
           : 'Could not complete the action. Check local data and try again.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -258,8 +257,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     return rows;
   }
 
-  GlobalKey _turnKeyFor(SourceInput source) =>
-      _turnKeys.putIfAbsent('${source.sourceId}#${source.revision}', GlobalKey.new);
+  GlobalKey _turnKeyFor(SourceInput source) => _turnKeys.putIfAbsent(
+    '${source.sourceId}#${source.revision}',
+    GlobalKey.new,
+  );
 
   void _syncVisibleTurnFromScroll() {
     if (!mounted || !_transcriptScroll.hasClients) return;
@@ -296,7 +297,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       if (_visibleTurnIndex != index) {
         setState(() => _visibleTurnIndex = index);
       }
-      final key = _turnKeys['${rows[index].input.sourceId}#${rows[index].input.revision}'];
+      final key =
+          _turnKeys['${rows[index].input.sourceId}#${rows[index].input.revision}'];
       final targetContext = key?.currentContext;
       if (targetContext != null) {
         Scrollable.ensureVisible(
@@ -408,8 +410,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         _ => '${attempt.status}: ${_synthesisReason(attempt.reason)}',
       };
     } catch (_) {
-      result =
-          'Synthesis could not finish. Check local storage and provider settings.';
+      result = 'Synthesis could not finish. Check local storage and provider settings.';
     }
     if (!mounted) return;
     setState(() {
@@ -451,11 +452,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final result = await showMeetingEditDialog(context, source);
     if (result == null || !mounted) return;
     await _act(
-      () => c.changeTranscript(
-        source,
-        text: result.text,
-        reason: result.reason,
-      ),
+      () =>
+          c.changeTranscript(source, text: result.text, reason: result.reason),
     );
   }
 
@@ -501,13 +499,22 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     RecoveryEntry entry,
   ) => _act(() async {
     final root = await capture.mediaRoot.resolveSymbolicLinks();
-    final file = await File(
-      p.join(root, entry.spec.relativePath),
-    ).resolveSymbolicLinks();
+    final file = await File(p.join(root, entry.spec.relativePath))
+        .resolveSymbolicLinks();
     if (!p.isWithin(root, file)) {
       throw StateError('Audio unavailable');
     }
-    final result = await Process.run('xdg-open', [Uri.file(file).toString()]);
+    // rundll32's FileProtocolHandler exits 0 even when the open fails; a
+    // shell-executed Process.Start throws, so PowerShell exits nonzero.
+    final quoted = file.replaceAll("'", "''");
+    final result = Platform.isWindows
+        ? await Process.run('powershell.exe', [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            "[Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{FileName='$quoted';UseShellExecute=\$true}) | Out-Null",
+          ])
+        : await Process.run('xdg-open', [Uri.file(file).toString()]);
     if (result.exitCode != 0) {
       throw ArgumentError('Could not open this WAV in your audio player.');
     }
@@ -799,9 +806,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 liveRegion: true,
                 child: Text(
                   message,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AgpThemeTokens.of(context).danger,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AgpThemeTokens.of(context).danger),
                 ),
               ),
             ),
@@ -1126,11 +1132,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             child: active
                 ? Row(
                     children: [
-                      Icon(
-                        Icons.graphic_eq,
-                        size: 18,
-                        color: tokens.recording,
-                      ),
+                      Icon(Icons.graphic_eq, size: 18, color: tokens.recording),
                       SizedBox(width: tokens.spaceSm),
                       Expanded(
                         child: Text(
@@ -1388,7 +1390,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final tokens = AgpThemeTokens.of(context);
     final config = c.providerForRole(ProviderRole.memory);
     final canSynthesize =
-        !_synthesizing && !_openingCitation && !c.providerBusy && config != null;
+        !_synthesizing &&
+        !_openingCitation &&
+        !c.providerBusy &&
+        config != null;
     final accountFuture = _accountData ??= _readAccountData();
 
     return SingleChildScrollView(
@@ -1481,7 +1486,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                               onPressed: c.cancel,
                               child: const Text('Cancel synthesis'),
                             ),
-                          if (config == null && widget.onOpenConnections != null)
+                          if (config == null &&
+                              widget.onOpenConnections != null)
                             TextButton.icon(
                               onPressed: widget.onOpenConnections,
                               icon: const Icon(Icons.hub_outlined, size: 16),
@@ -1571,9 +1577,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             decoration: BoxDecoration(
               color: tokens.warningSoft,
               borderRadius: BorderRadius.circular(tokens.radiusLg),
-              border: Border.all(
-                color: tokens.warning.withValues(alpha: 0.4),
-              ),
+              border: Border.all(color: tokens.warning.withValues(alpha: 0.4)),
             ),
             child: Padding(
               padding: tokens.cardPadding,
@@ -1694,56 +1698,56 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   side: BorderSide(color: tokens.borderSubtle),
                 ),
                 child: ExpansionTile(
-                key: ValueKey(job.id),
-                tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
-                childrenPadding: EdgeInsets.fromLTRB(
-                  tokens.spaceMd,
-                  0,
-                  tokens.spaceMd,
-                  tokens.spaceMd,
-                ),
-                title: Text(
-                  '${job.sourceId} / r${job.sourceRevision}',
-                  style: theme.textTheme.labelLarge,
-                ),
-                subtitle: Text(_jobSummary(job)),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                expandedAlignment: Alignment.centerLeft,
-                children: [
-                  SelectableText('Job ${job.id} · ${job.attempts} claim(s)'),
-                  if (job.totalWindows case final total?) ...[
-                    Text(
-                      '${job.completedWindows ?? total} of $total windows reviewed',
-                    ),
-                    if (job.receipt == null &&
+                  key: ValueKey(job.id),
+                  tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
+                  childrenPadding: EdgeInsets.fromLTRB(
+                    tokens.spaceMd,
+                    0,
+                    tokens.spaceMd,
+                    tokens.spaceMd,
+                  ),
+                  title: Text(
+                    '${job.sourceId} / r${job.sourceRevision}',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  subtitle: Text(_jobSummary(job)),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  expandedAlignment: Alignment.centerLeft,
+                  children: [
+                    SelectableText('Job ${job.id} · ${job.attempts} claim(s)'),
+                    if (job.totalWindows case final total?) ...[
+                      Text(
+                        '${job.completedWindows ?? total} of $total windows reviewed',
+                      ),
+                      if (job.receipt == null &&
+                          job.status != 'cancelled' &&
+                          job.reason != 'long_scope_limit')
+                        Text(switch (job.completedWindows ?? 0) {
+                          final done when done < total =>
+                            '${total - done} windows and reconciliation remaining.',
+                          _ when job.reconciliationSaved =>
+                            'Publication remaining.',
+                          _ => 'Reconciliation and publication remaining.',
+                        }),
+                    ],
+                    if (job.hasUncheckpointedAttempt &&
                         job.status != 'cancelled' &&
                         job.reason != 'long_scope_limit')
-                      Text(switch (job.completedWindows ?? 0) {
-                        final done when done < total =>
-                          '${total - done} windows and reconciliation remaining.',
-                        _ when job.reconciliationSaved =>
-                          'Publication remaining.',
-                        _ => 'Reconciliation and publication remaining.',
-                      }),
+                      const Text(
+                        'This stage was admitted and has no saved result. It may have '
+                        'incurred a charge. If interrupted, use Run next window step to retry.',
+                      ),
+                    if (job.receipt case final receipt?) ...[
+                      SelectableText(
+                        'Receipt ${receipt.operationId} · sequence ${receipt.sequence}',
+                      ),
+                      SelectableText(
+                        'Covered revisions\n${job.coverage.map((ref) => '${ref.sourceId} / r${ref.revision}').join('\n')}',
+                      ),
+                    ],
                   ],
-                  if (job.hasUncheckpointedAttempt &&
-                      job.status != 'cancelled' &&
-                      job.reason != 'long_scope_limit')
-                    const Text(
-                      'This stage was admitted and has no saved result. It may have '
-                      'incurred a charge. If interrupted, use Run next window step to retry.',
-                    ),
-                  if (job.receipt case final receipt?) ...[
-                    SelectableText(
-                      'Receipt ${receipt.operationId} · sequence ${receipt.sequence}',
-                    ),
-                    SelectableText(
-                      'Covered revisions\n${job.coverage.map((ref) => '${ref.sourceId} / r${ref.revision}').join('\n')}',
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
             ),
         ],
       ],
@@ -1854,12 +1858,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         ? null
         : speechSource(focusedTurn.input);
     final passageRef = _selectedPassageRef();
-    final filteredNotes =
-        _filterNotesToSection && focusedTurn != null
-            ? notes
-                .where((n) => _noteLinkedToTurn(n, focusedTurn.input))
-                .toList()
-            : notes;
+    final filteredNotes = _filterNotesToSection && focusedTurn != null
+        ? notes.where((n) => _noteLinkedToTurn(n, focusedTurn.input)).toList()
+        : notes;
 
     return ListView(
       padding: EdgeInsets.all(tokens.spaceMd),
@@ -2249,9 +2250,8 @@ class _MetaBadge extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(color: fg),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: fg),
               ),
             ),
           ],
@@ -2379,9 +2379,8 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
     final speech = speechSource(source);
     final timeLabel =
         speech?.time ??
-        MaterialLocalizations.of(
-          context,
-        ).formatMediumDate(source.recordedAt.toLocal());
+        MaterialLocalizations.of(context)
+            .formatMediumDate(source.recordedAt.toLocal());
     final speakerLabel =
         speech?.speaker ??
         (isGeneratedTranscript(source)
@@ -2485,7 +2484,10 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                             foregroundColor: tokens.accent,
                           ),
                           onPressed: widget.onTapNotes,
-                          icon: const Icon(Icons.sticky_note_2_outlined, size: 14),
+                          icon: const Icon(
+                            Icons.sticky_note_2_outlined,
+                            size: 14,
+                          ),
                           label: Text(
                             '${widget.linkedNoteCount} ${widget.linkedNoteCount == 1 ? 'note' : 'notes'}',
                           ),
@@ -2584,7 +2586,10 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                         'Timezone: ${widget.meetingTimezone}',
                         style: theme.textTheme.bodySmall,
                       ),
-                      if (source case SourceInput(:final startMs?, :final endMs?))
+                      if (source case SourceInput(
+                        :final startMs?,
+                        :final endMs?,
+                      ))
                         Text(
                           '${startMs / 1000}–${endMs / 1000} s'
                           '${source.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
@@ -2685,9 +2690,7 @@ class _NoteMarginCard extends StatelessWidget {
               SizedBox(height: tokens.spaceXs),
               Text(
                 status,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: tokens.info,
-                ),
+                style: theme.textTheme.labelSmall?.copyWith(color: tokens.info),
               ),
             ],
             if (note.correctedAt case final correctedAt?) ...[
@@ -2806,10 +2809,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
           tokens.spaceMd,
         ),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        title: Text(
-          headsUpTitle(item),
-          style: theme.textTheme.titleSmall,
-        ),
+        title: Text(headsUpTitle(item), style: theme.textTheme.titleSmall),
         subtitle: Text(
           [
             _kindLabel(latest.kind),
@@ -2873,7 +2873,11 @@ class _HeadsUpMarginCard extends StatelessWidget {
               spacing: tokens.spaceXs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.check_circle_outline, size: 15, color: tokens.success),
+                Icon(
+                  Icons.check_circle_outline,
+                  size: 15,
+                  color: tokens.success,
+                ),
                 Text(
                   'Calendar event confirmed',
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -3029,17 +3033,14 @@ class _InlineCalendarDraftDialogState
       setState(() {
         _busy = false;
         if (receipt != null) {
-          _error =
-              'Calendar did not confirm the result. Review the same details to check the event without sending it again.';
+          _error = 'Calendar did not confirm the result. Review the same details to check the event without sending it again.';
         }
       });
     } catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = error is IntegrationFailure
-              ? error.message
-              : 'Could not open calendar review. Check the item and calendar connection.';
+          _error = error is IntegrationFailure ? error.message : 'Could not open calendar review. Check the item and calendar connection.';
         });
       }
     }
@@ -3105,9 +3106,8 @@ class _InlineCalendarDraftDialogState
                   SizedBox(height: tokens.spaceSm),
                   Text(
                     error,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: tokens.danger),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: tokens.danger),
                   ),
                 ],
               ],
@@ -3163,8 +3163,7 @@ String _synthesisReason(String? code) => switch (code) {
   'attempts_exhausted' => 'The job reached its attempt limit.',
   'background_stage_already_attempted' =>
     'This stage requires an explicit manual retry.',
-  'background_already_attempted' =>
-    'This evidence already had a synthesis attempt. A manual retry may incur charges.',
+  'background_already_attempted' => 'This evidence already had a synthesis attempt. A manual retry may incur charges.',
   'executor_failed' =>
     'Synthesis could not finish. Check provider settings and the network.',
   'cancelled' => 'Synthesis cancelled.',

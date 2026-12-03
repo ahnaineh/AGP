@@ -449,9 +449,7 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
                                           Text(
                                             'Corrected by you in chat · ${formatRecordingTime(context, correctedAt)}',
                                             style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  color: tokens.info,
-                                                ),
+                                                ?.copyWith(color: tokens.info),
                                           ),
                                         Wrap(
                                           spacing: 4,

@@ -69,8 +69,7 @@ abstract final class AgpPalettes {
   static const AgpPalette warmEditorial = AgpPalette(
     id: 'warm_editorial',
     name: 'Warm Editorial',
-    description:
-        'Warm parchment surfaces with terracotta ink, crafted for calm reading and note-taking.',
+    description: 'Warm parchment surfaces with terracotta ink, crafted for calm reading and note-taking.',
     swatchColors: <Color>[
       Color(0xFFFAF8F4),
       Color(0xFFA94E30),
@@ -84,8 +83,7 @@ abstract final class AgpPalettes {
   static const AgpPalette studioNeutral = AgpPalette(
     id: 'studio_neutral',
     name: 'Studio Neutral',
-    description:
-        'Clean architectural grays with crisp cobalt accents for distraction-free focus.',
+    description: 'Clean architectural grays with crisp cobalt accents for distraction-free focus.',
     swatchColors: <Color>[
       Color(0xFFFAFAFA),
       Color(0xFF3B5BDB),
@@ -175,8 +173,7 @@ abstract final class AgpPalettes {
   static const AgpPalette paperInk = AgpPalette(
     id: 'paper_ink',
     name: 'Paper Ink',
-    description:
-        'High-contrast monochrome print aesthetic inspired by fine editorial typography.',
+    description: 'High-contrast monochrome print aesthetic inspired by fine editorial typography.',
     swatchColors: <Color>[
       Color(0xFFFCFCFB),
       Color(0xFF1C1C1B),
@@ -266,8 +263,7 @@ abstract final class AgpPalettes {
   static const AgpPalette nordicSand = AgpPalette(
     id: 'nordic_sand',
     name: 'Nordic Sand',
-    description:
-        'Soft coastal stone and muted fjord teal for serene, low-glare sessions.',
+    description: 'Soft coastal stone and muted fjord teal for serene, low-glare sessions.',
     swatchColors: <Color>[
       Color(0xFFF7F5F0),
       Color(0xFF2A6F73),
@@ -357,8 +353,7 @@ abstract final class AgpPalettes {
   static const AgpPalette forestSage = AgpPalette(
     id: 'forest_sage',
     name: 'Forest Sage',
-    description:
-        'Botanical sage greens and soft oat neutrals designed for long, restorative focus.',
+    description: 'Botanical sage greens and soft oat neutrals designed for long, restorative focus.',
     swatchColors: <Color>[
       Color(0xFFF7F8F4),
       Color(0xFF2F6B48),
@@ -448,8 +443,7 @@ abstract final class AgpPalettes {
   static const AgpPalette midnightSlate = AgpPalette(
     id: 'midnight_slate',
     name: 'Midnight Slate',
-    description:
-        'Deep indigo-tinted slate surfaces with clear sky-blue highlights for evening work.',
+    description: 'Deep indigo-tinted slate surfaces with clear sky-blue highlights for evening work.',
     swatchColors: <Color>[
       Color(0xFFF6F8FB),
       Color(0xFF2563A8),
@@ -539,8 +533,7 @@ abstract final class AgpPalettes {
   static const AgpPalette obsidianRose = AgpPalette(
     id: 'obsidian_rose',
     name: 'Obsidian Rose',
-    description:
-        'Velvety plum-charcoal darks and blush alabaster lights accented with muted rosewood.',
+    description: 'Velvety plum-charcoal darks and blush alabaster lights accented with muted rosewood.',
     swatchColors: <Color>[
       Color(0xFFFBF8F9),
       Color(0xFFA24464),

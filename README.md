@@ -1,6 +1,6 @@
 # AGP
 
-AGP is a local meeting-memory assistant for Linux and Windows x64. Import a transcript or record a meeting on Linux, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
+AGP is a local meeting-memory assistant for Linux and Windows x64. Import a transcript or record a meeting on Linux or Windows, then ask questions across your archive and open the original text behind each citation. AGP stores recordings, transcripts, notes, and chat history on your machine. It runs the bundled E5 embedding model locally. Chat uses the model and provider you configure.
 
 ## Build and run
 
@@ -53,7 +53,8 @@ Background synthesis uses a separate writer to maintain meeting summaries. The a
 | [agp_memory](packages/agp_memory/README.md) | Drift/SQLite source revisions, chunk search, evidence checks, synthesis, and retrieval benchmarks. |
 | [agp_local_embeddings](packages/agp_local_embeddings/README.md) | Verified Linux and Windows x64 E5 artifacts and local CPU inference. |
 | [agp_memory_embeddings](packages/agp_memory_embeddings/README.md) | E5 encoder implementation for the memory index. |
-| [agp_capture_linux](packages/agp_capture_linux/README.md) | PipeWire route discovery, presence signals, and audio capture. |
+| [agp_capture](packages/agp_capture/README.md) | Platform-neutral capture contract and meeting presence signals. |
+| [agp_capture_linux](packages/agp_capture_linux/README.md) | PipeWire route discovery and audio capture. |
 | [agp_transcription](packages/agp_transcription/README.md) | Timestamped transcription contracts and a local whisper.cpp adapter. |
 | [agp_meeting_records](packages/agp_meeting_records/README.md) | Revisioned meeting organization, recording intervals, and speaker records. |
 | [agp_media](packages/agp_media/README.md) | Local WAV segments, durable catalog, and recovery. |

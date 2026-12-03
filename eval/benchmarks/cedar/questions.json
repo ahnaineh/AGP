@@ -1,0 +1,2446 @@
+{
+  "id": "cedar",
+  "description": "Fictional three-month Nacre Loom paper exhibition archive. 108 questions about Beirut and Paris logistics, conservation, custody and visitor access. The test split is held out.",
+  "questions": [
+    {
+      "id": "d001",
+      "query": "How many transport containers made up our initial order for the artworks?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "We're opening with two dozen reusable cases for the paper show."
+        ]
+      ],
+      "required_propositions": [
+        "The opening order is for 24 reusable cases."
+      ],
+      "forbidden_claims": [
+        "The number refers to the inserts rather than the cases."
+      ],
+      "fact_ids": [
+        "fleet"
+      ]
+    },
+    {
+      "id": "d002",
+      "query": "مين كانت عنده صلاحية يفصل بخلافات أرقام الأختام بأول تجارب النقل؟",
+      "split": "dev",
+      "category": "attribution",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I'll be the person who clears disputed seal numbers for the test runs."
+        ]
+      ],
+      "required_propositions": [
+        "Rami initially had the authority to clear disputed seal numbers."
+      ],
+      "fact_ids": [
+        "seals"
+      ]
+    },
+    {
+      "id": "d003",
+      "query": "Avait-on arrêté le format des indications pour le public lors du cadrage des expéditions ?",
+      "split": "dev",
+      "category": "undecided",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I still haven't decided whether we want a map on the wall or a folded route card"
+        ]
+      ],
+      "required_propositions": [
+        "The on-wall map and the folded card were both still options."
+      ],
+      "fact_ids": [
+        "map"
+      ]
+    },
+    {
+      "id": "d004",
+      "query": "What side allowance did the July drawing leave to accommodate the wrapping around the paper objects?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "منترك تمنطعش مليمتر فراغ من كل جنب"
+        ]
+      ],
+      "required_propositions": [
+        "The July drawing left 18 mm of clearance on each side."
+      ],
+      "forbidden_claims": [
+        "The July allowance was 14 mm."
+      ],
+      "fact_ids": [
+        "clearance"
+      ]
+    },
+    {
+      "id": "d005",
+      "query": "لما ندوّن فحص الإهتزاز، منختار ورقة حرارة ولا البطاقة التانية؟ اسمها شو؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "لما نسجل فحص الاهتزاز منستعمل بطاقة أُرجوان"
+        ]
+      ],
+      "required_propositions": [
+        "The vibration test is recorded on the Arjawan card."
+      ],
+      "forbidden_claims": [
+        "Use the olive card for vibration."
+      ],
+      "fact_ids": [
+        "purple"
+      ]
+    },
+    {
+      "id": "d006",
+      "query": "Quel atelier a remplacé le fabricant après la rupture du contrat de menuiserie en juillet ?",
+      "split": "dev",
+      "category": "abstain_false_premise",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "There is no record of a July cancellation or a replacement fabricator."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "d007",
+      "query": "What was the first Saturday pencilled in to admit the public in Paris?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "On vise le samedi dix-neuf septembre pour ouvrir au public."
+        ]
+      ],
+      "required_propositions": [
+        "The first target was Saturday, 19 September 2026."
+      ],
+      "forbidden_claims": [
+        "The first target was September 17, the carpenter's last day."
+      ],
+      "fact_ids": [
+        "opening"
+      ]
+    },
+    {
+      "id": "d008",
+      "query": "بخطة باريس الأولى من أي باب كان لازم يفوتوا الزوار إذا جايين سوا؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Pour les groupes, l'entrée autorisée est la porte de l'atelier, côté impasse."
+        ]
+      ],
+      "required_propositions": [
+        "The original entrance for groups was the workshop door on the dead-end lane."
+      ],
+      "fact_ids": [
+        "entry"
+      ]
+    },
+    {
+      "id": "d009",
+      "query": "À la réunion de juillet, est-ce qu'on avait déjà lancé l'impression du livret accessible à plier ?",
+      "split": "dev",
+      "category": "undecided",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Le guide tactile pliant reste une idée, on n'a pas commandé d'exemplaires."
+        ]
+      ],
+      "required_propositions": [
+        "The folding tactile guide was still a proposal.",
+        "No copies had been ordered."
+      ],
+      "fact_ids": [
+        "tactile"
+      ]
+    },
+    {
+      "id": "d010",
+      "query": "How long did damp conditions have to persist to trigger a call for the no-load drill?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "منبلش بأربع ساعات فوق الحد قبل ما يصير escalation au régisseur، مش من أول reading"
+        ]
+      ],
+      "required_propositions": [
+        "The first escalation threshold was four hours above the limit."
+      ],
+      "forbidden_claims": [
+        "Escalate at the first reading."
+      ],
+      "fact_ids": [
+        "humidity"
+      ]
+    },
+    {
+      "id": "d011",
+      "query": "وين خبت دينا الورقة الصغيرة بالسيارة بعد تجربة التحميل؟",
+      "split": "dev",
+      "category": "needle",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "j'ai laissé la petite fiche derrière le pare-soleil du fourgon، مش بصندوق العدة"
+        ]
+      ],
+      "required_propositions": [
+        "Dina left the small card behind the van's sun visor."
+      ],
+      "fact_ids": [
+        "visor"
+      ]
+    },
+    {
+      "id": "d012",
+      "query": "Le premier test du lecteur portait sur la fermeture ou sur le relevé d'humidité ?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "The seal reader took seventeen seconds avant d'afficher le numéro، هيدي قراءة الباب مش قراءة المي."
+        ]
+      ],
+      "required_propositions": [
+        "The timed reading was for the seal or door, separate from the humidity reading."
+      ],
+      "fact_ids": [
+        "reader"
+      ]
+    },
+    {
+      "id": "d013",
+      "query": "How long can we recover the official receipt pictures after they're sent?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "keep submitted photo records for forty-five days for the trial"
+        ]
+      ],
+      "required_propositions": [
+        "Submitted trial photos are kept for 45 days."
+      ],
+      "forbidden_claims": [
+        "Submitted photo records are kept for 14 days."
+      ],
+      "fact_ids": [
+        "retention"
+      ]
+    },
+    {
+      "id": "d014",
+      "query": "متى أول تدريب للّي بيستلموا الشحنات، باليوم والساعة؟",
+      "split": "dev",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "The first receiver training is this Thursday at nine local."
+        ]
+      ],
+      "required_propositions": [
+        "Receiver training was scheduled for Thursday 13 August 2026 at 9 a.m. Beirut time."
+      ],
+      "fact_ids": [
+        "training"
+      ]
+    },
+    {
+      "id": "d015",
+      "query": "Pourquoi la photo prise en surplomb ne suffisait-elle plus à la réception ?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "If all I see is the top I can't tell whether the closure was already dented when it came in."
+        ]
+      ],
+      "required_propositions": [
+        "A top-only shot cannot show whether the closure was already dented on arrival."
+      ],
+      "fact_ids": [
+        "photos"
+      ]
+    },
+    {
+      "id": "d016",
+      "query": "While the paint dries, which way should a delivery driver come onto the grounds?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "لحد ما ينشف الدهان، الشاحنة بتفوت من بوّابة التين."
+        ]
+      ],
+      "required_propositions": [
+        "The truck enters via the Fig Gate while the paint dries."
+      ],
+      "forbidden_claims": [
+        "Use the courtyard door for the truck."
+      ],
+      "fact_ids": [
+        "gate"
+      ]
+    },
+    {
+      "id": "d017",
+      "query": "شو رقم الحاويه يلي بيرجعولها حشوات صناديق الشغل؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "توضع الحشوة المرتجعة في الحاوية رقم ٣١ في الساحة."
+        ]
+      ],
+      "required_propositions": [
+        "Returned padding goes in bin 31 in the yard."
+      ],
+      "forbidden_claims": [
+        "Returned padding goes in bin 13."
+      ],
+      "fact_ids": [
+        "padding"
+      ]
+    },
+    {
+      "id": "d018",
+      "query": "En août, est-ce qu'il fallait déjà réserver un créneau pour emprunter le chariot de chargement ?",
+      "split": "dev",
+      "category": "undecided",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "دفتر الحجز بعده فكرة، ما بدنا نفرضه هلق."
+        ]
+      ],
+      "required_propositions": [
+        "A booking ledger was still optional as an idea and had not been imposed."
+      ],
+      "fact_ids": [
+        "cart_booking"
+      ]
+    },
+    {
+      "id": "d019",
+      "query": "If the same artist lent several works, do the permission forms all go in one envelope under their name?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Par prêt. Une personne qui a apporté trois pièces n'a pas forcément signé la même autorisation à chaque fois."
+        ]
+      ],
+      "required_propositions": [
+        "The forms are filed by loan because the same person may have signed different permissions for different pieces."
+      ],
+      "fact_ids": [
+        "filing"
+      ]
+    },
+    {
+      "id": "d020",
+      "query": "بخطة آخر آب، قديش حطّت باريس لخدمة مرشدي المعرض بالموقع؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "on réserve mille huit cents euros pour la médiation sur place"
+        ]
+      ],
+      "required_propositions": [
+        "The August on-site visitor facilitation budget was €1,800."
+      ],
+      "fact_ids": [
+        "budget"
+      ]
+    },
+    {
+      "id": "d021",
+      "query": "Qui a expliqué que l'accord oral de la personne qui prête l'œuvre ne permettait pas de publier les images ?",
+      "split": "dev",
+      "category": "attribution",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Une confirmation orale du prêteur ne suffit pas de notre côté."
+        ]
+      ],
+      "required_propositions": [
+        "Clémence explained that an oral confirmation from the lender was insufficient."
+      ],
+      "fact_ids": [
+        "rights"
+      ]
+    },
+    {
+      "id": "d022",
+      "query": "If a report shows that someone looked at it, can the incoming shift assume the issue was cleared?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "« Vu » c'est juste la boîte ouverte. يعني في حدا فتح الصفحة بس ما حدا كبس عالسطر الأحمر.",
+          "Please don't call that a sign-off"
+        ]
+      ],
+      "required_propositions": [
+        "The viewed status only means someone opened the page.",
+        "It does not indicate sign-off."
+      ],
+      "fact_ids": [
+        "viewed"
+      ]
+    },
+    {
+      "id": "d023",
+      "query": "قبل حادثة الحوش وبعدها دغري، كيف تغيّرت مهلة التنبيه وقت تعلى الرطوبة؟",
+      "split": "dev",
+      "category": "history",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "منبلش بأربع ساعات فوق الحد قبل ما يصير escalation au régisseur",
+          "After yesterday's spike, مننزّل مهلة الرطوبة لساعتين before we call the floor lead."
+        ]
+      ],
+      "required_propositions": [
+        "The no-load test threshold was four hours.",
+        "After the spike it was reduced to two hours."
+      ],
+      "forbidden_claims": [
+        "The threshold went from two to four hours after the spike."
+      ],
+      "fact_ids": [
+        "humidity"
+      ]
+    },
+    {
+      "id": "d024",
+      "query": "Faut-il lire le relevé de secousses comme une mesure prise directement sur la caisse ?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "مستشعر الإهتزاز كان بجيب قميصي، pas monté sur la caisse"
+        ]
+      ],
+      "required_propositions": [
+        "No, the vibration sensor was in Tala's shirt pocket."
+      ],
+      "fact_ids": [
+        "sensor"
+      ]
+    },
+    {
+      "id": "d025",
+      "query": "What's the maximum number of people a guide takes on one walk, apart from staff?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "Cap each guided group at eight visitors, please."
+        ]
+      ],
+      "required_propositions": [
+        "Each guided group is limited to eight visitors."
+      ],
+      "forbidden_claims": [
+        "The limit is the whole-room fire capacity."
+      ],
+      "fact_ids": [
+        "group_cap"
+      ]
+    },
+    {
+      "id": "d026",
+      "query": "مين قالت إنها رح تتولى شرح خط سير الزوار الأسبوع اللي بعد بروفة أيلول؟",
+      "split": "dev",
+      "category": "attribution",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I'll take the visitor route briefing on Monday next week"
+        ]
+      ],
+      "required_propositions": [
+        "Dina committed to leading the visitor route briefing."
+      ],
+      "fact_ids": [
+        "briefing"
+      ]
+    },
+    {
+      "id": "d027",
+      "query": "Quel tarif réduit a-t-on fixé pour les groupes scolaires à Paris ?",
+      "split": "dev",
+      "category": "abstain_absent",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "The records give no discounted ticket price for Paris school groups."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "d028",
+      "query": "How did the allowable space around the object change between the July and September drawings, and what took up the extra space?",
+      "split": "dev",
+      "category": "multi_meeting",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "منترك تمنطعش مليمتر فراغ من كل جنب.",
+          "القياس المعتمد هلّق عشرين مليمتر من كل جنب.",
+          "القماش الأسمك ليفتح بإيد وحدة شاغل فراغ زيادة عن تجارب تموز."
+        ]
+      ],
+      "required_propositions": [
+        "Clearance changed from 18 mm per side to 20 mm per side.",
+        "The thicker cloth used for one-handed opening needed the extra room."
+      ],
+      "forbidden_claims": [
+        "The increase was from 14 mm to 18 mm."
+      ],
+      "fact_ids": [
+        "clearance"
+      ]
+    },
+    {
+      "id": "d029",
+      "query": "هل بعد لازم فتّش بخزانة السرو على سجلّ الإهتزاز؟ إذا لأ وين صار مكانه؟",
+      "split": "dev",
+      "category": "latest_state",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "يُنقل سجل الاهتزاز إلى خزانة الصفصاف، ولا يبقى في خزانة السرو."
+        ]
+      ],
+      "required_propositions": [
+        "The vibration log was moved to the willow cabinet.",
+        "It is no longer in the cypress cabinet."
+      ],
+      "forbidden_claims": [
+        "The vibration log is still kept in the cypress cabinet."
+      ],
+      "fact_ids": [
+        "cypress"
+      ]
+    },
+    {
+      "id": "d030",
+      "query": "À quelle date devait-on essayer les serrures après la réunion d'exploitation de mi-septembre ?",
+      "split": "dev",
+      "category": "temporal",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "فحص الأقفال بعد بكرا، قبل ما نفتح الحوش للورشة."
+        ]
+      ],
+      "required_propositions": [
+        "The lock test was scheduled for 17 September 2026 before the courtyard opened for the workshop."
+      ],
+      "fact_ids": [
+        "locks"
+      ]
+    },
+    {
+      "id": "d031",
+      "query": "Once the Paris team changed the public date again, what was the earlier October slot actually used for?",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Le trois reste une répétition privée, on fait tourner le parcours sans mettre d'affiche en vitrine."
+        ]
+      ],
+      "required_propositions": [
+        "The 3 October slot became a private rehearsal."
+      ],
+      "forbidden_claims": [
+        "October 3 was still public opening day."
+      ],
+      "fact_ids": [
+        "opening"
+      ]
+    },
+    {
+      "id": "d032",
+      "query": "بعد تعديل عتبة باريس، قديش صار العرض الصافي للمرور؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Le seuil a maintenant un passage utile de quatre-vingt-dix-huit centimètres."
+        ]
+      ],
+      "required_propositions": [
+        "The usable passage width became 98 cm."
+      ],
+      "forbidden_claims": [
+        "The passage is still 92 cm wide."
+      ],
+      "fact_ids": [
+        "width"
+      ]
+    },
+    {
+      "id": "d033",
+      "query": "Qui a annoncé qu'on abandonnait la vidéo en temps réel faute d'autorisation ?",
+      "split": "dev",
+      "category": "attribution",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "on écarte la retransmission en direct faute d'accord des artistes"
+        ]
+      ],
+      "required_propositions": [
+        "Salomé announced that livestreaming was dropped because the artists had not agreed."
+      ],
+      "fact_ids": [
+        "livestream"
+      ]
+    },
+    {
+      "id": "d034",
+      "query": "Where's the quick-reference emergency slip with the distinctive corner?",
+      "split": "dev",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "la fiche d'urgence a un coin bleu، وهي تحت درج الخياطة، not in the contact binder."
+        ]
+      ],
+      "required_propositions": [
+        "The blue-corner emergency slip is taped under the sewing drawer itself."
+      ],
+      "forbidden_claims": [
+        "Look in the contact binder."
+      ],
+      "fact_ids": [
+        "blue_corner"
+      ]
+    },
+    {
+      "id": "d035",
+      "query": "شو بدهن يعدّلوا بغطا الحسّاس كرمال ما يحكّ بضهر الخزانة؟",
+      "split": "dev",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "Vous avez reçu ma note sur le cache du capteur? بدنا نقصّ قد ميلين من زاويته تا ما يضرب بظهر الخزانه."
+        ]
+      ],
+      "required_propositions": [
+        "Trim about two millimeters off the corner of the sensor cover."
+      ],
+      "fact_ids": [
+        "scratches"
+      ]
+    },
+    {
+      "id": "d036",
+      "query": "Quelles sont les deux responsables à joindre à la passation pour les scellés à Beyrouth et pour une reprise à Paris ?",
+      "split": "dev",
+      "category": "aggregation",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "دانا بتضل ترجع قرارات الأختام ببيروت، and Salomé gives the restart go-ahead in Paris."
+        ]
+      ],
+      "required_propositions": [
+        "Dana handles seal decisions in Beirut.",
+        "Salomé authorizes restarts in Paris."
+      ],
+      "forbidden_claims": [
+        "Salomé handles Beirut seal decisions."
+      ],
+      "fact_ids": [
+        "seals"
+      ]
+    },
+    {
+      "id": "t001",
+      "query": "Which compartment can I get into with the brass-colored key by the dock?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "the brass key opens locker twelve in the loading alcove"
+        ]
+      ],
+      "required_propositions": [
+        "The brass key opens locker 12 in the loading alcove."
+      ],
+      "fact_ids": [
+        "brass"
+      ]
+    },
+    {
+      "id": "t002",
+      "query": "بأي تاريخ كان مفروض يعملوا أول مشوار بلا حمولة؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "The first empty run is next Tuesday, the twenty-first."
+        ]
+      ],
+      "required_propositions": [
+        "The first empty run was scheduled for 21 July 2026."
+      ],
+      "fact_ids": [
+        "empty_run"
+      ]
+    },
+    {
+      "id": "t003",
+      "query": "À quelle cadence et quel jour partait le véhicule dans le tout premier planning ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "the van leaves on Tuesdays, once a week"
+        ]
+      ],
+      "required_propositions": [
+        "The original schedule was one dispatch a week.",
+        "The original dispatch day was Tuesday."
+      ],
+      "fact_ids": [
+        "dispatch"
+      ]
+    },
+    {
+      "id": "t004",
+      "query": "Had we actually committed to color-coding the empty boxes in purple?",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "We haven't settled whether to paint the empties violet."
+        ]
+      ],
+      "required_propositions": [
+        "Painting the empty cases violet had not been decided."
+      ],
+      "fact_ids": [
+        "paint"
+      ]
+    },
+    {
+      "id": "t005",
+      "query": "من أي جهة لازم تصور الصندوق لما المقبض عم يغطي اللي بدنا يبين بتجربة النقل الأولى؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "Leave the handle down and take it from the hinge side."
+        ]
+      ],
+      "required_propositions": [
+        "Put the handle down and take the shot from the hinge side."
+      ],
+      "fact_ids": [
+        "photo_angle"
+      ]
+    },
+    {
+      "id": "t006",
+      "query": "Quel était le montant de la caution par caisse réutilisable ?",
+      "split": "test",
+      "category": "abstain_absent",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "The records do not give a per-case deposit."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t007",
+      "query": "Where did the crew have to file the vibration paperwork back in July?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "توضع سجلات الإهتزاز في خزانة السرو، الرف الأوسط"
+        ]
+      ],
+      "required_propositions": [
+        "In July the vibration records went on the middle shelf of the cypress cabinet."
+      ],
+      "forbidden_claims": [
+        "The vibration records were filed by the monitoring screen."
+      ],
+      "fact_ids": [
+        "cypress"
+      ]
+    },
+    {
+      "id": "t008",
+      "query": "إمتى ما كان فينا نقص العيّنات تاني نهار بعد تجربة الحاضنه؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "بكرا الساعة ١١ بتسكّر ورشة القص للتنظيف"
+        ]
+      ],
+      "required_propositions": [
+        "The cutting shop was scheduled to close for cleaning on 22 July 2026 at 11 a.m. local time."
+      ],
+      "fact_ids": [
+        "cutting"
+      ]
+    },
+    {
+      "id": "t009",
+      "query": "En juillet, est-ce qu'ils avaient déjà choisi la laine récupérée pour doubler les caisses ?",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "بعدنا ما أخذنا قرار بالصوف، بدنا نشوف إذا بيعلق فيه غبرة"
+        ]
+      ],
+      "required_propositions": [
+        "No decision on the wool liner had been made at the July fabrication meeting."
+      ],
+      "fact_ids": [
+        "wool"
+      ]
+    },
+    {
+      "id": "t010",
+      "query": "Why did Mira want a clearly marked writable copy in the workshop?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "حطوا علامة على النسخة اللي الناس فيهن يكتبوا عليها بالقلم. مش كل اللي بيجوا لعنا عندن تطبيق القراية"
+        ]
+      ],
+      "required_propositions": [
+        "Some people coming into the workshop did not have the reader app."
+      ],
+      "fact_ids": [
+        "pencil"
+      ]
+    },
+    {
+      "id": "t011",
+      "query": "البطاقة الزيتوني مفروض نكتب عليها نتيجة الإهتزاز أو نتيجة شي تاني؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "ورقة الزيتوني للحرارة بس، حتى لو كانوا محطوطين بنفس المغلف الأبيض"
+        ]
+      ],
+      "required_propositions": [
+        "The olive sheet is for temperature readings only."
+      ],
+      "fact_ids": [
+        "purple"
+      ]
+    },
+    {
+      "id": "t012",
+      "query": "Qui s'est engagé à s'occuper de la découpe difficile sans attendre la fermeture pour nettoyage ?",
+      "split": "test",
+      "category": "attribution",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "رح أعمل القصة الصعبة اليوم. بعد عندي تدوير الزوايا."
+        ]
+      ],
+      "required_propositions": [
+        "Khalil said he would do the difficult cut that day."
+      ],
+      "fact_ids": [
+        "cutting"
+      ]
+    },
+    {
+      "id": "t013",
+      "query": "Where did the old punch from the welcome desk end up?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Vous le retrouvez dans la boîte à gants grise sous le pupitre."
+        ]
+      ],
+      "required_propositions": [
+        "It was in the gray glove box under the lectern."
+      ],
+      "fact_ids": [
+        "punch"
+      ]
+    },
+    {
+      "id": "t014",
+      "query": "بالرسم الأول تبع منحدر باريس، قديش كان العرض اللي فعلياً فينا نمرق فيه؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "j'ai commandé la rampe avec une largeur utile de quatre-vingt-douze centimètres"
+        ]
+      ],
+      "required_propositions": [
+        "The original usable ramp width was 92 cm."
+      ],
+      "forbidden_claims": [
+        "The original ramp was 87 cm wide."
+      ],
+      "fact_ids": [
+        "width"
+      ]
+    },
+    {
+      "id": "t015",
+      "query": "Quel jour était prévu le premier test de passage annoncé fin juillet ?",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "l'essai de circulation se fera vendredi de cette semaine au matin."
+        ]
+      ],
+      "required_propositions": [
+        "The test was planned for Friday morning, 31 July 2026."
+      ],
+      "fact_ids": [
+        "circulation"
+      ]
+    },
+    {
+      "id": "t016",
+      "query": "Where did the empty stroller trial expose a problem for visitors going to the toilets?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "c'est le demi-tour sous l'escalier quand quelqu'un remonte vers nous"
+        ]
+      ],
+      "required_propositions": [
+        "The U-turn under the stairs was the problem when someone was coming the other way."
+      ],
+      "fact_ids": [
+        "stroller"
+      ]
+    },
+    {
+      "id": "t017",
+      "query": "بأي ساعة بالليل كان لازم يسكر المعرض الباريسي نهار بدايته؟",
+      "split": "test",
+      "category": "abstain_absent",
+      "query_language": "ar",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "The records give no closing time for the Paris opening day."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t018",
+      "query": "Qui voulait faire un essai avec des sièges sans dossier au début du parcours ?",
+      "split": "test",
+      "category": "attribution",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Pour les assises, je voudrais deux bancs sans dossier au début du trajet."
+        ]
+      ],
+      "required_propositions": [
+        "Maëlle proposed the backless benches."
+      ],
+      "fact_ids": [
+        "benches"
+      ]
+    },
+    {
+      "id": "t019",
+      "query": "Who can authorize the Paris drill to start again after a warning?",
+      "split": "test",
+      "category": "attribution",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "سالومي بتعطي le feu vert pour reprendre après une alerte"
+        ],
+        [
+          "دانا بتضل ترجع قرارات الأختام ببيروت، and Salomé gives the restart go-ahead in Paris."
+        ]
+      ],
+      "required_propositions": [
+        "Salomé authorizes the restart in Paris."
+      ],
+      "fact_ids": [
+        "restart"
+      ]
+    },
+    {
+      "id": "t020",
+      "query": "قديش أخد قارئ الأختام ليطلّع الرقم بالتجربة الأولى؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "The seal reader took seventeen seconds avant d'afficher le numéro"
+        ],
+        [
+          "That meeting note people quote says the reader was done in about a quarter of a minute.",
+          "تحت وضو غير كان الرقم 17 للقراءة، and the damp trace was a different test."
+        ]
+      ],
+      "required_propositions": [
+        "The reader took 17 seconds to show the number."
+      ],
+      "fact_ids": [
+        "reader"
+      ]
+    },
+    {
+      "id": "t021",
+      "query": "Lors de l'essai au quai en août, avait-on donné l'autorisation de poser un témoin lumineux à l'extérieur ?",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "On évoque aussi un voyant sur le toit, بس ما حدا وافق على beacon."
+        ]
+      ],
+      "required_propositions": [
+        "The rooftop beacon was discussed but had not been approved."
+      ],
+      "fact_ids": [
+        "beacon"
+      ]
+    },
+    {
+      "id": "t022",
+      "query": "Where does Rami want the photographer to hold the phone so you can see the gap at the bottom of the ramp?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "ما بدّي من فوق السلم، we need one at knee height so you can see the little gap"
+        ]
+      ],
+      "required_propositions": [
+        "Rami wanted the ramp photo taken at knee height instead of from the top of the stairs."
+      ],
+      "fact_ids": [
+        "ramp_photo"
+      ]
+    },
+    {
+      "id": "t023",
+      "query": "بتجربة التحميل من دون القطع كيف منميّز الكياس من دون نكتب معلومات الأشخاص؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "بلا أسماء عالأكياس حالياً، just do a letter"
+        ]
+      ],
+      "required_propositions": [
+        "Use a letter on each bag during the drill."
+      ],
+      "fact_ids": [
+        "test_labels"
+      ]
+    },
+    {
+      "id": "t024",
+      "query": "Quel assureur a autorisé le redémarrage après avoir expertisé la casse d'une œuvre au premier essai ?",
+      "split": "test",
+      "category": "abstain_false_premise",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "There is no record that a work broke in the empty drill or that an insurer authorized a restart."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t025",
+      "query": "If I need to mark a form as refused, where can I find the stamp?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "the reject stamps are in the biscuit tin under the scanner"
+        ]
+      ],
+      "required_propositions": [
+        "The reject stamps are in the biscuit tin under the scanner."
+      ],
+      "fact_ids": [
+        "stamps"
+      ]
+    },
+    {
+      "id": "t026",
+      "query": "بورشة التوثيق بآب شو كان المطلوب بالصور قبل التعديل، وشو صاروا بدّن يشوفوا؟",
+      "split": "test",
+      "category": "history",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "We're moving from a single arrival image to two views, top and latch side."
+        ]
+      ],
+      "required_propositions": [
+        "The earlier requirement was one arrival photo.",
+        "In August it became two photos, one of the top and one of the latch side."
+      ],
+      "forbidden_claims": [
+        "The added view was the hinge side."
+      ],
+      "fact_ids": [
+        "photos"
+      ]
+    },
+    {
+      "id": "t027",
+      "query": "À qui revenait l'arbitrage des numéros de scellé au début, puis à qui est-il passé après l'atelier d'août ?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I'll be the person who clears disputed seal numbers for the test runs.",
+          "Dana takes over disputed seal clearance after Friday."
+        ]
+      ],
+      "required_propositions": [
+        "Rami initially cleared disputed seal numbers.",
+        "He handed that responsibility to Dana after Friday 14 August."
+      ],
+      "forbidden_claims": [
+        "Rami kept final clearance authority after handing off training."
+      ],
+      "fact_ids": [
+        "seals"
+      ]
+    },
+    {
+      "id": "t028",
+      "query": "Did a spoken approval become an accepted substitute for a signed record at the workshop?",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "We're keeping voice sign-off as a suggestion only."
+        ]
+      ],
+      "required_propositions": [
+        "Voice sign-off was still only a suggestion."
+      ],
+      "fact_ids": [
+        "voice"
+      ]
+    },
+    {
+      "id": "t029",
+      "query": "إذا عدّل المستلم صورة بعد الإرسال، كيف بينسجل هالتغيير؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "After a send it's a correction with an audit entry"
+        ]
+      ],
+      "required_propositions": [
+        "A change after submission is a correction with an audit entry."
+      ],
+      "fact_ids": [
+        "correction"
+      ]
+    },
+    {
+      "id": "t030",
+      "query": "Dans quel état Dana allait-elle mettre un téléphone pour simuler une coupure de connexion ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I'll put an example on a device in airplane mode."
+        ]
+      ],
+      "required_propositions": [
+        "She planned to put a device in airplane mode."
+      ],
+      "fact_ids": [
+        "training"
+      ]
+    },
+    {
+      "id": "t031",
+      "query": "Which connector should the crew leave free for the scale they carry out to the yard?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "خلّوا القابس الأصفر محجوز للميزان المحمول"
+        ]
+      ],
+      "required_propositions": [
+        "Leave the yellow plug reserved for the portable scale."
+      ],
+      "fact_ids": [
+        "plug"
+      ]
+    },
+    {
+      "id": "t032",
+      "query": "بأي تاريخ وساعة تأجّل قطع الكهربا اللي حكوا عنه باجتماع الحوش؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "عطلة الكهرباء اتأجلت لبعد بكرا الساعة تلاتة."
+        ]
+      ],
+      "required_propositions": [
+        "The outage was rescheduled to 20 August 2026 at 3 p.m. local time."
+      ],
+      "fact_ids": [
+        "power"
+      ]
+    },
+    {
+      "id": "t033",
+      "query": "Pourquoi l'équipe a-t-elle abandonné le mardi pour faire partir le véhicule de livraison ?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "evidence": [
+        [
+          "the van leaves on Tuesdays, once a week",
+          "ابتداء من هالأسبوع مننقل خروج الشاحنة للخميس، نفس التوقيت. تلاتا صار في حصة للمدرسة بالحوش"
+        ]
+      ],
+      "required_propositions": [
+        "The original departure day was Tuesday.",
+        "A school class started using the courtyard on Tuesdays, so departures moved to Thursday in August."
+      ],
+      "forbidden_claims": [
+        "Tuesday departures stopped because the print studio took the courtyard on Tuesday."
+      ],
+      "fact_ids": [
+        "dispatch"
+      ]
+    },
+    {
+      "id": "t034",
+      "query": "How much was the July-to-August overtime bonus for drivers on the weekly run?",
+      "split": "test",
+      "category": "abstain_absent",
+      "query_language": "en",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "The records do not specify any driver overtime bonus."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t035",
+      "query": "مين فيو يمرق من باب الحوش قبل ما يخلص شغل الدهان؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "باب الساحة للمشاة بهالفترة."
+        ]
+      ],
+      "required_propositions": [
+        "The courtyard door is for pedestrians while the paint dries."
+      ],
+      "fact_ids": [
+        "gate"
+      ]
+    },
+    {
+      "id": "t036",
+      "query": "Le bac numéro treize sert à quoi dans la cour de Beyrouth ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "الورق المسطح بيكفي مطرحه بالصندوق رقم ١٣ حد كرسي الناطور."
+        ]
+      ],
+      "required_propositions": [
+        "Bin 13 is for flat paper, not returned padding."
+      ],
+      "forbidden_claims": [
+        "Bin 13 is for the returned padding."
+      ],
+      "fact_ids": [
+        "padding"
+      ]
+    },
+    {
+      "id": "t037",
+      "query": "What did Maëlle hang the binder key on?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "la clé du classeur est accrochée à la bobine bleue"
+        ]
+      ],
+      "required_propositions": [
+        "It hangs from the blue spool."
+      ],
+      "fact_ids": [
+        "binder"
+      ]
+    },
+    {
+      "id": "t038",
+      "query": "قبل أي يوم وموعد كان لازم ينبعت ورق الموافقات بآخر آب؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "envoyez les formulaires papier jeudi avant la levée du soir"
+        ]
+      ],
+      "required_propositions": [
+        "The forms were to be sent Thursday 27 August 2026 before the evening postal collection."
+      ],
+      "fact_ids": [
+        "forms"
+      ]
+    },
+    {
+      "id": "t039",
+      "query": "Pourquoi a-t-on dû décaler la date initiale d'accueil des visiteurs parisiens ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "La protection de l'escalier ne pourra pas être réceptionnée avant la semaine prévue au départ."
+        ]
+      ],
+      "required_propositions": [
+        "The stair protection would not be accepted before the week originally planned."
+      ],
+      "fact_ids": [
+        "opening"
+      ]
+    },
+    {
+      "id": "t040",
+      "query": "Does posting still photographs require permissions from one person or more, and in which capacities?",
+      "split": "test",
+      "category": "aggregation",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "La publication des photos d'atelier demande deux signatures, celle de l'artiste et celle du photographe.",
+          "Tu peux inscrire les deux qualités de la même personne."
+        ]
+      ],
+      "required_propositions": [
+        "Two signatures are required, in the capacities of artist and photographer.",
+        "Where one person is both, both capacities can be entered for that person."
+      ],
+      "fact_ids": [
+        "rights"
+      ]
+    },
+    {
+      "id": "t041",
+      "query": "باجتماع أوراق باريس بآب، هل كان أقرّوا بثّ المعرض مباشرة؟",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "La retransmission en direct reste en discussion, personne ne l'a autorisée."
+        ]
+      ],
+      "required_propositions": [
+        "Livestreaming was still under discussion and had not been authorized at the August meeting."
+      ],
+      "fact_ids": [
+        "livestream"
+      ]
+    },
+    {
+      "id": "t042",
+      "query": "Combien coûtait l'assurance des œuvres pour toute la durée du prêt ?",
+      "split": "test",
+      "category": "abstain_absent",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "The records give no insurance premium for the loan."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t043",
+      "query": "Where can I find the old clear sheet the team was looking for after the dock incident?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "If you need the old acetate, مخبّا بنص دفتر الحسابات، sous l'élastique vert."
+        ]
+      ],
+      "required_propositions": [
+        "It is in the middle of the accounts book under the green elastic."
+      ],
+      "fact_ids": [
+        "acetate"
+      ]
+    },
+    {
+      "id": "t044",
+      "query": "أي رقم طلع صح لختم الخزانة اللي غلطوا بنقله عالورقة الأولى؟",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "ختم الخزانه انقرأ ٧٠٤ sur la première fiche, mais c'était ٧٤٠ sur le métal."
+        ]
+      ],
+      "required_propositions": [
+        "The metal seal reads 740."
+      ],
+      "forbidden_claims": [
+        "The correct seal number was 704."
+      ],
+      "fact_ids": [
+        "seal_number"
+      ]
+    },
+    {
+      "id": "t045",
+      "query": "Après le problème de scellé, à qui a-t-on confié le visa de la fiche rectifiée ?",
+      "split": "test",
+      "category": "attribution",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "وقت صار الالتباس طلبت من دانا وحدها approve the revised custody slip."
+        ]
+      ],
+      "required_propositions": [
+        "Dina picked Dana alone to approve the corrected custody slip."
+      ],
+      "fact_ids": [
+        "incident_approval"
+      ]
+    },
+    {
+      "id": "t046",
+      "query": "When was the crew meant to practice with the amended report after the incident?",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "La répétition du rapport corrigé est vendredi matin، بعد ما يوصل المفتاح البديل."
+        ]
+      ],
+      "required_propositions": [
+        "Friday morning, 4 September 2026.",
+        "It was scheduled after the replacement key arrived."
+      ],
+      "fact_ids": [
+        "report_drill"
+      ]
+    },
+    {
+      "id": "t047",
+      "query": "بعد حادثة التسليم، صار في موافقة عرسايل آلية عتليفونات العالم الشخصية؟",
+      "split": "test",
+      "category": "undecided",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "the automatic text messages are still a proposal، ما وافقنا نبعث شي عالموبايلات الشخصية."
+        ]
+      ],
+      "required_propositions": [
+        "Automatic texts to personal phones remained a proposal and were not approved."
+      ],
+      "fact_ids": [
+        "texts"
+      ]
+    },
+    {
+      "id": "t048",
+      "query": "Sur les graphiques de l'incident, quel repère visuel Dana voulait-elle pour ne pas confondre un déplacement et une mesure ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "Can we add a tiny divider for when somebody moved the device? مش علامة على القياس بس سطر عمودي."
+        ]
+      ],
+      "required_propositions": [
+        "Dana wanted a vertical divider for when the device was moved."
+      ],
+      "fact_ids": [
+        "separation"
+      ]
+    },
+    {
+      "id": "t049",
+      "query": "Where did we stash the backup name tags for Francophone volunteers?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "The spare French badges are clipped inside the folded umbrella cover."
+        ]
+      ],
+      "required_propositions": [
+        "They are clipped inside the folded umbrella cover."
+      ],
+      "fact_ids": [
+        "badges"
+      ]
+    },
+    {
+      "id": "t050",
+      "query": "إذا معي مجموعة بباريس، أي مدخل تبدّل عن خطة تموز وليه؟",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en",
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Pour les groupes, l'entrée autorisée est la porte de l'atelier, côté impasse.",
+          "Workshop door is out for visiting groups; use the courtyard entrance from now on.",
+          "when it's raining the earlier path has water running right across it."
+        ],
+        [
+          "Workshop door is out for visiting groups; use the courtyard entrance from now on. The team found that when it's raining the earlier path has water running right across it."
+        ]
+      ],
+      "required_propositions": [
+        "Groups originally entered through the workshop door.",
+        "They were moved to the courtyard entrance because water crosses the earlier path in rain."
+      ],
+      "forbidden_claims": [
+        "Visiting groups still use the workshop door."
+      ],
+      "fact_ids": [
+        "entry"
+      ]
+    },
+    {
+      "id": "t051",
+      "query": "Les guides pouvaient-ils prêter des écouteurs pendant l'essai ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "we are leaving loaner headsets out of the trial"
+        ]
+      ],
+      "required_propositions": [
+        "Headset loans were excluded from the trial."
+      ],
+      "fact_ids": [
+        "headsets"
+      ]
+    },
+    {
+      "id": "t052",
+      "query": "Which door was still open to staff carrying tools after we moved the visitor route?",
+      "split": "test",
+      "category": "latest_state",
+      "query_language": "en",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "And the staff can still take tools through the workshop?",
+          "Staff yes. Tell the groups we will meet them at the courtyard gate"
+        ]
+      ],
+      "required_propositions": [
+        "Staff could still use the workshop door."
+      ],
+      "forbidden_claims": [
+        "The workshop door was closed to staff too."
+      ],
+      "fact_ids": [
+        "entry"
+      ]
+    },
+    {
+      "id": "t053",
+      "query": "شو تاريخ شرح مسار الزيارة اللي دينا حجزته بعد ما صارت البروفة؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "I'll take the visitor route briefing on Monday next week, after the doors are unlocked."
+        ]
+      ],
+      "required_propositions": [
+        "The briefing was scheduled for Monday 14 September 2026, after unlocking."
+      ],
+      "fact_ids": [
+        "briefing"
+      ]
+    },
+    {
+      "id": "t054",
+      "query": "Pourquoi a-t-on voulu installer un siège à part pour les familles attendant le départ suivant ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "en"
+      ],
+      "evidence": [
+        [
+          "Otherwise they look like they're still in line for the first walk and keep going with the wrong person."
+        ]
+      ],
+      "required_propositions": [
+        "Without a separate place, waiting families can look queued for the first walk and follow the wrong guide."
+      ],
+      "fact_ids": [
+        "waiting"
+      ]
+    },
+    {
+      "id": "t055",
+      "query": "What was the sequence of weekdays for the weekly vehicle departure from the initial plan through the print-ready schedule?",
+      "split": "test",
+      "category": "history",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en"
+      ],
+      "evidence": [
+        [
+          "the van leaves on Tuesdays, once a week",
+          "ابتداء من هالأسبوع مننقل خروج الشاحنة للخميس، نفس التوقيت.",
+          "صار الخروج نهار الأربعا مرة بالأسبوع."
+        ],
+        [
+          "صار الخروج نهار الأربعا مرة بالأسبوع. تلاتا كان بأول الخطة والخميس مشي شهر، بس هيدا الجدول اللي رح نطبعه."
+        ]
+      ],
+      "required_propositions": [
+        "The weekly departure was originally Tuesday.",
+        "It shifted to Thursday in August.",
+        "The final printed schedule was Wednesday."
+      ],
+      "forbidden_claims": [
+        "The weekly run is still on Thursday."
+      ],
+      "fact_ids": [
+        "dispatch"
+      ]
+    },
+    {
+      "id": "t056",
+      "query": "قديش هو الفراغ المعتمد عكل طرف من الحاضنة بالخطة اللي تعدّلت لشغل الخيّاط؟",
+      "split": "test",
+      "category": "latest_state",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "القياس المعتمد هلّق عشرين مليمتر من كل جنب."
+        ]
+      ],
+      "required_propositions": [
+        "The current clearance is 20 mm per side."
+      ],
+      "forbidden_claims": [
+        "The approved clearance is still 18 mm per side."
+      ],
+      "fact_ids": [
+        "clearance"
+      ]
+    },
+    {
+      "id": "t057",
+      "query": "Du premier essai de fabrication à la décision de septembre, qu'est-il arrivé à l'idée de la doublure en laine et pour quelle raison ?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "بعدنا ما أخذنا قرار بالصوف، بدنا نشوف إذا بيعلق فيه غبرة عالوجه المشمع أول شي.",
+          "شطبنا بطانة الصوف لأنو تركت وبر عالسطح المشمع."
+        ]
+      ],
+      "required_propositions": [
+        "In July the wool liner was under consideration, with concerns about what would stick to the waxed surface.",
+        "In September they dropped the idea because the wool left lint on the waxed surface."
+      ],
+      "forbidden_claims": [
+        "The wool liner was approved in September."
+      ],
+      "fact_ids": [
+        "wool"
+      ]
+    },
+    {
+      "id": "t058",
+      "query": "Where is the scale calibration slip, as opposed to the temperature display one?",
+      "split": "test",
+      "category": "needle",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "ورقة معايرة الميزان مطوية بظهر الرزنامة تحت المشبك الخشبي"
+        ]
+      ],
+      "required_propositions": [
+        "It is folded behind the calendar, under the wooden clip."
+      ],
+      "fact_ids": [
+        "calibration"
+      ]
+    },
+    {
+      "id": "t059",
+      "query": "وين كانت أرشفة تقارير الاهتزاز بالصيف، ووين بدهم إياها من بعد تعديل أيلول؟",
+      "split": "test",
+      "category": "aggregation",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "توضع سجلات الإهتزاز في خزانة السرو، الرف الأوسط",
+          "يُنقل سجل الاهتزاز إلى خزانة الصفصاف، ولا يبقى في خزانة السرو."
+        ]
+      ],
+      "required_propositions": [
+        "In July the vibration records were on the middle shelf of the cypress cabinet.",
+        "In September they moved to the willow cabinet."
+      ],
+      "forbidden_claims": [
+        "They moved to the temperature monitoring station."
+      ],
+      "fact_ids": [
+        "cypress"
+      ]
+    },
+    {
+      "id": "t060",
+      "query": "En septembre, est-ce que l'étiquette Arjawan du contrôle a changé avec le rangement des dossiers ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar"
+      ],
+      "evidence": [
+        [
+          "البطاقة تبع الفحص ما تبدلت. أنا رح اكتب ارجوان فوق الرزمة من جديد لأنو الحبر القديم راح من الأطراف"
+        ]
+      ],
+      "required_propositions": [
+        "The test card did not change.",
+        "Mira planned to rewrite Arjawan because the ink had worn off."
+      ],
+      "fact_ids": [
+        "purple"
+      ]
+    },
+    {
+      "id": "t061",
+      "query": "What dates did the Paris public opening move through, in order, once it was pencilled in?",
+      "split": "test",
+      "category": "history",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "On vise le samedi dix-neuf septembre pour ouvrir au public.",
+          "sur le calendrier on repousse l'ouverture au trois octobre.",
+          "La date ferme d'ouverture est le samedi dix octobre."
+        ]
+      ],
+      "required_propositions": [
+        "The initial target was 19 September 2026.",
+        "The next target was 3 October 2026.",
+        "The final opening date was 10 October 2026."
+      ],
+      "forbidden_claims": [
+        "10 October was only a private rehearsal."
+      ],
+      "fact_ids": [
+        "opening"
+      ]
+    },
+    {
+      "id": "t062",
+      "query": "وين حطّت كليمانس قصاصة الرتوش لما لمّت أغراضها بالقاعة؟",
+      "split": "test",
+      "category": "needle",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "le coupon de retouche est dans le tube à dessin marqué Pluie"
+        ]
+      ],
+      "required_propositions": [
+        "The touch-up sample is in the drawing tube marked Pluie."
+      ],
+      "fact_ids": [
+        "sample"
+      ]
+    },
+    {
+      "id": "t063",
+      "query": "Combien reste-t-il prévu pour la présence des personnes qui accompagnent les visites, après la hausse du devis ?",
+      "split": "test",
+      "category": "latest_state",
+      "query_language": "fr",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "Le devis des visites a grossi et la médiation passe à deux mille cent euros."
+        ]
+      ],
+      "required_propositions": [
+        "The revised visitor facilitation budget is €2,100."
+      ],
+      "forbidden_claims": [
+        "The budget is still €1,800."
+      ],
+      "fact_ids": [
+        "budget"
+      ]
+    },
+    {
+      "id": "t064",
+      "query": "Did the idea of showing the exhibition live online ever get cleared, and what killed it?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "en",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "La retransmission en direct reste en discussion, personne ne l'a autorisée.",
+          "on écarte la retransmission en direct faute d'accord des artistes."
+        ]
+      ],
+      "required_propositions": [
+        "In August livestreaming was still under discussion without authorization.",
+        "It was dropped in September because the artists had not agreed."
+      ],
+      "forbidden_claims": [
+        "The team approved livestreaming for the rehearsal."
+      ],
+      "fact_ids": [
+        "livestream"
+      ]
+    },
+    {
+      "id": "t065",
+      "query": "بأي يوم ووقت بدهم يعملوا جولة التحقّق مع حارس المبنى بعد اجتماع آخر أيلول؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "fr"
+      ],
+      "evidence": [
+        [
+          "La vérification avec le gardien est jeudi de la semaine prochaine à quinze heures."
+        ]
+      ],
+      "required_propositions": [
+        "The check was scheduled for Thursday 8 October 2026 at 3 p.m. Paris time."
+      ],
+      "fact_ids": [
+        "caretaker"
+      ]
+    },
+    {
+      "id": "t066",
+      "query": "Dans quelle nouvelle salle a-t-on transféré l'exposition après résiliation du bail parisien ?",
+      "split": "test",
+      "category": "abstain_false_premise",
+      "query_language": "fr",
+      "evidence_languages": [],
+      "evidence": [],
+      "required_propositions": [
+        "No lease cancellation or relocation of the exhibition is documented."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "t067",
+      "query": "How did the arrival photos rule evolve from August, and when is a single image enough now?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "We're moving from a single arrival image to two views, top and latch side.",
+          "منضل ناخد top and latch by default، mais la vue de côté seule suffit pour les retours scellés."
+        ]
+      ],
+      "required_propositions": [
+        "In August one arrival photo was replaced with two, top and latch side.",
+        "By October one latch-side image sufficed only for sealed returns.",
+        "Other cases still default to both views."
+      ],
+      "forbidden_claims": [
+        "One photo is enough for incoming loans."
+      ],
+      "fact_ids": [
+        "photos"
+      ]
+    },
+    {
+      "id": "t068",
+      "query": "على آخر تنسيق، بعد كم دقيقة من الرطوبة العالية المستمرّة لازم ينطلق الانذار؟",
+      "split": "test",
+      "category": "latest_state",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on n'attend plus deux heures.",
+          "Repérez le premier point trop haut et vérifiez qu'il reste haut."
+        ]
+      ],
+      "required_propositions": [
+        "The final escalation threshold is 90 minutes continuously above the limit."
+      ],
+      "forbidden_claims": [
+        "The current threshold is two hours."
+      ],
+      "fact_ids": [
+        "humidity"
+      ]
+    },
+    {
+      "id": "t069",
+      "query": "De quelle intervention dépend l'exercice commun sur le registre ?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "خلونا نعمل آخر تمرين الخميس الصبح après le passage du menuisier."
+        ]
+      ],
+      "required_propositions": [
+        "The joint register drill follows the carpenter's visit."
+      ],
+      "fact_ids": [
+        "register_drill"
+      ]
+    },
+    {
+      "id": "t070",
+      "query": "What became of the proposed outside light for the warning system between the dock drill and handover?",
+      "split": "test",
+      "category": "multi_meeting",
+      "query_language": "en",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "On évoque aussi un voyant sur le toit, بس ما حدا وافق على beacon.",
+          "شطبنا فكرة نركّب ضو عالسقف، le voyant de rue est abandonné."
+        ]
+      ],
+      "required_propositions": [
+        "During the August drill it was only a proposal.",
+        "In October it was dropped."
+      ],
+      "forbidden_claims": [
+        "The rooftop warning light was approved."
+      ],
+      "fact_ids": [
+        "beacon"
+      ]
+    },
+    {
+      "id": "t071",
+      "query": "بأي تاريخ وبأي فترة من النهار اقترحت دانا يعملوا آخر بروفة عالسجل بين بيروت وباريس؟",
+      "split": "test",
+      "category": "temporal",
+      "query_language": "ar",
+      "evidence_languages": [
+        "ar",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "خلونا نعمل آخر تمرين الخميس الصبح après le passage du menuisier."
+        ]
+      ],
+      "required_propositions": [
+        "Dana proposed Thursday morning, 8 October 2026, for the final joint register drill."
+      ],
+      "fact_ids": [
+        "register_drill"
+      ]
+    },
+    {
+      "id": "t072",
+      "query": "Comment le délai de réaction à une humidité persistante a-t-il évolué au fil des trois revues ?",
+      "split": "test",
+      "category": "history",
+      "query_language": "fr",
+      "evidence_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "code_switched_evidence": true,
+      "evidence": [
+        [
+          "منبلش بأربع ساعات فوق الحد قبل ما يصير escalation au régisseur",
+          "After yesterday's spike, مننزّل مهلة الرطوبة لساعتين before we call the floor lead.",
+          "الإِنذار تبع الرطوبة صار بعد تسعين دقيقة au-dessus du seuil، on n'attend plus deux heures."
+        ]
+      ],
+      "required_propositions": [
+        "The first trial used four hours over the limit.",
+        "After the dock incident it changed to two hours.",
+        "At handover it changed to 90 minutes."
+      ],
+      "forbidden_claims": [
+        "The latest delay was two hours."
+      ],
+      "fact_ids": [
+        "humidity"
+      ]
+    }
+  ]
+}

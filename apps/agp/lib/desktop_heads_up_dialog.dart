@@ -134,7 +134,10 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   builder: (context) {
                     final kind = item.history.last.kind;
                     final (Color kindBg, Color kindFg) = switch (kind) {
-                      HeadsUpKind.agreed => (tokens.successSoft, tokens.success),
+                      HeadsUpKind.agreed => (
+                        tokens.successSoft,
+                        tokens.success,
+                      ),
                       HeadsUpKind.corrected => (tokens.infoSoft, tokens.info),
                       HeadsUpKind.conflict => (
                         tokens.warningSoft,
@@ -229,8 +232,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                                     _Revision(revision, showTitle: true),
                                 ],
                               ),
-                            if (_calendarReceipts[item.id]
-                                case final receipt?)
+                            if (_calendarReceipts[item.id] case final receipt?)
                               Padding(
                                 padding: EdgeInsets.only(
                                   bottom: tokens.spaceSm,
@@ -270,15 +272,14 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                                                     .openUrl(url);
                                               } catch (_) {
                                                 if (context.mounted) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text(
-                                                        'Could not open the event.',
-                                                      ),
-                                                    ),
-                                                  );
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                        const SnackBar(
+                                                          content: Text(
+                                                            'Could not open the event.',
+                                                          ),
+                                                        ),
+                                                      );
                                                 }
                                               }
                                             },

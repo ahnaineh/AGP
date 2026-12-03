@@ -50,7 +50,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     }
     final DesktopCaptureHost? capture;
     try {
-      capture = Platform.isLinux
+      capture = Platform.isLinux || Platform.isWindows
           ? await DesktopCaptureHost.open(
               controller.directory,
               notes: controller.notes,
@@ -427,9 +427,8 @@ class _DesktopShellState extends State<DesktopShell>
           : e is MemoryException
           ? 'Transcript action rejected (${e.code}). Reopen the current transcript.'
           : 'Could not complete the action. Check local data and try again.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -761,20 +760,25 @@ class _DesktopShellState extends State<DesktopShell>
                   _selectDestination(AgpDestination.memory),
               const SingleActivator(LogicalKeyboardKey.comma, control: true):
                   _openSettings,
-              const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-                  () {
-                    _selectDestination(AgpDestination.chat);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _questionFocus.requestFocus();
-                    });
-                  },
+              const SingleActivator(
+                LogicalKeyboardKey.keyK,
+                control: true,
+              ): () {
+                _selectDestination(AgpDestination.chat);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _questionFocus.requestFocus();
+                });
+              },
               if (chatEvidenceOpen)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _chatKey.currentState?.closeEvidence(),
               if (_settingsOpen) ...{
                 for (final shortcut in [
                   const SingleActivator(LogicalKeyboardKey.escape),
-                  const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true),
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowLeft,
+                    alt: true,
+                  ),
                 ])
                   shortcut: () => _settingsKey.currentState?.back(),
               },
@@ -853,8 +857,7 @@ class _DesktopShellState extends State<DesktopShell>
                         highlightedRevision: _highlightedRevision,
                         highlightNonce: _highlightNonce,
                       ),
-                    if (!_settingsOpen &&
-                        _destination == AgpDestination.memory)
+                    if (!_settingsOpen && _destination == AgpDestination.memory)
                       MemoryView(
                         controller: c,
                         onOpenConnections: _openConnections,

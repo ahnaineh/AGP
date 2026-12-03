@@ -73,7 +73,8 @@ class VisualWebViewHost {
     final csp = allowScripts
         ? "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;"
         : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;";
-    final cspMeta = '<meta http-equiv="Content-Security-Policy" content="$csp">';
+    final cspMeta =
+        '<meta http-equiv="Content-Security-Policy" content="$csp">';
     final themeStyle = _buildThemeStyleBlock(tokens);
     final escapedTitle = _escapeHtml(
       (title == null || title.trim().isEmpty) ? 'Visual Preview' : title.trim(),
@@ -136,12 +137,16 @@ class VisualWebViewHost {
 
   /// Renders [html] in a sandboxed offscreen WebView and returns PNG bytes, or
   /// `null` when unavailable or on timeout.
+  ///
+  /// Scripts are disabled by default (`allowScripts = false`) so inline
+  /// previews never auto-execute untrusted JavaScript; scripts only run when
+  /// the user explicitly opens [openInteractive].
   Future<Uint8List?> renderSnapshot({
     required String html,
     required AgpThemeTokens tokens,
     int width = 760,
     int height = 440,
-    bool allowScripts = true,
+    bool allowScripts = false,
   }) async {
     if (!_isSupportedPlatform) return null;
     final document = buildSandboxedHtmlDocument(
@@ -157,6 +162,7 @@ class VisualWebViewHost {
           'backgroundHex': AgpThemeTokens.colorToHex(tokens.surface),
           'width': width,
           'height': height,
+          'enableJavascript': allowScripts,
         },
       );
       if (result is Uint8List && result.isNotEmpty) {

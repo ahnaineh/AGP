@@ -259,9 +259,7 @@ class _DesktopIntegrationSettingsState
           contentPadding: EdgeInsets.zero,
           leading: DecoratedBox(
             decoration: BoxDecoration(
-              color: account != null
-                  ? tokens.accentSoft
-                  : tokens.surfaceSubtle,
+              color: account != null ? tokens.accentSoft : tokens.surfaceSubtle,
               borderRadius: BorderRadius.circular(tokens.radiusSm),
               border: Border.all(color: tokens.borderSubtle),
             ),
@@ -363,7 +361,10 @@ class _DesktopIntegrationSettingsState
             when destination.operation.provider == provider &&
                 integrations.allows(destination))
           Padding(
-            padding: EdgeInsets.only(top: tokens.spaceXs, bottom: tokens.spaceSm),
+            padding: EdgeInsets.only(
+              top: tokens.spaceXs,
+              bottom: tokens.spaceSm,
+            ),
             child: Material(
               color: tokens.surfaceSubtle,
               shape: RoundedRectangleBorder(
@@ -411,8 +412,9 @@ class _DesktopIntegrationSettingsState
                           icon: const Icon(Icons.open_in_new, size: 17),
                           onPressed: _busy
                               ? null
-                              : () =>
-                                    _run(() => integrations.openUrl(source.url)),
+                              : () => _run(
+                                  () => integrations.openUrl(source.url),
+                                ),
                         ),
                       ),
                   ],
@@ -501,9 +503,8 @@ class _DesktopIntegrationSettingsState
             constraints: const BoxConstraints(maxWidth: 440),
             child: Text(
               'AGP will remove its credentials and revoke local access to this app and its extensions.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.textSecondary),
             ),
           ),
           actions: [

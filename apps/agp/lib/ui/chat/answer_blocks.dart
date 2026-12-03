@@ -13,8 +13,10 @@ import 'visual_webview_host.dart';
 
 /// Optional custom renderer hook for [VisualCanvasBlock]s (e.g., future
 /// sandboxed WebView or native SVG renderer).
-typedef VisualCanvasRenderer =
-    Widget Function(BuildContext context, VisualCanvasBlock block);
+typedef VisualCanvasRenderer = Widget Function(
+  BuildContext context,
+  VisualCanvasBlock block,
+);
 
 /// An item rendered inside an [EvidenceCardBlock].
 @immutable
@@ -73,10 +75,7 @@ final class EvidenceCardBlock extends AnswerBlock {
 
 /// Structured timeline of dated statements from verified meeting evidence.
 final class TimelineBlock extends AnswerBlock {
-  const TimelineBlock({
-    this.title = 'Dates mentioned',
-    required this.rows,
-  });
+  const TimelineBlock({this.title = 'Dates mentioned', required this.rows});
 
   final String title;
   final List<AnswerPresentationRow> rows;
@@ -371,67 +370,65 @@ class AnswerBlocksView extends StatelessWidget {
     for (var i = 0; i < blocks.length; i++) {
       if (i > 0) children.add(SizedBox(height: tokens.spaceMd));
       final block = blocks[i];
-      children.add(
-        switch (block) {
-          MarkdownBlock(:final markdown) => MarkdownBlockView(
-            markdown: markdown,
-            onCitationTap: onCitationTap,
-            citationCount: citationCount,
-            citationLabel: citationLabel,
-            onLinkTap: onLinkTap,
-            selectable: false,
-          ),
-          EvidenceCardBlock() => EvidenceCardBlockView(
-            block: block,
-            onOpenItem: onOpenEvidenceItem,
-          ),
-          TimelineBlock(:final title, :final rows) => PresentationBlockCard(
-            kind: AnswerPresentationKind.timeline,
-            title: title,
-            rows: rows,
-            sourceLabel: resolveLabel,
-            onOpenSource: onOpenSource,
-            onCopy: onCopy,
-            onFollowUp: onFollowUp,
-          ),
-          KeyValueTableBlock(
-            :final title,
-            :final columns,
-            :final rows,
-            :final entries,
-          ) =>
-            rows.isNotEmpty
-                ? PresentationBlockCard(
-                    kind: AnswerPresentationKind.table,
-                    title: title,
-                    columns: columns,
-                    rows: rows,
-                    sourceLabel: resolveLabel,
-                    onOpenSource: onOpenSource,
-                    onCopy: onCopy,
-                    onFollowUp: onFollowUp,
-                  )
-                : KeyValueEntriesCard(
-                    title: title,
-                    columns: columns,
-                    entries: entries,
-                  ),
-          MetricChartBlock(:final title, :final rows) => PresentationBlockCard(
-            kind: AnswerPresentationKind.chart,
-            title: title,
-            rows: rows,
-            sourceLabel: resolveLabel,
-            onOpenSource: onOpenSource,
-            onCopy: onCopy,
-            onFollowUp: onFollowUp,
-          ),
-          VisualCanvasBlock() => VisualCanvasBlockView(
-            block: block,
-            customBuilder: visualCanvasBuilder,
-            webViewHost: webViewHost,
-          ),
-        },
-      );
+      children.add(switch (block) {
+        MarkdownBlock(:final markdown) => MarkdownBlockView(
+          markdown: markdown,
+          onCitationTap: onCitationTap,
+          citationCount: citationCount,
+          citationLabel: citationLabel,
+          onLinkTap: onLinkTap,
+          selectable: false,
+        ),
+        EvidenceCardBlock() => EvidenceCardBlockView(
+          block: block,
+          onOpenItem: onOpenEvidenceItem,
+        ),
+        TimelineBlock(:final title, :final rows) => PresentationBlockCard(
+          kind: AnswerPresentationKind.timeline,
+          title: title,
+          rows: rows,
+          sourceLabel: resolveLabel,
+          onOpenSource: onOpenSource,
+          onCopy: onCopy,
+          onFollowUp: onFollowUp,
+        ),
+        KeyValueTableBlock(
+          :final title,
+          :final columns,
+          :final rows,
+          :final entries,
+        ) =>
+          rows.isNotEmpty
+              ? PresentationBlockCard(
+                  kind: AnswerPresentationKind.table,
+                  title: title,
+                  columns: columns,
+                  rows: rows,
+                  sourceLabel: resolveLabel,
+                  onOpenSource: onOpenSource,
+                  onCopy: onCopy,
+                  onFollowUp: onFollowUp,
+                )
+              : KeyValueEntriesCard(
+                  title: title,
+                  columns: columns,
+                  entries: entries,
+                ),
+        MetricChartBlock(:final title, :final rows) => PresentationBlockCard(
+          kind: AnswerPresentationKind.chart,
+          title: title,
+          rows: rows,
+          sourceLabel: resolveLabel,
+          onOpenSource: onOpenSource,
+          onCopy: onCopy,
+          onFollowUp: onFollowUp,
+        ),
+        VisualCanvasBlock() => VisualCanvasBlockView(
+          block: block,
+          customBuilder: visualCanvasBuilder,
+          webViewHost: webViewHost,
+        ),
+      });
     }
 
     final content = Column(
@@ -603,7 +600,14 @@ class _PresentationBlockCardState extends State<PresentationBlockCard> {
               _buildTable(context, tokens, rows, visible, selected)
             else
               for (final (offset, index) in visible.indexed)
-                _buildEntry(context, tokens, rows, index, offset, visible.length),
+                _buildEntry(
+                  context,
+                  tokens,
+                  rows,
+                  index,
+                  offset,
+                  visible.length,
+                ),
             if (widget.kind == AnswerPresentationKind.table &&
                 selected != null &&
                 selected < rows.length)
@@ -700,20 +704,17 @@ class _PresentationBlockCardState extends State<PresentationBlockCard> {
     );
   }
 
-  Widget _tableHeading(
-    ThemeData theme,
-    AgpThemeTokens tokens,
-    String label,
-  ) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-    child: Text(
-      label,
-      style: theme.textTheme.labelMedium?.copyWith(
-        color: tokens.textSecondary,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  );
+  Widget _tableHeading(ThemeData theme, AgpThemeTokens tokens, String label) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: tokens.textSecondary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
 
   Widget _actions(AnswerPresentationRow row) => Wrap(
     spacing: 4,
@@ -958,10 +959,7 @@ class KeyValueEntriesCard extends StatelessWidget {
           ),
           Divider(height: 1, color: tokens.borderSubtle),
           Table(
-            columnWidths: const {
-              0: FlexColumnWidth(1),
-              1: FlexColumnWidth(2),
-            },
+            columnWidths: const {0: FlexColumnWidth(1), 1: FlexColumnWidth(2)},
             border: TableBorder(
               horizontalInside: BorderSide(color: tokens.borderSubtle),
             ),

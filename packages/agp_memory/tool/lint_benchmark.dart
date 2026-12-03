@@ -105,12 +105,70 @@ const _stop = {
   'got',
 };
 
-Set<String> _content(String text) => {
-  for (final w in words(text))
-    if (w.length >= 3 && !_stop.contains(w)) _stem(w),
+const _frenchStop = {
+  'avec',
+  'aux',
+  'cette',
+  'dans',
+  'des',
+  'elle',
+  'est',
+  'les',
+  'leur',
+  'leurs',
+  'nous',
+  'ont',
+  'par',
+  'pas',
+  'pour',
+  'quand',
+  'que',
+  'quel',
+  'quelle',
+  'quels',
+  'qui',
+  'sans',
+  'son',
+  'sont',
+  'une',
+  'vous',
 };
 
-String _stem(String w) {
+const _arabicStop = {
+  'أنا',
+  'إذا',
+  'إلى',
+  'على',
+  'اللي',
+  'الذي',
+  'تبع',
+  'حتى',
+  'التي',
+  'شو',
+  'كيف',
+  'ليش',
+  'كان',
+  'كانت',
+  'مع',
+  'عند',
+  'ولا',
+  'وين',
+};
+
+Set<String> _content(String text, String? language) {
+  final stop = switch (language) {
+    'ar' => _arabicStop,
+    'fr' => _frenchStop,
+    _ => _stop,
+  };
+  return {
+    for (final word in words(text))
+      if (word.length >= 3 && !stop.contains(word))
+        if (language == null || language == 'en') _englishStem(word) else word,
+  };
+}
+
+String _englishStem(String w) {
   for (final suffix in ['ing', 'ed', 'es', 's']) {
     if (w.length > suffix.length + 3 && w.endsWith(suffix)) {
       return w.substring(0, w.length - suffix.length);
@@ -148,12 +206,42 @@ Future<void> main(List<String> args) async {
     );
   }
 
+  final tagged = b.questions.where((q) => q.queryLanguage != null).toList();
+  if (tagged.isNotEmpty) {
+    if (tagged.length != b.questions.length) {
+      throw const FormatException('Language labels must cover all questions');
+    }
+    final slices = <String, Map<String, int>>{};
+    for (final q in tagged) {
+      for (final group in q.evidence) {
+        for (final phrase in group) {
+          if (!b.meetings.any((m) => m.transcript.contains(phrase))) {
+            throw FormatException(
+              'Question ${q.id}: evidence must be verbatim',
+            );
+          }
+        }
+      }
+      for (final slice in q.retrievalSlices()) {
+        final splits = slices.putIfAbsent(slice, () => {});
+        splits.update(q.split, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    stdout.writeln('\nLanguage slices (answerable):');
+    for (final slice in slices.keys.toList()..sort()) {
+      final splits = slices[slice]!;
+      stdout.writeln(
+        '  ${slice.padRight(24)} dev ${splits['dev'] ?? 0}  test ${splits['test'] ?? 0}',
+      );
+    }
+  }
+
   stdout.writeln('\nLexical overlap with gold evidence (±400 characters):');
   final byCategory = <String, List<double>>{};
   final flagged = <String>[];
   for (final q in b.questions) {
     if (q.expectAbstain) continue;
-    final query = _content(q.query);
+    final query = _content(q.query, q.queryLanguage);
     if (query.isEmpty) continue;
     var best = 0.0;
     for (final group in q.evidence) {
@@ -165,7 +253,7 @@ Future<void> main(List<String> args) async {
           if (at < 0) continue;
           final from = (at - 400).clamp(0, text.length);
           final to = (at + needle.length + 400).clamp(0, text.length);
-          near.addAll(_content(text.substring(from, to)));
+          near.addAll(_content(text.substring(from, to), q.queryLanguage));
         }
       }
       final overlap = query.intersection(near).length / query.length;
@@ -194,14 +282,16 @@ Future<void> main(List<String> args) async {
     '\nAbstention questions: closest corpus windows (check by hand)',
   );
   for (final q in b.questions.where((q) => q.expectAbstain)) {
-    final query = _content(q.query);
+    final query = _content(q.query, q.queryLanguage);
     stdout.writeln('  ${q.id} ${q.query}');
     final hits = <(int, String, String)>[];
     for (final MapEntry(key: id, value: text) in corpus.entries) {
       final ws = text.split(' ');
       for (var s = 0; s < ws.length; s += 30) {
         final window = ws.sublist(s, (s + 60).clamp(0, ws.length)).join(' ');
-        final score = query.intersection(_content(window)).length;
+        final score = query
+            .intersection(_content(window, q.queryLanguage))
+            .length;
         if (score > 0) hits.add((score, id, window));
       }
     }

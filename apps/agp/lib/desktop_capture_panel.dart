@@ -1,5 +1,6 @@
-import 'package:agp_capture_linux/agp_capture_linux.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -42,8 +43,12 @@ final class DesktopCapturePanel extends StatelessWidget {
       };
       final isRecording = state == DesktopCaptureState.recording;
       final isPaused = state == DesktopCaptureState.paused;
-      final (Color cardBg, Color cardBorder, Color iconBg, Color iconFg) =
-          isRecording
+      final (
+        Color cardBg,
+        Color cardBorder,
+        Color iconBg,
+        Color iconFg,
+      ) = isRecording
           ? (
               tokens.recordingSoft,
               tokens.recording.withValues(alpha: 0.4),
@@ -246,12 +251,17 @@ final class DesktopCapturePanel extends StatelessWidget {
               for (final text in host.speech?.liveText ?? const <String>[])
                 Padding(
                   padding: EdgeInsets.only(top: tokens.spaceXs),
-                  child: Text(
-                    text,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textPrimary,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 112),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      reverse: true,
+                      child: Text(
+                        text,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -340,9 +350,8 @@ class _CaptureError extends StatelessWidget {
                   liveRegion: true,
                   child: Text(
                     message,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: tokens.danger),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: tokens.danger),
                   ),
                 ),
               ),
@@ -355,8 +364,9 @@ class _CaptureError extends StatelessWidget {
 }
 
 String _routeSummary(DesktopCaptureHost host) {
-  if (!host.hasProbed) return 'Checking PipeWire audio routes…';
-  if (!host.audioAvailable) return 'PipeWire audio routes are unavailable.';
+  final service = _windows ? 'Windows audio' : 'PipeWire audio';
+  if (!host.hasProbed) return 'Checking $service routes…';
+  if (!host.audioAvailable) return '$service routes are unavailable.';
   if (host.needsReselection) {
     return 'A saved audio route is unavailable. Review Audio routes.';
   }
@@ -366,9 +376,12 @@ String _routeSummary(DesktopCaptureHost host) {
       .join('  •  ');
 }
 
+bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
+
 String _routeName(CaptureTargetKind kind) => switch (kind) {
   CaptureTargetKind.microphone => 'Microphone',
-  CaptureTargetKind.playbackStream => 'App playback',
+  CaptureTargetKind.playbackStream =>
+    _windows ? 'System audio' : 'App playback',
 };
 
 final class _RouteDialog extends StatefulWidget {
@@ -427,7 +440,9 @@ final class _RouteDialogState extends State<_RouteDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
+                  _windows
+                      ? 'Choose the default microphone, the system audio of the default output device, or both. Capture uses only the routes you save.'
+                      : 'Choose a microphone, an app playback stream, or both. Capture uses only the routes you save.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.textSecondary,
                   ),
@@ -468,7 +483,7 @@ final class _RouteDialogState extends State<_RouteDialog> {
                                   value: target,
                                   child: Text(
                                     '${target.label} · ${target.channels == 1 ? 'mono' : 'stereo'}'
-                                    ' · #${target.nodeSerial}',
+                                    '${_windows ? '' : ' · #${target.nodeSerial}'}',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -565,8 +580,10 @@ final class _MediaDialogState extends State<_MediaDialog> {
           }
           return ListView.separated(
             itemCount: rows.length,
-            separatorBuilder: (context, _) =>
-                Divider(height: 1, color: AgpThemeTokens.of(context).borderSubtle),
+            separatorBuilder: (context, _) => Divider(
+              height: 1,
+              color: AgpThemeTokens.of(context).borderSubtle,
+            ),
             itemBuilder: (context, index) => switch (rows[index]) {
               String id => Material(
                 color: AgpThemeTokens.of(context).surfaceSubtle,
@@ -584,9 +601,8 @@ final class _MediaDialogState extends State<_MediaDialog> {
                   ),
                   title: Text(
                     'Recording',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: AgpThemeTokens.of(context).accent,
-                    ),
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: AgpThemeTokens.of(context).accent),
                   ),
                   subtitle: SelectableText(
                     id,
@@ -657,6 +673,9 @@ final class _MediaDialogState extends State<_MediaDialog> {
       'routeUnverified' => 'The selected route changed or disappeared.',
       'pipeWireUnavailable' || 'recorderExited' => 'The recorder disconnected.',
       'storageFailure' => 'Saving audio failed.',
+      'deviceUnavailable' => 'The audio device was removed or unavailable.',
+      'deviceBusy' => 'Another app took exclusive control of the device.',
+      'accessDenied' => 'Microphone access was denied.',
       'noAudio' => 'The recorder delivered no more audio.',
       'mediaUnavailable' => 'A saved segment is unavailable.',
       _ => 'Capture was interrupted.',

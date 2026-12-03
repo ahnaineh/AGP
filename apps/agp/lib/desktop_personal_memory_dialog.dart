@@ -99,7 +99,9 @@ Future<void> showPersonalReplyEvidence(
                           Text(
                             [
                               entry.topic ?? 'General',
-                              dates.formatMediumDate(entry.recordedAt.toLocal()),
+                              dates.formatMediumDate(
+                                entry.recordedAt.toLocal(),
+                              ),
                               if (entry.edited) 'edited',
                               if (!entry.current) 'replaced since',
                             ].join(' · '),
@@ -355,11 +357,7 @@ class _EntryTile extends StatelessWidget {
                   if (!entry.current)
                     IconButton(
                       tooltip: 'Make current again',
-                      icon: Icon(
-                        Icons.restore,
-                        size: 18,
-                        color: tokens.accent,
-                      ),
+                      icon: Icon(Icons.restore, size: 18, color: tokens.accent),
                       onPressed: () => _mutate(
                         context,
                         () => controller.restorePersonalMemory(entry.id),
@@ -463,9 +461,8 @@ class _EntryTile extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 440),
             child: Text(
               '“${target.statement}” will be permanently deleted from this device.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.textSecondary),
             ),
           ),
           actions: [
@@ -503,9 +500,8 @@ class _EntryTile extends StatelessWidget {
             title: const Text('Could not update personal memory'),
             content: Text(
               'Reopen Personal memory and try again.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.textSecondary),
             ),
             actions: [
               TextButton(

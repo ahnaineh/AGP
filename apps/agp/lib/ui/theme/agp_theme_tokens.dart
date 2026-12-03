@@ -315,7 +315,9 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
   }) {
     final nextDensity = densityScale ?? this.densityScale;
     final nextFontScale = fontScale ?? this.fontScale;
-    final nextContrast = (contrast ?? this.contrast).clamp(0.85, 1.25).toDouble();
+    final nextContrast = (contrast ?? this.contrast)
+        .clamp(0.85, 1.25)
+        .toDouble();
 
     if ((nextContrast - this.contrast).abs() <= 0.0001) {
       return copyWith(
@@ -335,9 +337,21 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     final Color adjustedCodeBorder;
 
     if (delta >= 0) {
-      adjustedBorderSubtle = Color.lerp(borderSubtle, textPrimary, delta * 0.22)!;
-      adjustedBorderStrong = Color.lerp(borderStrong, textPrimary, delta * 0.28)!;
-      adjustedTextSecondary = Color.lerp(textSecondary, textPrimary, delta * 0.38)!;
+      adjustedBorderSubtle = Color.lerp(
+        borderSubtle,
+        textPrimary,
+        delta * 0.22,
+      )!;
+      adjustedBorderStrong = Color.lerp(
+        borderStrong,
+        textPrimary,
+        delta * 0.28,
+      )!;
+      adjustedTextSecondary = Color.lerp(
+        textSecondary,
+        textPrimary,
+        delta * 0.38,
+      )!;
       adjustedTextMuted = Color.lerp(textMuted, textPrimary, delta * 0.34)!;
       adjustedCodeBorder = Color.lerp(codeBorder, textPrimary, delta * 0.22)!;
     } else {
@@ -695,7 +709,8 @@ ThemeData buildAgpThemeData({
     inversePrimary: resolvedTokens.accentHover,
   );
 
-  double s(double base) => double.parse((base * effectiveFontScale).toStringAsFixed(2));
+  double s(double base) =>
+      double.parse((base * effectiveFontScale).toStringAsFixed(2));
 
   final textTheme = TextTheme(
     displaySmall: TextStyle(
@@ -871,7 +886,9 @@ ThemeData buildAgpThemeData({
       isDense: true,
       filled: true,
       fillColor: resolvedTokens.surfaceSubtle,
-      hintStyle: textTheme.bodyMedium?.copyWith(color: resolvedTokens.textMuted),
+      hintStyle: textTheme.bodyMedium?.copyWith(
+        color: resolvedTokens.textMuted,
+      ),
       labelStyle: textTheme.bodySmall?.copyWith(
         color: resolvedTokens.textSecondary,
       ),

@@ -35,9 +35,8 @@ void main() {
       theme: theme,
       home: Builder(
         builder: (context) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(disableAnimations: disableAnimations),
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: disableAnimations),
           child: Scaffold(body: child),
         ),
       ),
@@ -391,7 +390,8 @@ void main() {
               Column(
                 children: [
                   AgpShellHeader(
-                    title: 'Very long workspace view title for testing ellipsis',
+                    title:
+                        'Very long workspace view title for testing ellipsis',
                     subtitle: 'Secondary quiet status line',
                     badge: const Chip(label: Text('2 sources')),
                     actions: [
@@ -852,9 +852,7 @@ void main() {
       '12:34',
     );
     expect(
-      formatRecordingDuration(
-        const Duration(hours: 1, minutes: 3, seconds: 5),
-      ),
+      formatRecordingDuration(const Duration(hours: 1, minutes: 3, seconds: 5)),
       '1:03:05',
     );
     expect(formatRecordingDuration(const Duration(seconds: -5)), '00:00');

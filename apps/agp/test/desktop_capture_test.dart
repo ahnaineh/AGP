@@ -242,59 +242,56 @@ void main() {
   group('DesktopCaptureHost companion window bridge', () {
     const channel = MethodChannel('org.agp.notebook/desktop_capture');
 
-    test(
-      'syncThemePalette, showCompanionWindow, and hideCompanionWindow send the expected channel contract',
-      () async {
-        final binding = TestWidgetsFlutterBinding.ensureInitialized();
-        final calls = <MethodCall>[];
-        final messenger = binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          calls.add(call);
-          return null;
-        });
-        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    test('syncThemePalette, showCompanionWindow, and hideCompanionWindow send the expected channel contract', () async {
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final calls = <MethodCall>[];
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-        final host = await DesktopCaptureHost.open(
-          directory,
-          companionWindowSupported: true,
-        );
-        addTearDown(host.close);
+      final host = await DesktopCaptureHost.open(
+        directory,
+        companionWindowSupported: true,
+      );
+      addTearDown(host.close);
 
-        expect(host.supportsCompanionWindow, isTrue);
+      expect(host.supportsCompanionWindow, isTrue);
 
-        await host.syncThemePalette({
-          'background': '#F7F5F0',
-          'surface': ' #fff ',
-          'border': '#E6E1D6',
-          'textPrimary': '#1F1D1A',
-          'textSecondary': '#6E685F',
-          'accent': '#B85130',
-          'accentForeground': '#FFFFFF',
-          'danger': '#C94A4A',
-          'isDark': false,
-          'ignoredKey': '#123456',
-        });
-        await host.showCompanionWindow();
-        await host.hideCompanionWindow();
+      await host.syncThemePalette({
+        'background': '#F7F5F0',
+        'surface': ' #fff ',
+        'border': '#E6E1D6',
+        'textPrimary': '#1F1D1A',
+        'textSecondary': '#6E685F',
+        'accent': '#B85130',
+        'accentForeground': '#FFFFFF',
+        'danger': '#C94A4A',
+        'isDark': false,
+        'ignoredKey': '#123456',
+      });
+      await host.showCompanionWindow();
+      await host.hideCompanionWindow();
 
-        expect(calls.map((c) => c.method).toList(), [
-          'syncThemePalette',
-          'showCompanionWindow',
-          'hideCompanionWindow',
-        ]);
-        expect(calls.first.arguments, {
-          'background': '#F7F5F0',
-          'surface': '#ffffff',
-          'border': '#E6E1D6',
-          'textPrimary': '#1F1D1A',
-          'textSecondary': '#6E685F',
-          'accent': '#B85130',
-          'accentForeground': '#FFFFFF',
-          'danger': '#C94A4A',
-          'isDark': false,
-        });
-      },
-    );
+      expect(calls.map((c) => c.method).toList(), [
+        'syncThemePalette',
+        'showCompanionWindow',
+        'hideCompanionWindow',
+      ]);
+      expect(calls.first.arguments, {
+        'background': '#F7F5F0',
+        'surface': '#ffffff',
+        'border': '#E6E1D6',
+        'textPrimary': '#1F1D1A',
+        'textSecondary': '#6E685F',
+        'accent': '#B85130',
+        'accentForeground': '#FFFFFF',
+        'danger': '#C94A4A',
+        'isDark': false,
+      });
+    });
 
     test(
       'syncThemePalette drops invalid CSS values and skips empty payloads',
@@ -399,20 +396,17 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
 
-    test(
-      'explicitly unsupported host safely no-ops without platform channel binding',
-      () async {
-        final host = await DesktopCaptureHost.open(
-          directory,
-          companionWindowSupported: false,
-        );
-        addTearDown(host.close);
+    test('explicitly unsupported host safely no-ops without platform channel binding', () async {
+      final host = await DesktopCaptureHost.open(
+        directory,
+        companionWindowSupported: false,
+      );
+      addTearDown(host.close);
 
-        expect(host.supportsCompanionWindow, isFalse);
-        await host.syncThemePalette({'background': '#F7F5F0', 'isDark': false});
-        await host.showCompanionWindow();
-        await host.hideCompanionWindow();
-      },
-    );
+      expect(host.supportsCompanionWindow, isFalse);
+      await host.syncThemePalette({'background': '#F7F5F0', 'isDark': false});
+      await host.showCompanionWindow();
+      await host.hideCompanionWindow();
+    });
   });
 }

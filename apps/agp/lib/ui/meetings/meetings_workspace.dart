@@ -125,9 +125,8 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           : e is MemoryException
           ? 'Transcript action rejected (${e.code}). Reopen the current transcript.'
           : 'Could not complete the action. Check local data and try again.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -289,9 +288,6 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
         final tokens = AgpThemeTokens.of(context);
         final meetings = _libraryMeetings;
         final selected = c.selectedMeeting;
-        final isWindowsWithoutCapture =
-            widget.capture == null &&
-            Theme.of(context).platform == TargetPlatform.windows;
 
         return Material(
           color: tokens.canvas,
@@ -299,7 +295,6 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildWorkspaceHeader(context, meetings),
-              if (isWindowsWithoutCapture) _buildWindowsNotice(context),
               if (_searchHits != null || _searching)
                 _buildCrossMeetingResults(context, meetings),
               Divider(height: 1, color: tokens.borderSubtle),
@@ -348,10 +343,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           SizedBox(width: 268, child: picker),
-                          VerticalDivider(
-                            width: 1,
-                            color: tokens.borderSubtle,
-                          ),
+                          VerticalDivider(width: 1, color: tokens.borderSubtle),
                           Expanded(child: detail),
                         ],
                       );
@@ -552,45 +544,6 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     );
   }
 
-  Widget _buildWindowsNotice(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spaceLg,
-        0,
-        tokens.spaceLg,
-        tokens.spaceMd,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.infoSoft,
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          border: Border.all(color: tokens.info.withValues(alpha: 0.25)),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: tokens.spaceMd,
-            vertical: tokens.spaceSm,
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, size: 17, color: tokens.info),
-              SizedBox(width: tokens.spaceSm),
-              Expanded(
-                child: Text(
-                  'Recording is not available on Windows yet. Use Import text to add a transcript.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: tokens.textPrimary),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildCrossMeetingResults(
     BuildContext context,
     List<Meeting> meetings,
@@ -621,104 +574,104 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.spaceMd,
-              tokens.spaceSm,
-              tokens.spaceSm,
-              tokens.spaceSm,
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.search, size: 16, color: tokens.accent),
-                SizedBox(width: tokens.spaceSm),
-                Expanded(
-                  child: Text(
-                    _searching
-                        ? 'Searching transcripts…'
-                        : '${hits.length} transcript ${hits.length == 1 ? 'match' : 'matches'} across meetings (up to 100)',
-                    style: theme.textTheme.labelLarge,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spaceMd,
+                  tokens.spaceSm,
+                  tokens.spaceSm,
+                  tokens.spaceSm,
                 ),
-                TextButton(
-                  onPressed: _clearSearch,
-                  child: const Text('Clear'),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: tokens.borderSubtle),
-          if (_searching)
-            const LinearProgressIndicator()
-          else if (hits.isEmpty)
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceMd),
-              child: Text(
-                'No transcript matches for “$query”.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: tokens.textMuted,
+                child: Row(
+                  children: [
+                    Icon(Icons.search, size: 16, color: tokens.accent),
+                    SizedBox(width: tokens.spaceSm),
+                    Expanded(
+                      child: Text(
+                        _searching
+                            ? 'Searching transcripts…'
+                            : '${hits.length} transcript ${hits.length == 1 ? 'match' : 'matches'} across meetings (up to 100)',
+                        style: theme.textTheme.labelLarge,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _clearSearch,
+                      child: const Text('Clear'),
+                    ),
+                  ],
                 ),
               ),
-            )
-          else
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: hits.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, color: tokens.borderSubtle),
-                itemBuilder: (context, index) {
-                  final hit = hits[index];
-                  final source = hit.input;
-                  final meeting = byId[source.meetingId];
-                  final meetingTitle = meeting == null
-                      ? (source.meetingId ?? source.sourceId)
-                      : meetingDisplayTitle(context, meeting);
-                  final speech = speechSource(source);
-                  final snippet = _excerptSnippet(source.content, query);
-
-                  return ListTile(
-                    dense: true,
-                    onTap: () => _jumpToSearchHit(hit),
-                    title: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            meetingTitle,
-                            style: theme.textTheme.titleSmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (speech != null) ...[
-                          SizedBox(width: tokens.spaceSm),
-                          Text(
-                            '${speech.speaker} · ${speech.time}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: tokens.accent,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    subtitle: Text(
-                      snippet,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    trailing: Icon(
-                      Icons.arrow_forward_ios,
-                      size: 13,
+              Divider(height: 1, color: tokens.borderSubtle),
+              if (_searching)
+                const LinearProgressIndicator()
+              else if (hits.isEmpty)
+                Padding(
+                  padding: EdgeInsets.all(tokens.spaceMd),
+                  child: Text(
+                    'No transcript matches for “$query”.',
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: tokens.textMuted,
                     ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: hits.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: tokens.borderSubtle),
+                    itemBuilder: (context, index) {
+                      final hit = hits[index];
+                      final source = hit.input;
+                      final meeting = byId[source.meetingId];
+                      final meetingTitle = meeting == null
+                          ? (source.meetingId ?? source.sourceId)
+                          : meetingDisplayTitle(context, meeting);
+                      final speech = speechSource(source);
+                      final snippet = _excerptSnippet(source.content, query);
+
+                      return ListTile(
+                        dense: true,
+                        onTap: () => _jumpToSearchHit(hit),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                meetingTitle,
+                                style: theme.textTheme.titleSmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (speech != null) ...[
+                              SizedBox(width: tokens.spaceSm),
+                              Text(
+                                '${speech.speaker} · ${speech.time}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tokens.accent,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: Text(
+                          snippet,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        trailing: Icon(
+                          Icons.arrow_forward_ios,
+                          size: 13,
+                          color: tokens.textMuted,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -998,9 +951,8 @@ class _ThemedMeetingListState extends State<_ThemedMeetingList> {
                     final active = meeting.id == widget.selected?.id;
                     final subtitle =
                         widget.status?.call(meeting.id) ??
-                        MaterialLocalizations.of(
-                          context,
-                        ).formatMediumDate(meeting.startedAt.toLocal());
+                        MaterialLocalizations.of(context)
+                            .formatMediumDate(meeting.startedAt.toLocal());
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: ListTile(

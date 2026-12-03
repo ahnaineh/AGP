@@ -42,9 +42,8 @@ Future<bool?> showDeleteTranscriptDialog(BuildContext context) {
           'This removes this text and its earlier revisions from the archive. '
           'Citations to it will no longer open. Saved audio and notes stay available. '
           'The meeting account will need repair if it used this text.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: tokens.textSecondary),
         ),
       ),
       actions: [
@@ -84,9 +83,8 @@ Future<bool?> showDeleteMeetingDialog(
           'notes, and derived meeting summaries. Citations to these records '
           'will stop opening. Your chat and other meetings are kept. Audio '
           'assigned to another meeting in the recording organizer stays there.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: tokens.textSecondary),
         ),
       ),
       actions: [
@@ -143,7 +141,9 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
     _selectedDateUtc = DateTime.now().toUtc();
     _meetingId = TextEditingController(text: newId());
     _title = TextEditingController();
-    _startedAt = TextEditingController(text: _selectedDateUtc.toIso8601String());
+    _startedAt = TextEditingController(
+      text: _selectedDateUtc.toIso8601String(),
+    );
     _timezone = TextEditingController(text: 'UTC');
     _sourceId = TextEditingController(text: newId());
     _revision = TextEditingController(text: '1');
@@ -370,9 +370,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                     OutlinedButton.icon(
                       onPressed: _saving || _readingFile ? null : _readFile,
                       icon: const Icon(Icons.upload_file_outlined, size: 16),
-                      label: Text(
-                        _readingFile ? 'Reading…' : 'Read .txt file',
-                      ),
+                      label: Text(_readingFile ? 'Reading…' : 'Read .txt file'),
                     ),
                     if (_loadedFileName != null)
                       Chip(
@@ -564,9 +562,8 @@ class _MeetingEditDialogState extends State<_MeetingEditDialog> {
           children: [
             Text(
               'Saves a new transcript revision while preserving prior revision history.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: tokens.textSecondary),
             ),
             SizedBox(height: tokens.spaceMd),
             TextField(

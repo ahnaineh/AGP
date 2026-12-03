@@ -14,7 +14,8 @@ import '../../desktop_controller.dart';
 import '../../desktop_evidence.dart';
 import '../../desktop_notes.dart';
 import '../../desktop_notes_actions.dart';
-import '../../desktop_personal_memory_dialog.dart' show showPersonalReplyEvidence;
+import '../../desktop_personal_memory_dialog.dart'
+    show showPersonalReplyEvidence;
 import '../../desktop_workspace.dart';
 import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
@@ -23,8 +24,11 @@ import 'chat_composer.dart';
 import 'evidence_inspector.dart';
 
 /// Callback to open the Notes dialog for a meeting or specific correction note.
-typedef OpenNotesCallback =
-    Future<void> Function({String? meetingId, String? noteId, String? title});
+typedef OpenNotesCallback = Future<void> Function({
+  String? meetingId,
+  String? noteId,
+  String? title,
+});
 
 /// Single continuous companion chat stream with composable rich answer blocks,
 /// elevated composer, and integrated desktop/narrow Evidence Inspector.
@@ -169,9 +173,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   UiPreferences _effectivePreferences() =>
-      widget.uiPreferences ??
-      c.uiPreferences?.value ??
-      UiPreferences.defaults;
+      widget.uiPreferences ?? c.uiPreferences?.value ?? UiPreferences.defaults;
 
   Meeting? _resolvedScopedMeeting() {
     final id = _scopedMeetingId;
@@ -1322,11 +1324,7 @@ class _EmptyChatWelcome extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              starter.icon,
-                              size: 16,
-                              color: tokens.accent,
-                            ),
+                            Icon(starter.icon, size: 16, color: tokens.accent),
                             const SizedBox(width: 7),
                             Text(
                               starter.label,

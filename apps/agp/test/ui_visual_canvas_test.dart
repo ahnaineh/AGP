@@ -16,10 +16,7 @@ final Uint8List _samplePngBytes = base64Decode(
 );
 
 class _MockVisualWebViewHost extends VisualWebViewHost {
-  _MockVisualWebViewHost({
-    required this.available,
-    this.snapshotBytes,
-  });
+  _MockVisualWebViewHost({required this.available, this.snapshotBytes});
 
   final bool available;
   final Uint8List? snapshotBytes;
@@ -83,8 +80,10 @@ Widget _wrapWithTokens(Widget child, AgpThemeTokens tokens) => MaterialApp(
 
 void main() {
   group('VisualCanvasSanitizer (strict sandbox)', () {
-    test('strips dangerous tags, event handlers, unsafe URIs, and unsafe CSS', () {
-      const hostile = '''
+    test(
+      'strips dangerous tags, event handlers, unsafe URIs, and unsafe CSS',
+      () {
+        const hostile = '''
 <div onclick="alert(1)" onload=evil() style="background: url(https://evil.test/bg.png); color: var(--text);">
   <script>window.pwn = true;</script>
   <iframe src="https://evil.test/frame"></iframe>
@@ -111,33 +110,34 @@ void main() {
 </div>
 ''';
 
-      final result = VisualCanvasSanitizer.sanitize(hostile);
-      expect(result.hadStrippedContent, isTrue);
-      expect(result.strippedCount, greaterThan(6));
+        final result = VisualCanvasSanitizer.sanitize(hostile);
+        expect(result.hadStrippedContent, isTrue);
+        expect(result.strippedCount, greaterThan(6));
 
-      final lower = result.source.toLowerCase();
-      expect(lower, isNot(contains('<script')));
-      expect(lower, isNot(contains('<iframe')));
-      expect(lower, isNot(contains('<object')));
-      expect(lower, isNot(contains('<embed')));
-      expect(lower, isNot(contains('<form')));
-      expect(lower, isNot(contains('<foreignobject')));
-      expect(lower, isNot(contains('<img')));
-      expect(lower, isNot(contains('onclick')));
-      expect(lower, isNot(contains('onload')));
-      expect(lower, isNot(contains('onerror')));
-      expect(lower, isNot(contains('onmouseover')));
-      expect(lower, isNot(contains('javascript:')));
-      expect(lower, isNot(contains('data:text/html')));
-      expect(lower, isNot(contains('https://evil.test')));
-      expect(lower, isNot(contains('@import')));
-      expect(lower, isNot(contains('expression(')));
+        final lower = result.source.toLowerCase();
+        expect(lower, isNot(contains('<script')));
+        expect(lower, isNot(contains('<iframe')));
+        expect(lower, isNot(contains('<object')));
+        expect(lower, isNot(contains('<embed')));
+        expect(lower, isNot(contains('<form')));
+        expect(lower, isNot(contains('<foreignobject')));
+        expect(lower, isNot(contains('<img')));
+        expect(lower, isNot(contains('onclick')));
+        expect(lower, isNot(contains('onload')));
+        expect(lower, isNot(contains('onerror')));
+        expect(lower, isNot(contains('onmouseover')));
+        expect(lower, isNot(contains('javascript:')));
+        expect(lower, isNot(contains('data:text/html')));
+        expect(lower, isNot(contains('https://evil.test')));
+        expect(lower, isNot(contains('@import')));
+        expect(lower, isNot(contains('expression(')));
 
-      // Preserves safe local gradient fragment references and content
-      expect(result.source, contains('url(#g1)'));
-      expect(result.source, contains('Clean summary text'));
-      expect(result.source, contains('var(--accent)'));
-    });
+        // Preserves safe local gradient fragment references and content
+        expect(result.source, contains('url(#g1)'));
+        expect(result.source, contains('Clean summary text'));
+        expect(result.source, contains('var(--accent)'));
+      },
+    );
 
     test('parsed DOM drops obfuscated entity-encoded javascript URIs', () {
       final doc = parseCanvasDocument(
@@ -150,36 +150,54 @@ void main() {
   });
 
   group('Theme CSS variable & color resolution', () {
-    test('resolves all semantic CSS variables across all 7 Light & Dark palettes', () {
-      expect(AgpPalettes.all, hasLength(7));
+    test(
+      'resolves all semantic CSS variables across all 7 Light & Dark palettes',
+      () {
+        expect(AgpPalettes.all, hasLength(7));
 
-      for (final palette in AgpPalettes.all) {
-        for (final brightness in Brightness.values) {
-          final tokens = palette.tokensFor(brightness);
-          expect(resolveCanvasColor('var(--accent)', tokens), tokens.accent);
-          expect(
-            resolveCanvasColor('var(--accent-soft)', tokens),
-            tokens.accentSoft,
-          );
-          expect(resolveCanvasColor('var(--surface)', tokens), tokens.surface);
-          expect(
-            resolveCanvasColor('var(--surface-subtle)', tokens),
-            tokens.surfaceSubtle,
-          );
-          expect(resolveCanvasColor('var(--canvas)', tokens), tokens.canvas);
-          expect(
-            resolveCanvasColor('var(--border)', tokens),
-            tokens.borderSubtle,
-          );
-          expect(resolveCanvasColor('var(--text)', tokens), tokens.textPrimary);
-          expect(resolveCanvasColor('var(--muted)', tokens), tokens.textMuted);
-          expect(resolveCanvasColor('var(--success)', tokens), tokens.success);
-          expect(resolveCanvasColor('var(--warning)', tokens), tokens.warning);
-          expect(resolveCanvasColor('var(--danger)', tokens), tokens.danger);
-          expect(resolveCanvasColor('var(--info)', tokens), tokens.info);
+        for (final palette in AgpPalettes.all) {
+          for (final brightness in Brightness.values) {
+            final tokens = palette.tokensFor(brightness);
+            expect(resolveCanvasColor('var(--accent)', tokens), tokens.accent);
+            expect(
+              resolveCanvasColor('var(--accent-soft)', tokens),
+              tokens.accentSoft,
+            );
+            expect(
+              resolveCanvasColor('var(--surface)', tokens),
+              tokens.surface,
+            );
+            expect(
+              resolveCanvasColor('var(--surface-subtle)', tokens),
+              tokens.surfaceSubtle,
+            );
+            expect(resolveCanvasColor('var(--canvas)', tokens), tokens.canvas);
+            expect(
+              resolveCanvasColor('var(--border)', tokens),
+              tokens.borderSubtle,
+            );
+            expect(
+              resolveCanvasColor('var(--text)', tokens),
+              tokens.textPrimary,
+            );
+            expect(
+              resolveCanvasColor('var(--muted)', tokens),
+              tokens.textMuted,
+            );
+            expect(
+              resolveCanvasColor('var(--success)', tokens),
+              tokens.success,
+            );
+            expect(
+              resolveCanvasColor('var(--warning)', tokens),
+              tokens.warning,
+            );
+            expect(resolveCanvasColor('var(--danger)', tokens), tokens.danger);
+            expect(resolveCanvasColor('var(--info)', tokens), tokens.info);
+          }
         }
-      }
-    });
+      },
+    );
 
     test('supports var() fallbacks, hex, rgb/rgba, hsl, and named colors', () {
       const tokens = AgpThemeTokens.warmEditorialLight();
@@ -199,18 +217,21 @@ void main() {
   });
 
   group('Native Flutter SVG Renderer', () {
-    test('parseSvgPathData supports M/m L/l H/h V/v C/c S/s Q/q T/t A/a Z/z', () {
-      final path = parseSvgPathData(
-        'M10 10 L50 10 h20 v20 l-10 10 H40 V30 '
-        'C40 50, 70 50, 70 70 s30 20 30 0 '
-        'Q110 40 130 70 T170 70 '
-        'A15 15 0 01200 70 a10 10 0 10-20 0 Z',
-      );
-      final bounds = path.getBounds();
-      expect(bounds.width, greaterThan(150));
-      expect(bounds.height, greaterThan(50));
-      expect(bounds.isFinite, isTrue);
-    });
+    test(
+      'parseSvgPathData supports M/m L/l H/h V/v C/c S/s Q/q T/t A/a Z/z',
+      () {
+        final path = parseSvgPathData(
+          'M10 10 L50 10 h20 v20 l-10 10 H40 V30 '
+          'C40 50, 70 50, 70 70 s30 20 30 0 '
+          'Q110 40 130 70 T170 70 '
+          'A15 15 0 01200 70 a10 10 0 10-20 0 Z',
+        );
+        final bounds = path.getBounds();
+        expect(bounds.width, greaterThan(150));
+        expect(bounds.height, greaterThan(50));
+        expect(bounds.isFinite, isTrue);
+      },
+    );
 
     testWidgets(
       'paints rich SVG with shapes, paths, text/tspan, linearGradient, transforms, and theme vars in Light & Dark',
@@ -453,8 +474,10 @@ void main() {
   });
 
   group('parseAnswerBlocks visual canvas fences', () {
-    test('parses ```svg, ```visual-canvas, ```visual, and ```html-visual blocks', () {
-      const md = '''
+    test(
+      'parses ```svg, ```visual-canvas, ```visual, and ```html-visual blocks',
+      () {
+        const md = '''
 Intro prose.
 
 ```svg Architecture
@@ -476,29 +499,30 @@ Intro prose.
 Closing prose.
 ''';
 
-      final blocks = parseAnswerBlocks(md);
-      expect(blocks, hasLength(6));
-      expect(blocks[0], isA<MarkdownBlock>());
-      expect(blocks[5], isA<MarkdownBlock>());
+        final blocks = parseAnswerBlocks(md);
+        expect(blocks, hasLength(6));
+        expect(blocks[0], isA<MarkdownBlock>());
+        expect(blocks[5], isA<MarkdownBlock>());
 
-      final b1 = blocks[1] as VisualCanvasBlock;
-      expect(b1.format, 'SVG');
-      expect(b1.title, 'Architecture');
-      expect(b1.metadata['viewBox'], '0 0 120 60');
+        final b1 = blocks[1] as VisualCanvasBlock;
+        expect(b1.format, 'SVG');
+        expect(b1.title, 'Architecture');
+        expect(b1.metadata['viewBox'], '0 0 120 60');
 
-      final b2 = blocks[2] as VisualCanvasBlock;
-      expect(b2.format, 'HTML Visual');
-      expect(b2.title, 'Quarterly Metrics');
+        final b2 = blocks[2] as VisualCanvasBlock;
+        expect(b2.format, 'HTML Visual');
+        expect(b2.title, 'Quarterly Metrics');
 
-      final b3 = blocks[3] as VisualCanvasBlock;
-      expect(b3.format, 'SVG');
-      expect(b3.title, 'Mini Sparkline');
+        final b3 = blocks[3] as VisualCanvasBlock;
+        expect(b3.format, 'SVG');
+        expect(b3.title, 'Mini Sparkline');
 
-      // HTML wrapping an inline <svg> stays HTML Visual (not misclassified as pure SVG)
-      final b4 = blocks[4] as VisualCanvasBlock;
-      expect(b4.format, 'HTML Visual');
-      expect(b4.title, 'Status Card');
-    });
+        // HTML wrapping an inline <svg> stays HTML Visual (not misclassified as pure SVG)
+        final b4 = blocks[4] as VisualCanvasBlock;
+        expect(b4.format, 'HTML Visual');
+        expect(b4.title, 'Status Card');
+      },
+    );
 
     test('parses visual ```html fences as format "html" while keeping trivial HTML snippets as Markdown', () {
       const md = '''
@@ -532,8 +556,10 @@ Plain code reference:
       expect(trailingMd.markdown, contains('<meta charset="utf-8">'));
     });
 
-    test('parses ```mermaid blocks with format "mermaid" and optional titles', () {
-      const md = '''
+    test(
+      'parses ```mermaid blocks with format "mermaid" and optional titles',
+      () {
+        const md = '''
 Pipeline overview:
 
 ```mermaid Release Pipeline
@@ -562,30 +588,33 @@ stateDiagram-v2
 ```
 ''';
 
-      final blocks = parseAnswerBlocks(md);
-      expect(blocks, hasLength(4));
-      expect(blocks[0], isA<MarkdownBlock>());
+        final blocks = parseAnswerBlocks(md);
+        expect(blocks, hasLength(4));
+        expect(blocks[0], isA<MarkdownBlock>());
 
-      final b1 = blocks[1] as VisualCanvasBlock;
-      expect(b1.format, 'mermaid');
-      expect(b1.title, 'Release Pipeline');
-      expect(b1.metadata['diagram'], 'flowchart');
+        final b1 = blocks[1] as VisualCanvasBlock;
+        expect(b1.format, 'mermaid');
+        expect(b1.title, 'Release Pipeline');
+        expect(b1.metadata['diagram'], 'flowchart');
 
-      final b2 = blocks[2] as VisualCanvasBlock;
-      expect(b2.format, 'mermaid');
-      expect(b2.title, 'Auth Handshake');
-      expect(b2.metadata['diagram'], 'sequence');
+        final b2 = blocks[2] as VisualCanvasBlock;
+        expect(b2.format, 'mermaid');
+        expect(b2.title, 'Auth Handshake');
+        expect(b2.metadata['diagram'], 'sequence');
 
-      final b3 = blocks[3] as VisualCanvasBlock;
-      expect(b3.format, 'mermaid');
-      expect(b3.title, 'State diagram');
-      expect(b3.metadata['diagram'], 'state');
-    });
+        final b3 = blocks[3] as VisualCanvasBlock;
+        expect(b3.format, 'mermaid');
+        expect(b3.title, 'State diagram');
+        expect(b3.metadata['diagram'], 'state');
+      },
+    );
   });
 
   group('Native Flutter Mermaid Diagram Renderer', () {
-    test('parses flowchart TD/LR, shapes, labeled edges, subgraphs, and cycles', () {
-      const src = '''
+    test(
+      'parses flowchart TD/LR, shapes, labeled edges, subgraphs, and cycles',
+      () {
+        const src = '''
 flowchart TD
   %% Comment line
   subgraph ingest [Capture Pipeline]
@@ -597,33 +626,37 @@ flowchart TD
   D -.->|Retry| B
   E ---|Audit| F[Log]
 ''';
-      final parsed = parseMermaidDiagram(src);
-      expect(parsed, isA<MermaidFlowchartDiagram>());
-      final flow = parsed as MermaidFlowchartDiagram;
-      expect(flow.direction, MermaidDirection.td);
-      expect(flow.subgraphs, hasLength(1));
-      expect(flow.subgraphs.single.title, 'Capture Pipeline');
-      expect(flow.subgraphs.single.nodeIds, containsAll(['A', 'B', 'C']));
+        final parsed = parseMermaidDiagram(src);
+        expect(parsed, isA<MermaidFlowchartDiagram>());
+        final flow = parsed as MermaidFlowchartDiagram;
+        expect(flow.direction, MermaidDirection.td);
+        expect(flow.subgraphs, hasLength(1));
+        expect(flow.subgraphs.single.title, 'Capture Pipeline');
+        expect(flow.subgraphs.single.nodeIds, containsAll(['A', 'B', 'C']));
 
-      final byId = {for (final n in flow.nodes) n.id: n};
-      expect(byId['A']!.shape, MermaidNodeShape.rect);
-      expect(byId['B']!.shape, MermaidNodeShape.rounded);
-      expect(byId['C']!.shape, MermaidNodeShape.stadium);
-      expect(byId['D']!.shape, MermaidNodeShape.diamond);
-      expect(byId['E']!.shape, MermaidNodeShape.circle);
+        final byId = {for (final n in flow.nodes) n.id: n};
+        expect(byId['A']!.shape, MermaidNodeShape.rect);
+        expect(byId['B']!.shape, MermaidNodeShape.rounded);
+        expect(byId['C']!.shape, MermaidNodeShape.stadium);
+        expect(byId['D']!.shape, MermaidNodeShape.diamond);
+        expect(byId['E']!.shape, MermaidNodeShape.circle);
 
-      expect(flow.edges, hasLength(6));
-      expect(flow.edges[1].style, MermaidEdgeStyle.thick);
-      expect(flow.edges[1].label, 'Finalized');
-      expect(flow.edges[3].label, 'Yes');
-      expect(flow.edges[4].style, MermaidEdgeStyle.dashed);
-      expect(flow.edges[4].label, 'Retry');
-      expect(flow.edges[5].hasArrow, isFalse);
-      expect(flow.edges[5].label, 'Audit');
+        expect(flow.edges, hasLength(6));
+        expect(flow.edges[1].style, MermaidEdgeStyle.thick);
+        expect(flow.edges[1].label, 'Finalized');
+        expect(flow.edges[3].label, 'Yes');
+        expect(flow.edges[4].style, MermaidEdgeStyle.dashed);
+        expect(flow.edges[4].label, 'Retry');
+        expect(flow.edges[5].hasArrow, isFalse);
+        expect(flow.edges[5].label, 'Audit');
 
-      final lrParsed = parseMermaidDiagram('graph LR\n  X[One] --> Y[Two]');
-      expect((lrParsed as MermaidFlowchartDiagram).direction, MermaidDirection.lr);
-    });
+        final lrParsed = parseMermaidDiagram('graph LR\n  X[One] --> Y[Two]');
+        expect(
+          (lrParsed as MermaidFlowchartDiagram).direction,
+          MermaidDirection.lr,
+        );
+      },
+    );
 
     test('parses sequenceDiagram participants, actors, arrows, and notes', () {
       const src = '''
@@ -683,19 +716,22 @@ stateDiagram-v2
       expect(state.transitions[1].label, 'press start');
     });
 
-    test('gracefully returns MermaidUnsupportedDiagram for unsupported syntax', () {
-      const src = '''
+    test(
+      'gracefully returns MermaidUnsupportedDiagram for unsupported syntax',
+      () {
+        const src = '''
 pie title Meeting Topics
   "Engineering" : 45
   "Product" : 35
   "Ops" : 20
 ''';
-      final parsed = parseMermaidDiagram(src);
-      expect(parsed, isA<MermaidUnsupportedDiagram>());
-      final unsupported = parsed as MermaidUnsupportedDiagram;
-      expect(unsupported.detectedHeader, 'pie');
-      expect(unsupported.reason, contains('not yet rendered natively'));
-    });
+        final parsed = parseMermaidDiagram(src);
+        expect(parsed, isA<MermaidUnsupportedDiagram>());
+        final unsupported = parsed as MermaidUnsupportedDiagram;
+        expect(unsupported.detectedHeader, 'pie');
+        expect(unsupported.reason, contains('not yet rendered natively'));
+      },
+    );
 
     testWidgets(
       'renders flowcharts (TD & LR), sequence, state, and fallback cleanly in Light & Dark',
@@ -758,7 +794,10 @@ stateDiagram-v2
             ),
           );
           await tester.pumpAndSettle();
-          expect(find.textContaining('not yet rendered natively'), findsOneWidget);
+          expect(
+            find.textContaining('not yet rendered natively'),
+            findsOneWidget,
+          );
           expect(find.textContaining('title Schedule'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
@@ -989,10 +1028,7 @@ stateDiagram-v2
 
         await tester.pumpWidget(
           _wrapWithTokens(
-            AgpVisualCanvasCard(
-              block: interactiveHtmlBlock,
-              webViewHost: host,
-            ),
+            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
             const AgpThemeTokens.warmEditorialLight(),
           ),
         );
@@ -1034,10 +1070,7 @@ stateDiagram-v2
         // Switching theme brightness invalidates cache key and renders a fresh themed snapshot once
         await tester.pumpWidget(
           _wrapWithTokens(
-            AgpVisualCanvasCard(
-              block: interactiveHtmlBlock,
-              webViewHost: host,
-            ),
+            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
             const AgpThemeTokens.warmEditorialDark(),
           ),
         );
@@ -1049,10 +1082,7 @@ stateDiagram-v2
         // Switching back to light hits the cache without re-rendering
         await tester.pumpWidget(
           _wrapWithTokens(
-            AgpVisualCanvasCard(
-              block: interactiveHtmlBlock,
-              webViewHost: host,
-            ),
+            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
             const AgpThemeTokens.warmEditorialLight(),
           ),
         );
@@ -1070,10 +1100,7 @@ stateDiagram-v2
 
         await tester.pumpWidget(
           _wrapWithTokens(
-            AgpVisualCanvasCard(
-              block: interactiveHtmlBlock,
-              webViewHost: host,
-            ),
+            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
             const AgpThemeTokens.warmEditorialLight(),
           ),
         );
@@ -1101,10 +1128,7 @@ stateDiagram-v2
 
         await tester.pumpWidget(
           _wrapWithTokens(
-            AgpVisualCanvasCard(
-              block: interactiveHtmlBlock,
-              webViewHost: host,
-            ),
+            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
             const AgpThemeTokens.warmEditorialLight(),
           ),
         );

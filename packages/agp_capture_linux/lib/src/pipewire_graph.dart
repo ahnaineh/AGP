@@ -1,25 +1,6 @@
 import 'dart:convert';
 
-enum CaptureTargetKind { microphone, playbackStream }
-
-/// A selection is valid only for this PipeWire server and node lifetime.
-final class CaptureTarget {
-  const CaptureTarget({
-    required this.serverCookie,
-    required this.nodeSerial,
-    required this.kind,
-    required this.label,
-    required this.channels,
-    this.application,
-  });
-
-  final int serverCookie;
-  final int nodeSerial;
-  final CaptureTargetKind kind;
-  final String label;
-  final int channels;
-  final String? application;
-}
+import 'package:agp_capture/agp_capture.dart';
 
 typedef Port = ({int id, int serial, String channel});
 typedef Edge = ({int source, int destination});

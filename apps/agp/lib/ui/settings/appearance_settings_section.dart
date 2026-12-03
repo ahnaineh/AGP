@@ -85,30 +85,33 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
   }
 
   Future<void> _copyPaletteJson(AgpPalette palette) async {
-    final summary = const JsonEncoder.withIndent('  ').convert(<String, Object?>{
-      'id': palette.id,
-      'name': palette.name,
-      'light': <String, String>{
-        'canvas': AgpThemeTokens.colorToHex(palette.lightTokens.canvas),
-        'sidebar': AgpThemeTokens.colorToHex(
-          palette.lightTokens.sidebarSurface,
-        ),
-        'surface': AgpThemeTokens.colorToHex(palette.lightTokens.surface),
-        'accent': AgpThemeTokens.colorToHex(palette.lightTokens.accent),
-        'textPrimary': AgpThemeTokens.colorToHex(
-          palette.lightTokens.textPrimary,
-        ),
-      },
-      'dark': <String, String>{
-        'canvas': AgpThemeTokens.colorToHex(palette.darkTokens.canvas),
-        'sidebar': AgpThemeTokens.colorToHex(palette.darkTokens.sidebarSurface),
-        'surface': AgpThemeTokens.colorToHex(palette.darkTokens.surface),
-        'accent': AgpThemeTokens.colorToHex(palette.darkTokens.accent),
-        'textPrimary': AgpThemeTokens.colorToHex(
-          palette.darkTokens.textPrimary,
-        ),
-      },
-    });
+    final summary = const JsonEncoder.withIndent('  ')
+        .convert(<String, Object?>{
+          'id': palette.id,
+          'name': palette.name,
+          'light': <String, String>{
+            'canvas': AgpThemeTokens.colorToHex(palette.lightTokens.canvas),
+            'sidebar': AgpThemeTokens.colorToHex(
+              palette.lightTokens.sidebarSurface,
+            ),
+            'surface': AgpThemeTokens.colorToHex(palette.lightTokens.surface),
+            'accent': AgpThemeTokens.colorToHex(palette.lightTokens.accent),
+            'textPrimary': AgpThemeTokens.colorToHex(
+              palette.lightTokens.textPrimary,
+            ),
+          },
+          'dark': <String, String>{
+            'canvas': AgpThemeTokens.colorToHex(palette.darkTokens.canvas),
+            'sidebar': AgpThemeTokens.colorToHex(
+              palette.darkTokens.sidebarSurface,
+            ),
+            'surface': AgpThemeTokens.colorToHex(palette.darkTokens.surface),
+            'accent': AgpThemeTokens.colorToHex(palette.darkTokens.accent),
+            'textPrimary': AgpThemeTokens.colorToHex(
+              palette.darkTokens.textPrimary,
+            ),
+          },
+        });
     await Clipboard.setData(ClipboardData(text: summary));
     if (!mounted) return;
     _copiedResetTimer?.cancel();
@@ -287,8 +290,7 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                     // Contrast
                     _InterfaceSettingRow(
                       title: 'Contrast',
-                      subtitle:
-                          'Adjust border definition and secondary text contrast.',
+                      subtitle: 'Adjust border definition and secondary text contrast.',
                       control: _CompactSliderControl(
                         badgeKey: AppearanceSettingsSection.contrastBadgeKey,
                         sliderKey: AppearanceSettingsSection.contrastSliderKey,
@@ -300,13 +302,16 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                         onChanged: (value) => widget.store.setContrast(value),
                       ),
                     ),
-                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
 
                     // Font scale
                     _InterfaceSettingRow(
                       title: 'Font scale',
-                      subtitle:
-                          'Scale typography across chat, transcripts, and notes.',
+                      subtitle: 'Scale typography across chat, transcripts, and notes.',
                       control: _CompactSliderControl(
                         badgeKey: AppearanceSettingsSection.fontScaleBadgeKey,
                         sliderKey: AppearanceSettingsSection.fontScaleSliderKey,
@@ -318,7 +323,11 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                         onChanged: (value) => widget.store.setFontScale(value),
                       ),
                     ),
-                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
 
                     // Chat width
                     _InterfaceSettingRow(
@@ -346,13 +355,16 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                         },
                       ),
                     ),
-                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
 
                     // Density
                     _InterfaceSettingRow(
                       title: 'Density',
-                      subtitle:
-                          'Tune spacing and control padding across workspace panels.',
+                      subtitle: 'Tune spacing and control padding across workspace panels.',
                       control: _CompactSelectDropdown<UiDensity>(
                         dropdownKey:
                             AppearanceSettingsSection.densityDropdownKey,
@@ -372,7 +384,11 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                         },
                       ),
                     ),
-                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
 
                     // Send shortcut
                     _InterfaceSettingRow(
@@ -402,13 +418,16 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                         },
                       ),
                     ),
-                    Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: tokens.borderSubtle,
+                    ),
 
                     // Custom accent
                     _InterfaceSettingRow(
                       title: 'Custom accent',
-                      subtitle:
-                          'Override the active palette accent across controls and citations.',
+                      subtitle: 'Override the active palette accent across controls and citations.',
                       stackBreakpoint: 540,
                       control: _InlineAccentSwatchStrip(
                         selectedHex: prefs.customAccentHex,
@@ -583,7 +602,11 @@ class _MiniAgpShellPainter extends CustomPainter {
         final dividerPaint = Paint()
           ..color = darkTokens.borderStrong.withValues(alpha: 0.75)
           ..strokeWidth = 1.0;
-        canvas.drawLine(Offset(midX, 0), Offset(midX, size.height), dividerPaint);
+        canvas.drawLine(
+          Offset(midX, 0),
+          Offset(midX, size.height),
+          dividerPaint,
+        );
     }
   }
 
@@ -656,14 +679,15 @@ class _MiniAgpShellPainter extends CustomPainter {
     // Top studio bar line
     final headerH = h * 0.16;
     stroke.color = t.borderSubtle;
-    canvas.drawLine(
-      Offset(contentLeft, headerH),
-      Offset(w, headerH),
-      stroke,
-    );
+    canvas.drawLine(Offset(contentLeft, headerH), Offset(w, headerH), stroke);
     _drawPill(
       canvas,
-      Rect.fromLTWH(contentLeft + contentW * 0.09, h * 0.068, contentW * 0.34, h * 0.032),
+      Rect.fromLTWH(
+        contentLeft + contentW * 0.09,
+        h * 0.068,
+        contentW * 0.34,
+        h * 0.032,
+      ),
       t.textPrimary.withValues(alpha: 0.65),
     );
 
@@ -1218,10 +1242,7 @@ class _PaletteGradientOrbState extends State<_PaletteGradientOrb> {
                         decoration: BoxDecoration(
                           color: tokens.accent,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: tokens.surface,
-                            width: 1.8,
-                          ),
+                          border: Border.all(color: tokens.surface, width: 1.8),
                         ),
                         child: Icon(
                           widget.badgeIcon,

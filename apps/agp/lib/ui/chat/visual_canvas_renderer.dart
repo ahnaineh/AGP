@@ -827,7 +827,9 @@ ParsedCanvasDocument parseCanvasDocument(String rawSource) {
     // CDATA <![CDATA[ ... ]]>
     if (src.startsWith('<![CDATA[', lt)) {
       final end = src.indexOf(']]>', lt + 9);
-      final body = end == -1 ? src.substring(lt + 9) : src.substring(lt + 9, end);
+      final body = end == -1
+          ? src.substring(lt + 9)
+          : src.substring(lt + 9, end);
       if (body.isNotEmpty) appendNode(CanvasText(body));
       i = end == -1 ? len : end + 3;
       continue;
@@ -1022,7 +1024,9 @@ List<CanvasCssRule> _parseCssRules(String css) {
         .toList(growable: false);
     final declarations = _parseCssDeclarations(declBody);
     if (selectors.isNotEmpty && declarations.isNotEmpty) {
-      rules.add(CanvasCssRule(selectors: selectors, declarations: declarations));
+      rules.add(
+        CanvasCssRule(selectors: selectors, declarations: declarations),
+      );
     }
   }
   return rules;
@@ -1371,9 +1375,8 @@ List<String> _tokenizeSvgPath(String d) {
       i++;
       continue;
     }
-    final numMatch = RegExp(
-      r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?',
-    ).firstMatch(d.substring(i));
+    final numMatch = RegExp(r'^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
+        .firstMatch(d.substring(i));
     if (numMatch != null) {
       tokens.add(numMatch.group(0)!);
       i += numMatch.end;
@@ -1421,10 +1424,8 @@ class _SvgGradientDef {
     final colors = <Color>[];
     final offsets = <double>[];
     for (final stop in stops) {
-      final base =
-          resolveCanvasColor(stop.colorRaw, tokens) ?? tokens.accent;
-      final effectiveAlpha =
-          (base.a * stop.opacity * opacity).clamp(0.0, 1.0);
+      final base = resolveCanvasColor(stop.colorRaw, tokens) ?? tokens.accent;
+      final effectiveAlpha = (base.a * stop.opacity * opacity).clamp(0.0, 1.0);
       colors.add(base.withValues(alpha: effectiveAlpha));
       offsets.add(stop.offset.clamp(0.0, 1.0));
     }
@@ -1560,8 +1561,10 @@ class _SvgInheritedStyle {
       strokeLineJoin: rawJoin != null
           ? _parseLineJoin(rawJoin, strokeLineJoin)
           : strokeLineJoin,
-      opacity:
-          (opacity * (double.tryParse(rawOpacity ?? '') ?? 1.0)).clamp(0.0, 1.0),
+      opacity: (opacity * (double.tryParse(rawOpacity ?? '') ?? 1.0)).clamp(
+        0.0,
+        1.0,
+      ),
       fillOpacity: rawFillOpacity != null
           ? (double.tryParse(rawFillOpacity) ?? fillOpacity).clamp(0.0, 1.0)
           : fillOpacity,
@@ -1614,12 +1617,7 @@ class AgpSvgPainter extends CustomPainter {
     }
     final w = _parseSvgLength(svg.attr('width')) ?? 400.0;
     final h = _parseSvgLength(svg.attr('height')) ?? 240.0;
-    return Rect.fromLTWH(
-      0,
-      0,
-      w > 0 ? w : 400.0,
-      h > 0 ? h : 240.0,
-    );
+    return Rect.fromLTWH(0, 0, w > 0 ? w : 400.0, h > 0 ? h : 240.0);
   }
 
   static Map<String, _SvgGradientDef> _extractGradients(CanvasElement svg) {
@@ -1689,7 +1687,8 @@ class AgpSvgPainter extends CustomPainter {
     final scaleX = size.width / viewBox.width;
     final scaleY = size.height / viewBox.height;
     final scale = math.min(scaleX, scaleY);
-    final dx = (size.width - viewBox.width * scale) / 2.0 - viewBox.left * scale;
+    final dx =
+        (size.width - viewBox.width * scale) / 2.0 - viewBox.left * scale;
     final dy =
         (size.height - viewBox.height * scale) / 2.0 - viewBox.top * scale;
 
@@ -1803,11 +1802,7 @@ class AgpSvgPainter extends CustomPainter {
     final path = Path();
     if (rx != null && ry != null && (rx > 0 || ry > 0)) {
       path.addRRect(
-        RRect.fromRectXY(
-          rect,
-          rx.clamp(0.0, w / 2.0),
-          ry.clamp(0.0, h / 2.0),
-        ),
+        RRect.fromRectXY(rect, rx.clamp(0.0, w / 2.0), ry.clamp(0.0, h / 2.0)),
       );
     } else {
       path.addRect(rect);
@@ -2083,11 +2078,7 @@ class AgpSvgPainter extends CustomPainter {
 
   TextStyle _svgTextStyle(_SvgInheritedStyle style) {
     final fillColor = style.fill != null
-        ? (resolveCanvasColor(
-                style.fill,
-                tokens,
-                currentColor: style.color,
-              ) ??
+        ? (resolveCanvasColor(style.fill, tokens, currentColor: style.color) ??
               tokens.textPrimary)
         : tokens.textPrimary;
     final alpha = (fillColor.a * style.opacity * style.fillOpacity).clamp(
@@ -2210,9 +2201,11 @@ Path _dashPath(Path source, List<double> pattern) {
   return dashed;
 }
 
-List<double> _parseNumberList(String raw) => RegExp(
-  r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?',
-).allMatches(raw).map((m) => double.tryParse(m.group(0)!) ?? 0.0).toList();
+List<double> _parseNumberList(String raw) =>
+    RegExp(r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?')
+        .allMatches(raw)
+        .map((m) => double.tryParse(m.group(0)!) ?? 0.0)
+        .toList();
 
 double? _parseSvgLength(String? raw, {double base = 14.0}) {
   if (raw == null) return null;
@@ -2289,8 +2282,10 @@ FontWeight _parseFontWeight(String raw, FontWeight fallback) =>
       _ => fallback,
     };
 
-String _collapseSvgWhitespace(String text) =>
-    text.replaceAll(RegExp(r'[\r\n\t]+'), ' ').replaceAll(RegExp(r' {2,}'), ' ').trim();
+String _collapseSvgWhitespace(String text) => text
+    .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
+    .replaceAll(RegExp(r' {2,}'), ' ')
+    .trim();
 
 /// Widget that renders a parsed `<svg>` [CanvasElement] responsively using
 /// [AgpSvgPainter] and [AgpThemeTokens].
@@ -2367,17 +2362,10 @@ class AgpHtmlVisualView extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
-      color: tokens.textPrimary,
-      height: 1.45,
-    );
+    final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle())
+        .copyWith(color: tokens.textPrimary, height: 1.45);
 
-    final children = _buildNodes(
-      context,
-      document.roots,
-      tokens,
-      baseStyle,
-    );
+    final children = _buildNodes(context, document.roots, tokens, baseStyle);
     if (children.isEmpty) {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
@@ -2538,7 +2526,12 @@ class AgpHtmlVisualView extends StatelessWidget {
 
     // Unwrap <html> and <body> transparently.
     if (tag == 'html' || tag == 'body') {
-      final children = _buildNodes(context, el.children, tokens, inheritedStyle);
+      final children = _buildNodes(
+        context,
+        el.children,
+        tokens,
+        inheritedStyle,
+      );
       if (children.isEmpty) return null;
       final body = children.length == 1
           ? children.first
@@ -2656,9 +2649,7 @@ class AgpHtmlVisualView extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.surfaceSubtle.withValues(alpha: 0.55),
           borderRadius: BorderRadius.circular(tokens.radiusSm),
-          border: Border(
-            left: BorderSide(color: tokens.accent, width: 3),
-          ),
+          border: Border(left: BorderSide(color: tokens.accent, width: 3)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2788,7 +2779,8 @@ class AgpHtmlVisualView extends StatelessWidget {
         ) ??
         tokens.accent;
     final gradient = _parseLinearGradient(css['background'], tokens);
-    final radius = _parseBorderRadius(css['border-radius']) ??
+    final radius =
+        _parseBorderRadius(css['border-radius']) ??
         BorderRadius.circular(height / 2);
 
     return Align(
@@ -2882,8 +2874,7 @@ class AgpHtmlVisualView extends StatelessWidget {
               .where((c) => c.tag == 'th' || c.tag == 'td')
               .toList(growable: false);
           if (cells.isNotEmpty) {
-            final headerRow =
-                inHeader || cells.every((c) => c.tag == 'th');
+            final headerRow = inHeader || cells.every((c) => c.tag == 'th');
             rows.add((headerRow, cells));
           }
         }
@@ -2893,10 +2884,7 @@ class AgpHtmlVisualView extends StatelessWidget {
     collectRows(tableEl);
     if (rows.isEmpty) return const SizedBox.shrink();
 
-    final maxCols = rows.fold<int>(
-      1,
-      (m, r) => math.max(m, r.$2.length),
-    );
+    final maxCols = rows.fold<int>(1, (m, r) => math.max(m, r.$2.length));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -3098,7 +3086,10 @@ class AgpHtmlVisualView extends StatelessWidget {
     }
 
     if (isColumn) {
-      final cross = _parseCrossAxisAlignment(css['align-items'], isColumn: true);
+      final cross = _parseCrossAxisAlignment(
+        css['align-items'],
+        isColumn: true,
+      );
       return Column(
         crossAxisAlignment: cross,
         mainAxisSize: MainAxisSize.min,
@@ -3218,7 +3209,11 @@ class AgpHtmlVisualView extends StatelessWidget {
         case 'code':
           style = style.copyWith(
             fontFamily: 'monospace',
-            fontFamilyFallback: const ['JetBrains Mono', 'Consolas', 'monospace'],
+            fontFamilyFallback: const [
+              'JetBrains Mono',
+              'Consolas',
+              'monospace',
+            ],
             fontSize: (style.fontSize ?? 14.0) * 0.9,
             backgroundColor: tokens.codeBg,
             color: tokens.codeText,
@@ -3260,10 +3255,7 @@ class AgpHtmlVisualView extends StatelessWidget {
     final color = resolveCanvasColor(css['color'], tokens);
     if (color != null) s = s.copyWith(color: color);
 
-    final size = _parseCssLength(
-      css['font-size'],
-      base: base.fontSize ?? 14.0,
-    );
+    final size = _parseCssLength(css['font-size'], base: base.fontSize ?? 14.0);
     if (size != null) {
       s = s.copyWith(fontSize: (size * tokens.fontScale).clamp(9.0, 44.0));
     }
@@ -3324,7 +3316,9 @@ class AgpHtmlVisualView extends StatelessWidget {
                 borderRadius: radius,
               )
             : null,
-        clipBehavior: radius != null && hasDecoration ? Clip.antiAlias : Clip.none,
+        clipBehavior: radius != null && hasDecoration
+            ? Clip.antiAlias
+            : Clip.none,
         child: current,
       );
     }
@@ -3880,7 +3874,9 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     final gen = ++_availabilityCheckGeneration;
     final host = _host;
     final available = await host.isAvailable();
-    if (!mounted || gen != _availabilityCheckGeneration || !identical(host, _host)) {
+    if (!mounted ||
+        gen != _availabilityCheckGeneration ||
+        !identical(host, _host)) {
       return;
     }
     if (_webViewAvailable != available) {
@@ -4025,7 +4021,8 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     final block = widget.block;
     final usingWebViewSnapshot = _canUseWebView && _snapshotBytes != null;
     final showSanitizedBadge =
-        _doc.sanitized.hadStrippedContent && !(_webViewAvailable == true && _isWebViewBlock);
+        _doc.sanitized.hadStrippedContent &&
+        !(_webViewAvailable == true && _isWebViewBlock);
 
     final actionButtonStyle = TextButton.styleFrom(
       minimumSize: const Size(0, 30),

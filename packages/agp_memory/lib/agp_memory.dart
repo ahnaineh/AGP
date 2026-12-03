@@ -1,9 +1,24 @@
 /// Durable source, notebook and transactional write services for AGP.
 library;
 
+export 'src/arabic_search.dart' show foldArabicForSearch;
 export 'src/chunk_search_models.dart';
 export 'src/chunking.dart'
-    show SourceChunk, chunkSource, chunkingVersion, words;
+    show
+        SourceChunk,
+        chunkSource,
+        chunkingVersion,
+        e5MaxTokens,
+        e5PrefixTokenOverhead,
+        endsWithClauseBreak,
+        estimateE5Tokens,
+        isEmbeddingSplitSpace,
+        isScalarBoundary,
+        isSentenceEnd,
+        maxChunkChars,
+        maxChunkEstimatedTokens,
+        words;
+export 'src/database.dart' show archiveExecutor, archiveFormatVersion;
 export 'src/memory_store.dart';
 export 'src/models.dart';
 export 'src/timestamps.dart' show isUtcOffset, parseTimestamp;

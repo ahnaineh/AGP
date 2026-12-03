@@ -49,36 +49,51 @@ void main() {
       expect(doc, isNot(contains('script-src')));
     });
 
-    test('injects all required :root CSS theme variables for light and dark', () {
-      for (final tokens in const [lightTokens, darkTokens]) {
-        final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
-          bodyHtml: '<p>Themed</p>',
-          tokens: tokens,
-        );
+    test(
+      'injects all required :root CSS theme variables for light and dark',
+      () {
+        for (final tokens in const [lightTokens, darkTokens]) {
+          final doc = VisualWebViewHost.buildSandboxedHtmlDocument(
+            bodyHtml: '<p>Themed</p>',
+            tokens: tokens,
+          );
 
-        final hex = AgpThemeTokens.colorToHex;
-        expect(doc, contains('color-scheme: ${tokens.isDark ? 'dark' : 'light'};'));
-        expect(doc, contains('--canvas: ${hex(tokens.canvas)};'));
-        expect(doc, contains('--surface: ${hex(tokens.surface)};'));
-        expect(doc, contains('--surface-subtle: ${hex(tokens.surfaceSubtle)};'));
-        expect(
-          doc,
-          contains('--surface-elevated: ${hex(tokens.surfaceElevated)};'),
-        );
-        expect(doc, contains('--border: ${hex(tokens.borderSubtle)};'));
-        expect(doc, contains('--border-strong: ${hex(tokens.borderStrong)};'));
-        expect(doc, contains('--text: ${hex(tokens.textPrimary)};'));
-        expect(doc, contains('--muted: ${hex(tokens.textMuted)};'));
-        expect(doc, contains('--accent: ${hex(tokens.accent)};'));
-        expect(doc, contains('--accent-soft: ${hex(tokens.accentSoft)};'));
-        expect(doc, contains('--accent-fg: ${hex(tokens.accentForeground)};'));
-        expect(doc, contains('--success: ${hex(tokens.success)};'));
-        expect(doc, contains('--warning: ${hex(tokens.warning)};'));
-        expect(doc, contains('--danger: ${hex(tokens.danger)};'));
-        expect(doc, contains('--info: ${hex(tokens.info)};'));
-        expect(doc, contains('font-family: Lato, system-ui'));
-      }
-    });
+          final hex = AgpThemeTokens.colorToHex;
+          expect(
+            doc,
+            contains('color-scheme: ${tokens.isDark ? 'dark' : 'light'};'),
+          );
+          expect(doc, contains('--canvas: ${hex(tokens.canvas)};'));
+          expect(doc, contains('--surface: ${hex(tokens.surface)};'));
+          expect(
+            doc,
+            contains('--surface-subtle: ${hex(tokens.surfaceSubtle)};'),
+          );
+          expect(
+            doc,
+            contains('--surface-elevated: ${hex(tokens.surfaceElevated)};'),
+          );
+          expect(doc, contains('--border: ${hex(tokens.borderSubtle)};'));
+          expect(
+            doc,
+            contains('--border-strong: ${hex(tokens.borderStrong)};'),
+          );
+          expect(doc, contains('--text: ${hex(tokens.textPrimary)};'));
+          expect(doc, contains('--muted: ${hex(tokens.textMuted)};'));
+          expect(doc, contains('--accent: ${hex(tokens.accent)};'));
+          expect(doc, contains('--accent-soft: ${hex(tokens.accentSoft)};'));
+          expect(
+            doc,
+            contains('--accent-fg: ${hex(tokens.accentForeground)};'),
+          );
+          expect(doc, contains('--success: ${hex(tokens.success)};'));
+          expect(doc, contains('--warning: ${hex(tokens.warning)};'));
+          expect(doc, contains('--danger: ${hex(tokens.danger)};'));
+          expect(doc, contains('--info: ${hex(tokens.info)};'));
+          expect(doc, contains('font-family: Lato, system-ui'));
+        }
+      },
+    );
 
     test('injects strict CSP and theme variables into full HTML documents', () {
       const fullDoc = '''
@@ -104,7 +119,10 @@ void main() {
           "script-src 'unsafe-inline'; img-src data:; font-src data:;",
         ),
       );
-      expect(wrapped, contains('--canvas: ${AgpThemeTokens.colorToHex(darkTokens.canvas)};'));
+      expect(
+        wrapped,
+        contains('--canvas: ${AgpThemeTokens.colorToHex(darkTokens.canvas)};'),
+      );
       expect(wrapped, contains('<canvas id="c"></canvas>'));
 
       // Idempotent when called again.
@@ -142,7 +160,16 @@ void main() {
     });
 
     test('serializes isAvailable, renderSnapshot, openInteractive, closeInteractive', () async {
-      final fakePng = Uint8List.fromList(<int>[137, 80, 78, 71, 13, 10, 26, 10]);
+      final fakePng = Uint8List.fromList(<int>[
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+      ]);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (MethodCall call) async {
             recordedCalls.add(call);
@@ -196,12 +223,14 @@ void main() {
       final snapshotArgs = recordedCalls[1].arguments as Map<Object?, Object?>;
       expect(snapshotArgs['width'], equals(800));
       expect(snapshotArgs['height'], equals(480));
+      expect(snapshotArgs['enableJavascript'], isFalse);
       expect(
         snapshotArgs['backgroundHex'],
         equals(AgpThemeTokens.colorToHex(darkTokens.surface)),
       );
       expect(snapshotArgs['html'], contains('<div>Metric Card</div>'));
       expect(snapshotArgs['html'], contains("default-src 'none'"));
+      expect(snapshotArgs['html'], isNot(contains('script-src')));
 
       final openArgs = recordedCalls[2].arguments as Map<Object?, Object?>;
       expect(openArgs['title'], equals('Interactive Topology'));
@@ -212,7 +241,11 @@ void main() {
         equals(AgpThemeTokens.colorToHex(lightTokens.surface)),
       );
       expect(openArgs['html'], contains('<div id="app">Graph</div>'));
-      expect(openArgs['html'], contains('--accent: ${AgpThemeTokens.colorToHex(lightTokens.accent)};'));
+      expect(openArgs['html'], contains("script-src 'unsafe-inline'"));
+      expect(
+        openArgs['html'],
+        contains('--accent: ${AgpThemeTokens.colorToHex(lightTokens.accent)};'),
+      );
     });
 
     test('handles MissingPluginException gracefully', () async {
@@ -237,32 +270,38 @@ void main() {
       await expectLater(host.closeInteractive(), completes);
     });
 
-    test('falls back cleanly without invoking channel on non-Linux platforms', () async {
-      var invoked = false;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (MethodCall call) async {
-            invoked = true;
-            return true;
-          });
+    test(
+      'falls back cleanly without invoking channel on non-Linux platforms',
+      () async {
+        var invoked = false;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (MethodCall call) async {
+              invoked = true;
+              return true;
+            });
 
-      const host = VisualWebViewHost(channel: channel, isLinuxOverride: false);
+        const host = VisualWebViewHost(
+          channel: channel,
+          isLinuxOverride: false,
+        );
 
-      expect(await host.isAvailable(), isFalse);
-      expect(
-        await host.renderSnapshot(html: '<p>Test</p>', tokens: darkTokens),
-        isNull,
-      );
-      expect(
-        await host.openInteractive(
-          title: 'Test',
-          html: '<p>Test</p>',
-          tokens: darkTokens,
-        ),
-        isFalse,
-      );
-      await host.closeInteractive();
+        expect(await host.isAvailable(), isFalse);
+        expect(
+          await host.renderSnapshot(html: '<p>Test</p>', tokens: darkTokens),
+          isNull,
+        );
+        expect(
+          await host.openInteractive(
+            title: 'Test',
+            html: '<p>Test</p>',
+            tokens: darkTokens,
+          ),
+          isFalse,
+        );
+        await host.closeInteractive();
 
-      expect(invoked, isFalse);
-    });
+        expect(invoked, isFalse);
+      },
+    );
   });
 }

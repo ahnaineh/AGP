@@ -1,0 +1,3 @@
+# Fixtures embed source text with newlines in SQL literals; CRLF conversion
+# would change the stored text.
+*.sql -text

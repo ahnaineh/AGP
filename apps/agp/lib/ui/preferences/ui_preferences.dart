@@ -97,7 +97,9 @@ class UiPreferences {
     if (raw is! Map) return defaults;
     final map = Map<Object?, Object?>.from(raw);
     final rawScale = map['fontScale'];
-    final parsedScale = rawScale is num ? rawScale.toDouble() : defaultFontScale;
+    final parsedScale = rawScale is num
+        ? rawScale.toDouble()
+        : defaultFontScale;
     final rawContrast = map['contrast'];
     final parsedContrast = rawContrast is num
         ? rawContrast.toDouble()
@@ -207,8 +209,8 @@ class UiPreferences {
 
   /// Resolves the complete [AgpThemeTokens] for [brightness], including density,
   /// font scale, contrast, and any validated [customAccentHex].
-  AgpThemeTokens tokensFor(Brightness brightness) => paletteFor(brightness)
-      .tokensFor(
+  AgpThemeTokens tokensFor(Brightness brightness) =>
+      paletteFor(brightness).tokensFor(
         brightness,
         customAccent: customAccentColor,
         densityScale: density.scale,

@@ -81,7 +81,11 @@ void main() {
 
       final seenIds = <String>{};
       for (final palette in AgpPalettes.all) {
-        expect(seenIds.add(palette.id), isTrue, reason: 'duplicate ${palette.id}');
+        expect(
+          seenIds.add(palette.id),
+          isTrue,
+          reason: 'duplicate ${palette.id}',
+        );
         expect(palette.name.trim(), isNotEmpty);
         expect(palette.description.trim(), isNotEmpty);
         expect(palette.swatchColors, hasLength(4));
@@ -164,12 +168,14 @@ void main() {
           expect(
             _contrastRatio(soft.textSecondary, soft.canvas),
             greaterThanOrEqualTo(4.5),
-            reason: '$label soft contrast preserves WCAG AA textSecondary on canvas',
+            reason:
+                '$label soft contrast preserves WCAG AA textSecondary on canvas',
           );
           expect(
             _contrastRatio(soft.textSecondary, soft.surface),
             greaterThanOrEqualTo(4.5),
-            reason: '$label soft contrast preserves WCAG AA textSecondary on surface',
+            reason:
+                '$label soft contrast preserves WCAG AA textSecondary on surface',
           );
 
           // buildAgpThemeData must not double-apply contrast on already-adjusted tokens.
@@ -191,126 +197,136 @@ void main() {
       expect(AgpPalettes.byId(null), same(AgpPalettes.warmEditorial));
     });
 
-    test('toTrayPaletteMap exports complete validated hex map and isDark flag', () {
-      final hexPattern = RegExp(r'^#[0-9A-F]{6}$');
-      const colorKeys = <String>[
-        'background',
-        'surface',
-        'border',
-        'textPrimary',
-        'textSecondary',
-        'accent',
-        'accentForeground',
-        'danger',
-      ];
+    test(
+      'toTrayPaletteMap exports complete validated hex map and isDark flag',
+      () {
+        final hexPattern = RegExp(r'^#[0-9A-F]{6}$');
+        const colorKeys = <String>[
+          'background',
+          'surface',
+          'border',
+          'textPrimary',
+          'textSecondary',
+          'accent',
+          'accentForeground',
+          'danger',
+        ];
 
-      for (final palette in AgpPalettes.all) {
-        for (final brightness in Brightness.values) {
-          final map = palette.toTrayPaletteMap(brightness);
-          expect(
-            map.keys.toSet(),
-            <String>{...colorKeys, 'isDark'},
-          );
-          expect(map['isDark'], brightness == Brightness.dark);
-          for (final key in colorKeys) {
-            expect(
-              map[key],
-              isA<String>().having(
-                (v) => hexPattern.hasMatch(v),
-                'matches #RRGGBB',
-                isTrue,
-              ),
-              reason: '${palette.id}/${brightness.name}.$key = ${map[key]}',
-            );
+        for (final palette in AgpPalettes.all) {
+          for (final brightness in Brightness.values) {
+            final map = palette.toTrayPaletteMap(brightness);
+            expect(map.keys.toSet(), <String>{...colorKeys, 'isDark'});
+            expect(map['isDark'], brightness == Brightness.dark);
+            for (final key in colorKeys) {
+              expect(
+                map[key],
+                isA<String>().having(
+                  (v) => hexPattern.hasMatch(v),
+                  'matches #RRGGBB',
+                  isTrue,
+                ),
+                reason: '${palette.id}/${brightness.name}.$key = ${map[key]}',
+              );
+            }
           }
         }
-      }
 
-      // Custom accent override propagates directly into tray map.
-      final customMap = AgpPalettes.warmEditorial.toTrayPaletteMap(
-        Brightness.dark,
-        customAccent: const Color(0xFF1D4ED8),
-      );
-      expect(customMap['accent'], '#1D4ED8');
-      expect(customMap['accentForeground'], '#FFFFFF');
-      expect(customMap['isDark'], isTrue);
-    });
+        // Custom accent override propagates directly into tray map.
+        final customMap = AgpPalettes.warmEditorial.toTrayPaletteMap(
+          Brightness.dark,
+          customAccent: const Color(0xFF1D4ED8),
+        );
+        expect(customMap['accent'], '#1D4ED8');
+        expect(customMap['accentForeground'], '#FFFFFF');
+        expect(customMap['isDark'], isTrue);
+      },
+    );
 
-    test('hex utilities, withCustomAccent, copyWith, and lerp work accurately', () {
-      expect(AgpThemeTokens.normalizeHexColor('#a1b2c3'), '#A1B2C3');
-      expect(AgpThemeTokens.normalizeHexColor('00ff88'), '#00FF88');
-      expect(AgpThemeTokens.normalizeHexColor('#123'), isNull);
-      expect(AgpThemeTokens.normalizeHexColor('not-a-hex'), isNull);
-      expect(AgpThemeTokens.normalizeHexColor(''), isNull);
-      expect(AgpThemeTokens.parseHexColor('#A94E30'), const Color(0xFFA94E30));
-      expect(AgpThemeTokens.colorToHex(const Color(0xFFA94E30)), '#A94E30');
+    test(
+      'hex utilities, withCustomAccent, copyWith, and lerp work accurately',
+      () {
+        expect(AgpThemeTokens.normalizeHexColor('#a1b2c3'), '#A1B2C3');
+        expect(AgpThemeTokens.normalizeHexColor('00ff88'), '#00FF88');
+        expect(AgpThemeTokens.normalizeHexColor('#123'), isNull);
+        expect(AgpThemeTokens.normalizeHexColor('not-a-hex'), isNull);
+        expect(AgpThemeTokens.normalizeHexColor(''), isNull);
+        expect(
+          AgpThemeTokens.parseHexColor('#A94E30'),
+          const Color(0xFFA94E30),
+        );
+        expect(AgpThemeTokens.colorToHex(const Color(0xFFA94E30)), '#A94E30');
 
-      final lightBase = AgpPalettes.warmEditorial.lightTokens;
-      final darkAccent = lightBase.withCustomAccent(const Color(0xFF1E3A8A));
-      expect(darkAccent.accent, const Color(0xFF1E3A8A));
-      expect(darkAccent.accentForeground, const Color(0xFFFFFFFF));
+        final lightBase = AgpPalettes.warmEditorial.lightTokens;
+        final darkAccent = lightBase.withCustomAccent(const Color(0xFF1E3A8A));
+        expect(darkAccent.accent, const Color(0xFF1E3A8A));
+        expect(darkAccent.accentForeground, const Color(0xFFFFFFFF));
 
-      final brightAccent = lightBase.withCustomAccent(const Color(0xFFFDE047));
-      expect(brightAccent.accent, const Color(0xFFFDE047));
-      expect(brightAccent.accentForeground, const Color(0xFF141311));
+        final brightAccent = lightBase.withCustomAccent(
+          const Color(0xFFFDE047),
+        );
+        expect(brightAccent.accent, const Color(0xFFFDE047));
+        expect(brightAccent.accentForeground, const Color(0xFF141311));
 
-      final studioDark = AgpPalettes.studioNeutral.darkTokens;
-      final mid = lightBase.lerp(studioDark, 0.5);
-      expect(mid.brightness, Brightness.dark);
-      expect(lightBase.lerp(studioDark, 0.0), equals(lightBase));
-      expect(lightBase.lerp(studioDark, 1.0), equals(studioDark));
-      expect(lightBase.copyWith(fontScale: 1.1).fontScale, 1.1);
-    });
+        final studioDark = AgpPalettes.studioNeutral.darkTokens;
+        final mid = lightBase.lerp(studioDark, 0.5);
+        expect(mid.brightness, Brightness.dark);
+        expect(lightBase.lerp(studioDark, 0.0), equals(lightBase));
+        expect(lightBase.lerp(studioDark, 1.0), equals(studioDark));
+        expect(lightBase.copyWith(fontScale: 1.1).fontScale, 1.1);
+      },
+    );
 
-    testWidgets('buildAgpThemeData mounts Lato font and AgpThemeTokens.of(context)', (
-      tester,
-    ) async {
-      final prefs = UiPreferences.validated(
-        lightThemeId: 'studio_neutral',
-        density: UiDensity.spacious,
-        fontScale: 1.15,
-        customAccentHex: '#0F766E',
-      );
-      final theme = prefs.themeDataFor(Brightness.light);
-      expect(theme.textTheme.bodyMedium?.fontFamily, 'Lato');
-      expect(theme.colorScheme.primary, const Color(0xFF0F766E));
+    testWidgets(
+      'buildAgpThemeData mounts Lato font and AgpThemeTokens.of(context)',
+      (tester) async {
+        final prefs = UiPreferences.validated(
+          lightThemeId: 'studio_neutral',
+          density: UiDensity.spacious,
+          fontScale: 1.15,
+          customAccentHex: '#0F766E',
+        );
+        final theme = prefs.themeDataFor(Brightness.light);
+        expect(theme.textTheme.bodyMedium?.fontFamily, 'Lato');
+        expect(theme.colorScheme.primary, const Color(0xFF0F766E));
 
-      late AgpThemeTokens readTokens;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: Builder(
-            builder: (context) {
-              readTokens = AgpThemeTokens.of(context);
-              return const SizedBox.shrink();
-            },
+        late AgpThemeTokens readTokens;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Builder(
+              builder: (context) {
+                readTokens = AgpThemeTokens.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
-      expect(readTokens.accent, const Color(0xFF0F766E));
-      expect(readTokens.densityScale, UiDensity.spacious.scale);
-      expect(readTokens.fontScale, 1.15);
-      expect(readTokens.canvas, AgpPalettes.studioNeutral.lightTokens.canvas);
-    });
+        );
+        expect(readTokens.accent, const Color(0xFF0F766E));
+        expect(readTokens.densityScale, UiDensity.spacious.scale);
+        expect(readTokens.fontScale, 1.15);
+        expect(readTokens.canvas, AgpPalettes.studioNeutral.lightTokens.canvas);
+      },
+    );
 
-    testWidgets('AgpThemeTokens.of(context) falls back cleanly when extension absent', (
-      tester,
-    ) async {
-      late AgpThemeTokens fallbackTokens;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData.dark(),
-          home: Builder(
-            builder: (context) {
-              expect(AgpThemeTokens.maybeOf(context), isNull);
-              fallbackTokens = AgpThemeTokens.of(context);
-              return const SizedBox.shrink();
-            },
+    testWidgets(
+      'AgpThemeTokens.of(context) falls back cleanly when extension absent',
+      (tester) async {
+        late AgpThemeTokens fallbackTokens;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: Builder(
+              builder: (context) {
+                expect(AgpThemeTokens.maybeOf(context), isNull);
+                fallbackTokens = AgpThemeTokens.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
-      expect(fallbackTokens, equals(AgpPalettes.warmEditorial.darkTokens));
-    });
+        );
+        expect(fallbackTokens, equals(AgpPalettes.warmEditorial.darkTokens));
+      },
+    );
   });
 
   group('UiPreferences', () {
@@ -328,68 +344,80 @@ void main() {
       expect(p.customAccentHex, isNull);
     });
 
-    test('validates palette IDs, clamps fontScale, and normalizes customAccentHex', () {
-      final p = UiPreferences.validated(
-        themeMode: ThemeMode.dark,
-        lightThemeId: 'invalid_palette',
-        darkThemeId: 'STUDIO_NEUTRAL',
-        density: UiDensity.compact,
-        fontScale: 2.5,
-        contrast: 1.9,
-        chatWidth: AgpChatWidth.wide,
-        sidebarCollapsed: true,
-        sendWithEnter: false,
-        customAccentHex: '3b82f6',
-      );
-      expect(p.lightThemeId, 'warm_editorial');
-      expect(p.darkThemeId, 'studio_neutral');
-      expect(p.fontScale, UiPreferences.maxFontScale);
-      expect(p.contrast, UiPreferences.maxContrast);
-      expect(p.chatWidth, AgpChatWidth.wide);
-      expect(p.customAccentHex, '#3B82F6');
-      expect(p.customAccentColor, const Color(0xFF3B82F6));
+    test(
+      'validates palette IDs, clamps fontScale, and normalizes customAccentHex',
+      () {
+        final p = UiPreferences.validated(
+          themeMode: ThemeMode.dark,
+          lightThemeId: 'invalid_palette',
+          darkThemeId: 'STUDIO_NEUTRAL',
+          density: UiDensity.compact,
+          fontScale: 2.5,
+          contrast: 1.9,
+          chatWidth: AgpChatWidth.wide,
+          sidebarCollapsed: true,
+          sendWithEnter: false,
+          customAccentHex: '3b82f6',
+        );
+        expect(p.lightThemeId, 'warm_editorial');
+        expect(p.darkThemeId, 'studio_neutral');
+        expect(p.fontScale, UiPreferences.maxFontScale);
+        expect(p.contrast, UiPreferences.maxContrast);
+        expect(p.chatWidth, AgpChatWidth.wide);
+        expect(p.customAccentHex, '#3B82F6');
+        expect(p.customAccentColor, const Color(0xFF3B82F6));
 
-      final low = UiPreferences.validated(
-        fontScale: 0.2,
-        contrast: 0.1,
-        customAccentHex: '#ZZZ',
-      );
-      expect(low.fontScale, UiPreferences.minFontScale);
-      expect(low.contrast, UiPreferences.minContrast);
-      expect(low.customAccentHex, isNull);
+        final low = UiPreferences.validated(
+          fontScale: 0.2,
+          contrast: 0.1,
+          customAccentHex: '#ZZZ',
+        );
+        expect(low.fontScale, UiPreferences.minFontScale);
+        expect(low.contrast, UiPreferences.minContrast);
+        expect(low.customAccentHex, isNull);
 
-      final nan = UiPreferences.validated(
-        fontScale: double.nan,
-        contrast: double.nan,
-      );
-      expect(nan.fontScale, UiPreferences.defaultFontScale);
-      expect(nan.contrast, UiPreferences.defaultContrast);
-    });
+        final nan = UiPreferences.validated(
+          fontScale: double.nan,
+          contrast: double.nan,
+        );
+        expect(nan.fontScale, UiPreferences.defaultFontScale);
+        expect(nan.contrast, UiPreferences.defaultContrast);
+      },
+    );
 
-    test('supports independent light and dark themes and resolves brightness', () {
-      final prefs = UiPreferences.validated(
-        themeMode: ThemeMode.system,
-        lightThemeId: 'nordic_sand',
-        darkThemeId: 'obsidian_rose',
-      );
-      expect(prefs.resolveBrightness(Brightness.light), Brightness.light);
-      expect(prefs.resolveBrightness(Brightness.dark), Brightness.dark);
-      expect(prefs.paletteFor(Brightness.light), same(AgpPalettes.nordicSand));
-      expect(prefs.paletteFor(Brightness.dark), same(AgpPalettes.obsidianRose));
+    test(
+      'supports independent light and dark themes and resolves brightness',
+      () {
+        final prefs = UiPreferences.validated(
+          themeMode: ThemeMode.system,
+          lightThemeId: 'nordic_sand',
+          darkThemeId: 'obsidian_rose',
+        );
+        expect(prefs.resolveBrightness(Brightness.light), Brightness.light);
+        expect(prefs.resolveBrightness(Brightness.dark), Brightness.dark);
+        expect(
+          prefs.paletteFor(Brightness.light),
+          same(AgpPalettes.nordicSand),
+        );
+        expect(
+          prefs.paletteFor(Brightness.dark),
+          same(AgpPalettes.obsidianRose),
+        );
 
-      expect(
-        prefs
-            .copyWith(themeMode: ThemeMode.dark)
-            .resolveBrightness(Brightness.light),
-        Brightness.dark,
-      );
-      expect(
-        prefs
-            .copyWith(themeMode: ThemeMode.light)
-            .resolveBrightness(Brightness.dark),
-        Brightness.light,
-      );
-    });
+        expect(
+          prefs
+              .copyWith(themeMode: ThemeMode.dark)
+              .resolveBrightness(Brightness.light),
+          Brightness.dark,
+        );
+        expect(
+          prefs
+              .copyWith(themeMode: ThemeMode.light)
+              .resolveBrightness(Brightness.dark),
+          Brightness.light,
+        );
+      },
+    );
 
     test('round-trips JSON and handles malformed input safely', () {
       final original = UiPreferences.validated(
@@ -419,7 +447,10 @@ void main() {
       final cleared = original.copyWith(clearCustomAccent: true);
       expect(cleared.customAccentHex, isNull);
 
-      expect(UiPreferences.fromJson('not a map'), equals(UiPreferences.defaults));
+      expect(
+        UiPreferences.fromJson('not a map'),
+        equals(UiPreferences.defaults),
+      );
       expect(
         UiPreferences.fromJson(<String, Object?>{
           'themeMode': 'invalid',
@@ -444,227 +475,245 @@ void main() {
   });
 
   group('UiPreferencesStore', () {
-    test('inMemory notifies ChangeNotifier and ValueListenable listeners', () async {
-      final store = UiPreferencesStore.inMemory();
-      addTearDown(store.dispose);
+    test(
+      'inMemory notifies ChangeNotifier and ValueListenable listeners',
+      () async {
+        final store = UiPreferencesStore.inMemory();
+        addTearDown(store.dispose);
 
-      var notifications = 0;
-      store.addListener(() => notifications++);
+        var notifications = 0;
+        store.addListener(() => notifications++);
 
-      expect(store.isPersistent, isFalse);
-      expect(store.value, equals(UiPreferences.defaults));
+        expect(store.isPersistent, isFalse);
+        expect(store.value, equals(UiPreferences.defaults));
 
-      await store.setThemeMode(ThemeMode.dark);
-      await store.setLightTheme('paper_ink');
-      await store.setDarkTheme('studio_neutral');
-      await store.setDensity(UiDensity.compact);
-      await store.setFontScale(1.1);
-      await store.setContrast(1.15);
-      await store.setChatWidth(AgpChatWidth.wide);
-      await store.toggleSidebar();
-      await store.setSendWithEnter(false);
-      await store.setCustomAccentHex('#2563EB');
+        await store.setThemeMode(ThemeMode.dark);
+        await store.setLightTheme('paper_ink');
+        await store.setDarkTheme('studio_neutral');
+        await store.setDensity(UiDensity.compact);
+        await store.setFontScale(1.1);
+        await store.setContrast(1.15);
+        await store.setChatWidth(AgpChatWidth.wide);
+        await store.toggleSidebar();
+        await store.setSendWithEnter(false);
+        await store.setCustomAccentHex('#2563EB');
 
-      expect(notifications, 10);
-      expect(store.preferences.themeMode, ThemeMode.dark);
-      expect(store.preferences.lightThemeId, 'paper_ink');
-      expect(store.preferences.darkThemeId, 'studio_neutral');
-      expect(store.preferences.density, UiDensity.compact);
-      expect(store.preferences.fontScale, 1.1);
-      expect(store.preferences.contrast, 1.15);
-      expect(store.preferences.chatWidth, AgpChatWidth.wide);
-      expect(store.preferences.sidebarCollapsed, isTrue);
-      expect(store.preferences.sendWithEnter, isFalse);
-      expect(store.preferences.customAccentHex, '#2563EB');
+        expect(notifications, 10);
+        expect(store.preferences.themeMode, ThemeMode.dark);
+        expect(store.preferences.lightThemeId, 'paper_ink');
+        expect(store.preferences.darkThemeId, 'studio_neutral');
+        expect(store.preferences.density, UiDensity.compact);
+        expect(store.preferences.fontScale, 1.1);
+        expect(store.preferences.contrast, 1.15);
+        expect(store.preferences.chatWidth, AgpChatWidth.wide);
+        expect(store.preferences.sidebarCollapsed, isTrue);
+        expect(store.preferences.sendWithEnter, isFalse);
+        expect(store.preferences.customAccentHex, '#2563EB');
 
-      await store.setCustomAccentHex('');
-      expect(store.preferences.customAccentHex, isNull);
+        await store.setCustomAccentHex('');
+        expect(store.preferences.customAccentHex, isNull);
 
-      await store.resetToDefaults();
-      expect(store.preferences, equals(UiPreferences.defaults));
-      expect(notifications, 12);
-    });
+        await store.resetToDefaults();
+        expect(store.preferences, equals(UiPreferences.defaults));
+        expect(notifications, 12);
+      },
+    );
 
-    test('persists atomically to ui-preferences.json and restores on reopen', () async {
-      final dir = await Directory.systemTemp.createTemp('agp-ui-prefs-');
-      addTearDown(() => dir.delete(recursive: true));
+    test(
+      'persists atomically to ui-preferences.json and restores on reopen',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('agp-ui-prefs-');
+        addTearDown(() => dir.delete(recursive: true));
 
-      final store = await UiPreferencesStore.open(dir);
-      expect(store.isPersistent, isTrue);
-      expect(store.preferences, equals(UiPreferences.defaults));
+        final store = await UiPreferencesStore.open(dir);
+        expect(store.isPersistent, isTrue);
+        expect(store.preferences, equals(UiPreferences.defaults));
 
-      await store.update(
-        themeMode: ThemeMode.dark,
-        lightThemeId: 'forest_sage',
-        darkThemeId: 'midnight_slate',
-        density: UiDensity.compact,
-        fontScale: 0.9,
-        contrast: 1.2,
-        chatWidth: AgpChatWidth.compact,
-        sidebarCollapsed: true,
-        sendWithEnter: false,
-        customAccentHex: '#B85A3A',
-      );
-      store.dispose();
+        await store.update(
+          themeMode: ThemeMode.dark,
+          lightThemeId: 'forest_sage',
+          darkThemeId: 'midnight_slate',
+          density: UiDensity.compact,
+          fontScale: 0.9,
+          contrast: 1.2,
+          chatWidth: AgpChatWidth.compact,
+          sidebarCollapsed: true,
+          sendWithEnter: false,
+          customAccentHex: '#B85A3A',
+        );
+        store.dispose();
 
-      final file = File('${dir.path}/${UiPreferencesStore.fileName}');
-      expect(await file.exists(), isTrue);
+        final file = File('${dir.path}/${UiPreferencesStore.fileName}');
+        expect(await file.exists(), isTrue);
 
-      final reopened = await UiPreferencesStore.open(dir);
-      addTearDown(reopened.dispose);
-      expect(reopened.loadError, isNull);
-      expect(reopened.preferences.themeMode, ThemeMode.dark);
-      expect(reopened.preferences.lightThemeId, 'forest_sage');
-      expect(reopened.preferences.darkThemeId, 'midnight_slate');
-      expect(reopened.preferences.density, UiDensity.compact);
-      expect(reopened.preferences.fontScale, 0.9);
-      expect(reopened.preferences.contrast, 1.2);
-      expect(reopened.preferences.chatWidth, AgpChatWidth.compact);
-      expect(reopened.preferences.sidebarCollapsed, isTrue);
-      expect(reopened.preferences.sendWithEnter, isFalse);
-      expect(reopened.preferences.customAccentHex, '#B85A3A');
+        final reopened = await UiPreferencesStore.open(dir);
+        addTearDown(reopened.dispose);
+        expect(reopened.loadError, isNull);
+        expect(reopened.preferences.themeMode, ThemeMode.dark);
+        expect(reopened.preferences.lightThemeId, 'forest_sage');
+        expect(reopened.preferences.darkThemeId, 'midnight_slate');
+        expect(reopened.preferences.density, UiDensity.compact);
+        expect(reopened.preferences.fontScale, 0.9);
+        expect(reopened.preferences.contrast, 1.2);
+        expect(reopened.preferences.chatWidth, AgpChatWidth.compact);
+        expect(reopened.preferences.sidebarCollapsed, isTrue);
+        expect(reopened.preferences.sendWithEnter, isFalse);
+        expect(reopened.preferences.customAccentHex, '#B85A3A');
 
-      await reopened.reset();
-      final afterReset = await UiPreferencesStore.open(dir);
-      addTearDown(afterReset.dispose);
-      expect(afterReset.preferences, equals(UiPreferences.defaults));
-    });
+        await reopened.reset();
+        final afterReset = await UiPreferencesStore.open(dir);
+        addTearDown(afterReset.dispose);
+        expect(afterReset.preferences, equals(UiPreferences.defaults));
+      },
+    );
 
-    test('recovers cleanly from corrupt or oversized preferences files', () async {
-      final dir = await Directory.systemTemp.createTemp('agp-ui-prefs-bad-');
-      addTearDown(() => dir.delete(recursive: true));
+    test(
+      'recovers cleanly from corrupt or oversized preferences files',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('agp-ui-prefs-bad-');
+        addTearDown(() => dir.delete(recursive: true));
 
-      final file = File('${dir.path}/${UiPreferencesStore.fileName}');
-      await file.writeAsString('{broken json');
+        final file = File('${dir.path}/${UiPreferencesStore.fileName}');
+        await file.writeAsString('{broken json');
 
-      final store = await UiPreferencesStore.open(dir);
-      addTearDown(store.dispose);
-      expect(store.preferences, equals(UiPreferences.defaults));
-      expect(store.loadError, isNotNull);
+        final store = await UiPreferencesStore.open(dir);
+        addTearDown(store.dispose);
+        expect(store.preferences, equals(UiPreferences.defaults));
+        expect(store.loadError, isNotNull);
 
-      // Oversized file also fails safely back to defaults.
-      await file.writeAsString('a' * (70 * 1024));
-      await store.load();
-      expect(store.preferences, equals(UiPreferences.defaults));
-      expect(store.loadError, isNotNull);
-    });
+        // Oversized file also fails safely back to defaults.
+        await file.writeAsString('a' * (70 * 1024));
+        await store.load();
+        expect(store.preferences, equals(UiPreferences.defaults));
+        expect(store.loadError, isNotNull);
+      },
+    );
   });
 
   group('UiPreferencesTool', () {
-    test('supports get, update, clamping, display-name matching, and reset', () async {
-      final store = UiPreferencesStore.inMemory();
-      addTearDown(store.dispose);
-      final tool = UiPreferencesTool(store);
+    test(
+      'supports get, update, clamping, display-name matching, and reset',
+      () async {
+        final store = UiPreferencesStore.inMemory();
+        addTearDown(store.dispose);
+        final tool = UiPreferencesTool(store);
 
-      final initial = await tool.handle(<String, dynamic>{'action': 'get'});
-      expect(initial['status'], 'ok');
-      expect(initial['action'], 'get');
-      expect(initial['available_themes'], hasLength(7));
+        final initial = await tool.handle(<String, dynamic>{'action': 'get'});
+        expect(initial['status'], 'ok');
+        expect(initial['action'], 'get');
+        expect(initial['available_themes'], hasLength(7));
 
-      // Switch using display name & clamp font_scale + contrast.
-      final updated = await tool.handle(<String, dynamic>{
-        'action': 'update',
-        'theme_mode': 'dark',
-        'dark_theme_id': 'Studio Neutral',
-        'density': 'compact',
-        'font_scale': 1.5,
-        'contrast': 1.6,
-        'chat_width': 'wide',
-        'send_with_enter': false,
-        'custom_accent_hex': '#7c3aed',
-      });
-      expect(updated['status'], 'ok');
-      expect(updated['changed'], containsAll(<String>[
-        'theme_mode',
-        'dark_theme_id',
-        'density',
-        'font_scale',
-        'contrast',
-        'chat_width',
-        'send_with_enter',
-        'custom_accent_hex',
-      ]));
-      expect(updated['notes'], isNotEmpty);
-      expect(store.preferences.themeMode, ThemeMode.dark);
-      expect(store.preferences.darkThemeId, 'studio_neutral');
-      expect(store.preferences.lightThemeId, 'warm_editorial');
-      expect(store.preferences.density, UiDensity.compact);
-      expect(store.preferences.fontScale, UiPreferences.maxFontScale);
-      expect(store.preferences.contrast, UiPreferences.maxContrast);
-      expect(store.preferences.chatWidth, AgpChatWidth.wide);
-      expect(store.preferences.sendWithEnter, isFalse);
-      expect(store.preferences.customAccentHex, '#7C3AED');
-
-      // theme_id updates both light and dark themes, and empty hex clears accent.
-      await tool.handle(<String, dynamic>{
-        'action': 'update',
-        'theme_id': 'nordic_sand',
-        'custom_accent_hex': '',
-      });
-      expect(store.preferences.lightThemeId, 'nordic_sand');
-      expect(store.preferences.darkThemeId, 'nordic_sand');
-      expect(store.preferences.customAccentHex, isNull);
-
-      final reset = await tool.handle(<String, dynamic>{'action': 'reset'});
-      expect(reset['action'], 'reset');
-      expect(store.preferences, equals(UiPreferences.defaults));
-    });
-
-    test('rejects invalid arguments with descriptive FormatException', () async {
-      final store = UiPreferencesStore.inMemory();
-      addTearDown(store.dispose);
-      final tool = UiPreferencesTool(store);
-
-      await expectLater(
-        tool.handle(<String, dynamic>{'action': 'explode'}),
-        throwsA(isA<FormatException>()),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{'action': 'update'}),
-        throwsA(isA<FormatException>()),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{
+        // Switch using display name & clamp font_scale + contrast.
+        final updated = await tool.handle(<String, dynamic>{
           'action': 'update',
-          'dark_theme_id': 'neon_vaporwave',
-        }),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            contains('studio_neutral'),
+          'theme_mode': 'dark',
+          'dark_theme_id': 'Studio Neutral',
+          'density': 'compact',
+          'font_scale': 1.5,
+          'contrast': 1.6,
+          'chat_width': 'wide',
+          'send_with_enter': false,
+          'custom_accent_hex': '#7c3aed',
+        });
+        expect(updated['status'], 'ok');
+        expect(
+          updated['changed'],
+          containsAll(<String>[
+            'theme_mode',
+            'dark_theme_id',
+            'density',
+            'font_scale',
+            'contrast',
+            'chat_width',
+            'send_with_enter',
+            'custom_accent_hex',
+          ]),
+        );
+        expect(updated['notes'], isNotEmpty);
+        expect(store.preferences.themeMode, ThemeMode.dark);
+        expect(store.preferences.darkThemeId, 'studio_neutral');
+        expect(store.preferences.lightThemeId, 'warm_editorial');
+        expect(store.preferences.density, UiDensity.compact);
+        expect(store.preferences.fontScale, UiPreferences.maxFontScale);
+        expect(store.preferences.contrast, UiPreferences.maxContrast);
+        expect(store.preferences.chatWidth, AgpChatWidth.wide);
+        expect(store.preferences.sendWithEnter, isFalse);
+        expect(store.preferences.customAccentHex, '#7C3AED');
+
+        // theme_id updates both light and dark themes, and empty hex clears accent.
+        await tool.handle(<String, dynamic>{
+          'action': 'update',
+          'theme_id': 'nordic_sand',
+          'custom_accent_hex': '',
+        });
+        expect(store.preferences.lightThemeId, 'nordic_sand');
+        expect(store.preferences.darkThemeId, 'nordic_sand');
+        expect(store.preferences.customAccentHex, isNull);
+
+        final reset = await tool.handle(<String, dynamic>{'action': 'reset'});
+        expect(reset['action'], 'reset');
+        expect(store.preferences, equals(UiPreferences.defaults));
+      },
+    );
+
+    test(
+      'rejects invalid arguments with descriptive FormatException',
+      () async {
+        final store = UiPreferencesStore.inMemory();
+        addTearDown(store.dispose);
+        final tool = UiPreferencesTool(store);
+
+        await expectLater(
+          tool.handle(<String, dynamic>{'action': 'explode'}),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{'action': 'update'}),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{
+            'action': 'update',
+            'dark_theme_id': 'neon_vaporwave',
+          }),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('studio_neutral'),
+            ),
           ),
-        ),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{
-          'action': 'update',
-          'custom_accent_hex': 'not-a-color',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{
-          'action': 'update',
-          'theme_mode': 'sepia',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{
-          'action': 'update',
-          'contrast': 'high',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-      await expectLater(
-        tool.handle(<String, dynamic>{
-          'action': 'update',
-          'chat_width': 'ultra',
-        }),
-        throwsA(isA<FormatException>()),
-      );
-    });
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{
+            'action': 'update',
+            'custom_accent_hex': 'not-a-color',
+          }),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{
+            'action': 'update',
+            'theme_mode': 'sepia',
+          }),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{
+            'action': 'update',
+            'contrast': 'high',
+          }),
+          throwsA(isA<FormatException>()),
+        );
+        await expectLater(
+          tool.handle(<String, dynamic>{
+            'action': 'update',
+            'chat_width': 'ultra',
+          }),
+          throwsA(isA<FormatException>()),
+        );
+      },
+    );
   });
 
   group('DesktopController chat tool integration', () {
@@ -708,44 +757,36 @@ void main() {
 
         if (requestCount == 1) {
           // First test error recovery with an unknown theme name.
-          return _openAiToolCall(
-            UiPreferencesTool.toolName,
-            <String, Object?>{
-              'action': 'update',
-              'dark_theme_id': 'unknown_theme',
-            },
-            'call-1',
-          );
+          return _openAiToolCall(UiPreferencesTool.toolName, <String, Object?>{
+            'action': 'update',
+            'dark_theme_id': 'unknown_theme',
+          }, 'call-1');
         }
         if (requestCount == 2) {
           final inputs = body['input'] as List<dynamic>;
           final outputItem = inputs.lastWhere(
             (e) => e is Map && e['type'] == 'function_call_output',
           ) as Map<String, dynamic>;
-          toolErrorResult = jsonDecode(outputItem['output'] as String)
-              as Map<String, Object?>;
-          return _openAiToolCall(
-            UiPreferencesTool.toolName,
-            <String, Object?>{
-              'action': 'update',
-              'theme_mode': 'dark',
-              'dark_theme_id': 'studio_neutral',
-              'density': 'compact',
-              'send_with_enter': false,
-            },
-            'call-2',
-          );
+          toolErrorResult = jsonDecode(
+            outputItem['output'] as String,
+          ) as Map<String, Object?>;
+          return _openAiToolCall(UiPreferencesTool.toolName, <String, Object?>{
+            'action': 'update',
+            'theme_mode': 'dark',
+            'dark_theme_id': 'studio_neutral',
+            'density': 'compact',
+            'send_with_enter': false,
+          }, 'call-2');
         }
         final inputs = body['input'] as List<dynamic>;
         final outputItem = inputs.lastWhere(
           (e) => e is Map && e['type'] == 'function_call_output',
         ) as Map<String, dynamic>;
-        toolSuccessResult = jsonDecode(outputItem['output'] as String)
-            as Map<String, Object?>;
+        toolSuccessResult =
+            jsonDecode(outputItem['output'] as String) as Map<String, Object?>;
         return _openAiMessage(
           jsonEncode({
-            'answer':
-                'Switched to Studio Neutral dark mode, compact density, and Ctrl+Enter to send.',
+            'answer': 'Switched to Studio Neutral dark mode, compact density, and Ctrl+Enter to send.',
             'status': 'answered',
             'citations': <String>[],
           }),
@@ -777,42 +818,45 @@ void main() {
       expect(reopened.preferences, equals(store.preferences));
     });
 
-    test('omits agp_ui_preferences when no UiPreferencesStore is provided', () async {
-      final dir = await Directory.systemTemp.createTemp('agp-ui-no-prefs-');
-      final controller = await DesktopController.open(dir);
-      addTearDown(() async {
-        await controller.close();
-        await dir.delete(recursive: true);
-      });
+    test(
+      'omits agp_ui_preferences when no UiPreferencesStore is provided',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('agp-ui-no-prefs-');
+        final controller = await DesktopController.open(dir);
+        addTearDown(() async {
+          await controller.close();
+          await dir.delete(recursive: true);
+        });
 
-      controller.configure(
-        SessionProvider(
-          LiveProvider.openai,
-          'explicit-model-id',
-          'OFFLINE-ONLY-SECRET',
-        ),
-      );
-
-      List<String> advertisedTools = const [];
-      final client = MockClient((request) async {
-        final body = jsonDecode(request.body) as Map<String, dynamic>;
-        advertisedTools = (body['tools'] as List<dynamic>? ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .map((t) => t['name'] as String)
-            .toList();
-        return _openAiMessage(
-          jsonEncode({
-            'answer': 'Hello!',
-            'status': 'answered',
-            'citations': <String>[],
-          }),
+        controller.configure(
+          SessionProvider(
+            LiveProvider.openai,
+            'explicit-model-id',
+            'OFFLINE-ONLY-SECRET',
+          ),
         );
-      });
 
-      await controller.ask('Hello', client: client);
-      expect(advertisedTools, isNot(contains(UiPreferencesTool.toolName)));
-      expect(controller.turns, hasLength(1));
-    });
+        List<String> advertisedTools = const [];
+        final client = MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          advertisedTools = (body['tools'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map((t) => t['name'] as String)
+              .toList();
+          return _openAiMessage(
+            jsonEncode({
+              'answer': 'Hello!',
+              'status': 'answered',
+              'citations': <String>[],
+            }),
+          );
+        });
+
+        await controller.ask('Hello', client: client);
+        expect(advertisedTools, isNot(contains(UiPreferencesTool.toolName)));
+        expect(controller.turns, hasLength(1));
+      },
+    );
 
     test('attachUiPreferences enables tool dynamically and serializes concurrent writes', () async {
       final dir = await Directory.systemTemp.createTemp('agp-ui-attach-');

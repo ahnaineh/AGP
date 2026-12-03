@@ -79,9 +79,7 @@ class _MemoryViewState extends State<MemoryView> {
       });
     } catch (e) {
       setState(() {
-        _actionError = e is ArgumentError
-            ? e.message.toString()
-            : 'Could not save personal memory. Check local storage and try again.';
+        _actionError = e is ArgumentError ? e.message.toString() : 'Could not save personal memory. Check local storage and try again.';
       });
     }
   }
@@ -151,7 +149,10 @@ class _MemoryViewState extends State<MemoryView> {
     }
   }
 
-  bool _matchesQuery(PersonalMemoryEntry entry, List<PersonalMemoryEntry> hist) {
+  bool _matchesQuery(
+    PersonalMemoryEntry entry,
+    List<PersonalMemoryEntry> hist,
+  ) {
     if (_query.isEmpty) return true;
     final needle = _query.toLowerCase();
     bool hit(PersonalMemoryEntry e) =>
@@ -744,10 +745,7 @@ class _MemoryEntryCardState extends State<_MemoryEntryCard> {
   void _submitEdit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final topic = _topic.text.trim();
-    widget.onSaveEdit(
-      _statement.text.trim(),
-      topic.isEmpty ? null : topic,
-    );
+    widget.onSaveEdit(_statement.text.trim(), topic.isEmpty ? null : topic);
   }
 
   String _meta(BuildContext context, PersonalMemoryEntry e) {

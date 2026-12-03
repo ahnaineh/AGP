@@ -2,12 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp/desktop_heads_up.dart' show DesktopHeadsUp;
+import 'package:agp/desktop_provider_profiles.dart' show SessionProvider;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'support/desktop_speech_fixture.dart';
 
@@ -41,6 +46,7 @@ void main() {
   late SpeechFixture fixture;
   late DesktopSpeechProfiles profiles;
   late DesktopSpeechRun run;
+  late List<FinalizedSpeechTurn> liveTurns;
   late MemoryStore memory;
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
@@ -64,6 +70,7 @@ void main() {
     profiles = DesktopSpeechProfiles(root, cloud: fixture.cloud);
     memoryClosed = false;
     memory = MemoryStore.open(File('${root.path}/archive.sqlite'));
+    liveTurns = [];
     run = DesktopSpeechRun(
       profiles: profiles,
       memory: memory,
@@ -78,6 +85,7 @@ void main() {
       },
       save: (fn) => fn(),
       onSaved: (_, _, _) async {},
+      onFinalizedTurns: liveTurns.addAll,
     );
   });
 
@@ -90,12 +98,12 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  Future<void> saveAudio({bool gap = false}) async {
+  Future<void> saveAudio({bool gap = false, int tailSeconds = 3}) async {
     final library = await MediaLibrary.open(libraryRoot: media);
     try {
       for (final (index, frames, start) in [
         (1, rate * 25, 0),
-        (2, rate * 3, rate * (gap ? 30 : 25)),
+        (2, rate * tailSeconds, rate * (gap ? 30 : 25)),
       ]) {
         final writer = await library.begin(
           SegmentSpec(
@@ -145,6 +153,279 @@ void main() {
     }
   }
 
+  Future<void> archiveDeepgram(
+    List<SpeechWord> words, {
+    int tailSeconds = 3,
+  }) async {
+    fixture.deepgramFinal = words;
+    final deepgram = profile(SpeechProvider.deepgram);
+    await profiles.validateAndSave(deepgram, 'fixture-dg');
+    await saveAudio(tailSeconds: tailSeconds);
+    await run.batch(id, deepgram);
+  }
+
+  Future<void> streamDeepgram(List<SpeechWord> words) async {
+    fixture.deepgramFinal = words;
+    await profiles.validateAndSave(
+      profile(SpeechProvider.deepgram),
+      'fixture-dg',
+    );
+    profiles.setDispatch(SpeechDispatch.live);
+    run.startCapture(id);
+    run.addPcm(
+      'playbackStream',
+      'initial',
+      format,
+      0,
+      Uint8List(rate * 4 ~/ 10),
+    );
+    await _until(() => run.liveText.join().contains('Interim'));
+    run.addPcm(
+      'playbackStream',
+      'initial',
+      format,
+      rate ~/ 10,
+      Uint8List(rate * 4),
+    );
+    await _until(() => liveTurns.isNotEmpty);
+  }
+
+  test('the archive keeps a sentence crossing 12 s and 64 words', () async {
+    final texts = [
+      ...List.filled(62, 'planned'),
+      'twelve',
+      'hundred',
+      'and',
+      'fifty',
+      'dollars.',
+      ...List.filled(63, 'confirmed'),
+      'approval.',
+    ];
+    await archiveDeepgram([
+      for (final (i, text) in texts.indexed)
+        speechWord(i * 0.1875, i * 0.1875 + 0.125, text, '0'),
+      speechWord(25.0, 25.125, 'Different speaker.', '1'),
+    ]);
+    final sources = await memory.listSources(meetingId: id);
+    expect(sources, hasLength(2));
+    final first = sources
+        .singleWhere((s) => s.input.speakerLabel == 'Speaker 1')
+        .input;
+    expect(first.content, texts.join(' '));
+    expect(first.startMs, 0);
+    expect(first.endMs, 24500);
+    expect(sources.map((s) => s.input.speakerLabel), contains('Speaker 2'));
+  });
+
+  test(
+    'exact phrase search finds the amount across the old turn cutoff',
+    () async {
+      final texts = [
+        ...List.filled(62, 'planned'),
+        'twelve',
+        'hundred',
+        'and',
+        'fifty',
+        'dollars.',
+      ];
+      await archiveDeepgram([
+        for (final (i, text) in texts.indexed)
+          speechWord(i * 0.1875, i * 0.1875 + 0.125, text, '0'),
+      ]);
+      expect(
+        (await memory.findSources('twelve hundred and fifty'))
+            .single
+            .input
+            .content,
+        texts.join(' '),
+      );
+      final hit = (await memory.searchChunks(
+        ChunkSearchRequest(query: 'twelve hundred and fifty', exact: true),
+      )).passages.single;
+      expect(hit.text, contains('twelve hundred and fifty dollars.'));
+      expect((await memory.readCitedPassage(hit.ref))?.text, hit.text);
+    },
+  );
+
+  test(
+    'search and recording notes use timing inside a long archived turn',
+    () async {
+      final texts = [...List.filled(100, 'transcription'), 'late cue.'];
+      await archiveDeepgram([
+        for (final (i, text) in texts.indexed)
+          speechWord(i * 0.25, i * 0.25 + 0.125, text, '0'),
+      ]);
+      final hit = (await memory.searchChunks(
+        ChunkSearchRequest(query: 'late cue', exact: true, offsetFromMs: 24000),
+      )).passages.single;
+      expect(hit.offsetStartMs, greaterThan(0));
+      expect(hit.offsetEndMs, 25125);
+      expect(hit.ref.startUtf16, greaterThan(0));
+      expect((await memory.readCitedPassage(hit.ref))?.text, hit.text);
+      final nearby = await memory.nearbyRecordingPassages(
+        meetingId: id,
+        track: 'playbackStream',
+        epoch: 'initial',
+        offsetMs: 25000,
+      );
+      expect(nearby.single.text, endsWith('late cue.'));
+      expect(
+        (await memory.readCitedPassage(nearby.single.source))?.text,
+        nearby.single.text,
+      );
+    },
+  );
+
+  group('archive monologue safety cap', () {
+    for (final (name, count, markedWord, marker, expected) in [
+      ('waits for a sentence after 45 s', 105, 95, 'انتهى؟»', 96),
+      ('uses a nearby comma below 90 s', 190, 174, 'التالي،', 175),
+      ('uses the last fitting word without punctuation', 190, -1, '', 180),
+    ]) {
+      test(name, () async {
+        final words = [
+          for (var i = 0; i < count; i++)
+            speechWord(
+              i * 0.5,
+              i * 0.5 + 0.375,
+              i == markedWord
+                  ? marker
+                  : i == 70
+                  ? 'Earlier.'
+                  : 'word',
+              '0',
+            ),
+        ];
+        await archiveDeepgram(words, tailSeconds: count ~/ 2 - 24);
+        final sources =
+            (await memory.listSources(meetingId: id))
+                .map((s) => s.input)
+                .toList()
+              ..sort((a, b) => a.startMs!.compareTo(b.startMs!));
+        expect(sources, hasLength(2));
+        expect(
+          sources.first.content,
+          words.take(expected).map((w) => w.text).join(' '),
+        );
+        expect(sources.first.endMs, ((expected - 1) * 500) + 375);
+        expect(sources.last.startMs, expected * 500);
+        expect(
+          sources.map((s) => s.content).join(' '),
+          words.map((w) => w.text).join(' '),
+        );
+      });
+    }
+  });
+
+  test(
+    'a 60-word Arabic final fits Heads Up and all words reach captions',
+    () async {
+      final texts = [
+        for (var i = 0; i < 60; i++) i == 30 ? 'والاجتماعات؟' : 'والاجتماعات',
+      ];
+      expect(
+        utf8.encode(jsonEncode(jsonEncode(texts.join(' ')))).length + 150,
+        greaterThan(1400),
+      );
+      await streamDeepgram([
+        for (final (i, text) in texts.indexed)
+          speechWord(i / 64, (i + 1) / 64, text, '0'),
+      ]);
+      expect(liveTurns, hasLength(2));
+      expect(liveTurns.first.text, endsWith('والاجتماعات؟'));
+      expect(liveTurns.map((t) => t.text).join(' '), texts.join(' '));
+      for (final turn in liveTurns) {
+        expect(
+          utf8.encode(jsonEncode(jsonEncode(turn.text))).length + 150,
+          lessThanOrEqualTo(1400),
+        );
+        expect(turn.speaker, 'Speaker 1');
+        expect(run.liveText.single, contains(turn.text));
+      }
+      expect(liveTurns[1].startMs, 484);
+      expect(liveTurns[1].endMs, 938);
+      final session = SessionProvider(
+        LiveProvider.openai,
+        'gpt-6.1-terra',
+        'fixture',
+      );
+      final delivered = <String>[];
+      final detector = DesktopHeadsUp(
+        root,
+        connection: () => session,
+        client: MockClient((request) async {
+          final wire = jsonDecode(request.body) as Map;
+          final input = jsonDecode(
+            (wire['input'] as List).last['content'] as String,
+          ) as Map;
+          delivered.addAll(
+            (input['turns'] as List).map((turn) => turn['text'] as String),
+          );
+          return http.Response(
+            jsonEncode({
+              'status': 'completed',
+              'output': [
+                {
+                  'type': 'message',
+                  'role': 'assistant',
+                  'content': [
+                    {'type': 'output_text', 'text': '{"items":[]}'},
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      addTearDown(detector.dispose);
+      detector.setEnabled(true);
+      detector.acceptFinalizedTurns(liveTurns);
+      await detector.drain();
+      expect(delivered.join(' '), texts.join(' '));
+      run.endCapture(id, false);
+      await run.wait();
+      final sources = await memory.listSources(meetingId: id);
+      expect(sources.single.input.content, texts.join(' '));
+    },
+  );
+
+  test(
+    'live delivery uses a short pause before falling back to spaces',
+    () async {
+      final texts = [for (var i = 0; i < 60; i++) 'والاجتماعات'];
+      await streamDeepgram([
+        for (final (i, text) in texts.indexed)
+          speechWord(
+            i / 128 + (i < 30 ? 0 : 0.3),
+            (i + 1) / 128 + (i < 30 ? 0 : 0.3),
+            text,
+            '0',
+          ),
+      ]);
+      expect(liveTurns.map((turn) => turn.text), [
+        texts.take(30).join(' '),
+        texts.skip(30).join(' '),
+      ]);
+    },
+  );
+
+  test(
+    'an oversized provider token falls back to Unicode scalar boundaries',
+    () async {
+      final text = '${'你😀"' * 225}終';
+      await streamDeepgram([speechWord(0, 0.5, text, '0')]);
+      expect(liveTurns, hasLength(2));
+      expect(liveTurns.map((turn) => turn.text).join(), text);
+      for (final turn in liveTurns) {
+        expect(
+          utf8.encode(jsonEncode(jsonEncode(turn.text))).length + 150,
+          lessThanOrEqualTo(1400),
+        );
+      }
+    },
+  );
+
   test('speech key parsing enforces its ASCII bounds', () async {
     final p = profile(SpeechProvider.speechmatics);
     final cloud = _ValidationCloud();
@@ -167,6 +448,29 @@ void main() {
       );
     }
     expect(cloud.seen, [key]);
+  });
+
+  test('Arabic + English is the default where the model offers it', () {
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.deepgram, 'nova-3')),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'enhanced'),
+      ),
+      SpeechOption.bilingual,
+    );
+    expect(
+      defaultSpeechOption(
+        speechOptions(SpeechProvider.speechmatics, 'standard'),
+      ),
+      SpeechOption.english,
+    );
+    expect(
+      defaultSpeechOption(speechOptions(SpeechProvider.local, '')),
+      SpeechOption.detect,
+    );
   });
 
   test('Speechmatics polls jobs only for valid returned IDs', () async {

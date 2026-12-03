@@ -62,8 +62,9 @@ class MarkdownBlockView extends StatelessWidget {
         final gap = switch (node) {
           _HeadingNode(:final level) =>
             level <= 2 ? tokens.spaceLg : tokens.spaceMd,
-          _CodeBlockNode() || _TableNode() || _BlockquoteNode() =>
-            tokens.spaceMd,
+          _CodeBlockNode() ||
+          _TableNode() ||
+          _BlockquoteNode() => tokens.spaceMd,
           _HorizontalRuleNode() => tokens.spaceMd,
           _ => tokens.spaceSm + 2,
         };
@@ -98,34 +99,34 @@ class MarkdownBlockView extends StatelessWidget {
         style: switch (level) {
           1 =>
             theme.textTheme.titleLarge?.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
-              height: 1.28,
-            ) ??
-            bodyStyle.copyWith(fontSize: 20, fontWeight: FontWeight.w700),
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  height: 1.28,
+                ) ??
+                bodyStyle.copyWith(fontSize: 20, fontWeight: FontWeight.w700),
           2 =>
             theme.textTheme.titleMedium?.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
-              height: 1.32,
-            ) ??
-            bodyStyle.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  height: 1.32,
+                ) ??
+                bodyStyle.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
           3 =>
             theme.textTheme.titleSmall?.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-              height: 1.35,
-            ) ??
-            bodyStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  height: 1.35,
+                ) ??
+                bodyStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
           _ =>
             theme.textTheme.labelLarge?.copyWith(
-              color: tokens.textSecondary,
-              fontWeight: FontWeight.w700,
-              height: 1.35,
-            ) ??
-            bodyStyle.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+                  color: tokens.textSecondary,
+                  fontWeight: FontWeight.w700,
+                  height: 1.35,
+                ) ??
+                bodyStyle.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
         },
       ),
       _ParagraphNode(:final text) => _richText(
@@ -140,14 +141,14 @@ class MarkdownBlockView extends StatelessWidget {
       ),
       _BlockquoteNode(:final lines) => Container(
         decoration: BoxDecoration(
-          color: tokens.surfaceSubtle.withValues(alpha: tokens.isDark ? 0.55 : 0.6),
+          color: tokens.surfaceSubtle.withValues(
+            alpha: tokens.isDark ? 0.55 : 0.6,
+          ),
           borderRadius: BorderRadius.only(
             topRight: Radius.circular(tokens.radiusMd),
             bottomRight: Radius.circular(tokens.radiusMd),
           ),
-          border: Border(
-            left: BorderSide(color: tokens.accent, width: 3),
-          ),
+          border: Border(left: BorderSide(color: tokens.accent, width: 3)),
         ),
         padding: EdgeInsets.symmetric(
           horizontal: tokens.spaceMd + 2,
@@ -242,6 +243,16 @@ class MarkdownBlockView extends StatelessWidget {
       citationLabel: citationLabel,
       onLinkTap: onLinkTap,
     );
+    final isPlainText = spans.every(
+      (span) =>
+          span is TextSpan &&
+          span.style == null &&
+          span.children == null &&
+          span.recognizer == null,
+    );
+    if (isPlainText) {
+      return SelectableText(text, style: style, textAlign: textAlign);
+    }
     return Text.rich(
       TextSpan(style: style, children: spans),
       textAlign: textAlign,
@@ -433,10 +444,7 @@ List<InlineSpan> _highlightCode(String code, AgpThemeTokens tokens) {
       spans.add(
         TextSpan(
           text: match.group(3),
-          style: TextStyle(
-            color: tokens.accent,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: tokens.accent, fontWeight: FontWeight.w600),
         ),
       );
     } else if (match.group(4) != null) {
@@ -882,7 +890,7 @@ final _inlineTokenRe = RegExp(
   r'|\*([^\s*\n](?:[^\n*]*?[^\s*\n])?)\*' // 5: italic (*)
   r'|(?<!\w)_([^\s_\n](?:[^\n_]*?[^\s_\n])?)_(?!\w)' // 6: italic (_)
   r'|~~([^\n~]+?)~~' // 7: strikethrough
-  r'|\[([^\]]+)\]\(([^)\s]+)\)' // 8,9: markdown link [label](url)
+  r'|(?<!!)\[([^\]]+)\]\(([^)\s]+)\)' // 8,9: markdown link [label](url)
   r'|\[(\d+(?:\s*,\s*\d+)*)\]', // 10: citation pill(s) [1] or [1, 2]
 );
 
@@ -989,12 +997,12 @@ List<InlineSpan> _parseInlineSpans(
       );
     } else if (match.group(8) case final linkLabel?) {
       final url = match.group(9)!;
-      final linkStyle = baseStyle.copyWith(
-        color: tokens.accent,
-        decoration: TextDecoration.underline,
-        decorationColor: tokens.accent.withValues(alpha: 0.55),
-      );
       if (onLinkTap != null) {
+        final linkStyle = baseStyle.copyWith(
+          color: tokens.accent,
+          decoration: TextDecoration.underline,
+          decorationColor: tokens.accent.withValues(alpha: 0.55),
+        );
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
@@ -1009,7 +1017,9 @@ List<InlineSpan> _parseInlineSpans(
           ),
         );
       } else {
-        spans.add(TextSpan(text: linkLabel, style: linkStyle));
+        // Model output is untrusted: render Markdown links literally as inert
+        // text when no explicit link handler is attached.
+        spans.add(TextSpan(text: match.group(0)));
       }
     } else if (match.group(10) case final rawNumbers?) {
       final numbers = rawNumbers

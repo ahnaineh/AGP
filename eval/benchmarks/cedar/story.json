@@ -1,0 +1,1705 @@
+{
+  "meta": {
+    "company": "Nacre Loom",
+    "headcount": 31,
+    "locations": [
+      "Beirut",
+      "Paris partner office"
+    ],
+    "date_range": "2026-07-14 to 2026-10-06",
+    "project": "A touring exhibition of paper sculpture and its reusable collection transport"
+  },
+  "people": [
+    {
+      "name": "Dina",
+      "arabic_alias": "دينا",
+      "office": "Beirut",
+      "role": "Operations lead"
+    },
+    {
+      "name": "Rami",
+      "arabic_alias": "رامي",
+      "office": "Beirut",
+      "role": "Dispatch and workshop lead"
+    },
+    {
+      "name": "Tala",
+      "arabic_alias": "طلا",
+      "office": "Beirut",
+      "role": "Conservation and drill instrumentation"
+    },
+    {
+      "name": "Khalil",
+      "arabic_alias": "خليل",
+      "office": "Beirut",
+      "role": "Loading crew and fabrication technician"
+    },
+    {
+      "name": "Mira",
+      "arabic_alias": "ميرا",
+      "office": "Beirut",
+      "role": "Fabrication lead"
+    },
+    {
+      "name": "Dana",
+      "arabic_alias": "دانا",
+      "office": "Beirut",
+      "role": "Custody records and later seal clearance"
+    },
+    {
+      "name": "Joelle",
+      "arabic_alias": "جويل",
+      "office": "Beirut",
+      "role": "Visitor materials and desk supplies"
+    },
+    {
+      "name": "Salomé",
+      "arabic_alias": "سالومي",
+      "office": "Paris",
+      "role": "Venue lead and restart authority"
+    },
+    {
+      "name": "Maëlle",
+      "office": "Paris",
+      "role": "Visitor route and access liaison"
+    },
+    {
+      "name": "Bastien",
+      "office": "Paris",
+      "role": "Venue fabrication and installation"
+    },
+    {
+      "name": "Clémence",
+      "office": "Paris",
+      "role": "Rights and paper records"
+    },
+    {
+      "name": "Salma",
+      "arabic_alias": "سلمى / سلمي",
+      "office": "Beirut",
+      "role": "Receives exhibition cases. Mentioned in c02 and c10."
+    }
+  ],
+  "facts": [
+    {
+      "id": "acetate",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "It is in the middle of the accounts book under the green elastic."
+        }
+      ],
+      "final": "It is in the middle of the accounts book under the green elastic.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:08:23",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "badges",
+      "timeline": [
+        {
+          "meeting": "c09",
+          "kind": "mentioned",
+          "value": "They are clipped inside the folded umbrella cover."
+        }
+      ],
+      "final": "They are clipped inside the folded umbrella cover.",
+      "evidence_locations": [
+        {
+          "meeting": "c09",
+          "at": "00:03:48",
+          "speaker": "Joelle"
+        }
+      ]
+    },
+    {
+      "id": "beacon",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "proposed",
+          "value": "A street-visible rooftop warning light was discussed with no authorization."
+        },
+        {
+          "meeting": "c12",
+          "kind": "dropped",
+          "value": "Rooftop light dropped, including due to sight lines into neighboring bedrooms."
+        }
+      ],
+      "final": "Rooftop light dropped, including due to sight lines into neighboring bedrooms.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:08:02",
+          "speaker": "Maëlle"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:10:23",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "benches",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "mentioned",
+          "value": "Maëlle proposed the backless benches."
+        }
+      ],
+      "final": "Maëlle proposed the backless benches.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:05:47",
+          "speaker": "Maëlle"
+        }
+      ]
+    },
+    {
+      "id": "binder",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "mentioned",
+          "value": "It hangs from the blue spool."
+        }
+      ],
+      "final": "It hangs from the blue spool.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:03:51",
+          "speaker": "Maëlle"
+        }
+      ]
+    },
+    {
+      "id": "blue_corner",
+      "timeline": [
+        {
+          "meeting": "c12",
+          "kind": "mentioned",
+          "value": "The blue-corner emergency slip is taped under the sewing drawer itself."
+        }
+      ],
+      "final": "The blue-corner emergency slip is taped under the sewing drawer itself.",
+      "evidence_locations": [
+        {
+          "meeting": "c12",
+          "at": "00:05:09",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "brass",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "The brass key opens locker 12 in the loading alcove."
+        }
+      ],
+      "final": "The brass key opens locker 12 in the loading alcove.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:06:21",
+          "speaker": "Tala"
+        }
+      ]
+    },
+    {
+      "id": "briefing",
+      "timeline": [
+        {
+          "meeting": "c09",
+          "kind": "mentioned",
+          "value": "Dina committed to leading the visitor route briefing."
+        }
+      ],
+      "final": "Dina committed to leading the visitor route briefing.",
+      "evidence_locations": [
+        {
+          "meeting": "c09",
+          "at": "00:08:12",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "budget",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "decided",
+          "value": "€1,800 for on-site visitor facilitation."
+        },
+        {
+          "meeting": "c11",
+          "kind": "changed",
+          "value": "€2,100 for visitor facilitation following revised quote. Cabinet repairs have a separate budget."
+        }
+      ],
+      "final": "€2,100 for visitor facilitation following revised quote. Cabinet repairs have a separate budget.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:05:28",
+          "speaker": "Salomé"
+        },
+        {
+          "meeting": "c11",
+          "at": "00:08:15",
+          "speaker": "Salomé"
+        }
+      ]
+    },
+    {
+      "id": "calibration",
+      "timeline": [
+        {
+          "meeting": "c10",
+          "kind": "mentioned",
+          "value": "It is folded behind the calendar, under the wooden clip."
+        }
+      ],
+      "final": "It is folded behind the calendar, under the wooden clip.",
+      "evidence_locations": [
+        {
+          "meeting": "c10",
+          "at": "00:05:53",
+          "speaker": "رامي"
+        }
+      ]
+    },
+    {
+      "id": "caretaker",
+      "timeline": [
+        {
+          "meeting": "c11",
+          "kind": "mentioned",
+          "value": "The check was scheduled for Thursday 8 October 2026 at 3 p.m. Paris time."
+        }
+      ],
+      "final": "The check was scheduled for Thursday 8 October 2026 at 3 p.m. Paris time.",
+      "evidence_locations": [
+        {
+          "meeting": "c11",
+          "at": "00:10:02",
+          "speaker": "Salomé"
+        }
+      ]
+    },
+    {
+      "id": "cart_booking",
+      "timeline": [
+        {
+          "meeting": "c06",
+          "kind": "mentioned",
+          "value": "A booking ledger was still optional as an idea and had not been imposed."
+        }
+      ],
+      "final": "A booking ledger was still optional as an idea and had not been imposed.",
+      "evidence_locations": [
+        {
+          "meeting": "c06",
+          "at": "00:07:26",
+          "speaker": "دينا"
+        }
+      ]
+    },
+    {
+      "id": "circulation",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "mentioned",
+          "value": "The test was planned for Friday morning, 31 July 2026."
+        }
+      ],
+      "final": "The test was planned for Friday morning, 31 July 2026.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:09:21",
+          "speaker": "Bastien"
+        }
+      ]
+    },
+    {
+      "id": "clearance",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "decided",
+          "value": "18 mm clearance per side for the initial wrapped-object design. 14 mm was from the old sample."
+        },
+        {
+          "meeting": "c10",
+          "kind": "changed",
+          "value": "20 mm clearance per side to fit thicker cloth for one-handed opening."
+        }
+      ],
+      "final": "20 mm clearance per side to fit thicker cloth for one-handed opening.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:01:31",
+          "speaker": "ميرا"
+        },
+        {
+          "meeting": "c10",
+          "at": "00:02:31",
+          "speaker": "خليل"
+        }
+      ]
+    },
+    {
+      "id": "correction",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "mentioned",
+          "value": "A change after submission is a correction with an audit entry."
+        }
+      ],
+      "final": "A change after submission is a correction with an audit entry.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:05:53",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "cutting",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "decided",
+          "value": "The cutting workshop closes for cleaning on 22 July at 11 a.m. Khalil will do the difficult cut before the closure."
+        }
+      ],
+      "final": "The cutting workshop closes for cleaning on 22 July at 11 a.m. Khalil will do the difficult cut before the closure.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:07:47",
+          "speaker": "ميرا"
+        },
+        {
+          "meeting": "c02",
+          "at": "00:08:13",
+          "speaker": "خليل"
+        }
+      ]
+    },
+    {
+      "id": "cypress",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "decided",
+          "value": "Vibration records go on the middle shelf of the Cypress cabinet. Temperature records stay by the monitor."
+        },
+        {
+          "meeting": "c10",
+          "kind": "changed",
+          "value": "Vibration log moves to the Willow cabinet. The card color does not change."
+        }
+      ],
+      "final": "Vibration log moves to the Willow cabinet. The card color does not change.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:05:37",
+          "speaker": "ميرا"
+        },
+        {
+          "meeting": "c10",
+          "at": "00:04:12",
+          "speaker": "دينا"
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "decided",
+          "value": "Tuesday, weekly, to keep Monday open for the print studio."
+        },
+        {
+          "meeting": "c06",
+          "kind": "changed",
+          "value": "Thursday, weekly, because the school class now uses the courtyard on Tuesday."
+        },
+        {
+          "meeting": "c10",
+          "kind": "changed",
+          "value": "Wednesday, weekly, after the trial with the school."
+        }
+      ],
+      "final": "Wednesday, weekly, after the trial with the school.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:02:41",
+          "speaker": "Dina"
+        },
+        {
+          "meeting": "c06",
+          "at": "00:01:13",
+          "speaker": "خليل"
+        },
+        {
+          "meeting": "c10",
+          "at": "00:01:13",
+          "speaker": "رامي"
+        }
+      ]
+    },
+    {
+      "id": "empty_run",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "The first empty run was scheduled for 21 July 2026."
+        }
+      ],
+      "final": "The first empty run was scheduled for 21 July 2026.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:09:10",
+          "speaker": "Joelle"
+        }
+      ]
+    },
+    {
+      "id": "entry",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "decided",
+          "value": "Workshop door on the dead-end lane for groups."
+        },
+        {
+          "meeting": "c09",
+          "kind": "changed",
+          "value": "Courtyard entrance for groups after rain crossed the workshop route. Staff may still use the workshop."
+        },
+        {
+          "meeting": "c11",
+          "kind": "mentioned",
+          "value": "Courtyard route confirmed for groups."
+        }
+      ],
+      "final": "Courtyard route confirmed for groups.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:02:50",
+          "speaker": "Salomé"
+        },
+        {
+          "meeting": "c09",
+          "at": "00:01:42",
+          "speaker": "Dina"
+        },
+        {
+          "meeting": "c09",
+          "at": "00:02:10",
+          "speaker": "Rami"
+        },
+        {
+          "meeting": "c09",
+          "at": "00:02:36",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "filing",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "mentioned",
+          "value": "The forms are filed by loan because the same person may have signed different permissions for different pieces."
+        }
+      ],
+      "final": "The forms are filed by loan because the same person may have signed different permissions for different pieces.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:05:02",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "fleet",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "The opening order is for 24 reusable cases."
+        }
+      ],
+      "final": "The opening order is for 24 reusable cases.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:01:34",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "forms",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "mentioned",
+          "value": "The forms were to be sent Thursday 27 August 2026 before the evening postal collection."
+        }
+      ],
+      "final": "The forms were to be sent Thursday 27 August 2026 before the evening postal collection.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:08:55",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "gate",
+      "timeline": [
+        {
+          "meeting": "c06",
+          "kind": "decided",
+          "value": "While paint dries, trucks use the Fig Gate and pedestrians use the courtyard door."
+        }
+      ],
+      "final": "While paint dries, trucks use the Fig Gate and pedestrians use the courtyard door.",
+      "evidence_locations": [
+        {
+          "meeting": "c06",
+          "at": "00:02:49",
+          "speaker": "خليل"
+        }
+      ]
+    },
+    {
+      "id": "group_cap",
+      "timeline": [
+        {
+          "meeting": "c09",
+          "kind": "mentioned",
+          "value": "Each guided group is limited to eight visitors."
+        }
+      ],
+      "final": "Each guided group is limited to eight visitors.",
+      "evidence_locations": [
+        {
+          "meeting": "c09",
+          "at": "00:04:39",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "headsets",
+      "timeline": [
+        {
+          "meeting": "c09",
+          "kind": "decided",
+          "value": "Headset loans were excluded from the trial because the team had no quick way to clean the pads between users."
+        }
+      ],
+      "final": "Headset loans were excluded from the trial because the team had no quick way to clean the pads between users.",
+      "evidence_locations": [
+        {
+          "meeting": "c09",
+          "at": "00:06:52",
+          "speaker": "Joelle"
+        }
+      ]
+    },
+    {
+      "id": "humidity",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "decided",
+          "value": "Four hours above the threshold in the empty drill."
+        },
+        {
+          "meeting": "c08",
+          "kind": "changed",
+          "value": "Two hours above the threshold after the live dock spike."
+        },
+        {
+          "meeting": "c12",
+          "kind": "changed",
+          "value": "Ninety minutes continuously above threshold at handover."
+        }
+      ],
+      "final": "Ninety minutes continuously above threshold at handover.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:01:40",
+          "speaker": "Tala"
+        },
+        {
+          "meeting": "c08",
+          "at": "00:03:17",
+          "speaker": "Tala"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:01:32",
+          "speaker": "Tala"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:02:01",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "incident_approval",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "Dina picked Dana alone to approve the corrected custody slip."
+        }
+      ],
+      "final": "Dina picked Dana alone to approve the corrected custody slip.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:09:39",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "livestream",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "proposed",
+          "value": "A live video feed was discussed without authorization."
+        },
+        {
+          "meeting": "c11",
+          "kind": "dropped",
+          "value": "Dropped because artists had not agreed. Still photos retain the usual signature process."
+        }
+      ],
+      "final": "Dropped because artists had not agreed. Still photos retain the usual signature process.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:07:32",
+          "speaker": "Maëlle"
+        },
+        {
+          "meeting": "c11",
+          "at": "00:06:56",
+          "speaker": "Salomé"
+        }
+      ]
+    },
+    {
+      "id": "locks",
+      "timeline": [
+        {
+          "meeting": "c10",
+          "kind": "mentioned",
+          "value": "The lock test was scheduled for 17 September 2026 before the courtyard opened for the workshop."
+        }
+      ],
+      "final": "The lock test was scheduled for 17 September 2026 before the courtyard opened for the workshop.",
+      "evidence_locations": [
+        {
+          "meeting": "c10",
+          "at": "00:08:03",
+          "speaker": "دينا"
+        }
+      ]
+    },
+    {
+      "id": "map",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "The on-wall map and the folded card were both still options."
+        }
+      ],
+      "final": "The on-wall map and the folded card were both still options.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:03:20",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "opening",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "proposed",
+          "value": "Saturday 19 September 2026, pending the installation test."
+        },
+        {
+          "meeting": "c07",
+          "kind": "changed",
+          "value": "Saturday 3 October, delayed by the stair protection."
+        },
+        {
+          "meeting": "c11",
+          "kind": "decided",
+          "value": "Saturday 10 October 2026. 3 October retained as private rehearsal."
+        }
+      ],
+      "final": "Saturday 10 October 2026. 3 October retained as private rehearsal.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:01:13",
+          "speaker": "Salomé"
+        },
+        {
+          "meeting": "c07",
+          "at": "00:00:52",
+          "speaker": "Salomé"
+        },
+        {
+          "meeting": "c11",
+          "at": "00:01:17",
+          "speaker": "Salomé"
+        }
+      ]
+    },
+    {
+      "id": "padding",
+      "timeline": [
+        {
+          "meeting": "c06",
+          "kind": "decided",
+          "value": "Returned padding goes to yard bin 31. Flat paper goes to bin 13."
+        }
+      ],
+      "final": "Returned padding goes to yard bin 31. Flat paper goes to bin 13.",
+      "evidence_locations": [
+        {
+          "meeting": "c06",
+          "at": "00:05:43",
+          "speaker": "خليل"
+        }
+      ]
+    },
+    {
+      "id": "paint",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "Painting the empty cases violet had not been decided."
+        }
+      ],
+      "final": "Painting the empty cases violet had not been decided.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:08:26",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "pencil",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "mentioned",
+          "value": "Some people coming into the workshop did not have the reader app."
+        }
+      ],
+      "final": "Some people coming into the workshop did not have the reader app.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:04:30",
+          "speaker": "ميرا"
+        }
+      ]
+    },
+    {
+      "id": "photo_angle",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "mentioned",
+          "value": "Put the handle down and take the shot from the hinge side."
+        }
+      ],
+      "final": "Put the handle down and take the shot from the hinge side.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:05:43",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "photos",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "changed",
+          "value": "Replace one arrival photo with two: top and latch side."
+        },
+        {
+          "meeting": "c12",
+          "kind": "changed",
+          "value": "Keep the pair by default. Latch side only is enough for sealed returns, never for incoming loans."
+        }
+      ],
+      "final": "Keep the pair by default. Latch side only is enough for sealed returns, never for incoming loans.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:03:16",
+          "speaker": "Rami"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:02:55",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "plug",
+      "timeline": [
+        {
+          "meeting": "c06",
+          "kind": "mentioned",
+          "value": "Leave the yellow plug reserved for the portable scale."
+        }
+      ],
+      "final": "Leave the yellow plug reserved for the portable scale.",
+      "evidence_locations": [
+        {
+          "meeting": "c06",
+          "at": "00:04:33",
+          "speaker": "طلا"
+        }
+      ]
+    },
+    {
+      "id": "power",
+      "timeline": [
+        {
+          "meeting": "c06",
+          "kind": "mentioned",
+          "value": "The outage was rescheduled to 20 August 2026 at 3 p.m. local time."
+        }
+      ],
+      "final": "The outage was rescheduled to 20 August 2026 at 3 p.m. local time.",
+      "evidence_locations": [
+        {
+          "meeting": "c06",
+          "at": "00:08:43",
+          "speaker": "دينا"
+        }
+      ]
+    },
+    {
+      "id": "punch",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "mentioned",
+          "value": "It was in the gray glove box under the lectern."
+        }
+      ],
+      "final": "It was in the gray glove box under the lectern.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:04:55",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "purple",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "decided",
+          "value": "Arjawan card for vibration. Olive sheet for temperature only."
+        },
+        {
+          "meeting": "c10",
+          "kind": "mentioned",
+          "value": "Arjawan card stays in use. Mira will rewrite its faded label."
+        }
+      ],
+      "final": "Arjawan card stays in use. Mira will rewrite its faded label.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:03:25",
+          "speaker": "طلا"
+        },
+        {
+          "meeting": "c10",
+          "at": "00:04:41",
+          "speaker": "ميرا"
+        }
+      ]
+    },
+    {
+      "id": "ramp_photo",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "mentioned",
+          "value": "Rami wanted the ramp photo taken at knee height instead of from the top of the stairs."
+        }
+      ],
+      "final": "Rami wanted the ramp photo taken at knee height instead of from the top of the stairs.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:09:16",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "reader",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "measured",
+          "value": "17 seconds to display the seal number, separate from the wet test."
+        },
+        {
+          "meeting": "c12",
+          "kind": "mentioned",
+          "value": "The 17-second reading is confirmed. The retrospective reference to about a quarter minute is approximate."
+        }
+      ],
+      "final": "The 17-second reading is confirmed. The retrospective reference to about a quarter minute is approximate.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:04:10",
+          "speaker": "Rami"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:09:28",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "register_drill",
+      "timeline": [
+        {
+          "meeting": "c12",
+          "kind": "proposed",
+          "value": "The drill is unscheduled at handover. Dana proposes Thursday morning, 8 October 2026, after the carpenter’s visit."
+        }
+      ],
+      "final": "The drill is unscheduled at handover. Dana proposes Thursday morning, 8 October 2026, after the carpenter’s visit.",
+      "evidence_locations": [
+        {
+          "meeting": "c12",
+          "at": "00:07:16",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "report_drill",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "Friday morning, 4 September 2026."
+        }
+      ],
+      "final": "Friday morning, 4 September 2026.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:15:02",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "decided",
+          "value": "Salomé authorizes restarting after a Paris alert."
+        },
+        {
+          "meeting": "c12",
+          "kind": "mentioned",
+          "value": "Salomé remains responsible for the Paris restart decision."
+        }
+      ],
+      "final": "Salomé remains responsible for the Paris restart decision.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:06:46",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "retention",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "mentioned",
+          "value": "Submitted trial photos are kept for 45 days."
+        }
+      ],
+      "final": "Submitted trial photos are kept for 45 days.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:10:09",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "rights",
+      "timeline": [
+        {
+          "meeting": "c07",
+          "kind": "decided",
+          "value": "The artist and photographer must sign in those capacities. If they are the same person, record both capacities. Oral consent from the lender is insufficient."
+        }
+      ],
+      "final": "The artist and photographer must sign in those capacities. If they are the same person, record both capacities. Oral consent from the lender is insufficient.",
+      "evidence_locations": [
+        {
+          "meeting": "c07",
+          "at": "00:02:05",
+          "speaker": "Clémence"
+        },
+        {
+          "meeting": "c07",
+          "at": "00:03:02",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "sample",
+      "timeline": [
+        {
+          "meeting": "c11",
+          "kind": "mentioned",
+          "value": "The touch-up sample is in the drawing tube marked Pluie."
+        }
+      ],
+      "final": "The touch-up sample is in the drawing tube marked Pluie.",
+      "evidence_locations": [
+        {
+          "meeting": "c11",
+          "at": "00:05:11",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "scratches",
+      "timeline": [
+        {
+          "meeting": "c12",
+          "kind": "mentioned",
+          "value": "Trim about two millimeters off the corner of the sensor cover."
+        }
+      ],
+      "final": "Trim about two millimeters off the corner of the sensor cover.",
+      "evidence_locations": [
+        {
+          "meeting": "c12",
+          "at": "00:05:58",
+          "speaker": "Tala"
+        }
+      ]
+    },
+    {
+      "id": "seal_number",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "corrected",
+          "value": "The first form showed 704, but the physical seal read 740. Dana crossed out the incorrect line."
+        }
+      ],
+      "final": "The first form showed 704, but the physical seal read 740. Dana crossed out the incorrect line.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:06:09",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "seals",
+      "timeline": [
+        {
+          "meeting": "c01",
+          "kind": "decided",
+          "value": "Rami clears disputed seal numbers in the initial test runs."
+        },
+        {
+          "meeting": "c05",
+          "kind": "changed",
+          "value": "Dana takes clearance from Rami after 14 August. Rami keeps training."
+        },
+        {
+          "meeting": "c12",
+          "kind": "mentioned",
+          "value": "Dana handles seals in Beirut. Salomé handles restart in Paris."
+        }
+      ],
+      "final": "Dana handles seals in Beirut. Salomé handles restart in Paris.",
+      "evidence_locations": [
+        {
+          "meeting": "c01",
+          "at": "00:04:42",
+          "speaker": "Rami"
+        },
+        {
+          "meeting": "c05",
+          "at": "00:06:47",
+          "speaker": "Rami"
+        },
+        {
+          "meeting": "c12",
+          "at": "00:08:35",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "sensor",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "No, the vibration sensor was in Tala's shirt pocket."
+        }
+      ],
+      "final": "No, the vibration sensor was in Tala's shirt pocket.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:05:10",
+          "speaker": "Tala"
+        }
+      ]
+    },
+    {
+      "id": "separation",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "Dana wanted a vertical divider for when the device was moved."
+        }
+      ],
+      "final": "Dana wanted a vertical divider for when the device was moved.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:04:15",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "stamps",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "mentioned",
+          "value": "The reject stamps are in the biscuit tin under the scanner."
+        }
+      ],
+      "final": "The reject stamps are in the biscuit tin under the scanner.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:08:33",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "stroller",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "mentioned",
+          "value": "The U-turn under the stairs was the problem when someone was coming the other way."
+        }
+      ],
+      "final": "The U-turn under the stairs was the problem when someone was coming the other way.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:00:44",
+          "speaker": "Maëlle"
+        }
+      ]
+    },
+    {
+      "id": "tactile",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "mentioned",
+          "value": "The folding tactile guide was still a proposal."
+        }
+      ],
+      "final": "The folding tactile guide was still a proposal.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:07:43",
+          "speaker": "Clémence"
+        }
+      ]
+    },
+    {
+      "id": "test_labels",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "mentioned",
+          "value": "Use a letter on each bag during the drill."
+        }
+      ],
+      "final": "Use a letter on each bag during the drill.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:02:32",
+          "speaker": "Rami"
+        }
+      ]
+    },
+    {
+      "id": "texts",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "Automatic texts to personal phones remained a proposal and were not approved."
+        }
+      ],
+      "final": "Automatic texts to personal phones remained a proposal and were not approved.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:11:29",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "training",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "decided",
+          "value": "First receiver training on 13 August at 9 a.m. local. Dana plans to simulate a disconnected phone using airplane mode."
+        }
+      ],
+      "final": "First receiver training on 13 August at 9 a.m. local. Dana plans to simulate a disconnected phone using airplane mode.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:11:31",
+          "speaker": "Dana"
+        },
+        {
+          "meeting": "c05",
+          "at": "00:15:47",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "viewed",
+      "timeline": [
+        {
+          "meeting": "c08",
+          "kind": "mentioned",
+          "value": "The viewed status only means someone opened the page."
+        }
+      ],
+      "final": "The viewed status only means someone opened the page.",
+      "evidence_locations": [
+        {
+          "meeting": "c08",
+          "at": "00:02:19",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "visor",
+      "timeline": [
+        {
+          "meeting": "c04",
+          "kind": "mentioned",
+          "value": "Dina left the small card behind the van's sun visor."
+        }
+      ],
+      "final": "Dina left the small card behind the van's sun visor.",
+      "evidence_locations": [
+        {
+          "meeting": "c04",
+          "at": "00:02:56",
+          "speaker": "Dina"
+        }
+      ]
+    },
+    {
+      "id": "voice",
+      "timeline": [
+        {
+          "meeting": "c05",
+          "kind": "mentioned",
+          "value": "Voice sign-off was still only a suggestion."
+        }
+      ],
+      "final": "Voice sign-off was still only a suggestion.",
+      "evidence_locations": [
+        {
+          "meeting": "c05",
+          "at": "00:13:17",
+          "speaker": "Dana"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "timeline": [
+        {
+          "meeting": "c09",
+          "kind": "mentioned",
+          "value": "Without a separate place, waiting families can look queued for the first walk and follow the wrong guide."
+        }
+      ],
+      "final": "Without a separate place, waiting families can look queued for the first walk and follow the wrong guide.",
+      "evidence_locations": [
+        {
+          "meeting": "c09",
+          "at": "00:05:29",
+          "speaker": "Joelle"
+        }
+      ]
+    },
+    {
+      "id": "width",
+      "timeline": [
+        {
+          "meeting": "c03",
+          "kind": "decided",
+          "value": "92 cm usable width on the original ramp. 87 cm is the platform timber width."
+        },
+        {
+          "meeting": "c11",
+          "kind": "changed",
+          "value": "98 cm usable width at the updated ramp threshold."
+        }
+      ],
+      "final": "98 cm usable width at the updated ramp threshold.",
+      "evidence_locations": [
+        {
+          "meeting": "c03",
+          "at": "00:06:21",
+          "speaker": "Bastien"
+        },
+        {
+          "meeting": "c11",
+          "at": "00:03:57",
+          "speaker": "Bastien"
+        }
+      ]
+    },
+    {
+      "id": "wool",
+      "timeline": [
+        {
+          "meeting": "c02",
+          "kind": "proposed",
+          "value": "Reclaimed wool liner, pending a check for residue on the waxed surface."
+        },
+        {
+          "meeting": "c10",
+          "kind": "dropped",
+          "value": "Wool was dropped after it left lint on the waxed surface."
+        }
+      ],
+      "final": "Wool was dropped after it left lint on the waxed surface.",
+      "evidence_locations": [
+        {
+          "meeting": "c02",
+          "at": "00:07:02",
+          "speaker": "طلا"
+        },
+        {
+          "meeting": "c10",
+          "at": "00:06:45",
+          "speaker": "ميرا"
+        }
+      ]
+    }
+  ],
+  "meetings": [
+    {
+      "id": "c01",
+      "title": "Dispatch design",
+      "started_at": "2026-07-14T07:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "en"
+      ],
+      "last_turn": "00:12:02",
+      "attendees": [
+        "Dina",
+        "Joelle",
+        "Rami",
+        "Tala"
+      ]
+    },
+    {
+      "id": "c02",
+      "title": "تجربة الحاضنات",
+      "started_at": "2026-07-21T10:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar"
+      ],
+      "last_turn": "00:09:39",
+      "attendees": [
+        "خليل",
+        "رامي",
+        "طلا",
+        "ميرا"
+      ]
+    },
+    {
+      "id": "c03",
+      "title": "Implantation du parcours",
+      "started_at": "2026-07-28T08:00:00Z",
+      "timezone": "Europe/Paris",
+      "spoken_languages": [
+        "fr"
+      ],
+      "last_turn": "00:10:46",
+      "attendees": [
+        "Bastien",
+        "Clémence",
+        "Maëlle",
+        "Salomé"
+      ]
+    },
+    {
+      "id": "c04",
+      "title": "Essai de quai and handover",
+      "started_at": "2026-08-04T08:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "last_turn": "00:11:07",
+      "attendees": [
+        "Dina",
+        "Maëlle",
+        "Rami",
+        "Tala"
+      ]
+    },
+    {
+      "id": "c05",
+      "title": "Custody record workshop",
+      "started_at": "2026-08-11T07:30:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "en"
+      ],
+      "last_turn": "00:31:14",
+      "attendees": [
+        "Dana",
+        "Dina",
+        "Khalil",
+        "Rami"
+      ]
+    },
+    {
+      "id": "c06",
+      "title": "حوش المستودع والمواعيد",
+      "started_at": "2026-08-18T08:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar"
+      ],
+      "last_turn": "00:10:18",
+      "attendees": [
+        "خليل",
+        "دينا",
+        "رامي",
+        "طلا"
+      ]
+    },
+    {
+      "id": "c07",
+      "title": "Droits des œuvres et enveloppes",
+      "started_at": "2026-08-25T08:00:00Z",
+      "timezone": "Europe/Paris",
+      "spoken_languages": [
+        "fr"
+      ],
+      "last_turn": "00:10:40",
+      "attendees": [
+        "Bastien",
+        "Clémence",
+        "Maëlle",
+        "Salomé"
+      ]
+    },
+    {
+      "id": "c08",
+      "title": "Revue de l'incident au quai",
+      "started_at": "2026-09-01T08:15:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "last_turn": "00:33:25",
+      "attendees": [
+        "Dana",
+        "Dina",
+        "Rami",
+        "Tala"
+      ]
+    },
+    {
+      "id": "c09",
+      "title": "Visitor rehearsal and entry",
+      "started_at": "2026-09-08T09:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "en"
+      ],
+      "last_turn": "00:11:11",
+      "attendees": [
+        "Dina",
+        "Joelle",
+        "Khalil",
+        "Rami"
+      ]
+    },
+    {
+      "id": "c10",
+      "title": "جدول التسليم وتصليحات الورشة",
+      "started_at": "2026-09-15T08:00:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar"
+      ],
+      "last_turn": "00:09:42",
+      "attendees": [
+        "خليل",
+        "دينا",
+        "رامي",
+        "طلا",
+        "ميرا"
+      ]
+    },
+    {
+      "id": "c11",
+      "title": "Validation de la mise en salle",
+      "started_at": "2026-09-29T07:30:00Z",
+      "timezone": "Europe/Paris",
+      "spoken_languages": [
+        "fr"
+      ],
+      "last_turn": "00:11:47",
+      "attendees": [
+        "Bastien",
+        "Clémence",
+        "Maëlle",
+        "Salomé"
+      ]
+    },
+    {
+      "id": "c12",
+      "title": "Passation de la régie et go du quai",
+      "started_at": "2026-10-06T09:30:00Z",
+      "timezone": "Asia/Beirut",
+      "spoken_languages": [
+        "ar",
+        "en",
+        "fr"
+      ],
+      "last_turn": "00:31:54",
+      "attendees": [
+        "Dana",
+        "Dina",
+        "Rami",
+        "Salomé",
+        "Tala"
+      ]
+    }
+  ]
+}

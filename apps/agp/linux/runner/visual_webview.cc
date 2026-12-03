@@ -792,7 +792,8 @@ void HandleRenderSnapshot(VisualWebViewHost* host,
   }
 
   GtkWidget* offscreen = gtk_offscreen_window_new();
-  GtkWidget* webview = CreateSandboxedWebView(api, context, /*enable_js=*/true);
+  // Defense-in-depth: inline snapshots never execute JavaScript.
+  GtkWidget* webview = CreateSandboxedWebView(api, context, /*enable_js=*/false);
   if (offscreen == nullptr || webview == nullptr) {
     if (offscreen != nullptr) {
       gtk_widget_destroy(offscreen);

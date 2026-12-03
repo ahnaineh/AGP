@@ -387,7 +387,10 @@ Followed by a summary line.
           TextField,
           'Ask a question or follow up',
         );
-        expect(find.text('Enter to send · Shift+Enter for new line'), findsOneWidget);
+        expect(
+          find.text('Enter to send · Shift+Enter for new line'),
+          findsOneWidget,
+        );
 
         // Shift+Enter with sendWithEnter=true does NOT submit
         await tester.tap(field);
@@ -476,296 +479,298 @@ Followed by a summary line.
     );
   });
 
-  group('ChatView stream, pagination, recording-log filtering & footer contracts', () {
-    testWidgets(
-      'filters recording-log noise, paginates 85 turns (41 children), and supports Latest pill',
-      (tester) async {
-        tester.view.physicalSize = const Size(1120, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+  group(
+    'ChatView stream, pagination, recording-log filtering & footer contracts',
+    () {
+      testWidgets(
+        'filters recording-log noise, paginates 85 turns (41 children), and supports Latest pill',
+        (tester) async {
+          tester.view.physicalSize = const Size(1120, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
 
-        c.turns = [
-          for (var i = 1; i <= 85; i++)
-            SavedTurn('buffer-$i', 'History question $i')
-              ..status = RunStatus.cancelled,
-        ];
-        c.timeline = [
-          MeetingActivity(
-            eventId: 'rec-start',
-            meetingId: 'capture-1',
-            kind: MeetingActivityKind.recordingStarted,
-            occurredAt: DateTime.utc(2031, 1, 1, 9),
-            recordingText: 'Recording started',
-          ),
-          ...c.turns,
-          MeetingActivity(
-            eventId: 'rec-end',
-            meetingId: 'capture-1',
-            kind: MeetingActivityKind.recordingEnded,
-            occurredAt: DateTime.utc(2031, 1, 1, 10),
-            recordingText: 'Recording ended',
-          ),
-        ];
+          c.turns = [
+            for (var i = 1; i <= 85; i++)
+              SavedTurn('buffer-$i', 'History question $i')
+                ..status = RunStatus.cancelled,
+          ];
+          c.timeline = [
+            MeetingActivity(
+              eventId: 'rec-start',
+              meetingId: 'capture-1',
+              kind: MeetingActivityKind.recordingStarted,
+              occurredAt: DateTime.utc(2031, 1, 1, 9),
+              recordingText: 'Recording started',
+            ),
+            ...c.turns,
+            MeetingActivity(
+              eventId: 'rec-end',
+              meetingId: 'capture-1',
+              kind: MeetingActivityKind.recordingEnded,
+              occurredAt: DateTime.utc(2031, 1, 1, 10),
+              recordingText: 'Recording ended',
+            ),
+          ];
 
-        final questionCtrl = TextEditingController();
-        final questionFocus = FocusNode();
-        addTearDown(questionCtrl.dispose);
-        addTearDown(questionFocus.dispose);
+          final questionCtrl = TextEditingController();
+          final questionFocus = FocusNode();
+          addTearDown(questionCtrl.dispose);
+          addTearDown(questionFocus.dispose);
 
-        await tester.pumpWidget(
-          wrapApp(
-            Builder(
-              builder: (context) => ChatView(
-                controller: c,
-                questionController: questionCtrl,
-                questionFocus: questionFocus,
-                onAct: (action) => runAct(context, action),
-                onOpenConnections: () {},
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                ),
               ),
             ),
-          ),
-        );
-
-        final chat = find.byKey(const PageStorageKey('conversation'));
-        ListView list() => tester.widget<ListView>(chat);
-
-        // Recording-log noise must not appear in chat stream
-        expect(find.text('Recording started'), findsNothing);
-        expect(find.text('Recording activity'), findsNothing);
-        expect(find.text('Questions'), findsNothing);
-
-        expect(find.text('History question 85'), findsOneWidget);
-        expect(list().reverse, isTrue);
-        expect(list().controller!.offset, 0);
-        expect(list().childrenDelegate.estimatedChildCount, 41);
-
-        await tester.scrollUntilVisible(
-          find.text('History question 35'),
-          300,
-          scrollable: find.byWidgetPredicate(
-            (widget) =>
-                widget is Scrollable && widget.controller == list().controller,
-          ),
-          maxScrolls: 60,
-        );
-        expect(list().controller!.offset, greaterThan(0));
-        expect(
-          list().childrenDelegate.estimatedChildCount,
-          greaterThanOrEqualTo(80),
-        );
-
-        final newTurn = SavedTurn('buffer-86', 'History question 86')
-          ..status = RunStatus.cancelled;
-        c.turns.add(newTurn);
-        c.timeline.add(newTurn);
-
-        await tester.tap(find.text('Latest'));
-        await tester.pumpAndSettle();
-        expect(list().controller!.offset, 0);
-        expect(find.text('History question 86'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-
-    testWidgets(
-      'reply footer preserves copy, bookmark, model tooltip on tap & focus+Enter, and correction links',
-      (tester) async {
-        tester.view.physicalSize = const Size(390, 820);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        String? copied;
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          (call) async {
-            if (call.method == 'Clipboard.setData') {
-              copied = (call.arguments as Map)['text'] as String;
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            SystemChannels.platform,
-            null,
-          ),
-        );
-
-        final common = {
-          'text': 'Example reply',
-          'provider': 'openai',
-          'modelCalls': 2,
-          'sourceSequence': 0,
-          'evidence': <Object?>[],
-        };
-        c.turns = [
-          SavedTurn('current', 'Current question')
-            ..status = RunStatus.succeeded
-            ..encodedAnswer = jsonEncode({
-              ...common,
-              'version': 2,
-              'model': 'current-offline-model-with-a-long-identifier',
-              'toolCalls': 3,
-              'recoveredErrors': 1,
-            }),
-          SavedTurn('earlier', 'Earlier question')
-            ..status = RunStatus.succeeded
-            ..encodedAnswer = jsonEncode({
-              ...common,
-              'version': 2,
-              'model': 'earlier-model',
-              'toolCalls': 11,
-            }),
-        ];
-        c.timeline = [...c.turns];
-
-        final questionCtrl = TextEditingController();
-        final questionFocus = FocusNode();
-        addTearDown(questionCtrl.dispose);
-        addTearDown(questionFocus.dispose);
-
-        await tester.pumpWidget(
-          wrapApp(
-            Builder(
-              builder: (context) => ChatView(
-                controller: c,
-                questionController: questionCtrl,
-                questionFocus: questionFocus,
-                onAct: (action) => runAct(context, action),
-                onOpenConnections: () {},
-              ),
-            ),
-            brightness: Brightness.dark,
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.byTooltip('Bookmark answer'), findsNWidgets(2));
-        expect(find.textContaining('Sources ('), findsNothing);
-        expect(find.text('Answer details'), findsNothing);
-        expect(find.text('Questions'), findsNothing);
-        expect(find.text('Use question again'), findsNothing);
-
-        await tester.tap(find.byTooltip('Copy answer').first);
-        expect(copied, 'Example reply');
-
-        final earlier = find.text('earlier-model');
-        final current = find.text(
-          'current-offline-model-with-a-long-identifier',
-        );
-        const earlierDetails =
-            'openai / earlier-model\n2 model calls\n11 tool calls';
-        const currentDetails =
-            'openai / current-offline-model-with-a-long-identifier'
-            '\n2 model calls\n3 tool calls\n1 recovered mistake';
-
-        await tester.ensureVisible(earlier);
-        await tester.tap(earlier);
-        await tester.pumpAndSettle();
-        expect(find.text(earlierDetails), findsOneWidget);
-        Tooltip.dismissAllToolTips();
-        await tester.pumpAndSettle();
-
-        await tester.ensureVisible(current);
-        Focus.of(tester.element(current)).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(find.text(currentDetails), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-
-    testWidgets(
-      'empty state populates composer from starter prompt without auto-sending, and failed turn shows correction notes & respects canRetry',
-      (tester) async {
-        tester.view.physicalSize = const Size(1120, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        await tester.runAsync(() async {
-          await c.seedSynthetic();
-          c.configure(offlineProvider());
-        });
-
-        final questionCtrl = TextEditingController();
-        final questionFocus = FocusNode();
-        addTearDown(questionCtrl.dispose);
-        addTearDown(questionFocus.dispose);
-
-        await tester.pumpWidget(
-          wrapApp(
-            Builder(
-              builder: (context) => ChatView(
-                controller: c,
-                questionController: questionCtrl,
-                questionFocus: questionFocus,
-                onAct: (action) => runAct(context, action),
-                onOpenConnections: () {},
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Ask your meetings'), findsOneWidget);
-        await tester.tap(find.text('Summarize decisions'));
-        await tester.pump();
-        expect(
-          questionCtrl.text,
-          'What key decisions were made in my recent meetings?',
-        );
-        // Zero silent cloud sends
-        expect(c.busy, isFalse);
-        expect(c.turns, isEmpty);
-
-        // Now verify failed turn with saved correction note hides 'Try again'
-        await tester.runAsync(() async {
-          final meeting = c.meetings.single.id;
-          c.notes.applyCorrection(
-            runId: 'failed-with-note',
-            meetingId: meeting,
-            text: 'Correction text saved during failed turn.',
           );
-          final fail = MockClient((_) async => http.Response('error', 503));
-          addTearDown(fail.close);
-          await c.ask('Retryable question', client: fail);
-        });
-        final nonRetryable = SavedTurn('failed-with-note', 'Note question')
-          ..status = RunStatus.failed
-          ..reason = 'provider_http';
-        c.turns = [...c.turns, nonRetryable];
-        c.timeline = [...c.turns];
 
-        await tester.pumpWidget(
-          wrapApp(
-            Builder(
-              builder: (context) => ChatView(
-                controller: c,
-                questionController: questionCtrl,
-                questionFocus: questionFocus,
-                onAct: (action) => runAct(context, action),
-                onOpenConnections: () {},
-                onOpenNotes: ({meetingId, noteId, title}) async {},
+          final chat = find.byKey(const PageStorageKey('conversation'));
+          ListView list() => tester.widget<ListView>(chat);
+
+          // Recording-log noise must not appear in chat stream
+          expect(find.text('Recording started'), findsNothing);
+          expect(find.text('Recording activity'), findsNothing);
+          expect(find.text('Questions'), findsNothing);
+
+          expect(find.text('History question 85'), findsOneWidget);
+          expect(list().reverse, isTrue);
+          expect(list().controller!.offset, 0);
+          expect(list().childrenDelegate.estimatedChildCount, 41);
+
+          await tester.scrollUntilVisible(
+            find.text('History question 35'),
+            300,
+            scrollable: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.controller == list().controller,
+            ),
+            maxScrolls: 60,
+          );
+          expect(list().controller!.offset, greaterThan(0));
+          expect(
+            list().childrenDelegate.estimatedChildCount,
+            greaterThanOrEqualTo(80),
+          );
+
+          final newTurn = SavedTurn('buffer-86', 'History question 86')
+            ..status = RunStatus.cancelled;
+          c.turns.add(newTurn);
+          c.timeline.add(newTurn);
+
+          await tester.tap(find.text('Latest'));
+          await tester.pumpAndSettle();
+          expect(list().controller!.offset, 0);
+          expect(find.text('History question 86'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+
+      testWidgets(
+        'reply footer preserves copy, bookmark, model tooltip on tap & focus+Enter, and correction links',
+        (tester) async {
+          tester.view.physicalSize = const Size(390, 820);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          String? copied;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async {
+              if (call.method == 'Clipboard.setData') {
+                copied = (call.arguments as Map)['text'] as String;
+              }
+              return null;
+            },
+          );
+          addTearDown(
+            () => tester.binding.defaultBinaryMessenger
+                .setMockMethodCallHandler(SystemChannels.platform, null),
+          );
+
+          final common = {
+            'text': 'Example reply',
+            'provider': 'openai',
+            'modelCalls': 2,
+            'sourceSequence': 0,
+            'evidence': <Object?>[],
+          };
+          c.turns = [
+            SavedTurn('current', 'Current question')
+              ..status = RunStatus.succeeded
+              ..encodedAnswer = jsonEncode({
+                ...common,
+                'version': 2,
+                'model': 'current-offline-model-with-a-long-identifier',
+                'toolCalls': 3,
+                'recoveredErrors': 1,
+              }),
+            SavedTurn('earlier', 'Earlier question')
+              ..status = RunStatus.succeeded
+              ..encodedAnswer = jsonEncode({
+                ...common,
+                'version': 2,
+                'model': 'earlier-model',
+                'toolCalls': 11,
+              }),
+          ];
+          c.timeline = [...c.turns];
+
+          final questionCtrl = TextEditingController();
+          final questionFocus = FocusNode();
+          addTearDown(questionCtrl.dispose);
+          addTearDown(questionFocus.dispose);
+
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                ),
+              ),
+              brightness: Brightness.dark,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byTooltip('Bookmark answer'), findsNWidgets(2));
+          expect(find.textContaining('Sources ('), findsNothing);
+          expect(find.text('Answer details'), findsNothing);
+          expect(find.text('Questions'), findsNothing);
+          expect(find.text('Use question again'), findsNothing);
+
+          await tester.tap(find.byTooltip('Copy answer').first);
+          expect(copied, 'Example reply');
+
+          final earlier = find.text('earlier-model');
+          final current = find.text(
+            'current-offline-model-with-a-long-identifier',
+          );
+          const earlierDetails =
+              'openai / earlier-model\n2 model calls\n11 tool calls';
+          const currentDetails =
+              'openai / current-offline-model-with-a-long-identifier'
+              '\n2 model calls\n3 tool calls\n1 recovered mistake';
+
+          await tester.ensureVisible(earlier);
+          await tester.tap(earlier);
+          await tester.pumpAndSettle();
+          expect(find.text(earlierDetails), findsOneWidget);
+          Tooltip.dismissAllToolTips();
+          await tester.pumpAndSettle();
+
+          await tester.ensureVisible(current);
+          Focus.of(tester.element(current)).requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(find.text(currentDetails), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+
+      testWidgets(
+        'empty state populates composer from starter prompt without auto-sending, and failed turn shows correction notes & respects canRetry',
+        (tester) async {
+          tester.view.physicalSize = const Size(1120, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.runAsync(() async {
+            await c.seedSynthetic();
+            c.configure(offlineProvider());
+          });
+
+          final questionCtrl = TextEditingController();
+          final questionFocus = FocusNode();
+          addTearDown(questionCtrl.dispose);
+          addTearDown(questionFocus.dispose);
+
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        expect(find.text('Open correction note'), findsOneWidget);
-        // Only the retryable turn shows 'Try again'; non-retryable hides it
-        expect(find.text('Try again'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
-  });
+          expect(find.text('Ask your meetings'), findsOneWidget);
+          await tester.tap(find.text('Summarize decisions'));
+          await tester.pump();
+          expect(
+            questionCtrl.text,
+            'What key decisions were made in my recent meetings?',
+          );
+          // Zero silent cloud sends
+          expect(c.busy, isFalse);
+          expect(c.turns, isEmpty);
+
+          // Now verify failed turn with saved correction note hides 'Try again'
+          await tester.runAsync(() async {
+            final meeting = c.meetings.single.id;
+            c.notes.applyCorrection(
+              runId: 'failed-with-note',
+              meetingId: meeting,
+              text: 'Correction text saved during failed turn.',
+            );
+            final fail = MockClient((_) async => http.Response('error', 503));
+            addTearDown(fail.close);
+            await c.ask('Retryable question', client: fail);
+          });
+          final nonRetryable = SavedTurn('failed-with-note', 'Note question')
+            ..status = RunStatus.failed
+            ..reason = 'provider_http';
+          c.turns = [...c.turns, nonRetryable];
+          c.timeline = [...c.turns];
+
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                  onOpenNotes: ({meetingId, noteId, title}) async {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Open correction note'), findsOneWidget);
+          // Only the retryable turn shows 'Try again'; non-retryable hides it
+          expect(find.text('Try again'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    },
+  );
 
   group('Evidence Inspector wide (>=1100px) & narrow (<1100px) contracts', () {
     testWidgets(

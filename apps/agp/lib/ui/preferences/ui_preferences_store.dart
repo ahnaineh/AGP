@@ -39,10 +39,7 @@ class UiPreferencesStore extends ChangeNotifier
   factory UiPreferencesStore.forDirectory(
     Directory directory, {
     UiPreferences initial = UiPreferences.defaults,
-  }) => UiPreferencesStore._(
-    File(p.join(directory.path, fileName)),
-    initial,
-  );
+  }) => UiPreferencesStore._(File(p.join(directory.path, fileName)), initial);
 
   /// Opens a persistent store inside [directory] and loads any existing file.
   static Future<UiPreferencesStore> open(Directory directory) async {
@@ -203,9 +200,8 @@ class UiPreferencesStore extends ChangeNotifier
   Future<void> _writeAtomic(File file, UiPreferences snapshot) async {
     try {
       await file.parent.create(recursive: true);
-      final encoded = const JsonEncoder.withIndent('  ').convert(
-        snapshot.toJson(),
-      );
+      final encoded = const JsonEncoder.withIndent('  ')
+          .convert(snapshot.toJson());
       final tmp = File('${file.path}.tmp');
       await tmp.writeAsString('$encoded\n', flush: true);
       await tmp.rename(file.path);

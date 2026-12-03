@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:agp_capture_linux/agp_capture_linux.dart';
+import 'package:agp_capture/agp_capture.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -430,13 +431,16 @@ class _AudioPopoverState extends State<AudioPopover> {
                       ),
 
                       // Detected meeting offer
-                      if (offer != null && state == DesktopCaptureState.idle) ...[
+                      if (offer != null &&
+                          state == DesktopCaptureState.idle) ...[
                         SizedBox(height: tokens.spaceMd),
                         Container(
                           padding: EdgeInsets.all(tokens.spaceMd),
                           decoration: BoxDecoration(
                             color: tokens.accentSoft,
-                            borderRadius: BorderRadius.circular(tokens.radiusMd),
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusMd,
+                            ),
                             border: Border.all(
                               color: tokens.accent.withValues(alpha: 0.28),
                             ),
@@ -518,13 +522,15 @@ class _AudioPopoverState extends State<AudioPopover> {
                         if (!host.hasProbed)
                           _StatusHint(
                             icon: Icons.sensors_rounded,
-                            text: 'Checking PipeWire audio routes…',
+                            text:
+                                'Checking ${defaultTargetPlatform == TargetPlatform.windows ? 'Windows audio' : 'PipeWire audio'} routes…',
                             color: tokens.textMuted,
                           )
                         else if (!host.audioAvailable)
                           _StatusHint(
                             icon: Icons.warning_amber_rounded,
-                            text: 'PipeWire audio routes are unavailable.',
+                            text:
+                                '${defaultTargetPlatform == TargetPlatform.windows ? 'Windows audio' : 'PipeWire audio'} routes are unavailable.',
                             color: tokens.warning,
                           )
                         else ...[
@@ -537,15 +543,17 @@ class _AudioPopoverState extends State<AudioPopover> {
                               padding: EdgeInsets.only(bottom: tokens.spaceXs),
                               child: _StatusHint(
                                 icon: Icons.error_outline_rounded,
-                                text:
-                                    'A saved route is unavailable. Review your selection.',
+                                text: 'A saved route is unavailable. Review your selection.',
                                 color: tokens.danger,
                               ),
                             ),
                         ],
                       ],
 
-                      Divider(height: tokens.spaceLg, color: tokens.borderSubtle),
+                      Divider(
+                        height: tokens.spaceLg,
+                        color: tokens.borderSubtle,
+                      ),
 
                       // Auto-detect verified meetings toggle
                       Row(

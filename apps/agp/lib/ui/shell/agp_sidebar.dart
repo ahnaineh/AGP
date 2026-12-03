@@ -188,7 +188,8 @@ class _AgpSidebarState extends State<AgpSidebar> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final isCompact = widget.compact ?? screenWidth < AgpSidebar.desktopBreakpoint;
+    final isCompact =
+        widget.compact ?? screenWidth < AgpSidebar.desktopBreakpoint;
 
     final body = FocusTraversalGroup(
       policy: OrderedTraversalPolicy(),
@@ -209,10 +210,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     );
   }
 
-  Widget _buildPopoverOverlay(
-    BuildContext context, {
-    required bool isCompact,
-  }) {
+  Widget _buildPopoverOverlay(BuildContext context, {required bool isCompact}) {
     final size = MediaQuery.sizeOf(context);
     final maxWidth = math.min(324.0, math.max(240.0, size.width - 24.0));
     final maxHeight = math.min(460.0, math.max(220.0, size.height - 96.0));
@@ -229,9 +227,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
           link: _recordButtonLink,
           showWhenUnlinked: false,
           targetAnchor: isCompact ? Alignment.bottomRight : Alignment.topLeft,
-          followerAnchor: isCompact
-              ? Alignment.topRight
-              : Alignment.bottomLeft,
+          followerAnchor: isCompact ? Alignment.topRight : Alignment.bottomLeft,
           offset: isCompact ? const Offset(0, 8) : const Offset(0, -8),
           child: AudioPopover(
             capture: widget.capture,
@@ -257,11 +253,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             border: Border.all(color: tokens.accent.withValues(alpha: 0.25)),
           ),
-          child: Icon(
-            Icons.graphic_eq_rounded,
-            size: 16,
-            color: tokens.accent,
-          ),
+          child: Icon(Icons.graphic_eq_rounded, size: 16, color: tokens.accent),
         ),
         if (showWordmark) ...[
           const SizedBox(width: 9),
@@ -410,9 +402,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
       width: targetWidth,
       decoration: BoxDecoration(
         color: tokens.sidebarSurface,
-        border: Border(
-          right: BorderSide(color: tokens.borderSubtle, width: 1),
-        ),
+        border: Border(right: BorderSide(color: tokens.borderSubtle, width: 1)),
       ),
       child: Material(
         color: Colors.transparent,
@@ -1069,7 +1059,8 @@ class _AgpSidebarState extends State<AgpSidebar> {
         final state = controls.state;
         final isRecording = state == DesktopCaptureState.recording;
         final isPaused = state == DesktopCaptureState.paused;
-        final hasOffer = controls.offer != null && state == DesktopCaptureState.idle;
+        final hasOffer =
+            controls.offer != null && state == DesktopCaptureState.idle;
         final hasIssue = controls.captureError != null;
 
         final background = isRecording
@@ -1231,10 +1222,7 @@ class AgpShellLayout extends StatelessWidget {
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
-                  children: [
-                    child,
-                    ?floatingOverlay,
-                  ],
+                  children: [child, ?floatingOverlay],
                 ),
               ),
             ],

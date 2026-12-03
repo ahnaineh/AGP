@@ -4746,1043 +4746,6 @@ class EmbeddingActiveCompanion extends UpdateCompanion<EmbeddingActiveData> {
   }
 }
 
-class EmbeddingManifests extends Table
-    with TableInfo<EmbeddingManifests, EmbeddingManifest> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  EmbeddingManifests(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _generationIdMeta = const VerificationMeta(
-    'generationId',
-  );
-  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
-    'generation_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL REFERENCES embedding_generations(id)',
-  );
-  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
-    'sourceId',
-  );
-  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
-    'source_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
-  );
-  static const VerificationMeta _sourceRevisionMeta = const VerificationMeta(
-    'sourceRevision',
-  );
-  late final GeneratedColumn<int> sourceRevision = GeneratedColumn<int>(
-    'source_revision',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _contentHashMeta = const VerificationMeta(
-    'contentHash',
-  );
-  late final GeneratedColumn<String> contentHash = GeneratedColumn<String>(
-    'content_hash',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _manifestHashMeta = const VerificationMeta(
-    'manifestHash',
-  );
-  late final GeneratedColumn<String> manifestHash = GeneratedColumn<String>(
-    'manifest_hash',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _chunkCountMeta = const VerificationMeta(
-    'chunkCount',
-  );
-  late final GeneratedColumn<int> chunkCount = GeneratedColumn<int>(
-    'chunk_count',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (chunk_count > 0)',
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    generationId,
-    sourceId,
-    sourceRevision,
-    contentHash,
-    manifestHash,
-    chunkCount,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'embedding_manifests';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<EmbeddingManifest> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('generation_id')) {
-      context.handle(
-        _generationIdMeta,
-        generationId.isAcceptableOrUnknown(
-          data['generation_id']!,
-          _generationIdMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_generationIdMeta);
-    }
-    if (data.containsKey('source_id')) {
-      context.handle(
-        _sourceIdMeta,
-        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_sourceIdMeta);
-    }
-    if (data.containsKey('source_revision')) {
-      context.handle(
-        _sourceRevisionMeta,
-        sourceRevision.isAcceptableOrUnknown(
-          data['source_revision']!,
-          _sourceRevisionMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_sourceRevisionMeta);
-    }
-    if (data.containsKey('content_hash')) {
-      context.handle(
-        _contentHashMeta,
-        contentHash.isAcceptableOrUnknown(
-          data['content_hash']!,
-          _contentHashMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_contentHashMeta);
-    }
-    if (data.containsKey('manifest_hash')) {
-      context.handle(
-        _manifestHashMeta,
-        manifestHash.isAcceptableOrUnknown(
-          data['manifest_hash']!,
-          _manifestHashMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_manifestHashMeta);
-    }
-    if (data.containsKey('chunk_count')) {
-      context.handle(
-        _chunkCountMeta,
-        chunkCount.isAcceptableOrUnknown(data['chunk_count']!, _chunkCountMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_chunkCountMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {generationId, sourceId};
-  @override
-  EmbeddingManifest map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return EmbeddingManifest(
-      generationId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}generation_id'],
-      )!,
-      sourceId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}source_id'],
-      )!,
-      sourceRevision: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}source_revision'],
-      )!,
-      contentHash: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}content_hash'],
-      )!,
-      manifestHash: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}manifest_hash'],
-      )!,
-      chunkCount: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}chunk_count'],
-      )!,
-    );
-  }
-
-  @override
-  EmbeddingManifests createAlias(String alias) {
-    return EmbeddingManifests(attachedDatabase, alias);
-  }
-
-  @override
-  List<String> get customConstraints => const [
-    'PRIMARY KEY(generation_id, source_id)',
-  ];
-  @override
-  bool get dontWriteConstraints => true;
-}
-
-class EmbeddingManifest extends DataClass
-    implements Insertable<EmbeddingManifest> {
-  final String generationId;
-  final String sourceId;
-  final int sourceRevision;
-  final String contentHash;
-  final String manifestHash;
-  final int chunkCount;
-  const EmbeddingManifest({
-    required this.generationId,
-    required this.sourceId,
-    required this.sourceRevision,
-    required this.contentHash,
-    required this.manifestHash,
-    required this.chunkCount,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['generation_id'] = Variable<String>(generationId);
-    map['source_id'] = Variable<String>(sourceId);
-    map['source_revision'] = Variable<int>(sourceRevision);
-    map['content_hash'] = Variable<String>(contentHash);
-    map['manifest_hash'] = Variable<String>(manifestHash);
-    map['chunk_count'] = Variable<int>(chunkCount);
-    return map;
-  }
-
-  EmbeddingManifestsCompanion toCompanion(bool nullToAbsent) {
-    return EmbeddingManifestsCompanion(
-      generationId: Value(generationId),
-      sourceId: Value(sourceId),
-      sourceRevision: Value(sourceRevision),
-      contentHash: Value(contentHash),
-      manifestHash: Value(manifestHash),
-      chunkCount: Value(chunkCount),
-    );
-  }
-
-  factory EmbeddingManifest.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return EmbeddingManifest(
-      generationId: serializer.fromJson<String>(json['generation_id']),
-      sourceId: serializer.fromJson<String>(json['source_id']),
-      sourceRevision: serializer.fromJson<int>(json['source_revision']),
-      contentHash: serializer.fromJson<String>(json['content_hash']),
-      manifestHash: serializer.fromJson<String>(json['manifest_hash']),
-      chunkCount: serializer.fromJson<int>(json['chunk_count']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'generation_id': serializer.toJson<String>(generationId),
-      'source_id': serializer.toJson<String>(sourceId),
-      'source_revision': serializer.toJson<int>(sourceRevision),
-      'content_hash': serializer.toJson<String>(contentHash),
-      'manifest_hash': serializer.toJson<String>(manifestHash),
-      'chunk_count': serializer.toJson<int>(chunkCount),
-    };
-  }
-
-  EmbeddingManifest copyWith({
-    String? generationId,
-    String? sourceId,
-    int? sourceRevision,
-    String? contentHash,
-    String? manifestHash,
-    int? chunkCount,
-  }) => EmbeddingManifest(
-    generationId: generationId ?? this.generationId,
-    sourceId: sourceId ?? this.sourceId,
-    sourceRevision: sourceRevision ?? this.sourceRevision,
-    contentHash: contentHash ?? this.contentHash,
-    manifestHash: manifestHash ?? this.manifestHash,
-    chunkCount: chunkCount ?? this.chunkCount,
-  );
-  EmbeddingManifest copyWithCompanion(EmbeddingManifestsCompanion data) {
-    return EmbeddingManifest(
-      generationId: data.generationId.present
-          ? data.generationId.value
-          : this.generationId,
-      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
-      sourceRevision: data.sourceRevision.present
-          ? data.sourceRevision.value
-          : this.sourceRevision,
-      contentHash: data.contentHash.present
-          ? data.contentHash.value
-          : this.contentHash,
-      manifestHash: data.manifestHash.present
-          ? data.manifestHash.value
-          : this.manifestHash,
-      chunkCount: data.chunkCount.present
-          ? data.chunkCount.value
-          : this.chunkCount,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('EmbeddingManifest(')
-          ..write('generationId: $generationId, ')
-          ..write('sourceId: $sourceId, ')
-          ..write('sourceRevision: $sourceRevision, ')
-          ..write('contentHash: $contentHash, ')
-          ..write('manifestHash: $manifestHash, ')
-          ..write('chunkCount: $chunkCount')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    generationId,
-    sourceId,
-    sourceRevision,
-    contentHash,
-    manifestHash,
-    chunkCount,
-  );
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is EmbeddingManifest &&
-          other.generationId == this.generationId &&
-          other.sourceId == this.sourceId &&
-          other.sourceRevision == this.sourceRevision &&
-          other.contentHash == this.contentHash &&
-          other.manifestHash == this.manifestHash &&
-          other.chunkCount == this.chunkCount);
-}
-
-class EmbeddingManifestsCompanion extends UpdateCompanion<EmbeddingManifest> {
-  final Value<String> generationId;
-  final Value<String> sourceId;
-  final Value<int> sourceRevision;
-  final Value<String> contentHash;
-  final Value<String> manifestHash;
-  final Value<int> chunkCount;
-  final Value<int> rowid;
-  const EmbeddingManifestsCompanion({
-    this.generationId = const Value.absent(),
-    this.sourceId = const Value.absent(),
-    this.sourceRevision = const Value.absent(),
-    this.contentHash = const Value.absent(),
-    this.manifestHash = const Value.absent(),
-    this.chunkCount = const Value.absent(),
-    this.rowid = const Value.absent(),
-  });
-  EmbeddingManifestsCompanion.insert({
-    required String generationId,
-    required String sourceId,
-    required int sourceRevision,
-    required String contentHash,
-    required String manifestHash,
-    required int chunkCount,
-    this.rowid = const Value.absent(),
-  }) : generationId = Value(generationId),
-       sourceId = Value(sourceId),
-       sourceRevision = Value(sourceRevision),
-       contentHash = Value(contentHash),
-       manifestHash = Value(manifestHash),
-       chunkCount = Value(chunkCount);
-  static Insertable<EmbeddingManifest> custom({
-    Expression<String>? generationId,
-    Expression<String>? sourceId,
-    Expression<int>? sourceRevision,
-    Expression<String>? contentHash,
-    Expression<String>? manifestHash,
-    Expression<int>? chunkCount,
-    Expression<int>? rowid,
-  }) {
-    return RawValuesInsertable({
-      if (generationId != null) 'generation_id': generationId,
-      if (sourceId != null) 'source_id': sourceId,
-      if (sourceRevision != null) 'source_revision': sourceRevision,
-      if (contentHash != null) 'content_hash': contentHash,
-      if (manifestHash != null) 'manifest_hash': manifestHash,
-      if (chunkCount != null) 'chunk_count': chunkCount,
-      if (rowid != null) 'rowid': rowid,
-    });
-  }
-
-  EmbeddingManifestsCompanion copyWith({
-    Value<String>? generationId,
-    Value<String>? sourceId,
-    Value<int>? sourceRevision,
-    Value<String>? contentHash,
-    Value<String>? manifestHash,
-    Value<int>? chunkCount,
-    Value<int>? rowid,
-  }) {
-    return EmbeddingManifestsCompanion(
-      generationId: generationId ?? this.generationId,
-      sourceId: sourceId ?? this.sourceId,
-      sourceRevision: sourceRevision ?? this.sourceRevision,
-      contentHash: contentHash ?? this.contentHash,
-      manifestHash: manifestHash ?? this.manifestHash,
-      chunkCount: chunkCount ?? this.chunkCount,
-      rowid: rowid ?? this.rowid,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (generationId.present) {
-      map['generation_id'] = Variable<String>(generationId.value);
-    }
-    if (sourceId.present) {
-      map['source_id'] = Variable<String>(sourceId.value);
-    }
-    if (sourceRevision.present) {
-      map['source_revision'] = Variable<int>(sourceRevision.value);
-    }
-    if (contentHash.present) {
-      map['content_hash'] = Variable<String>(contentHash.value);
-    }
-    if (manifestHash.present) {
-      map['manifest_hash'] = Variable<String>(manifestHash.value);
-    }
-    if (chunkCount.present) {
-      map['chunk_count'] = Variable<int>(chunkCount.value);
-    }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('EmbeddingManifestsCompanion(')
-          ..write('generationId: $generationId, ')
-          ..write('sourceId: $sourceId, ')
-          ..write('sourceRevision: $sourceRevision, ')
-          ..write('contentHash: $contentHash, ')
-          ..write('manifestHash: $manifestHash, ')
-          ..write('chunkCount: $chunkCount, ')
-          ..write('rowid: $rowid')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class EmbeddingChunks extends Table
-    with TableInfo<EmbeddingChunks, EmbeddingChunk> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  EmbeddingChunks(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _generationIdMeta = const VerificationMeta(
-    'generationId',
-  );
-  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
-    'generation_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
-    'sourceId',
-  );
-  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
-    'source_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _ordinalMeta = const VerificationMeta(
-    'ordinal',
-  );
-  late final GeneratedColumn<int> ordinal = GeneratedColumn<int>(
-    'ordinal',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (ordinal >= 0)',
-  );
-  static const VerificationMeta _startUtf16Meta = const VerificationMeta(
-    'startUtf16',
-  );
-  late final GeneratedColumn<int> startUtf16 = GeneratedColumn<int>(
-    'start_utf16',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (start_utf16 >= 0)',
-  );
-  static const VerificationMeta _endUtf16Meta = const VerificationMeta(
-    'endUtf16',
-  );
-  late final GeneratedColumn<int> endUtf16 = GeneratedColumn<int>(
-    'end_utf16',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (end_utf16 >= start_utf16)',
-  );
-  static const VerificationMeta _textHashMeta = const VerificationMeta(
-    'textHash',
-  );
-  late final GeneratedColumn<String> textHash = GeneratedColumn<String>(
-    'text_hash',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _preparedHashMeta = const VerificationMeta(
-    'preparedHash',
-  );
-  late final GeneratedColumn<String> preparedHash = GeneratedColumn<String>(
-    'prepared_hash',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
-  );
-  static const VerificationMeta _tokenCountMeta = const VerificationMeta(
-    'tokenCount',
-  );
-  late final GeneratedColumn<int> tokenCount = GeneratedColumn<int>(
-    'token_count',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (token_count > 0)',
-  );
-  static const VerificationMeta _vectorMeta = const VerificationMeta('vector');
-  late final GeneratedColumn<String> vector = GeneratedColumn<String>(
-    'vector',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    $customConstraints: '',
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    generationId,
-    sourceId,
-    ordinal,
-    startUtf16,
-    endUtf16,
-    textHash,
-    preparedHash,
-    tokenCount,
-    vector,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'embedding_chunks';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<EmbeddingChunk> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('generation_id')) {
-      context.handle(
-        _generationIdMeta,
-        generationId.isAcceptableOrUnknown(
-          data['generation_id']!,
-          _generationIdMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_generationIdMeta);
-    }
-    if (data.containsKey('source_id')) {
-      context.handle(
-        _sourceIdMeta,
-        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_sourceIdMeta);
-    }
-    if (data.containsKey('ordinal')) {
-      context.handle(
-        _ordinalMeta,
-        ordinal.isAcceptableOrUnknown(data['ordinal']!, _ordinalMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_ordinalMeta);
-    }
-    if (data.containsKey('start_utf16')) {
-      context.handle(
-        _startUtf16Meta,
-        startUtf16.isAcceptableOrUnknown(data['start_utf16']!, _startUtf16Meta),
-      );
-    } else if (isInserting) {
-      context.missing(_startUtf16Meta);
-    }
-    if (data.containsKey('end_utf16')) {
-      context.handle(
-        _endUtf16Meta,
-        endUtf16.isAcceptableOrUnknown(data['end_utf16']!, _endUtf16Meta),
-      );
-    } else if (isInserting) {
-      context.missing(_endUtf16Meta);
-    }
-    if (data.containsKey('text_hash')) {
-      context.handle(
-        _textHashMeta,
-        textHash.isAcceptableOrUnknown(data['text_hash']!, _textHashMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_textHashMeta);
-    }
-    if (data.containsKey('prepared_hash')) {
-      context.handle(
-        _preparedHashMeta,
-        preparedHash.isAcceptableOrUnknown(
-          data['prepared_hash']!,
-          _preparedHashMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_preparedHashMeta);
-    }
-    if (data.containsKey('token_count')) {
-      context.handle(
-        _tokenCountMeta,
-        tokenCount.isAcceptableOrUnknown(data['token_count']!, _tokenCountMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_tokenCountMeta);
-    }
-    if (data.containsKey('vector')) {
-      context.handle(
-        _vectorMeta,
-        vector.isAcceptableOrUnknown(data['vector']!, _vectorMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {generationId, sourceId, ordinal};
-  @override
-  EmbeddingChunk map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return EmbeddingChunk(
-      generationId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}generation_id'],
-      )!,
-      sourceId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}source_id'],
-      )!,
-      ordinal: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}ordinal'],
-      )!,
-      startUtf16: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}start_utf16'],
-      )!,
-      endUtf16: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}end_utf16'],
-      )!,
-      textHash: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}text_hash'],
-      )!,
-      preparedHash: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}prepared_hash'],
-      )!,
-      tokenCount: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}token_count'],
-      )!,
-      vector: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}vector'],
-      ),
-    );
-  }
-
-  @override
-  EmbeddingChunks createAlias(String alias) {
-    return EmbeddingChunks(attachedDatabase, alias);
-  }
-
-  @override
-  List<String> get customConstraints => const [
-    'PRIMARY KEY(generation_id, source_id, ordinal)',
-    'FOREIGN KEY(generation_id, source_id)REFERENCES embedding_manifests(generation_id, source_id)ON DELETE CASCADE',
-  ];
-  @override
-  bool get dontWriteConstraints => true;
-}
-
-class EmbeddingChunk extends DataClass implements Insertable<EmbeddingChunk> {
-  final String generationId;
-  final String sourceId;
-  final int ordinal;
-  final int startUtf16;
-  final int endUtf16;
-  final String textHash;
-  final String preparedHash;
-  final int tokenCount;
-  final String? vector;
-  const EmbeddingChunk({
-    required this.generationId,
-    required this.sourceId,
-    required this.ordinal,
-    required this.startUtf16,
-    required this.endUtf16,
-    required this.textHash,
-    required this.preparedHash,
-    required this.tokenCount,
-    this.vector,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['generation_id'] = Variable<String>(generationId);
-    map['source_id'] = Variable<String>(sourceId);
-    map['ordinal'] = Variable<int>(ordinal);
-    map['start_utf16'] = Variable<int>(startUtf16);
-    map['end_utf16'] = Variable<int>(endUtf16);
-    map['text_hash'] = Variable<String>(textHash);
-    map['prepared_hash'] = Variable<String>(preparedHash);
-    map['token_count'] = Variable<int>(tokenCount);
-    if (!nullToAbsent || vector != null) {
-      map['vector'] = Variable<String>(vector);
-    }
-    return map;
-  }
-
-  EmbeddingChunksCompanion toCompanion(bool nullToAbsent) {
-    return EmbeddingChunksCompanion(
-      generationId: Value(generationId),
-      sourceId: Value(sourceId),
-      ordinal: Value(ordinal),
-      startUtf16: Value(startUtf16),
-      endUtf16: Value(endUtf16),
-      textHash: Value(textHash),
-      preparedHash: Value(preparedHash),
-      tokenCount: Value(tokenCount),
-      vector: vector == null && nullToAbsent
-          ? const Value.absent()
-          : Value(vector),
-    );
-  }
-
-  factory EmbeddingChunk.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return EmbeddingChunk(
-      generationId: serializer.fromJson<String>(json['generation_id']),
-      sourceId: serializer.fromJson<String>(json['source_id']),
-      ordinal: serializer.fromJson<int>(json['ordinal']),
-      startUtf16: serializer.fromJson<int>(json['start_utf16']),
-      endUtf16: serializer.fromJson<int>(json['end_utf16']),
-      textHash: serializer.fromJson<String>(json['text_hash']),
-      preparedHash: serializer.fromJson<String>(json['prepared_hash']),
-      tokenCount: serializer.fromJson<int>(json['token_count']),
-      vector: serializer.fromJson<String?>(json['vector']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'generation_id': serializer.toJson<String>(generationId),
-      'source_id': serializer.toJson<String>(sourceId),
-      'ordinal': serializer.toJson<int>(ordinal),
-      'start_utf16': serializer.toJson<int>(startUtf16),
-      'end_utf16': serializer.toJson<int>(endUtf16),
-      'text_hash': serializer.toJson<String>(textHash),
-      'prepared_hash': serializer.toJson<String>(preparedHash),
-      'token_count': serializer.toJson<int>(tokenCount),
-      'vector': serializer.toJson<String?>(vector),
-    };
-  }
-
-  EmbeddingChunk copyWith({
-    String? generationId,
-    String? sourceId,
-    int? ordinal,
-    int? startUtf16,
-    int? endUtf16,
-    String? textHash,
-    String? preparedHash,
-    int? tokenCount,
-    Value<String?> vector = const Value.absent(),
-  }) => EmbeddingChunk(
-    generationId: generationId ?? this.generationId,
-    sourceId: sourceId ?? this.sourceId,
-    ordinal: ordinal ?? this.ordinal,
-    startUtf16: startUtf16 ?? this.startUtf16,
-    endUtf16: endUtf16 ?? this.endUtf16,
-    textHash: textHash ?? this.textHash,
-    preparedHash: preparedHash ?? this.preparedHash,
-    tokenCount: tokenCount ?? this.tokenCount,
-    vector: vector.present ? vector.value : this.vector,
-  );
-  EmbeddingChunk copyWithCompanion(EmbeddingChunksCompanion data) {
-    return EmbeddingChunk(
-      generationId: data.generationId.present
-          ? data.generationId.value
-          : this.generationId,
-      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
-      ordinal: data.ordinal.present ? data.ordinal.value : this.ordinal,
-      startUtf16: data.startUtf16.present
-          ? data.startUtf16.value
-          : this.startUtf16,
-      endUtf16: data.endUtf16.present ? data.endUtf16.value : this.endUtf16,
-      textHash: data.textHash.present ? data.textHash.value : this.textHash,
-      preparedHash: data.preparedHash.present
-          ? data.preparedHash.value
-          : this.preparedHash,
-      tokenCount: data.tokenCount.present
-          ? data.tokenCount.value
-          : this.tokenCount,
-      vector: data.vector.present ? data.vector.value : this.vector,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('EmbeddingChunk(')
-          ..write('generationId: $generationId, ')
-          ..write('sourceId: $sourceId, ')
-          ..write('ordinal: $ordinal, ')
-          ..write('startUtf16: $startUtf16, ')
-          ..write('endUtf16: $endUtf16, ')
-          ..write('textHash: $textHash, ')
-          ..write('preparedHash: $preparedHash, ')
-          ..write('tokenCount: $tokenCount, ')
-          ..write('vector: $vector')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    generationId,
-    sourceId,
-    ordinal,
-    startUtf16,
-    endUtf16,
-    textHash,
-    preparedHash,
-    tokenCount,
-    vector,
-  );
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is EmbeddingChunk &&
-          other.generationId == this.generationId &&
-          other.sourceId == this.sourceId &&
-          other.ordinal == this.ordinal &&
-          other.startUtf16 == this.startUtf16 &&
-          other.endUtf16 == this.endUtf16 &&
-          other.textHash == this.textHash &&
-          other.preparedHash == this.preparedHash &&
-          other.tokenCount == this.tokenCount &&
-          other.vector == this.vector);
-}
-
-class EmbeddingChunksCompanion extends UpdateCompanion<EmbeddingChunk> {
-  final Value<String> generationId;
-  final Value<String> sourceId;
-  final Value<int> ordinal;
-  final Value<int> startUtf16;
-  final Value<int> endUtf16;
-  final Value<String> textHash;
-  final Value<String> preparedHash;
-  final Value<int> tokenCount;
-  final Value<String?> vector;
-  final Value<int> rowid;
-  const EmbeddingChunksCompanion({
-    this.generationId = const Value.absent(),
-    this.sourceId = const Value.absent(),
-    this.ordinal = const Value.absent(),
-    this.startUtf16 = const Value.absent(),
-    this.endUtf16 = const Value.absent(),
-    this.textHash = const Value.absent(),
-    this.preparedHash = const Value.absent(),
-    this.tokenCount = const Value.absent(),
-    this.vector = const Value.absent(),
-    this.rowid = const Value.absent(),
-  });
-  EmbeddingChunksCompanion.insert({
-    required String generationId,
-    required String sourceId,
-    required int ordinal,
-    required int startUtf16,
-    required int endUtf16,
-    required String textHash,
-    required String preparedHash,
-    required int tokenCount,
-    this.vector = const Value.absent(),
-    this.rowid = const Value.absent(),
-  }) : generationId = Value(generationId),
-       sourceId = Value(sourceId),
-       ordinal = Value(ordinal),
-       startUtf16 = Value(startUtf16),
-       endUtf16 = Value(endUtf16),
-       textHash = Value(textHash),
-       preparedHash = Value(preparedHash),
-       tokenCount = Value(tokenCount);
-  static Insertable<EmbeddingChunk> custom({
-    Expression<String>? generationId,
-    Expression<String>? sourceId,
-    Expression<int>? ordinal,
-    Expression<int>? startUtf16,
-    Expression<int>? endUtf16,
-    Expression<String>? textHash,
-    Expression<String>? preparedHash,
-    Expression<int>? tokenCount,
-    Expression<String>? vector,
-    Expression<int>? rowid,
-  }) {
-    return RawValuesInsertable({
-      if (generationId != null) 'generation_id': generationId,
-      if (sourceId != null) 'source_id': sourceId,
-      if (ordinal != null) 'ordinal': ordinal,
-      if (startUtf16 != null) 'start_utf16': startUtf16,
-      if (endUtf16 != null) 'end_utf16': endUtf16,
-      if (textHash != null) 'text_hash': textHash,
-      if (preparedHash != null) 'prepared_hash': preparedHash,
-      if (tokenCount != null) 'token_count': tokenCount,
-      if (vector != null) 'vector': vector,
-      if (rowid != null) 'rowid': rowid,
-    });
-  }
-
-  EmbeddingChunksCompanion copyWith({
-    Value<String>? generationId,
-    Value<String>? sourceId,
-    Value<int>? ordinal,
-    Value<int>? startUtf16,
-    Value<int>? endUtf16,
-    Value<String>? textHash,
-    Value<String>? preparedHash,
-    Value<int>? tokenCount,
-    Value<String?>? vector,
-    Value<int>? rowid,
-  }) {
-    return EmbeddingChunksCompanion(
-      generationId: generationId ?? this.generationId,
-      sourceId: sourceId ?? this.sourceId,
-      ordinal: ordinal ?? this.ordinal,
-      startUtf16: startUtf16 ?? this.startUtf16,
-      endUtf16: endUtf16 ?? this.endUtf16,
-      textHash: textHash ?? this.textHash,
-      preparedHash: preparedHash ?? this.preparedHash,
-      tokenCount: tokenCount ?? this.tokenCount,
-      vector: vector ?? this.vector,
-      rowid: rowid ?? this.rowid,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (generationId.present) {
-      map['generation_id'] = Variable<String>(generationId.value);
-    }
-    if (sourceId.present) {
-      map['source_id'] = Variable<String>(sourceId.value);
-    }
-    if (ordinal.present) {
-      map['ordinal'] = Variable<int>(ordinal.value);
-    }
-    if (startUtf16.present) {
-      map['start_utf16'] = Variable<int>(startUtf16.value);
-    }
-    if (endUtf16.present) {
-      map['end_utf16'] = Variable<int>(endUtf16.value);
-    }
-    if (textHash.present) {
-      map['text_hash'] = Variable<String>(textHash.value);
-    }
-    if (preparedHash.present) {
-      map['prepared_hash'] = Variable<String>(preparedHash.value);
-    }
-    if (tokenCount.present) {
-      map['token_count'] = Variable<int>(tokenCount.value);
-    }
-    if (vector.present) {
-      map['vector'] = Variable<String>(vector.value);
-    }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('EmbeddingChunksCompanion(')
-          ..write('generationId: $generationId, ')
-          ..write('sourceId: $sourceId, ')
-          ..write('ordinal: $ordinal, ')
-          ..write('startUtf16: $startUtf16, ')
-          ..write('endUtf16: $endUtf16, ')
-          ..write('textHash: $textHash, ')
-          ..write('preparedHash: $preparedHash, ')
-          ..write('tokenCount: $tokenCount, ')
-          ..write('vector: $vector, ')
-          ..write('rowid: $rowid')
-          ..write(')'))
-        .toString();
-  }
-}
-
 class SynthesisState extends Table
     with TableInfo<SynthesisState, SynthesisStateData> {
   @override
@@ -7064,11 +6027,12 @@ class ArchiveIdentityCompanion extends UpdateCompanion<ArchiveIdentityData> {
   }
 }
 
-class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
+class RetrievalChunks extends Table
+    with TableInfo<RetrievalChunks, SourceChunkRow> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  SourceChunks(this.attachedDatabase, [this._alias]);
+  RetrievalChunks(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _sourceIdMeta = const VerificationMeta(
     'sourceId',
   );
@@ -7195,7 +6159,7 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'source_chunks';
+  static const String $name = 'retrieval_chunks';
   @override
   VerificationContext validateIntegrity(
     Insertable<SourceChunkRow> instance, {
@@ -7336,8 +6300,8 @@ class SourceChunks extends Table with TableInfo<SourceChunks, SourceChunkRow> {
   }
 
   @override
-  SourceChunks createAlias(String alias) {
-    return SourceChunks(attachedDatabase, alias);
+  RetrievalChunks createAlias(String alias) {
+    return RetrievalChunks(attachedDatabase, alias);
   }
 
   @override
@@ -7391,8 +6355,8 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     return map;
   }
 
-  SourceChunksCompanion toCompanion(bool nullToAbsent) {
-    return SourceChunksCompanion(
+  RetrievalChunksCompanion toCompanion(bool nullToAbsent) {
+    return RetrievalChunksCompanion(
       sourceId: Value(sourceId),
       revision: Value(revision),
       chunkIndex: Value(chunkIndex),
@@ -7470,7 +6434,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     speakers: speakers ?? this.speakers,
     body: body ?? this.body,
   );
-  SourceChunkRow copyWithCompanion(SourceChunksCompanion data) {
+  SourceChunkRow copyWithCompanion(RetrievalChunksCompanion data) {
     return SourceChunkRow(
       sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
       revision: data.revision.present ? data.revision.value : this.revision,
@@ -7537,7 +6501,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           other.body == this.body);
 }
 
-class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
+class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   final Value<String> sourceId;
   final Value<int> revision;
   final Value<int> chunkIndex;
@@ -7549,7 +6513,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   final Value<String> speakers;
   final Value<String> body;
   final Value<int> rowid;
-  const SourceChunksCompanion({
+  const RetrievalChunksCompanion({
     this.sourceId = const Value.absent(),
     this.revision = const Value.absent(),
     this.chunkIndex = const Value.absent(),
@@ -7562,7 +6526,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     this.body = const Value.absent(),
     this.rowid = const Value.absent(),
   });
-  SourceChunksCompanion.insert({
+  RetrievalChunksCompanion.insert({
     required String sourceId,
     required int revision,
     required int chunkIndex,
@@ -7609,7 +6573,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     });
   }
 
-  SourceChunksCompanion copyWith({
+  RetrievalChunksCompanion copyWith({
     Value<String>? sourceId,
     Value<int>? revision,
     Value<int>? chunkIndex,
@@ -7622,7 +6586,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Value<String>? body,
     Value<int>? rowid,
   }) {
-    return SourceChunksCompanion(
+    return RetrievalChunksCompanion(
       sourceId: sourceId ?? this.sourceId,
       revision: revision ?? this.revision,
       chunkIndex: chunkIndex ?? this.chunkIndex,
@@ -7678,7 +6642,7 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
 
   @override
   String toString() {
-    return (StringBuffer('SourceChunksCompanion(')
+    return (StringBuffer('RetrievalChunksCompanion(')
           ..write('sourceId: $sourceId, ')
           ..write('revision: $revision, ')
           ..write('chunkIndex: $chunkIndex, ')
@@ -7695,12 +6659,14 @@ class SourceChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   }
 }
 
-class ChunkFts extends Table
-    with TableInfo<ChunkFts, ChunkFt>, VirtualTableInfo<ChunkFts, ChunkFt> {
+class RetrievalFts extends Table
+    with
+        TableInfo<RetrievalFts, RetrievalFt>,
+        VirtualTableInfo<RetrievalFts, RetrievalFt> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  ChunkFts(this.attachedDatabase, [this._alias]);
+  RetrievalFts(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _bodyMeta = const VerificationMeta('body');
   late final GeneratedColumn<String> body = GeneratedColumn<String>(
     'body',
@@ -7766,10 +6732,10 @@ class ChunkFts extends Table
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'chunk_fts';
+  static const String $name = 'retrieval_fts';
   @override
   VerificationContext validateIntegrity(
-    Insertable<ChunkFt> instance, {
+    Insertable<RetrievalFt> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -7820,9 +6786,9 @@ class ChunkFts extends Table
   @override
   Set<GeneratedColumn> get $primaryKey => const {};
   @override
-  ChunkFt map(Map<String, dynamic> data, {String? tablePrefix}) {
+  RetrievalFt map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ChunkFt(
+    return RetrievalFt(
       body: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}body'],
@@ -7847,8 +6813,8 @@ class ChunkFts extends Table
   }
 
   @override
-  ChunkFts createAlias(String alias) {
-    return ChunkFts(attachedDatabase, alias);
+  RetrievalFts createAlias(String alias) {
+    return RetrievalFts(attachedDatabase, alias);
   }
 
   @override
@@ -7858,13 +6824,13 @@ class ChunkFts extends Table
       'fts5(body, speakers, source_id UNINDEXED, revision UNINDEXED, chunk_index UNINDEXED, tokenize = \'porter unicode61 remove_diacritics 2\')';
 }
 
-class ChunkFt extends DataClass implements Insertable<ChunkFt> {
+class RetrievalFt extends DataClass implements Insertable<RetrievalFt> {
   final String body;
   final String speakers;
   final String sourceId;
   final String revision;
   final String chunkIndex;
-  const ChunkFt({
+  const RetrievalFt({
     required this.body,
     required this.speakers,
     required this.sourceId,
@@ -7882,8 +6848,8 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
     return map;
   }
 
-  ChunkFtsCompanion toCompanion(bool nullToAbsent) {
-    return ChunkFtsCompanion(
+  RetrievalFtsCompanion toCompanion(bool nullToAbsent) {
+    return RetrievalFtsCompanion(
       body: Value(body),
       speakers: Value(speakers),
       sourceId: Value(sourceId),
@@ -7892,12 +6858,12 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
     );
   }
 
-  factory ChunkFt.fromJson(
+  factory RetrievalFt.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ChunkFt(
+    return RetrievalFt(
       body: serializer.fromJson<String>(json['body']),
       speakers: serializer.fromJson<String>(json['speakers']),
       sourceId: serializer.fromJson<String>(json['source_id']),
@@ -7917,21 +6883,21 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
     };
   }
 
-  ChunkFt copyWith({
+  RetrievalFt copyWith({
     String? body,
     String? speakers,
     String? sourceId,
     String? revision,
     String? chunkIndex,
-  }) => ChunkFt(
+  }) => RetrievalFt(
     body: body ?? this.body,
     speakers: speakers ?? this.speakers,
     sourceId: sourceId ?? this.sourceId,
     revision: revision ?? this.revision,
     chunkIndex: chunkIndex ?? this.chunkIndex,
   );
-  ChunkFt copyWithCompanion(ChunkFtsCompanion data) {
-    return ChunkFt(
+  RetrievalFt copyWithCompanion(RetrievalFtsCompanion data) {
+    return RetrievalFt(
       body: data.body.present ? data.body.value : this.body,
       speakers: data.speakers.present ? data.speakers.value : this.speakers,
       sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
@@ -7944,7 +6910,7 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
 
   @override
   String toString() {
-    return (StringBuffer('ChunkFt(')
+    return (StringBuffer('RetrievalFt(')
           ..write('body: $body, ')
           ..write('speakers: $speakers, ')
           ..write('sourceId: $sourceId, ')
@@ -7960,7 +6926,7 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is ChunkFt &&
+      (other is RetrievalFt &&
           other.body == this.body &&
           other.speakers == this.speakers &&
           other.sourceId == this.sourceId &&
@@ -7968,14 +6934,14 @@ class ChunkFt extends DataClass implements Insertable<ChunkFt> {
           other.chunkIndex == this.chunkIndex);
 }
 
-class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
+class RetrievalFtsCompanion extends UpdateCompanion<RetrievalFt> {
   final Value<String> body;
   final Value<String> speakers;
   final Value<String> sourceId;
   final Value<String> revision;
   final Value<String> chunkIndex;
   final Value<int> rowid;
-  const ChunkFtsCompanion({
+  const RetrievalFtsCompanion({
     this.body = const Value.absent(),
     this.speakers = const Value.absent(),
     this.sourceId = const Value.absent(),
@@ -7983,7 +6949,7 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
     this.chunkIndex = const Value.absent(),
     this.rowid = const Value.absent(),
   });
-  ChunkFtsCompanion.insert({
+  RetrievalFtsCompanion.insert({
     required String body,
     required String speakers,
     required String sourceId,
@@ -7995,7 +6961,7 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
        sourceId = Value(sourceId),
        revision = Value(revision),
        chunkIndex = Value(chunkIndex);
-  static Insertable<ChunkFt> custom({
+  static Insertable<RetrievalFt> custom({
     Expression<String>? body,
     Expression<String>? speakers,
     Expression<String>? sourceId,
@@ -8013,7 +6979,7 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
     });
   }
 
-  ChunkFtsCompanion copyWith({
+  RetrievalFtsCompanion copyWith({
     Value<String>? body,
     Value<String>? speakers,
     Value<String>? sourceId,
@@ -8021,7 +6987,7 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
     Value<String>? chunkIndex,
     Value<int>? rowid,
   }) {
-    return ChunkFtsCompanion(
+    return RetrievalFtsCompanion(
       body: body ?? this.body,
       speakers: speakers ?? this.speakers,
       sourceId: sourceId ?? this.sourceId,
@@ -8057,12 +7023,1589 @@ class ChunkFtsCompanion extends UpdateCompanion<ChunkFt> {
 
   @override
   String toString() {
-    return (StringBuffer('ChunkFtsCompanion(')
+    return (StringBuffer('RetrievalFtsCompanion(')
           ..write('body: $body, ')
           ..write('speakers: $speakers, ')
           ..write('sourceId: $sourceId, ')
           ..write('revision: $revision, ')
           ..write('chunkIndex: $chunkIndex, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class DerivedIndexes extends Table
+    with TableInfo<DerivedIndexes, DerivedIndexRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  DerivedIndexes(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  late final GeneratedColumn<String> version = GeneratedColumn<String>(
+    'version',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [name, version];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'derived_indexes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DerivedIndexRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_versionMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {name};
+  @override
+  DerivedIndexRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DerivedIndexRow(
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}version'],
+      )!,
+    );
+  }
+
+  @override
+  DerivedIndexes createAlias(String alias) {
+    return DerivedIndexes(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class DerivedIndexRow extends DataClass implements Insertable<DerivedIndexRow> {
+  final String name;
+  final String version;
+  const DerivedIndexRow({required this.name, required this.version});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['name'] = Variable<String>(name);
+    map['version'] = Variable<String>(version);
+    return map;
+  }
+
+  DerivedIndexesCompanion toCompanion(bool nullToAbsent) {
+    return DerivedIndexesCompanion(name: Value(name), version: Value(version));
+  }
+
+  factory DerivedIndexRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DerivedIndexRow(
+      name: serializer.fromJson<String>(json['name']),
+      version: serializer.fromJson<String>(json['version']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'name': serializer.toJson<String>(name),
+      'version': serializer.toJson<String>(version),
+    };
+  }
+
+  DerivedIndexRow copyWith({String? name, String? version}) => DerivedIndexRow(
+    name: name ?? this.name,
+    version: version ?? this.version,
+  );
+  DerivedIndexRow copyWithCompanion(DerivedIndexesCompanion data) {
+    return DerivedIndexRow(
+      name: data.name.present ? data.name.value : this.name,
+      version: data.version.present ? data.version.value : this.version,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexRow(')
+          ..write('name: $name, ')
+          ..write('version: $version')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(name, version);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DerivedIndexRow &&
+          other.name == this.name &&
+          other.version == this.version);
+}
+
+class DerivedIndexesCompanion extends UpdateCompanion<DerivedIndexRow> {
+  final Value<String> name;
+  final Value<String> version;
+  final Value<int> rowid;
+  const DerivedIndexesCompanion({
+    this.name = const Value.absent(),
+    this.version = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DerivedIndexesCompanion.insert({
+    required String name,
+    required String version,
+    this.rowid = const Value.absent(),
+  }) : name = Value(name),
+       version = Value(version);
+  static Insertable<DerivedIndexRow> custom({
+    Expression<String>? name,
+    Expression<String>? version,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (name != null) 'name': name,
+      if (version != null) 'version': version,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DerivedIndexesCompanion copyWith({
+    Value<String>? name,
+    Value<String>? version,
+    Value<int>? rowid,
+  }) {
+    return DerivedIndexesCompanion(
+      name: name ?? this.name,
+      version: version ?? this.version,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<String>(version.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexesCompanion(')
+          ..write('name: $name, ')
+          ..write('version: $version, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class DerivedIndexSkips extends Table
+    with TableInfo<DerivedIndexSkips, DerivedIndexSkipRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  DerivedIndexSkips(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _codeMeta = const VerificationMeta('code');
+  late final GeneratedColumn<String> code = GeneratedColumn<String>(
+    'code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [sourceId, revision, code];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'derived_index_skips';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DerivedIndexSkipRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('code')) {
+      context.handle(
+        _codeMeta,
+        code.isAcceptableOrUnknown(data['code']!, _codeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_codeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sourceId, revision};
+  @override
+  DerivedIndexSkipRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DerivedIndexSkipRow(
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      code: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}code'],
+      )!,
+    );
+  }
+
+  @override
+  DerivedIndexSkips createAlias(String alias) {
+    return DerivedIndexSkips(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(source_id, revision)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class DerivedIndexSkipRow extends DataClass
+    implements Insertable<DerivedIndexSkipRow> {
+  final String sourceId;
+  final int revision;
+  final String code;
+  const DerivedIndexSkipRow({
+    required this.sourceId,
+    required this.revision,
+    required this.code,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source_id'] = Variable<String>(sourceId);
+    map['revision'] = Variable<int>(revision);
+    map['code'] = Variable<String>(code);
+    return map;
+  }
+
+  DerivedIndexSkipsCompanion toCompanion(bool nullToAbsent) {
+    return DerivedIndexSkipsCompanion(
+      sourceId: Value(sourceId),
+      revision: Value(revision),
+      code: Value(code),
+    );
+  }
+
+  factory DerivedIndexSkipRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DerivedIndexSkipRow(
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      revision: serializer.fromJson<int>(json['revision']),
+      code: serializer.fromJson<String>(json['code']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'source_id': serializer.toJson<String>(sourceId),
+      'revision': serializer.toJson<int>(revision),
+      'code': serializer.toJson<String>(code),
+    };
+  }
+
+  DerivedIndexSkipRow copyWith({
+    String? sourceId,
+    int? revision,
+    String? code,
+  }) => DerivedIndexSkipRow(
+    sourceId: sourceId ?? this.sourceId,
+    revision: revision ?? this.revision,
+    code: code ?? this.code,
+  );
+  DerivedIndexSkipRow copyWithCompanion(DerivedIndexSkipsCompanion data) {
+    return DerivedIndexSkipRow(
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      code: data.code.present ? data.code.value : this.code,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexSkipRow(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('code: $code')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(sourceId, revision, code);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DerivedIndexSkipRow &&
+          other.sourceId == this.sourceId &&
+          other.revision == this.revision &&
+          other.code == this.code);
+}
+
+class DerivedIndexSkipsCompanion extends UpdateCompanion<DerivedIndexSkipRow> {
+  final Value<String> sourceId;
+  final Value<int> revision;
+  final Value<String> code;
+  final Value<int> rowid;
+  const DerivedIndexSkipsCompanion({
+    this.sourceId = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.code = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DerivedIndexSkipsCompanion.insert({
+    required String sourceId,
+    required int revision,
+    required String code,
+    this.rowid = const Value.absent(),
+  }) : sourceId = Value(sourceId),
+       revision = Value(revision),
+       code = Value(code);
+  static Insertable<DerivedIndexSkipRow> custom({
+    Expression<String>? sourceId,
+    Expression<int>? revision,
+    Expression<String>? code,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceId != null) 'source_id': sourceId,
+      if (revision != null) 'revision': revision,
+      if (code != null) 'code': code,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DerivedIndexSkipsCompanion copyWith({
+    Value<String>? sourceId,
+    Value<int>? revision,
+    Value<String>? code,
+    Value<int>? rowid,
+  }) {
+    return DerivedIndexSkipsCompanion(
+      sourceId: sourceId ?? this.sourceId,
+      revision: revision ?? this.revision,
+      code: code ?? this.code,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (code.present) {
+      map['code'] = Variable<String>(code.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DerivedIndexSkipsCompanion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('revision: $revision, ')
+          ..write('code: $code, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class EmbeddingPlans extends Table
+    with TableInfo<EmbeddingPlans, EmbeddingPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingPlans(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _generationIdMeta = const VerificationMeta(
+    'generationId',
+  );
+  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
+    'generation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES embedding_generations(id)',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES source_heads(id)',
+  );
+  static const VerificationMeta _sourceRevisionMeta = const VerificationMeta(
+    'sourceRevision',
+  );
+  late final GeneratedColumn<int> sourceRevision = GeneratedColumn<int>(
+    'source_revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _contentHashMeta = const VerificationMeta(
+    'contentHash',
+  );
+  late final GeneratedColumn<String> contentHash = GeneratedColumn<String>(
+    'content_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _manifestHashMeta = const VerificationMeta(
+    'manifestHash',
+  );
+  late final GeneratedColumn<String> manifestHash = GeneratedColumn<String>(
+    'manifest_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _chunkCountMeta = const VerificationMeta(
+    'chunkCount',
+  );
+  late final GeneratedColumn<int> chunkCount = GeneratedColumn<int>(
+    'chunk_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (chunk_count > 0)',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    generationId,
+    sourceId,
+    sourceRevision,
+    contentHash,
+    manifestHash,
+    chunkCount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingPlan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('generation_id')) {
+      context.handle(
+        _generationIdMeta,
+        generationId.isAcceptableOrUnknown(
+          data['generation_id']!,
+          _generationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_generationIdMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('source_revision')) {
+      context.handle(
+        _sourceRevisionMeta,
+        sourceRevision.isAcceptableOrUnknown(
+          data['source_revision']!,
+          _sourceRevisionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceRevisionMeta);
+    }
+    if (data.containsKey('content_hash')) {
+      context.handle(
+        _contentHashMeta,
+        contentHash.isAcceptableOrUnknown(
+          data['content_hash']!,
+          _contentHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_contentHashMeta);
+    }
+    if (data.containsKey('manifest_hash')) {
+      context.handle(
+        _manifestHashMeta,
+        manifestHash.isAcceptableOrUnknown(
+          data['manifest_hash']!,
+          _manifestHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_manifestHashMeta);
+    }
+    if (data.containsKey('chunk_count')) {
+      context.handle(
+        _chunkCountMeta,
+        chunkCount.isAcceptableOrUnknown(data['chunk_count']!, _chunkCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chunkCountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {generationId, sourceId};
+  @override
+  EmbeddingPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingPlan(
+      generationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}generation_id'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      sourceRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}source_revision'],
+      )!,
+      contentHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content_hash'],
+      )!,
+      manifestHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}manifest_hash'],
+      )!,
+      chunkCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}chunk_count'],
+      )!,
+    );
+  }
+
+  @override
+  EmbeddingPlans createAlias(String alias) {
+    return EmbeddingPlans(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(generation_id, source_id)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingPlan extends DataClass implements Insertable<EmbeddingPlan> {
+  final String generationId;
+  final String sourceId;
+  final int sourceRevision;
+  final String contentHash;
+  final String manifestHash;
+  final int chunkCount;
+  const EmbeddingPlan({
+    required this.generationId,
+    required this.sourceId,
+    required this.sourceRevision,
+    required this.contentHash,
+    required this.manifestHash,
+    required this.chunkCount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['generation_id'] = Variable<String>(generationId);
+    map['source_id'] = Variable<String>(sourceId);
+    map['source_revision'] = Variable<int>(sourceRevision);
+    map['content_hash'] = Variable<String>(contentHash);
+    map['manifest_hash'] = Variable<String>(manifestHash);
+    map['chunk_count'] = Variable<int>(chunkCount);
+    return map;
+  }
+
+  EmbeddingPlansCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingPlansCompanion(
+      generationId: Value(generationId),
+      sourceId: Value(sourceId),
+      sourceRevision: Value(sourceRevision),
+      contentHash: Value(contentHash),
+      manifestHash: Value(manifestHash),
+      chunkCount: Value(chunkCount),
+    );
+  }
+
+  factory EmbeddingPlan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingPlan(
+      generationId: serializer.fromJson<String>(json['generation_id']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      sourceRevision: serializer.fromJson<int>(json['source_revision']),
+      contentHash: serializer.fromJson<String>(json['content_hash']),
+      manifestHash: serializer.fromJson<String>(json['manifest_hash']),
+      chunkCount: serializer.fromJson<int>(json['chunk_count']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'generation_id': serializer.toJson<String>(generationId),
+      'source_id': serializer.toJson<String>(sourceId),
+      'source_revision': serializer.toJson<int>(sourceRevision),
+      'content_hash': serializer.toJson<String>(contentHash),
+      'manifest_hash': serializer.toJson<String>(manifestHash),
+      'chunk_count': serializer.toJson<int>(chunkCount),
+    };
+  }
+
+  EmbeddingPlan copyWith({
+    String? generationId,
+    String? sourceId,
+    int? sourceRevision,
+    String? contentHash,
+    String? manifestHash,
+    int? chunkCount,
+  }) => EmbeddingPlan(
+    generationId: generationId ?? this.generationId,
+    sourceId: sourceId ?? this.sourceId,
+    sourceRevision: sourceRevision ?? this.sourceRevision,
+    contentHash: contentHash ?? this.contentHash,
+    manifestHash: manifestHash ?? this.manifestHash,
+    chunkCount: chunkCount ?? this.chunkCount,
+  );
+  EmbeddingPlan copyWithCompanion(EmbeddingPlansCompanion data) {
+    return EmbeddingPlan(
+      generationId: data.generationId.present
+          ? data.generationId.value
+          : this.generationId,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      sourceRevision: data.sourceRevision.present
+          ? data.sourceRevision.value
+          : this.sourceRevision,
+      contentHash: data.contentHash.present
+          ? data.contentHash.value
+          : this.contentHash,
+      manifestHash: data.manifestHash.present
+          ? data.manifestHash.value
+          : this.manifestHash,
+      chunkCount: data.chunkCount.present
+          ? data.chunkCount.value
+          : this.chunkCount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingPlan(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision, ')
+          ..write('contentHash: $contentHash, ')
+          ..write('manifestHash: $manifestHash, ')
+          ..write('chunkCount: $chunkCount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    generationId,
+    sourceId,
+    sourceRevision,
+    contentHash,
+    manifestHash,
+    chunkCount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingPlan &&
+          other.generationId == this.generationId &&
+          other.sourceId == this.sourceId &&
+          other.sourceRevision == this.sourceRevision &&
+          other.contentHash == this.contentHash &&
+          other.manifestHash == this.manifestHash &&
+          other.chunkCount == this.chunkCount);
+}
+
+class EmbeddingPlansCompanion extends UpdateCompanion<EmbeddingPlan> {
+  final Value<String> generationId;
+  final Value<String> sourceId;
+  final Value<int> sourceRevision;
+  final Value<String> contentHash;
+  final Value<String> manifestHash;
+  final Value<int> chunkCount;
+  final Value<int> rowid;
+  const EmbeddingPlansCompanion({
+    this.generationId = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.sourceRevision = const Value.absent(),
+    this.contentHash = const Value.absent(),
+    this.manifestHash = const Value.absent(),
+    this.chunkCount = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EmbeddingPlansCompanion.insert({
+    required String generationId,
+    required String sourceId,
+    required int sourceRevision,
+    required String contentHash,
+    required String manifestHash,
+    required int chunkCount,
+    this.rowid = const Value.absent(),
+  }) : generationId = Value(generationId),
+       sourceId = Value(sourceId),
+       sourceRevision = Value(sourceRevision),
+       contentHash = Value(contentHash),
+       manifestHash = Value(manifestHash),
+       chunkCount = Value(chunkCount);
+  static Insertable<EmbeddingPlan> custom({
+    Expression<String>? generationId,
+    Expression<String>? sourceId,
+    Expression<int>? sourceRevision,
+    Expression<String>? contentHash,
+    Expression<String>? manifestHash,
+    Expression<int>? chunkCount,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (generationId != null) 'generation_id': generationId,
+      if (sourceId != null) 'source_id': sourceId,
+      if (sourceRevision != null) 'source_revision': sourceRevision,
+      if (contentHash != null) 'content_hash': contentHash,
+      if (manifestHash != null) 'manifest_hash': manifestHash,
+      if (chunkCount != null) 'chunk_count': chunkCount,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EmbeddingPlansCompanion copyWith({
+    Value<String>? generationId,
+    Value<String>? sourceId,
+    Value<int>? sourceRevision,
+    Value<String>? contentHash,
+    Value<String>? manifestHash,
+    Value<int>? chunkCount,
+    Value<int>? rowid,
+  }) {
+    return EmbeddingPlansCompanion(
+      generationId: generationId ?? this.generationId,
+      sourceId: sourceId ?? this.sourceId,
+      sourceRevision: sourceRevision ?? this.sourceRevision,
+      contentHash: contentHash ?? this.contentHash,
+      manifestHash: manifestHash ?? this.manifestHash,
+      chunkCount: chunkCount ?? this.chunkCount,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (generationId.present) {
+      map['generation_id'] = Variable<String>(generationId.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (sourceRevision.present) {
+      map['source_revision'] = Variable<int>(sourceRevision.value);
+    }
+    if (contentHash.present) {
+      map['content_hash'] = Variable<String>(contentHash.value);
+    }
+    if (manifestHash.present) {
+      map['manifest_hash'] = Variable<String>(manifestHash.value);
+    }
+    if (chunkCount.present) {
+      map['chunk_count'] = Variable<int>(chunkCount.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingPlansCompanion(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceRevision: $sourceRevision, ')
+          ..write('contentHash: $contentHash, ')
+          ..write('manifestHash: $manifestHash, ')
+          ..write('chunkCount: $chunkCount, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class EmbeddingSpans extends Table
+    with TableInfo<EmbeddingSpans, EmbeddingSpan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  EmbeddingSpans(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _generationIdMeta = const VerificationMeta(
+    'generationId',
+  );
+  late final GeneratedColumn<String> generationId = GeneratedColumn<String>(
+    'generation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _ordinalMeta = const VerificationMeta(
+    'ordinal',
+  );
+  late final GeneratedColumn<int> ordinal = GeneratedColumn<int>(
+    'ordinal',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (ordinal >= 0)',
+  );
+  static const VerificationMeta _partMeta = const VerificationMeta('part');
+  late final GeneratedColumn<int> part = GeneratedColumn<int>(
+    'part',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (part >= 0)',
+  );
+  static const VerificationMeta _startUtf16Meta = const VerificationMeta(
+    'startUtf16',
+  );
+  late final GeneratedColumn<int> startUtf16 = GeneratedColumn<int>(
+    'start_utf16',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (start_utf16 >= 0)',
+  );
+  static const VerificationMeta _endUtf16Meta = const VerificationMeta(
+    'endUtf16',
+  );
+  late final GeneratedColumn<int> endUtf16 = GeneratedColumn<int>(
+    'end_utf16',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (end_utf16 >= start_utf16)',
+  );
+  static const VerificationMeta _textHashMeta = const VerificationMeta(
+    'textHash',
+  );
+  late final GeneratedColumn<String> textHash = GeneratedColumn<String>(
+    'text_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _preparedHashMeta = const VerificationMeta(
+    'preparedHash',
+  );
+  late final GeneratedColumn<String> preparedHash = GeneratedColumn<String>(
+    'prepared_hash',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _tokenCountMeta = const VerificationMeta(
+    'tokenCount',
+  );
+  late final GeneratedColumn<int> tokenCount = GeneratedColumn<int>(
+    'token_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (token_count > 0)',
+  );
+  static const VerificationMeta _vectorMeta = const VerificationMeta('vector');
+  late final GeneratedColumn<String> vector = GeneratedColumn<String>(
+    'vector',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    generationId,
+    sourceId,
+    ordinal,
+    part,
+    startUtf16,
+    endUtf16,
+    textHash,
+    preparedHash,
+    tokenCount,
+    vector,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'embedding_spans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EmbeddingSpan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('generation_id')) {
+      context.handle(
+        _generationIdMeta,
+        generationId.isAcceptableOrUnknown(
+          data['generation_id']!,
+          _generationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_generationIdMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    if (data.containsKey('ordinal')) {
+      context.handle(
+        _ordinalMeta,
+        ordinal.isAcceptableOrUnknown(data['ordinal']!, _ordinalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ordinalMeta);
+    }
+    if (data.containsKey('part')) {
+      context.handle(
+        _partMeta,
+        part.isAcceptableOrUnknown(data['part']!, _partMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_partMeta);
+    }
+    if (data.containsKey('start_utf16')) {
+      context.handle(
+        _startUtf16Meta,
+        startUtf16.isAcceptableOrUnknown(data['start_utf16']!, _startUtf16Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_startUtf16Meta);
+    }
+    if (data.containsKey('end_utf16')) {
+      context.handle(
+        _endUtf16Meta,
+        endUtf16.isAcceptableOrUnknown(data['end_utf16']!, _endUtf16Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_endUtf16Meta);
+    }
+    if (data.containsKey('text_hash')) {
+      context.handle(
+        _textHashMeta,
+        textHash.isAcceptableOrUnknown(data['text_hash']!, _textHashMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_textHashMeta);
+    }
+    if (data.containsKey('prepared_hash')) {
+      context.handle(
+        _preparedHashMeta,
+        preparedHash.isAcceptableOrUnknown(
+          data['prepared_hash']!,
+          _preparedHashMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_preparedHashMeta);
+    }
+    if (data.containsKey('token_count')) {
+      context.handle(
+        _tokenCountMeta,
+        tokenCount.isAcceptableOrUnknown(data['token_count']!, _tokenCountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tokenCountMeta);
+    }
+    if (data.containsKey('vector')) {
+      context.handle(
+        _vectorMeta,
+        vector.isAcceptableOrUnknown(data['vector']!, _vectorMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {
+    generationId,
+    sourceId,
+    ordinal,
+    part,
+  };
+  @override
+  EmbeddingSpan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EmbeddingSpan(
+      generationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}generation_id'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+      ordinal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ordinal'],
+      )!,
+      part: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}part'],
+      )!,
+      startUtf16: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}start_utf16'],
+      )!,
+      endUtf16: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}end_utf16'],
+      )!,
+      textHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}text_hash'],
+      )!,
+      preparedHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}prepared_hash'],
+      )!,
+      tokenCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}token_count'],
+      )!,
+      vector: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vector'],
+      ),
+    );
+  }
+
+  @override
+  EmbeddingSpans createAlias(String alias) {
+    return EmbeddingSpans(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(generation_id, source_id, ordinal, part)',
+    'FOREIGN KEY(generation_id, source_id)REFERENCES embedding_plans(generation_id, source_id)ON DELETE CASCADE',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class EmbeddingSpan extends DataClass implements Insertable<EmbeddingSpan> {
+  final String generationId;
+  final String sourceId;
+  final int ordinal;
+  final int part;
+  final int startUtf16;
+  final int endUtf16;
+  final String textHash;
+  final String preparedHash;
+  final int tokenCount;
+  final String? vector;
+  const EmbeddingSpan({
+    required this.generationId,
+    required this.sourceId,
+    required this.ordinal,
+    required this.part,
+    required this.startUtf16,
+    required this.endUtf16,
+    required this.textHash,
+    required this.preparedHash,
+    required this.tokenCount,
+    this.vector,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['generation_id'] = Variable<String>(generationId);
+    map['source_id'] = Variable<String>(sourceId);
+    map['ordinal'] = Variable<int>(ordinal);
+    map['part'] = Variable<int>(part);
+    map['start_utf16'] = Variable<int>(startUtf16);
+    map['end_utf16'] = Variable<int>(endUtf16);
+    map['text_hash'] = Variable<String>(textHash);
+    map['prepared_hash'] = Variable<String>(preparedHash);
+    map['token_count'] = Variable<int>(tokenCount);
+    if (!nullToAbsent || vector != null) {
+      map['vector'] = Variable<String>(vector);
+    }
+    return map;
+  }
+
+  EmbeddingSpansCompanion toCompanion(bool nullToAbsent) {
+    return EmbeddingSpansCompanion(
+      generationId: Value(generationId),
+      sourceId: Value(sourceId),
+      ordinal: Value(ordinal),
+      part: Value(part),
+      startUtf16: Value(startUtf16),
+      endUtf16: Value(endUtf16),
+      textHash: Value(textHash),
+      preparedHash: Value(preparedHash),
+      tokenCount: Value(tokenCount),
+      vector: vector == null && nullToAbsent
+          ? const Value.absent()
+          : Value(vector),
+    );
+  }
+
+  factory EmbeddingSpan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EmbeddingSpan(
+      generationId: serializer.fromJson<String>(json['generation_id']),
+      sourceId: serializer.fromJson<String>(json['source_id']),
+      ordinal: serializer.fromJson<int>(json['ordinal']),
+      part: serializer.fromJson<int>(json['part']),
+      startUtf16: serializer.fromJson<int>(json['start_utf16']),
+      endUtf16: serializer.fromJson<int>(json['end_utf16']),
+      textHash: serializer.fromJson<String>(json['text_hash']),
+      preparedHash: serializer.fromJson<String>(json['prepared_hash']),
+      tokenCount: serializer.fromJson<int>(json['token_count']),
+      vector: serializer.fromJson<String?>(json['vector']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'generation_id': serializer.toJson<String>(generationId),
+      'source_id': serializer.toJson<String>(sourceId),
+      'ordinal': serializer.toJson<int>(ordinal),
+      'part': serializer.toJson<int>(part),
+      'start_utf16': serializer.toJson<int>(startUtf16),
+      'end_utf16': serializer.toJson<int>(endUtf16),
+      'text_hash': serializer.toJson<String>(textHash),
+      'prepared_hash': serializer.toJson<String>(preparedHash),
+      'token_count': serializer.toJson<int>(tokenCount),
+      'vector': serializer.toJson<String?>(vector),
+    };
+  }
+
+  EmbeddingSpan copyWith({
+    String? generationId,
+    String? sourceId,
+    int? ordinal,
+    int? part,
+    int? startUtf16,
+    int? endUtf16,
+    String? textHash,
+    String? preparedHash,
+    int? tokenCount,
+    Value<String?> vector = const Value.absent(),
+  }) => EmbeddingSpan(
+    generationId: generationId ?? this.generationId,
+    sourceId: sourceId ?? this.sourceId,
+    ordinal: ordinal ?? this.ordinal,
+    part: part ?? this.part,
+    startUtf16: startUtf16 ?? this.startUtf16,
+    endUtf16: endUtf16 ?? this.endUtf16,
+    textHash: textHash ?? this.textHash,
+    preparedHash: preparedHash ?? this.preparedHash,
+    tokenCount: tokenCount ?? this.tokenCount,
+    vector: vector.present ? vector.value : this.vector,
+  );
+  EmbeddingSpan copyWithCompanion(EmbeddingSpansCompanion data) {
+    return EmbeddingSpan(
+      generationId: data.generationId.present
+          ? data.generationId.value
+          : this.generationId,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      ordinal: data.ordinal.present ? data.ordinal.value : this.ordinal,
+      part: data.part.present ? data.part.value : this.part,
+      startUtf16: data.startUtf16.present
+          ? data.startUtf16.value
+          : this.startUtf16,
+      endUtf16: data.endUtf16.present ? data.endUtf16.value : this.endUtf16,
+      textHash: data.textHash.present ? data.textHash.value : this.textHash,
+      preparedHash: data.preparedHash.present
+          ? data.preparedHash.value
+          : this.preparedHash,
+      tokenCount: data.tokenCount.present
+          ? data.tokenCount.value
+          : this.tokenCount,
+      vector: data.vector.present ? data.vector.value : this.vector,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingSpan(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('ordinal: $ordinal, ')
+          ..write('part: $part, ')
+          ..write('startUtf16: $startUtf16, ')
+          ..write('endUtf16: $endUtf16, ')
+          ..write('textHash: $textHash, ')
+          ..write('preparedHash: $preparedHash, ')
+          ..write('tokenCount: $tokenCount, ')
+          ..write('vector: $vector')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    generationId,
+    sourceId,
+    ordinal,
+    part,
+    startUtf16,
+    endUtf16,
+    textHash,
+    preparedHash,
+    tokenCount,
+    vector,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EmbeddingSpan &&
+          other.generationId == this.generationId &&
+          other.sourceId == this.sourceId &&
+          other.ordinal == this.ordinal &&
+          other.part == this.part &&
+          other.startUtf16 == this.startUtf16 &&
+          other.endUtf16 == this.endUtf16 &&
+          other.textHash == this.textHash &&
+          other.preparedHash == this.preparedHash &&
+          other.tokenCount == this.tokenCount &&
+          other.vector == this.vector);
+}
+
+class EmbeddingSpansCompanion extends UpdateCompanion<EmbeddingSpan> {
+  final Value<String> generationId;
+  final Value<String> sourceId;
+  final Value<int> ordinal;
+  final Value<int> part;
+  final Value<int> startUtf16;
+  final Value<int> endUtf16;
+  final Value<String> textHash;
+  final Value<String> preparedHash;
+  final Value<int> tokenCount;
+  final Value<String?> vector;
+  final Value<int> rowid;
+  const EmbeddingSpansCompanion({
+    this.generationId = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.ordinal = const Value.absent(),
+    this.part = const Value.absent(),
+    this.startUtf16 = const Value.absent(),
+    this.endUtf16 = const Value.absent(),
+    this.textHash = const Value.absent(),
+    this.preparedHash = const Value.absent(),
+    this.tokenCount = const Value.absent(),
+    this.vector = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  EmbeddingSpansCompanion.insert({
+    required String generationId,
+    required String sourceId,
+    required int ordinal,
+    required int part,
+    required int startUtf16,
+    required int endUtf16,
+    required String textHash,
+    required String preparedHash,
+    required int tokenCount,
+    this.vector = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : generationId = Value(generationId),
+       sourceId = Value(sourceId),
+       ordinal = Value(ordinal),
+       part = Value(part),
+       startUtf16 = Value(startUtf16),
+       endUtf16 = Value(endUtf16),
+       textHash = Value(textHash),
+       preparedHash = Value(preparedHash),
+       tokenCount = Value(tokenCount);
+  static Insertable<EmbeddingSpan> custom({
+    Expression<String>? generationId,
+    Expression<String>? sourceId,
+    Expression<int>? ordinal,
+    Expression<int>? part,
+    Expression<int>? startUtf16,
+    Expression<int>? endUtf16,
+    Expression<String>? textHash,
+    Expression<String>? preparedHash,
+    Expression<int>? tokenCount,
+    Expression<String>? vector,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (generationId != null) 'generation_id': generationId,
+      if (sourceId != null) 'source_id': sourceId,
+      if (ordinal != null) 'ordinal': ordinal,
+      if (part != null) 'part': part,
+      if (startUtf16 != null) 'start_utf16': startUtf16,
+      if (endUtf16 != null) 'end_utf16': endUtf16,
+      if (textHash != null) 'text_hash': textHash,
+      if (preparedHash != null) 'prepared_hash': preparedHash,
+      if (tokenCount != null) 'token_count': tokenCount,
+      if (vector != null) 'vector': vector,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  EmbeddingSpansCompanion copyWith({
+    Value<String>? generationId,
+    Value<String>? sourceId,
+    Value<int>? ordinal,
+    Value<int>? part,
+    Value<int>? startUtf16,
+    Value<int>? endUtf16,
+    Value<String>? textHash,
+    Value<String>? preparedHash,
+    Value<int>? tokenCount,
+    Value<String?>? vector,
+    Value<int>? rowid,
+  }) {
+    return EmbeddingSpansCompanion(
+      generationId: generationId ?? this.generationId,
+      sourceId: sourceId ?? this.sourceId,
+      ordinal: ordinal ?? this.ordinal,
+      part: part ?? this.part,
+      startUtf16: startUtf16 ?? this.startUtf16,
+      endUtf16: endUtf16 ?? this.endUtf16,
+      textHash: textHash ?? this.textHash,
+      preparedHash: preparedHash ?? this.preparedHash,
+      tokenCount: tokenCount ?? this.tokenCount,
+      vector: vector ?? this.vector,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (generationId.present) {
+      map['generation_id'] = Variable<String>(generationId.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (ordinal.present) {
+      map['ordinal'] = Variable<int>(ordinal.value);
+    }
+    if (part.present) {
+      map['part'] = Variable<int>(part.value);
+    }
+    if (startUtf16.present) {
+      map['start_utf16'] = Variable<int>(startUtf16.value);
+    }
+    if (endUtf16.present) {
+      map['end_utf16'] = Variable<int>(endUtf16.value);
+    }
+    if (textHash.present) {
+      map['text_hash'] = Variable<String>(textHash.value);
+    }
+    if (preparedHash.present) {
+      map['prepared_hash'] = Variable<String>(preparedHash.value);
+    }
+    if (tokenCount.present) {
+      map['token_count'] = Variable<int>(tokenCount.value);
+    }
+    if (vector.present) {
+      map['vector'] = Variable<String>(vector.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EmbeddingSpansCompanion(')
+          ..write('generationId: $generationId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('ordinal: $ordinal, ')
+          ..write('part: $part, ')
+          ..write('startUtf16: $startUtf16, ')
+          ..write('endUtf16: $endUtf16, ')
+          ..write('textHash: $textHash, ')
+          ..write('preparedHash: $preparedHash, ')
+          ..write('tokenCount: $tokenCount, ')
+          ..write('vector: $vector, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8100,19 +8643,21 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     'embedding_vectors_by_source',
     'CREATE INDEX embedding_vectors_by_source ON embedding_vectors (source_id)',
   );
-  late final EmbeddingManifests embeddingManifests = EmbeddingManifests(this);
-  late final Index embeddingManifestsBySource = Index(
-    'embedding_manifests_by_source',
-    'CREATE INDEX embedding_manifests_by_source ON embedding_manifests (source_id)',
-  );
-  late final EmbeddingChunks embeddingChunks = EmbeddingChunks(this);
   late final SynthesisState synthesisState = SynthesisState(this);
   late final SynthesisProgress synthesisProgress = SynthesisProgress(this);
   late final SynthesisStageAdmissions synthesisStageAdmissions =
       SynthesisStageAdmissions(this);
   late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
-  late final SourceChunks sourceChunks = SourceChunks(this);
-  late final ChunkFts chunkFts = ChunkFts(this);
+  late final RetrievalChunks retrievalChunks = RetrievalChunks(this);
+  late final RetrievalFts retrievalFts = RetrievalFts(this);
+  late final DerivedIndexes derivedIndexes = DerivedIndexes(this);
+  late final DerivedIndexSkips derivedIndexSkips = DerivedIndexSkips(this);
+  late final EmbeddingPlans embeddingPlans = EmbeddingPlans(this);
+  late final Index embeddingPlansBySource = Index(
+    'embedding_plans_by_source',
+    'CREATE INDEX embedding_plans_by_source ON embedding_plans (source_id)',
+  );
+  late final EmbeddingSpans embeddingSpans = EmbeddingSpans(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8135,24 +8680,26 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     embeddingVectors,
     embeddingActive,
     embeddingVectorsBySource,
-    embeddingManifests,
-    embeddingManifestsBySource,
-    embeddingChunks,
     synthesisState,
     synthesisProgress,
     synthesisStageAdmissions,
     archiveIdentity,
-    sourceChunks,
-    chunkFts,
+    retrievalChunks,
+    retrievalFts,
+    derivedIndexes,
+    derivedIndexSkips,
+    embeddingPlans,
+    embeddingPlansBySource,
+    embeddingSpans,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'embedding_manifests',
+        'embedding_plans',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('embedding_chunks', kind: UpdateKind.delete)],
+      result: [TableUpdate('embedding_spans', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -8691,22 +9238,20 @@ final class $SourceHeadsReferences
     );
   }
 
-  static MultiTypedResultKey<EmbeddingManifests, List<EmbeddingManifest>>
-  _embeddingManifestsRefsTable(_$MemoryDatabase db) =>
+  static MultiTypedResultKey<EmbeddingPlans, List<EmbeddingPlan>>
+  _embeddingPlansRefsTable(_$MemoryDatabase db) =>
       MultiTypedResultKey.fromTable(
-        db.embeddingManifests,
-        aliasName: 'source_heads__id__embedding_manifests__source_id',
+        db.embeddingPlans,
+        aliasName: 'source_heads__id__embedding_plans__source_id',
       );
 
-  $EmbeddingManifestsProcessedTableManager get embeddingManifestsRefs {
-    final manager = $EmbeddingManifestsTableManager(
+  $EmbeddingPlansProcessedTableManager get embeddingPlansRefs {
+    final manager = $EmbeddingPlansTableManager(
       $_db,
-      $_db.embeddingManifests,
+      $_db.embeddingPlans,
     ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
 
-    final cache = $_typedResult.readTableOrNull(
-      _embeddingManifestsRefsTable($_db),
-    );
+    final cache = $_typedResult.readTableOrNull(_embeddingPlansRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -8870,22 +9415,22 @@ class $SourceHeadsFilterComposer
     return f(composer);
   }
 
-  Expression<bool> embeddingManifestsRefs(
-    Expression<bool> Function($EmbeddingManifestsFilterComposer f) f,
+  Expression<bool> embeddingPlansRefs(
+    Expression<bool> Function($EmbeddingPlansFilterComposer f) f,
   ) {
-    final $EmbeddingManifestsFilterComposer composer = $composerBuilder(
+    final $EmbeddingPlansFilterComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.embeddingManifests,
+      referencedTable: $db.embeddingPlans,
       getReferencedColumn: (t) => t.sourceId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingManifestsFilterComposer(
+          }) => $EmbeddingPlansFilterComposer(
             $db: $db,
-            $table: $db.embeddingManifests,
+            $table: $db.embeddingPlans,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9103,22 +9648,22 @@ class $SourceHeadsAnnotationComposer
     return f(composer);
   }
 
-  Expression<T> embeddingManifestsRefs<T extends Object>(
-    Expression<T> Function($EmbeddingManifestsAnnotationComposer a) f,
+  Expression<T> embeddingPlansRefs<T extends Object>(
+    Expression<T> Function($EmbeddingPlansAnnotationComposer a) f,
   ) {
-    final $EmbeddingManifestsAnnotationComposer composer = $composerBuilder(
+    final $EmbeddingPlansAnnotationComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.embeddingManifests,
+      referencedTable: $db.embeddingPlans,
       getReferencedColumn: (t) => t.sourceId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingManifestsAnnotationComposer(
+          }) => $EmbeddingPlansAnnotationComposer(
             $db: $db,
-            $table: $db.embeddingManifests,
+            $table: $db.embeddingPlans,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9148,7 +9693,7 @@ class $SourceHeadsTableManager
             bool sourceDependenciesRefs,
             bool lifecycleEventsRefs,
             bool embeddingVectorsRefs,
-            bool embeddingManifestsRefs,
+            bool embeddingPlansRefs,
           })
         > {
   $SourceHeadsTableManager(_$MemoryDatabase db, SourceHeads table)
@@ -9213,7 +9758,7 @@ class $SourceHeadsTableManager
                 sourceDependenciesRefs = false,
                 lifecycleEventsRefs = false,
                 embeddingVectorsRefs = false,
-                embeddingManifestsRefs = false,
+                embeddingPlansRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -9222,7 +9767,7 @@ class $SourceHeadsTableManager
                     if (sourceDependenciesRefs) db.sourceDependencies,
                     if (lifecycleEventsRefs) db.lifecycleEvents,
                     if (embeddingVectorsRefs) db.embeddingVectors,
-                    if (embeddingManifestsRefs) db.embeddingManifests,
+                    if (embeddingPlansRefs) db.embeddingPlans,
                   ],
                   addJoins:
                       <
@@ -9338,22 +9883,22 @@ class $SourceHeadsTableManager
                           referencedColumn: 'source_id',
                           typedResults: items,
                         ),
-                      if (embeddingManifestsRefs)
+                      if (embeddingPlansRefs)
                         await $_getPrefetchedDataByColumns<
                           SourceHead,
                           SourceHeads,
-                          EmbeddingManifest,
-                          EmbeddingManifests
+                          EmbeddingPlan,
+                          EmbeddingPlans
                         >(
                           currentTable: table,
                           referencedTable: $SourceHeadsReferences
-                              ._embeddingManifestsRefsTable(db),
+                              ._embeddingPlansRefsTable(db),
                           managerFromTypedResult: (p0) =>
                               $SourceHeadsReferences(
                                 db,
                                 table,
                                 p0,
-                              ).embeddingManifestsRefs,
+                              ).embeddingPlansRefs,
                           currentColumn: 'id',
                           referencedColumn: 'source_id',
                           typedResults: items,
@@ -9384,7 +9929,7 @@ typedef $SourceHeadsProcessedTableManager =
         bool sourceDependenciesRefs,
         bool lifecycleEventsRefs,
         bool embeddingVectorsRefs,
-        bool embeddingManifestsRefs,
+        bool embeddingPlansRefs,
       })
     >;
 typedef $SourceVersionsCreateCompanionBuilder =
@@ -12088,23 +12633,20 @@ final class $EmbeddingGenerationsReferences
     );
   }
 
-  static MultiTypedResultKey<EmbeddingManifests, List<EmbeddingManifest>>
-  _embeddingManifestsRefsTable(_$MemoryDatabase db) =>
+  static MultiTypedResultKey<EmbeddingPlans, List<EmbeddingPlan>>
+  _embeddingPlansRefsTable(_$MemoryDatabase db) =>
       MultiTypedResultKey.fromTable(
-        db.embeddingManifests,
-        aliasName:
-            'embedding_generations__id__embedding_manifests__generation_id',
+        db.embeddingPlans,
+        aliasName: 'embedding_generations__id__embedding_plans__generation_id',
       );
 
-  $EmbeddingManifestsProcessedTableManager get embeddingManifestsRefs {
-    final manager = $EmbeddingManifestsTableManager(
+  $EmbeddingPlansProcessedTableManager get embeddingPlansRefs {
+    final manager = $EmbeddingPlansTableManager(
       $_db,
-      $_db.embeddingManifests,
+      $_db.embeddingPlans,
     ).filter((f) => f.generationId.id.sqlEquals($_itemColumn<String>('id')!));
 
-    final cache = $_typedResult.readTableOrNull(
-      _embeddingManifestsRefsTable($_db),
-    );
+    final cache = $_typedResult.readTableOrNull(_embeddingPlansRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -12208,22 +12750,22 @@ class $EmbeddingGenerationsFilterComposer
     return f(composer);
   }
 
-  Expression<bool> embeddingManifestsRefs(
-    Expression<bool> Function($EmbeddingManifestsFilterComposer f) f,
+  Expression<bool> embeddingPlansRefs(
+    Expression<bool> Function($EmbeddingPlansFilterComposer f) f,
   ) {
-    final $EmbeddingManifestsFilterComposer composer = $composerBuilder(
+    final $EmbeddingPlansFilterComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.embeddingManifests,
+      referencedTable: $db.embeddingPlans,
       getReferencedColumn: (t) => t.generationId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingManifestsFilterComposer(
+          }) => $EmbeddingPlansFilterComposer(
             $db: $db,
-            $table: $db.embeddingManifests,
+            $table: $db.embeddingPlans,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -12373,22 +12915,22 @@ class $EmbeddingGenerationsAnnotationComposer
     return f(composer);
   }
 
-  Expression<T> embeddingManifestsRefs<T extends Object>(
-    Expression<T> Function($EmbeddingManifestsAnnotationComposer a) f,
+  Expression<T> embeddingPlansRefs<T extends Object>(
+    Expression<T> Function($EmbeddingPlansAnnotationComposer a) f,
   ) {
-    final $EmbeddingManifestsAnnotationComposer composer = $composerBuilder(
+    final $EmbeddingPlansAnnotationComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.embeddingManifests,
+      referencedTable: $db.embeddingPlans,
       getReferencedColumn: (t) => t.generationId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingManifestsAnnotationComposer(
+          }) => $EmbeddingPlansAnnotationComposer(
             $db: $db,
-            $table: $db.embeddingManifests,
+            $table: $db.embeddingPlans,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -12416,7 +12958,7 @@ class $EmbeddingGenerationsTableManager
             bool profileId,
             bool embeddingVectorsRefs,
             bool embeddingActiveRefs,
-            bool embeddingManifestsRefs,
+            bool embeddingPlansRefs,
           })
         > {
   $EmbeddingGenerationsTableManager(
@@ -12473,14 +13015,14 @@ class $EmbeddingGenerationsTableManager
                 profileId = false,
                 embeddingVectorsRefs = false,
                 embeddingActiveRefs = false,
-                embeddingManifestsRefs = false,
+                embeddingPlansRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (embeddingVectorsRefs) db.embeddingVectors,
                     if (embeddingActiveRefs) db.embeddingActive,
-                    if (embeddingManifestsRefs) db.embeddingManifests,
+                    if (embeddingPlansRefs) db.embeddingPlans,
                   ],
                   addJoins:
                       <
@@ -12558,22 +13100,22 @@ class $EmbeddingGenerationsTableManager
                           referencedColumn: 'generation_id',
                           typedResults: items,
                         ),
-                      if (embeddingManifestsRefs)
+                      if (embeddingPlansRefs)
                         await $_getPrefetchedDataByColumns<
                           EmbeddingGeneration,
                           EmbeddingGenerations,
-                          EmbeddingManifest,
-                          EmbeddingManifests
+                          EmbeddingPlan,
+                          EmbeddingPlans
                         >(
                           currentTable: table,
                           referencedTable: $EmbeddingGenerationsReferences
-                              ._embeddingManifestsRefsTable(db),
+                              ._embeddingPlansRefsTable(db),
                           managerFromTypedResult: (p0) =>
                               $EmbeddingGenerationsReferences(
                                 db,
                                 table,
                                 p0,
-                              ).embeddingManifestsRefs,
+                              ).embeddingPlansRefs,
                           currentColumn: 'id',
                           referencedColumn: 'generation_id',
                           typedResults: items,
@@ -12602,7 +13144,7 @@ typedef $EmbeddingGenerationsProcessedTableManager =
         bool profileId,
         bool embeddingVectorsRefs,
         bool embeddingActiveRefs,
-        bool embeddingManifestsRefs,
+        bool embeddingPlansRefs,
       })
     >;
 typedef $EmbeddingVectorsCreateCompanionBuilder =
@@ -13267,736 +13809,6 @@ typedef $EmbeddingActiveProcessedTableManager =
       (EmbeddingActiveData, $EmbeddingActiveReferences),
       EmbeddingActiveData,
       PrefetchHooks Function({bool generationId})
-    >;
-typedef $EmbeddingManifestsCreateCompanionBuilder =
-    EmbeddingManifestsCompanion Function({
-      required String generationId,
-      required String sourceId,
-      required int sourceRevision,
-      required String contentHash,
-      required String manifestHash,
-      required int chunkCount,
-      Value<int> rowid,
-    });
-typedef $EmbeddingManifestsUpdateCompanionBuilder =
-    EmbeddingManifestsCompanion Function({
-      Value<String> generationId,
-      Value<String> sourceId,
-      Value<int> sourceRevision,
-      Value<String> contentHash,
-      Value<String> manifestHash,
-      Value<int> chunkCount,
-      Value<int> rowid,
-    });
-
-final class $EmbeddingManifestsReferences
-    extends
-        BaseReferences<
-          _$MemoryDatabase,
-          EmbeddingManifests,
-          EmbeddingManifest
-        > {
-  $EmbeddingManifestsReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static EmbeddingGenerations _generationIdTable(_$MemoryDatabase db) =>
-      db.embeddingGenerations.createAlias(
-        'embedding_manifests__generation_id__embedding_generations__id',
-      );
-
-  $EmbeddingGenerationsProcessedTableManager get generationId {
-    final $_column = $_itemColumn<String>('generation_id')!;
-
-    final manager = $EmbeddingGenerationsTableManager(
-      $_db,
-      $_db.embeddingGenerations,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_generationIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-
-  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
-      .createAlias('embedding_manifests__source_id__source_heads__id');
-
-  $SourceHeadsProcessedTableManager get sourceId {
-    final $_column = $_itemColumn<String>('source_id')!;
-
-    final manager = $SourceHeadsTableManager(
-      $_db,
-      $_db.sourceHeads,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-}
-
-class $EmbeddingManifestsFilterComposer
-    extends Composer<_$MemoryDatabase, EmbeddingManifests> {
-  $EmbeddingManifestsFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get sourceRevision => $composableBuilder(
-    column: $table.sourceRevision,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get contentHash => $composableBuilder(
-    column: $table.contentHash,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get manifestHash => $composableBuilder(
-    column: $table.manifestHash,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get chunkCount => $composableBuilder(
-    column: $table.chunkCount,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $EmbeddingGenerationsFilterComposer get generationId {
-    final $EmbeddingGenerationsFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.generationId,
-      referencedTable: $db.embeddingGenerations,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingGenerationsFilterComposer(
-            $db: $db,
-            $table: $db.embeddingGenerations,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $SourceHeadsFilterComposer get sourceId {
-    final $SourceHeadsFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sourceId,
-      referencedTable: $db.sourceHeads,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $SourceHeadsFilterComposer(
-            $db: $db,
-            $table: $db.sourceHeads,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $EmbeddingManifestsOrderingComposer
-    extends Composer<_$MemoryDatabase, EmbeddingManifests> {
-  $EmbeddingManifestsOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get sourceRevision => $composableBuilder(
-    column: $table.sourceRevision,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get contentHash => $composableBuilder(
-    column: $table.contentHash,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get manifestHash => $composableBuilder(
-    column: $table.manifestHash,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get chunkCount => $composableBuilder(
-    column: $table.chunkCount,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $EmbeddingGenerationsOrderingComposer get generationId {
-    final $EmbeddingGenerationsOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.generationId,
-      referencedTable: $db.embeddingGenerations,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingGenerationsOrderingComposer(
-            $db: $db,
-            $table: $db.embeddingGenerations,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $SourceHeadsOrderingComposer get sourceId {
-    final $SourceHeadsOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sourceId,
-      referencedTable: $db.sourceHeads,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $SourceHeadsOrderingComposer(
-            $db: $db,
-            $table: $db.sourceHeads,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $EmbeddingManifestsAnnotationComposer
-    extends Composer<_$MemoryDatabase, EmbeddingManifests> {
-  $EmbeddingManifestsAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get sourceRevision => $composableBuilder(
-    column: $table.sourceRevision,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get contentHash => $composableBuilder(
-    column: $table.contentHash,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get manifestHash => $composableBuilder(
-    column: $table.manifestHash,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get chunkCount => $composableBuilder(
-    column: $table.chunkCount,
-    builder: (column) => column,
-  );
-
-  $EmbeddingGenerationsAnnotationComposer get generationId {
-    final $EmbeddingGenerationsAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.generationId,
-      referencedTable: $db.embeddingGenerations,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $EmbeddingGenerationsAnnotationComposer(
-            $db: $db,
-            $table: $db.embeddingGenerations,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $SourceHeadsAnnotationComposer get sourceId {
-    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sourceId,
-      referencedTable: $db.sourceHeads,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $SourceHeadsAnnotationComposer(
-            $db: $db,
-            $table: $db.sourceHeads,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $EmbeddingManifestsTableManager
-    extends
-        RootTableManager<
-          _$MemoryDatabase,
-          EmbeddingManifests,
-          EmbeddingManifest,
-          $EmbeddingManifestsFilterComposer,
-          $EmbeddingManifestsOrderingComposer,
-          $EmbeddingManifestsAnnotationComposer,
-          $EmbeddingManifestsCreateCompanionBuilder,
-          $EmbeddingManifestsUpdateCompanionBuilder,
-          (EmbeddingManifest, $EmbeddingManifestsReferences),
-          EmbeddingManifest,
-          PrefetchHooks Function({bool generationId, bool sourceId})
-        > {
-  $EmbeddingManifestsTableManager(_$MemoryDatabase db, EmbeddingManifests table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $EmbeddingManifestsFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $EmbeddingManifestsOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $EmbeddingManifestsAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> generationId = const Value.absent(),
-                Value<String> sourceId = const Value.absent(),
-                Value<int> sourceRevision = const Value.absent(),
-                Value<String> contentHash = const Value.absent(),
-                Value<String> manifestHash = const Value.absent(),
-                Value<int> chunkCount = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) => EmbeddingManifestsCompanion(
-                generationId: generationId,
-                sourceId: sourceId,
-                sourceRevision: sourceRevision,
-                contentHash: contentHash,
-                manifestHash: manifestHash,
-                chunkCount: chunkCount,
-                rowid: rowid,
-              ),
-          createCompanionCallback:
-              ({
-                required String generationId,
-                required String sourceId,
-                required int sourceRevision,
-                required String contentHash,
-                required String manifestHash,
-                required int chunkCount,
-                Value<int> rowid = const Value.absent(),
-              }) => EmbeddingManifestsCompanion.insert(
-                generationId: generationId,
-                sourceId: sourceId,
-                sourceRevision: sourceRevision,
-                contentHash: contentHash,
-                manifestHash: manifestHash,
-                chunkCount: chunkCount,
-                rowid: rowid,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<EmbeddingManifests, EmbeddingManifest>(table),
-                  $EmbeddingManifestsReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({generationId = false, sourceId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (generationId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.generationId,
-                                referencedTable: $EmbeddingManifestsReferences
-                                    ._generationIdTable(db),
-                                referencedColumn: $EmbeddingManifestsReferences
-                                    ._generationIdTable(db)
-                                    .id,
-                              )
-                              as T;
-                    }
-                    if (sourceId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.sourceId,
-                                referencedTable: $EmbeddingManifestsReferences
-                                    ._sourceIdTable(db),
-                                referencedColumn: $EmbeddingManifestsReferences
-                                    ._sourceIdTable(db)
-                                    .id,
-                              )
-                              as T;
-                    }
-
-                    return state;
-                  },
-              getPrefetchedDataCallback: (items) async {
-                return [];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $EmbeddingManifestsProcessedTableManager =
-    ProcessedTableManager<
-      _$MemoryDatabase,
-      EmbeddingManifests,
-      EmbeddingManifest,
-      $EmbeddingManifestsFilterComposer,
-      $EmbeddingManifestsOrderingComposer,
-      $EmbeddingManifestsAnnotationComposer,
-      $EmbeddingManifestsCreateCompanionBuilder,
-      $EmbeddingManifestsUpdateCompanionBuilder,
-      (EmbeddingManifest, $EmbeddingManifestsReferences),
-      EmbeddingManifest,
-      PrefetchHooks Function({bool generationId, bool sourceId})
-    >;
-typedef $EmbeddingChunksCreateCompanionBuilder =
-    EmbeddingChunksCompanion Function({
-      required String generationId,
-      required String sourceId,
-      required int ordinal,
-      required int startUtf16,
-      required int endUtf16,
-      required String textHash,
-      required String preparedHash,
-      required int tokenCount,
-      Value<String?> vector,
-      Value<int> rowid,
-    });
-typedef $EmbeddingChunksUpdateCompanionBuilder =
-    EmbeddingChunksCompanion Function({
-      Value<String> generationId,
-      Value<String> sourceId,
-      Value<int> ordinal,
-      Value<int> startUtf16,
-      Value<int> endUtf16,
-      Value<String> textHash,
-      Value<String> preparedHash,
-      Value<int> tokenCount,
-      Value<String?> vector,
-      Value<int> rowid,
-    });
-
-class $EmbeddingChunksFilterComposer
-    extends Composer<_$MemoryDatabase, EmbeddingChunks> {
-  $EmbeddingChunksFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get generationId => $composableBuilder(
-    column: $table.generationId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sourceId => $composableBuilder(
-    column: $table.sourceId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get ordinal => $composableBuilder(
-    column: $table.ordinal,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get startUtf16 => $composableBuilder(
-    column: $table.startUtf16,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get endUtf16 => $composableBuilder(
-    column: $table.endUtf16,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get textHash => $composableBuilder(
-    column: $table.textHash,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get preparedHash => $composableBuilder(
-    column: $table.preparedHash,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get tokenCount => $composableBuilder(
-    column: $table.tokenCount,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get vector => $composableBuilder(
-    column: $table.vector,
-    builder: (column) => ColumnFilters(column),
-  );
-}
-
-class $EmbeddingChunksOrderingComposer
-    extends Composer<_$MemoryDatabase, EmbeddingChunks> {
-  $EmbeddingChunksOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get generationId => $composableBuilder(
-    column: $table.generationId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sourceId => $composableBuilder(
-    column: $table.sourceId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get ordinal => $composableBuilder(
-    column: $table.ordinal,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get startUtf16 => $composableBuilder(
-    column: $table.startUtf16,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get endUtf16 => $composableBuilder(
-    column: $table.endUtf16,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get textHash => $composableBuilder(
-    column: $table.textHash,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get preparedHash => $composableBuilder(
-    column: $table.preparedHash,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get tokenCount => $composableBuilder(
-    column: $table.tokenCount,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get vector => $composableBuilder(
-    column: $table.vector,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $EmbeddingChunksAnnotationComposer
-    extends Composer<_$MemoryDatabase, EmbeddingChunks> {
-  $EmbeddingChunksAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get generationId => $composableBuilder(
-    column: $table.generationId,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sourceId =>
-      $composableBuilder(column: $table.sourceId, builder: (column) => column);
-
-  GeneratedColumn<int> get ordinal =>
-      $composableBuilder(column: $table.ordinal, builder: (column) => column);
-
-  GeneratedColumn<int> get startUtf16 => $composableBuilder(
-    column: $table.startUtf16,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get endUtf16 =>
-      $composableBuilder(column: $table.endUtf16, builder: (column) => column);
-
-  GeneratedColumn<String> get textHash =>
-      $composableBuilder(column: $table.textHash, builder: (column) => column);
-
-  GeneratedColumn<String> get preparedHash => $composableBuilder(
-    column: $table.preparedHash,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get tokenCount => $composableBuilder(
-    column: $table.tokenCount,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get vector =>
-      $composableBuilder(column: $table.vector, builder: (column) => column);
-}
-
-class $EmbeddingChunksTableManager
-    extends
-        RootTableManager<
-          _$MemoryDatabase,
-          EmbeddingChunks,
-          EmbeddingChunk,
-          $EmbeddingChunksFilterComposer,
-          $EmbeddingChunksOrderingComposer,
-          $EmbeddingChunksAnnotationComposer,
-          $EmbeddingChunksCreateCompanionBuilder,
-          $EmbeddingChunksUpdateCompanionBuilder,
-          (
-            EmbeddingChunk,
-            BaseReferences<_$MemoryDatabase, EmbeddingChunks, EmbeddingChunk>,
-          ),
-          EmbeddingChunk,
-          PrefetchHooks Function()
-        > {
-  $EmbeddingChunksTableManager(_$MemoryDatabase db, EmbeddingChunks table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $EmbeddingChunksFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $EmbeddingChunksOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $EmbeddingChunksAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> generationId = const Value.absent(),
-                Value<String> sourceId = const Value.absent(),
-                Value<int> ordinal = const Value.absent(),
-                Value<int> startUtf16 = const Value.absent(),
-                Value<int> endUtf16 = const Value.absent(),
-                Value<String> textHash = const Value.absent(),
-                Value<String> preparedHash = const Value.absent(),
-                Value<int> tokenCount = const Value.absent(),
-                Value<String?> vector = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) => EmbeddingChunksCompanion(
-                generationId: generationId,
-                sourceId: sourceId,
-                ordinal: ordinal,
-                startUtf16: startUtf16,
-                endUtf16: endUtf16,
-                textHash: textHash,
-                preparedHash: preparedHash,
-                tokenCount: tokenCount,
-                vector: vector,
-                rowid: rowid,
-              ),
-          createCompanionCallback:
-              ({
-                required String generationId,
-                required String sourceId,
-                required int ordinal,
-                required int startUtf16,
-                required int endUtf16,
-                required String textHash,
-                required String preparedHash,
-                required int tokenCount,
-                Value<String?> vector = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) => EmbeddingChunksCompanion.insert(
-                generationId: generationId,
-                sourceId: sourceId,
-                ordinal: ordinal,
-                startUtf16: startUtf16,
-                endUtf16: endUtf16,
-                textHash: textHash,
-                preparedHash: preparedHash,
-                tokenCount: tokenCount,
-                vector: vector,
-                rowid: rowid,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<EmbeddingChunks, EmbeddingChunk>(table),
-                  BaseReferences<
-                    _$MemoryDatabase,
-                    EmbeddingChunks,
-                    EmbeddingChunk
-                  >(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: null,
-        ),
-      );
-}
-
-typedef $EmbeddingChunksProcessedTableManager =
-    ProcessedTableManager<
-      _$MemoryDatabase,
-      EmbeddingChunks,
-      EmbeddingChunk,
-      $EmbeddingChunksFilterComposer,
-      $EmbeddingChunksOrderingComposer,
-      $EmbeddingChunksAnnotationComposer,
-      $EmbeddingChunksCreateCompanionBuilder,
-      $EmbeddingChunksUpdateCompanionBuilder,
-      (
-        EmbeddingChunk,
-        BaseReferences<_$MemoryDatabase, EmbeddingChunks, EmbeddingChunk>,
-      ),
-      EmbeddingChunk,
-      PrefetchHooks Function()
     >;
 typedef $SynthesisStateCreateCompanionBuilder =
     SynthesisStateCompanion Function({
@@ -14989,8 +14801,8 @@ typedef $ArchiveIdentityProcessedTableManager =
       ArchiveIdentityData,
       PrefetchHooks Function()
     >;
-typedef $SourceChunksCreateCompanionBuilder =
-    SourceChunksCompanion Function({
+typedef $RetrievalChunksCreateCompanionBuilder =
+    RetrievalChunksCompanion Function({
       required String sourceId,
       required int revision,
       required int chunkIndex,
@@ -15003,8 +14815,8 @@ typedef $SourceChunksCreateCompanionBuilder =
       required String body,
       Value<int> rowid,
     });
-typedef $SourceChunksUpdateCompanionBuilder =
-    SourceChunksCompanion Function({
+typedef $RetrievalChunksUpdateCompanionBuilder =
+    RetrievalChunksCompanion Function({
       Value<String> sourceId,
       Value<int> revision,
       Value<int> chunkIndex,
@@ -15018,9 +14830,9 @@ typedef $SourceChunksUpdateCompanionBuilder =
       Value<int> rowid,
     });
 
-class $SourceChunksFilterComposer
-    extends Composer<_$MemoryDatabase, SourceChunks> {
-  $SourceChunksFilterComposer({
+class $RetrievalChunksFilterComposer
+    extends Composer<_$MemoryDatabase, RetrievalChunks> {
+  $RetrievalChunksFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15078,9 +14890,9 @@ class $SourceChunksFilterComposer
   );
 }
 
-class $SourceChunksOrderingComposer
-    extends Composer<_$MemoryDatabase, SourceChunks> {
-  $SourceChunksOrderingComposer({
+class $RetrievalChunksOrderingComposer
+    extends Composer<_$MemoryDatabase, RetrievalChunks> {
+  $RetrievalChunksOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15138,9 +14950,9 @@ class $SourceChunksOrderingComposer
   );
 }
 
-class $SourceChunksAnnotationComposer
-    extends Composer<_$MemoryDatabase, SourceChunks> {
-  $SourceChunksAnnotationComposer({
+class $RetrievalChunksAnnotationComposer
+    extends Composer<_$MemoryDatabase, RetrievalChunks> {
+  $RetrievalChunksAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15184,35 +14996,35 @@ class $SourceChunksAnnotationComposer
       $composableBuilder(column: $table.body, builder: (column) => column);
 }
 
-class $SourceChunksTableManager
+class $RetrievalChunksTableManager
     extends
         RootTableManager<
           _$MemoryDatabase,
-          SourceChunks,
+          RetrievalChunks,
           SourceChunkRow,
-          $SourceChunksFilterComposer,
-          $SourceChunksOrderingComposer,
-          $SourceChunksAnnotationComposer,
-          $SourceChunksCreateCompanionBuilder,
-          $SourceChunksUpdateCompanionBuilder,
+          $RetrievalChunksFilterComposer,
+          $RetrievalChunksOrderingComposer,
+          $RetrievalChunksAnnotationComposer,
+          $RetrievalChunksCreateCompanionBuilder,
+          $RetrievalChunksUpdateCompanionBuilder,
           (
             SourceChunkRow,
-            BaseReferences<_$MemoryDatabase, SourceChunks, SourceChunkRow>,
+            BaseReferences<_$MemoryDatabase, RetrievalChunks, SourceChunkRow>,
           ),
           SourceChunkRow,
           PrefetchHooks Function()
         > {
-  $SourceChunksTableManager(_$MemoryDatabase db, SourceChunks table)
+  $RetrievalChunksTableManager(_$MemoryDatabase db, RetrievalChunks table)
     : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $SourceChunksFilterComposer($db: db, $table: table),
+              $RetrievalChunksFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $SourceChunksOrderingComposer($db: db, $table: table),
+              $RetrievalChunksOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $SourceChunksAnnotationComposer($db: db, $table: table),
+              $RetrievalChunksAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<String> sourceId = const Value.absent(),
@@ -15226,7 +15038,7 @@ class $SourceChunksTableManager
                 Value<String> speakers = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
-              }) => SourceChunksCompanion(
+              }) => RetrievalChunksCompanion(
                 sourceId: sourceId,
                 revision: revision,
                 chunkIndex: chunkIndex,
@@ -15252,7 +15064,7 @@ class $SourceChunksTableManager
                 required String speakers,
                 required String body,
                 Value<int> rowid = const Value.absent(),
-              }) => SourceChunksCompanion.insert(
+              }) => RetrievalChunksCompanion.insert(
                 sourceId: sourceId,
                 revision: revision,
                 chunkIndex: chunkIndex,
@@ -15268,10 +15080,10 @@ class $SourceChunksTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<SourceChunks, SourceChunkRow>(table),
+                  e.readTable<RetrievalChunks, SourceChunkRow>(table),
                   BaseReferences<
                     _$MemoryDatabase,
-                    SourceChunks,
+                    RetrievalChunks,
                     SourceChunkRow
                   >(db, table, e),
                 ),
@@ -15282,25 +15094,25 @@ class $SourceChunksTableManager
       );
 }
 
-typedef $SourceChunksProcessedTableManager =
+typedef $RetrievalChunksProcessedTableManager =
     ProcessedTableManager<
       _$MemoryDatabase,
-      SourceChunks,
+      RetrievalChunks,
       SourceChunkRow,
-      $SourceChunksFilterComposer,
-      $SourceChunksOrderingComposer,
-      $SourceChunksAnnotationComposer,
-      $SourceChunksCreateCompanionBuilder,
-      $SourceChunksUpdateCompanionBuilder,
+      $RetrievalChunksFilterComposer,
+      $RetrievalChunksOrderingComposer,
+      $RetrievalChunksAnnotationComposer,
+      $RetrievalChunksCreateCompanionBuilder,
+      $RetrievalChunksUpdateCompanionBuilder,
       (
         SourceChunkRow,
-        BaseReferences<_$MemoryDatabase, SourceChunks, SourceChunkRow>,
+        BaseReferences<_$MemoryDatabase, RetrievalChunks, SourceChunkRow>,
       ),
       SourceChunkRow,
       PrefetchHooks Function()
     >;
-typedef $ChunkFtsCreateCompanionBuilder =
-    ChunkFtsCompanion Function({
+typedef $RetrievalFtsCreateCompanionBuilder =
+    RetrievalFtsCompanion Function({
       required String body,
       required String speakers,
       required String sourceId,
@@ -15308,8 +15120,8 @@ typedef $ChunkFtsCreateCompanionBuilder =
       required String chunkIndex,
       Value<int> rowid,
     });
-typedef $ChunkFtsUpdateCompanionBuilder =
-    ChunkFtsCompanion Function({
+typedef $RetrievalFtsUpdateCompanionBuilder =
+    RetrievalFtsCompanion Function({
       Value<String> body,
       Value<String> speakers,
       Value<String> sourceId,
@@ -15318,8 +15130,9 @@ typedef $ChunkFtsUpdateCompanionBuilder =
       Value<int> rowid,
     });
 
-class $ChunkFtsFilterComposer extends Composer<_$MemoryDatabase, ChunkFts> {
-  $ChunkFtsFilterComposer({
+class $RetrievalFtsFilterComposer
+    extends Composer<_$MemoryDatabase, RetrievalFts> {
+  $RetrievalFtsFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15352,8 +15165,9 @@ class $ChunkFtsFilterComposer extends Composer<_$MemoryDatabase, ChunkFts> {
   );
 }
 
-class $ChunkFtsOrderingComposer extends Composer<_$MemoryDatabase, ChunkFts> {
-  $ChunkFtsOrderingComposer({
+class $RetrievalFtsOrderingComposer
+    extends Composer<_$MemoryDatabase, RetrievalFts> {
+  $RetrievalFtsOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15386,8 +15200,9 @@ class $ChunkFtsOrderingComposer extends Composer<_$MemoryDatabase, ChunkFts> {
   );
 }
 
-class $ChunkFtsAnnotationComposer extends Composer<_$MemoryDatabase, ChunkFts> {
-  $ChunkFtsAnnotationComposer({
+class $RetrievalFtsAnnotationComposer
+    extends Composer<_$MemoryDatabase, RetrievalFts> {
+  $RetrievalFtsAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -15412,32 +15227,35 @@ class $ChunkFtsAnnotationComposer extends Composer<_$MemoryDatabase, ChunkFts> {
   );
 }
 
-class $ChunkFtsTableManager
+class $RetrievalFtsTableManager
     extends
         RootTableManager<
           _$MemoryDatabase,
-          ChunkFts,
-          ChunkFt,
-          $ChunkFtsFilterComposer,
-          $ChunkFtsOrderingComposer,
-          $ChunkFtsAnnotationComposer,
-          $ChunkFtsCreateCompanionBuilder,
-          $ChunkFtsUpdateCompanionBuilder,
-          (ChunkFt, BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>),
-          ChunkFt,
+          RetrievalFts,
+          RetrievalFt,
+          $RetrievalFtsFilterComposer,
+          $RetrievalFtsOrderingComposer,
+          $RetrievalFtsAnnotationComposer,
+          $RetrievalFtsCreateCompanionBuilder,
+          $RetrievalFtsUpdateCompanionBuilder,
+          (
+            RetrievalFt,
+            BaseReferences<_$MemoryDatabase, RetrievalFts, RetrievalFt>,
+          ),
+          RetrievalFt,
           PrefetchHooks Function()
         > {
-  $ChunkFtsTableManager(_$MemoryDatabase db, ChunkFts table)
+  $RetrievalFtsTableManager(_$MemoryDatabase db, RetrievalFts table)
     : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $ChunkFtsFilterComposer($db: db, $table: table),
+              $RetrievalFtsFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $ChunkFtsOrderingComposer($db: db, $table: table),
+              $RetrievalFtsOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $ChunkFtsAnnotationComposer($db: db, $table: table),
+              $RetrievalFtsAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<String> body = const Value.absent(),
@@ -15446,7 +15264,7 @@ class $ChunkFtsTableManager
                 Value<String> revision = const Value.absent(),
                 Value<String> chunkIndex = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
-              }) => ChunkFtsCompanion(
+              }) => RetrievalFtsCompanion(
                 body: body,
                 speakers: speakers,
                 sourceId: sourceId,
@@ -15462,7 +15280,7 @@ class $ChunkFtsTableManager
                 required String revision,
                 required String chunkIndex,
                 Value<int> rowid = const Value.absent(),
-              }) => ChunkFtsCompanion.insert(
+              }) => RetrievalFtsCompanion.insert(
                 body: body,
                 speakers: speakers,
                 sourceId: sourceId,
@@ -15473,8 +15291,8 @@ class $ChunkFtsTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<ChunkFts, ChunkFt>(table),
-                  BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>(
+                  e.readTable<RetrievalFts, RetrievalFt>(table),
+                  BaseReferences<_$MemoryDatabase, RetrievalFts, RetrievalFt>(
                     db,
                     table,
                     e,
@@ -15487,18 +15305,1095 @@ class $ChunkFtsTableManager
       );
 }
 
-typedef $ChunkFtsProcessedTableManager =
+typedef $RetrievalFtsProcessedTableManager =
     ProcessedTableManager<
       _$MemoryDatabase,
-      ChunkFts,
-      ChunkFt,
-      $ChunkFtsFilterComposer,
-      $ChunkFtsOrderingComposer,
-      $ChunkFtsAnnotationComposer,
-      $ChunkFtsCreateCompanionBuilder,
-      $ChunkFtsUpdateCompanionBuilder,
-      (ChunkFt, BaseReferences<_$MemoryDatabase, ChunkFts, ChunkFt>),
-      ChunkFt,
+      RetrievalFts,
+      RetrievalFt,
+      $RetrievalFtsFilterComposer,
+      $RetrievalFtsOrderingComposer,
+      $RetrievalFtsAnnotationComposer,
+      $RetrievalFtsCreateCompanionBuilder,
+      $RetrievalFtsUpdateCompanionBuilder,
+      (
+        RetrievalFt,
+        BaseReferences<_$MemoryDatabase, RetrievalFts, RetrievalFt>,
+      ),
+      RetrievalFt,
+      PrefetchHooks Function()
+    >;
+typedef $DerivedIndexesCreateCompanionBuilder =
+    DerivedIndexesCompanion Function({
+      required String name,
+      required String version,
+      Value<int> rowid,
+    });
+typedef $DerivedIndexesUpdateCompanionBuilder =
+    DerivedIndexesCompanion Function({
+      Value<String> name,
+      Value<String> version,
+      Value<int> rowid,
+    });
+
+class $DerivedIndexesFilterComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $DerivedIndexesOrderingComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $DerivedIndexesAnnotationComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexes> {
+  $DerivedIndexesAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
+}
+
+class $DerivedIndexesTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          DerivedIndexes,
+          DerivedIndexRow,
+          $DerivedIndexesFilterComposer,
+          $DerivedIndexesOrderingComposer,
+          $DerivedIndexesAnnotationComposer,
+          $DerivedIndexesCreateCompanionBuilder,
+          $DerivedIndexesUpdateCompanionBuilder,
+          (
+            DerivedIndexRow,
+            BaseReferences<_$MemoryDatabase, DerivedIndexes, DerivedIndexRow>,
+          ),
+          DerivedIndexRow,
+          PrefetchHooks Function()
+        > {
+  $DerivedIndexesTableManager(_$MemoryDatabase db, DerivedIndexes table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $DerivedIndexesFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $DerivedIndexesOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $DerivedIndexesAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> name = const Value.absent(),
+                Value<String> version = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexesCompanion(
+                name: name,
+                version: version,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String name,
+                required String version,
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexesCompanion.insert(
+                name: name,
+                version: version,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<DerivedIndexes, DerivedIndexRow>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    DerivedIndexes,
+                    DerivedIndexRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $DerivedIndexesProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      DerivedIndexes,
+      DerivedIndexRow,
+      $DerivedIndexesFilterComposer,
+      $DerivedIndexesOrderingComposer,
+      $DerivedIndexesAnnotationComposer,
+      $DerivedIndexesCreateCompanionBuilder,
+      $DerivedIndexesUpdateCompanionBuilder,
+      (
+        DerivedIndexRow,
+        BaseReferences<_$MemoryDatabase, DerivedIndexes, DerivedIndexRow>,
+      ),
+      DerivedIndexRow,
+      PrefetchHooks Function()
+    >;
+typedef $DerivedIndexSkipsCreateCompanionBuilder =
+    DerivedIndexSkipsCompanion Function({
+      required String sourceId,
+      required int revision,
+      required String code,
+      Value<int> rowid,
+    });
+typedef $DerivedIndexSkipsUpdateCompanionBuilder =
+    DerivedIndexSkipsCompanion Function({
+      Value<String> sourceId,
+      Value<int> revision,
+      Value<String> code,
+      Value<int> rowid,
+    });
+
+class $DerivedIndexSkipsFilterComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $DerivedIndexSkipsOrderingComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get code => $composableBuilder(
+    column: $table.code,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $DerivedIndexSkipsAnnotationComposer
+    extends Composer<_$MemoryDatabase, DerivedIndexSkips> {
+  $DerivedIndexSkipsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<String> get code =>
+      $composableBuilder(column: $table.code, builder: (column) => column);
+}
+
+class $DerivedIndexSkipsTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          DerivedIndexSkips,
+          DerivedIndexSkipRow,
+          $DerivedIndexSkipsFilterComposer,
+          $DerivedIndexSkipsOrderingComposer,
+          $DerivedIndexSkipsAnnotationComposer,
+          $DerivedIndexSkipsCreateCompanionBuilder,
+          $DerivedIndexSkipsUpdateCompanionBuilder,
+          (
+            DerivedIndexSkipRow,
+            BaseReferences<
+              _$MemoryDatabase,
+              DerivedIndexSkips,
+              DerivedIndexSkipRow
+            >,
+          ),
+          DerivedIndexSkipRow,
+          PrefetchHooks Function()
+        > {
+  $DerivedIndexSkipsTableManager(_$MemoryDatabase db, DerivedIndexSkips table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $DerivedIndexSkipsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $DerivedIndexSkipsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $DerivedIndexSkipsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> sourceId = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<String> code = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexSkipsCompanion(
+                sourceId: sourceId,
+                revision: revision,
+                code: code,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String sourceId,
+                required int revision,
+                required String code,
+                Value<int> rowid = const Value.absent(),
+              }) => DerivedIndexSkipsCompanion.insert(
+                sourceId: sourceId,
+                revision: revision,
+                code: code,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<DerivedIndexSkips, DerivedIndexSkipRow>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    DerivedIndexSkips,
+                    DerivedIndexSkipRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $DerivedIndexSkipsProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      DerivedIndexSkips,
+      DerivedIndexSkipRow,
+      $DerivedIndexSkipsFilterComposer,
+      $DerivedIndexSkipsOrderingComposer,
+      $DerivedIndexSkipsAnnotationComposer,
+      $DerivedIndexSkipsCreateCompanionBuilder,
+      $DerivedIndexSkipsUpdateCompanionBuilder,
+      (
+        DerivedIndexSkipRow,
+        BaseReferences<
+          _$MemoryDatabase,
+          DerivedIndexSkips,
+          DerivedIndexSkipRow
+        >,
+      ),
+      DerivedIndexSkipRow,
+      PrefetchHooks Function()
+    >;
+typedef $EmbeddingPlansCreateCompanionBuilder =
+    EmbeddingPlansCompanion Function({
+      required String generationId,
+      required String sourceId,
+      required int sourceRevision,
+      required String contentHash,
+      required String manifestHash,
+      required int chunkCount,
+      Value<int> rowid,
+    });
+typedef $EmbeddingPlansUpdateCompanionBuilder =
+    EmbeddingPlansCompanion Function({
+      Value<String> generationId,
+      Value<String> sourceId,
+      Value<int> sourceRevision,
+      Value<String> contentHash,
+      Value<String> manifestHash,
+      Value<int> chunkCount,
+      Value<int> rowid,
+    });
+
+final class $EmbeddingPlansReferences
+    extends BaseReferences<_$MemoryDatabase, EmbeddingPlans, EmbeddingPlan> {
+  $EmbeddingPlansReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static EmbeddingGenerations _generationIdTable(_$MemoryDatabase db) => db
+      .embeddingGenerations
+      .createAlias('embedding_plans__generation_id__embedding_generations__id');
+
+  $EmbeddingGenerationsProcessedTableManager get generationId {
+    final $_column = $_itemColumn<String>('generation_id')!;
+
+    final manager = $EmbeddingGenerationsTableManager(
+      $_db,
+      $_db.embeddingGenerations,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_generationIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static SourceHeads _sourceIdTable(_$MemoryDatabase db) => db.sourceHeads
+      .createAlias('embedding_plans__source_id__source_heads__id');
+
+  $SourceHeadsProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $SourceHeadsTableManager(
+      $_db,
+      $_db.sourceHeads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $EmbeddingPlansFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingPlans> {
+  $EmbeddingPlansFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contentHash => $composableBuilder(
+    column: $table.contentHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get manifestHash => $composableBuilder(
+    column: $table.manifestHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $EmbeddingGenerationsFilterComposer get generationId {
+    final $EmbeddingGenerationsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsFilterComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsFilterComposer get sourceId {
+    final $SourceHeadsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsFilterComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingPlansOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingPlans> {
+  $EmbeddingPlansOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get contentHash => $composableBuilder(
+    column: $table.contentHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get manifestHash => $composableBuilder(
+    column: $table.manifestHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $EmbeddingGenerationsOrderingComposer get generationId {
+    final $EmbeddingGenerationsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsOrderingComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsOrderingComposer get sourceId {
+    final $SourceHeadsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsOrderingComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingPlansAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingPlans> {
+  $EmbeddingPlansAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get sourceRevision => $composableBuilder(
+    column: $table.sourceRevision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get contentHash => $composableBuilder(
+    column: $table.contentHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get manifestHash => $composableBuilder(
+    column: $table.manifestHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => column,
+  );
+
+  $EmbeddingGenerationsAnnotationComposer get generationId {
+    final $EmbeddingGenerationsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.generationId,
+      referencedTable: $db.embeddingGenerations,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $EmbeddingGenerationsAnnotationComposer(
+            $db: $db,
+            $table: $db.embeddingGenerations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $SourceHeadsAnnotationComposer get sourceId {
+    final $SourceHeadsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.sourceHeads,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $SourceHeadsAnnotationComposer(
+            $db: $db,
+            $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $EmbeddingPlansTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingPlans,
+          EmbeddingPlan,
+          $EmbeddingPlansFilterComposer,
+          $EmbeddingPlansOrderingComposer,
+          $EmbeddingPlansAnnotationComposer,
+          $EmbeddingPlansCreateCompanionBuilder,
+          $EmbeddingPlansUpdateCompanionBuilder,
+          (EmbeddingPlan, $EmbeddingPlansReferences),
+          EmbeddingPlan,
+          PrefetchHooks Function({bool generationId, bool sourceId})
+        > {
+  $EmbeddingPlansTableManager(_$MemoryDatabase db, EmbeddingPlans table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingPlansFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingPlansOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingPlansAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> generationId = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> sourceRevision = const Value.absent(),
+                Value<String> contentHash = const Value.absent(),
+                Value<String> manifestHash = const Value.absent(),
+                Value<int> chunkCount = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingPlansCompanion(
+                generationId: generationId,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                contentHash: contentHash,
+                manifestHash: manifestHash,
+                chunkCount: chunkCount,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String generationId,
+                required String sourceId,
+                required int sourceRevision,
+                required String contentHash,
+                required String manifestHash,
+                required int chunkCount,
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingPlansCompanion.insert(
+                generationId: generationId,
+                sourceId: sourceId,
+                sourceRevision: sourceRevision,
+                contentHash: contentHash,
+                manifestHash: manifestHash,
+                chunkCount: chunkCount,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingPlans, EmbeddingPlan>(table),
+                  $EmbeddingPlansReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({generationId = false, sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (generationId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.generationId,
+                                referencedTable: $EmbeddingPlansReferences
+                                    ._generationIdTable(db),
+                                referencedColumn: $EmbeddingPlansReferences
+                                    ._generationIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+                    if (sourceId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sourceId,
+                                referencedTable: $EmbeddingPlansReferences
+                                    ._sourceIdTable(db),
+                                referencedColumn: $EmbeddingPlansReferences
+                                    ._sourceIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $EmbeddingPlansProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingPlans,
+      EmbeddingPlan,
+      $EmbeddingPlansFilterComposer,
+      $EmbeddingPlansOrderingComposer,
+      $EmbeddingPlansAnnotationComposer,
+      $EmbeddingPlansCreateCompanionBuilder,
+      $EmbeddingPlansUpdateCompanionBuilder,
+      (EmbeddingPlan, $EmbeddingPlansReferences),
+      EmbeddingPlan,
+      PrefetchHooks Function({bool generationId, bool sourceId})
+    >;
+typedef $EmbeddingSpansCreateCompanionBuilder =
+    EmbeddingSpansCompanion Function({
+      required String generationId,
+      required String sourceId,
+      required int ordinal,
+      required int part,
+      required int startUtf16,
+      required int endUtf16,
+      required String textHash,
+      required String preparedHash,
+      required int tokenCount,
+      Value<String?> vector,
+      Value<int> rowid,
+    });
+typedef $EmbeddingSpansUpdateCompanionBuilder =
+    EmbeddingSpansCompanion Function({
+      Value<String> generationId,
+      Value<String> sourceId,
+      Value<int> ordinal,
+      Value<int> part,
+      Value<int> startUtf16,
+      Value<int> endUtf16,
+      Value<String> textHash,
+      Value<String> preparedHash,
+      Value<int> tokenCount,
+      Value<String?> vector,
+      Value<int> rowid,
+    });
+
+class $EmbeddingSpansFilterComposer
+    extends Composer<_$MemoryDatabase, EmbeddingSpans> {
+  $EmbeddingSpansFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get generationId => $composableBuilder(
+    column: $table.generationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ordinal => $composableBuilder(
+    column: $table.ordinal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get part => $composableBuilder(
+    column: $table.part,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startUtf16 => $composableBuilder(
+    column: $table.startUtf16,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get endUtf16 => $composableBuilder(
+    column: $table.endUtf16,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get textHash => $composableBuilder(
+    column: $table.textHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get preparedHash => $composableBuilder(
+    column: $table.preparedHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tokenCount => $composableBuilder(
+    column: $table.tokenCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get vector => $composableBuilder(
+    column: $table.vector,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $EmbeddingSpansOrderingComposer
+    extends Composer<_$MemoryDatabase, EmbeddingSpans> {
+  $EmbeddingSpansOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get generationId => $composableBuilder(
+    column: $table.generationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ordinal => $composableBuilder(
+    column: $table.ordinal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get part => $composableBuilder(
+    column: $table.part,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startUtf16 => $composableBuilder(
+    column: $table.startUtf16,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get endUtf16 => $composableBuilder(
+    column: $table.endUtf16,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get textHash => $composableBuilder(
+    column: $table.textHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get preparedHash => $composableBuilder(
+    column: $table.preparedHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tokenCount => $composableBuilder(
+    column: $table.tokenCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get vector => $composableBuilder(
+    column: $table.vector,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $EmbeddingSpansAnnotationComposer
+    extends Composer<_$MemoryDatabase, EmbeddingSpans> {
+  $EmbeddingSpansAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get generationId => $composableBuilder(
+    column: $table.generationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<int> get ordinal =>
+      $composableBuilder(column: $table.ordinal, builder: (column) => column);
+
+  GeneratedColumn<int> get part =>
+      $composableBuilder(column: $table.part, builder: (column) => column);
+
+  GeneratedColumn<int> get startUtf16 => $composableBuilder(
+    column: $table.startUtf16,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get endUtf16 =>
+      $composableBuilder(column: $table.endUtf16, builder: (column) => column);
+
+  GeneratedColumn<String> get textHash =>
+      $composableBuilder(column: $table.textHash, builder: (column) => column);
+
+  GeneratedColumn<String> get preparedHash => $composableBuilder(
+    column: $table.preparedHash,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tokenCount => $composableBuilder(
+    column: $table.tokenCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get vector =>
+      $composableBuilder(column: $table.vector, builder: (column) => column);
+}
+
+class $EmbeddingSpansTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          EmbeddingSpans,
+          EmbeddingSpan,
+          $EmbeddingSpansFilterComposer,
+          $EmbeddingSpansOrderingComposer,
+          $EmbeddingSpansAnnotationComposer,
+          $EmbeddingSpansCreateCompanionBuilder,
+          $EmbeddingSpansUpdateCompanionBuilder,
+          (
+            EmbeddingSpan,
+            BaseReferences<_$MemoryDatabase, EmbeddingSpans, EmbeddingSpan>,
+          ),
+          EmbeddingSpan,
+          PrefetchHooks Function()
+        > {
+  $EmbeddingSpansTableManager(_$MemoryDatabase db, EmbeddingSpans table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $EmbeddingSpansFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $EmbeddingSpansOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $EmbeddingSpansAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> generationId = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> ordinal = const Value.absent(),
+                Value<int> part = const Value.absent(),
+                Value<int> startUtf16 = const Value.absent(),
+                Value<int> endUtf16 = const Value.absent(),
+                Value<String> textHash = const Value.absent(),
+                Value<String> preparedHash = const Value.absent(),
+                Value<int> tokenCount = const Value.absent(),
+                Value<String?> vector = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingSpansCompanion(
+                generationId: generationId,
+                sourceId: sourceId,
+                ordinal: ordinal,
+                part: part,
+                startUtf16: startUtf16,
+                endUtf16: endUtf16,
+                textHash: textHash,
+                preparedHash: preparedHash,
+                tokenCount: tokenCount,
+                vector: vector,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String generationId,
+                required String sourceId,
+                required int ordinal,
+                required int part,
+                required int startUtf16,
+                required int endUtf16,
+                required String textHash,
+                required String preparedHash,
+                required int tokenCount,
+                Value<String?> vector = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => EmbeddingSpansCompanion.insert(
+                generationId: generationId,
+                sourceId: sourceId,
+                ordinal: ordinal,
+                part: part,
+                startUtf16: startUtf16,
+                endUtf16: endUtf16,
+                textHash: textHash,
+                preparedHash: preparedHash,
+                tokenCount: tokenCount,
+                vector: vector,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<EmbeddingSpans, EmbeddingSpan>(table),
+                  BaseReferences<
+                    _$MemoryDatabase,
+                    EmbeddingSpans,
+                    EmbeddingSpan
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $EmbeddingSpansProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      EmbeddingSpans,
+      EmbeddingSpan,
+      $EmbeddingSpansFilterComposer,
+      $EmbeddingSpansOrderingComposer,
+      $EmbeddingSpansAnnotationComposer,
+      $EmbeddingSpansCreateCompanionBuilder,
+      $EmbeddingSpansUpdateCompanionBuilder,
+      (
+        EmbeddingSpan,
+        BaseReferences<_$MemoryDatabase, EmbeddingSpans, EmbeddingSpan>,
+      ),
+      EmbeddingSpan,
       PrefetchHooks Function()
     >;
 
@@ -15533,10 +16428,6 @@ class $MemoryDatabaseManager {
       $EmbeddingVectorsTableManager(_db, _db.embeddingVectors);
   $EmbeddingActiveTableManager get embeddingActive =>
       $EmbeddingActiveTableManager(_db, _db.embeddingActive);
-  $EmbeddingManifestsTableManager get embeddingManifests =>
-      $EmbeddingManifestsTableManager(_db, _db.embeddingManifests);
-  $EmbeddingChunksTableManager get embeddingChunks =>
-      $EmbeddingChunksTableManager(_db, _db.embeddingChunks);
   $SynthesisStateTableManager get synthesisState =>
       $SynthesisStateTableManager(_db, _db.synthesisState);
   $SynthesisProgressTableManager get synthesisProgress =>
@@ -15545,8 +16436,16 @@ class $MemoryDatabaseManager {
       $SynthesisStageAdmissionsTableManager(_db, _db.synthesisStageAdmissions);
   $ArchiveIdentityTableManager get archiveIdentity =>
       $ArchiveIdentityTableManager(_db, _db.archiveIdentity);
-  $SourceChunksTableManager get sourceChunks =>
-      $SourceChunksTableManager(_db, _db.sourceChunks);
-  $ChunkFtsTableManager get chunkFts =>
-      $ChunkFtsTableManager(_db, _db.chunkFts);
+  $RetrievalChunksTableManager get retrievalChunks =>
+      $RetrievalChunksTableManager(_db, _db.retrievalChunks);
+  $RetrievalFtsTableManager get retrievalFts =>
+      $RetrievalFtsTableManager(_db, _db.retrievalFts);
+  $DerivedIndexesTableManager get derivedIndexes =>
+      $DerivedIndexesTableManager(_db, _db.derivedIndexes);
+  $DerivedIndexSkipsTableManager get derivedIndexSkips =>
+      $DerivedIndexSkipsTableManager(_db, _db.derivedIndexSkips);
+  $EmbeddingPlansTableManager get embeddingPlans =>
+      $EmbeddingPlansTableManager(_db, _db.embeddingPlans);
+  $EmbeddingSpansTableManager get embeddingSpans =>
+      $EmbeddingSpansTableManager(_db, _db.embeddingSpans);
 }

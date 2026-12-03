@@ -12,7 +12,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_provider_profiles.dart';
 
-import 'desktop_speech_run.dart' show FinalizedSpeechTurn;
+import 'desktop_speech_run.dart'
+    show FinalizedSpeechTurn, liveSpeechTurnBytes, maxLiveSpeechTurnBytes;
 
 export 'desktop_speech_run.dart' show FinalizedSpeechTurn;
 
@@ -175,7 +176,7 @@ class DesktopHeadsUp extends ChangeNotifier {
             turn.startMs < 0 ||
             turn.endMs <= turn.startMs ||
             turn.text.trim().isEmpty ||
-            _encodedSize(turn) > 1400 ||
+            _encodedSize(turn) > maxLiveSpeechTurnBytes ||
             !_seen.add(turn)) {
           continue;
         }
@@ -445,7 +446,7 @@ class DesktopHeadsUp extends ChangeNotifier {
   }
 
   static int _encodedSize(FinalizedSpeechTurn turn) =>
-      utf8.encode(jsonEncode(jsonEncode(turn.text))).length + 150;
+      liveSpeechTurnBytes(turn.text);
 
   (String?, HeadsUpRevision) _parse(
     Object? raw,

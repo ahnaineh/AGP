@@ -73,6 +73,24 @@ void main() {
     expect(firstSatisfiedRank(['x', 'alpha', 'beta'], groups), 3);
     expect(firstSatisfiedRank(['Gamma!'], groups), 1);
     expect(firstSatisfiedRank(['alpha'], groups), isNull);
+    expect(
+      firstSatisfiedRank(
+        ['a b', 'c d'],
+        [
+          ['b c'],
+        ],
+      ),
+      isNull,
+    );
+    expect(
+      firstSatisfiedRank(
+        ['foxtrot'],
+        [
+          ['fox'],
+        ],
+      ),
+      isNull,
+    );
   });
 
   test('retrieval evaluation scores each question and summarizes', () async {
@@ -142,6 +160,14 @@ void main() {
       Directory('../../eval/benchmarks/qamar-pilot-long'),
     );
     expect(b.meetings.every((m) => m.transcript.length > 30000), isTrue);
+  });
+
+  test('the AMI benchmark is valid', () async {
+    final b = await Benchmark.load(
+      Directory('../../eval/benchmarks/ami-es2008'),
+    );
+    expect(b.meetings, hasLength(4));
+    expect(b.questions.where((q) => q.split == 'test'), hasLength(22));
   });
 }
 

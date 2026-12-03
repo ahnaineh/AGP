@@ -153,6 +153,12 @@ class _Tools {
   final CancellationToken cancel;
   final bool encodingAllowed;
   int maxResultCharacters = 7000;
+
+  /// Set by single retrieval, which sends a search result as-is: whether the
+  /// request carrying [result] fits the context. Passages are trimmed until
+  /// it does, the last one included, before their handles are issued. The
+  /// agent leaves it unset (compaction makes room later).
+  bool Function(Map<String, Object?> result)? fitsContext;
   int encodings = 0;
   final sources = <String, SourceRef>{};
   final sourceTexts = <String, String>{};
@@ -285,7 +291,7 @@ class _Tools {
       throw _ToolError('invalid_arguments', 'limit must be 1..15.');
     }
     final exact = a['exact'] == true;
-    Map<(String, int), double>? vectorScores;
+    Map<(String, int, int), double>? vectorScores;
     String? note;
     final semantic = agent.semanticScores;
     if (query.isNotEmpty && !exact && semantic != null) {
@@ -365,11 +371,19 @@ class _Tools {
             'No matches. Try other keywords or synonyms, or remove filters.',
       'semantic_note': ?note,
     };
-    while (passages.length > 1 &&
-        jsonEncode(out).length > maxResultCharacters) {
+    bool fits() =>
+        jsonEncode(out).length <= maxResultCharacters &&
+        (fitsContext?.call(out) ?? true);
+    while (passages.length > 1 && !fits()) {
       passages.removeLast();
       out['truncated'] =
           'Lower-ranked passages omitted; narrow the search to see more.';
+    }
+    // A host search sends its result as-is, so a last passage that still
+    // does not fit is dropped before its handle is issued.
+    if (fitsContext != null && passages.isNotEmpty && !fits()) {
+      passages.clear();
+      out['truncated'] = 'No passage fit in the remaining context.';
     }
     // Queue the retained passages for the next dispatch.
     final kept = result.passages.take(passages.length).toList();
