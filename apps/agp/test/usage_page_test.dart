@@ -121,15 +121,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('All providers').last);
       await tester.pumpAndSettle();
-      expect(find.text('OpenRouter'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('usage-row-OpenRouter')),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Select usage range'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Past 24h'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('9 requests or sessions  ·  API estimate'),
-        findsOneWidget,
-      );
+      expect(find.text('9 requests · API estimate'), findsOneWidget);
       await tester.tap(find.text('Tokens').first);
       await tester.pumpAndSettle();
       expect(find.text('Tokens by type'), findsOneWidget);
@@ -138,55 +138,261 @@ void main() {
       await tester.tap(find.text('Day').first);
       await tester.pumpAndSettle();
       expect(find.text('2026-12-03'), findsOneWidget);
-      expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('Limits shows live key values and in-range audio minutes', (
+  testWidgets(
+    'Limits shows credit used and falls back when limits are unavailable',
+    (tester) async {
+      seed();
+      const token = 'fixture-openrouter-key-only';
+      final credential = ProviderCredential(LiveProvider.openrouter, token);
+      var requests = 0;
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url, Uri.https('openrouter.ai', '/api/v1/key'));
+        expect(request.headers['authorization'], 'Bearer $token');
+        expect(request.followRedirects, isFalse);
+        requests++;
+        return http.Response(
+          requests == 1
+              ? '{"data":{"limit":200,"limit_remaining":150,"label":"ignored"}}'
+              : '{"data":{"limit":null,"limit_remaining":null}}',
+          200,
+        );
+      });
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        app(
+          SettingsScroll(
+            child: UsagePage(
+              ledger: ledger,
+              now: () => today,
+              routerKeys: [(label: 'Work key', credential: credential)],
+              loadLimit: (credential) =>
+                  OpenRouterCatalog(credential, client: client).keyLimit(),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Limits'));
+      await tester.pumpAndSettle();
+      expect(find.text('75% left', findRichText: true), findsOneWidget);
+      expect(find.text(r'$50.00 of $200.00 used'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.25,
+      );
+      expect(find.text('No limit data from this provider.'), findsNWidgets(6));
+      expect(find.textContaining('Resets'), findsNothing);
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('No limit data from this provider.'), findsNWidgets(7));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(requests, 2);
+    },
+  );
+
+  testWidgets('hides unused buckets and marks zero-activity feature rows', (
     tester,
   ) async {
-    seed();
-    const token = 'fixture-openrouter-key-only';
-    final credential = ProviderCredential(LiveProvider.openrouter, token);
-    var requests = 0;
-    final client = MockClient((request) async {
-      expect(request.method, 'GET');
-      expect(request.url, Uri.https('openrouter.ai', '/api/v1/key'));
-      expect(request.headers['authorization'], 'Bearer $token');
-      expect(request.followRedirects, isFalse);
-      requests++;
-      return http.Response(
-        requests == 1
-            ? '{"data":{"limit":200,"limit_remaining":150,"label":"ignored"}}'
-            : '{"data":{"limit":null,"limit_remaining":null}}',
-        200,
-      );
-    });
-    addTearDown(client.close);
     await tester.pumpWidget(
       app(
         SettingsScroll(
-          child: UsagePage(
-            ledger: ledger,
-            now: () => today,
-            routerKeys: [(label: 'Work key', credential: credential)],
-            loadLimit: (credential) =>
-                OpenRouterCatalog(credential, client: client).keyLimit(),
-          ),
+          child: UsagePage(ledger: ledger, now: () => today),
         ),
       ),
     );
-    await tester.tap(find.text('Limits'));
+    final row = find.byKey(const ValueKey('usage-row-Heads Up'));
+    expect(
+      find.descendant(of: row, matching: find.text('—')),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(of: row, matching: find.byType(Text)),
+      findsNWidgets(3),
+    );
+    expect(find.text('Cache writes'), findsNothing);
+    expect(find.text('Cache write'), findsNothing);
+    expect(find.text('Cache read'), findsNothing);
+    expect(
+      find.textContaining('Provider total without a breakdown'),
+      findsNothing,
+    );
+    expect(find.text('Local · free'), findsOneWidget);
+
+    ledger.begin(
+      LiveProvider.anthropic,
+      'claude-sonnet-4-6',
+      UsageFeature.headsUp,
+    )!(
+      true,
+      const ProviderUsage(
+        inputTokens: 1000,
+        cacheWriteTokens: 500,
+        outputTokens: 1,
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('75% left'), findsOneWidget);
-    expect(find.text(r'$150.00 remaining  ·  $200.00 limit'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(find.text('2.08 audio min used'), findsOneWidget);
-    await tester.tap(find.text('Refresh'));
+    expect(find.text('Cache writes'), findsOneWidget);
+    expect(find.text('Cache write'), findsOneWidget);
+    expect(find.text('Cache read'), findsNothing);
+  });
+
+  testWidgets(
+    'formats known, unknown and estimated prices and displays speech minutes',
+    (tester) async {
+      void record(
+        LiveProvider provider,
+        String model,
+        UsageFeature feature,
+        ProviderUsage usage,
+      ) {
+        ledger.begin(provider, model, feature)!(true, usage);
+      }
+
+      record(
+        LiveProvider.openrouter,
+        'model/sub-dollar',
+        UsageFeature.chat,
+        const ProviderUsage(cost: 0.3411),
+      );
+      record(
+        LiveProvider.openrouter,
+        'model/one-dollar',
+        UsageFeature.chat,
+        const ProviderUsage(cost: 1),
+      );
+      record(
+        LiveProvider.openrouter,
+        'model/zero',
+        UsageFeature.chat,
+        const ProviderUsage(cost: 0),
+      );
+      record(
+        LiveProvider.openai,
+        'unpriced-model',
+        UsageFeature.headsUp,
+        const ProviderUsage(outputTokens: 5),
+      );
+      record(
+        LiveProvider.deepgram,
+        'nova-3',
+        UsageFeature.transcription,
+        const ProviderUsage(audioSeconds: 1080),
+      );
+      record(
+        LiveProvider.gemini,
+        'gemini-2.5-flash',
+        UsageFeature.summaries,
+        const ProviderUsage(inputTokens: 1000, outputTokens: 8),
+      );
+      await tester.pumpWidget(
+        app(
+          SettingsScroll(
+            child: UsagePage(ledger: ledger, now: () => today),
+          ),
+        ),
+      );
+      expect(find.text(r'$0.3411'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$1.00'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$0'), findsAtLeastNWidgets(1));
+      expect(
+        find.text(r'≈$0.0003', findRichText: true),
+        findsAtLeastNWidgets(1),
+      );
+      final unknown = find.byKey(const ValueKey('usage-row-Heads Up'));
+      expect(
+        find.descendant(of: unknown, matching: find.text('—')),
+        findsNWidgets(2),
+      );
+      expect(find.text('18.0 min audio'), findsNWidgets(2));
+      expect(find.text('18.0 min'), findsOneWidget);
+      expect(find.text('Tokens / min'), findsOneWidget);
+      expect(find.textContaining('n/a tokens'), findsNothing);
+    },
+  );
+
+  testWidgets('stacks below 840 and uses a 300 px summary at 840', (
+    tester,
+  ) async {
+    seed();
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    for (final width in [839.0, 840.0, 1280.0]) {
+      tester.view.physicalSize = Size(width, 850);
+      await tester.pumpWidget(
+        app(
+          SingleChildScrollView(
+            child: UsagePage(ledger: ledger, now: () => today),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final summary = tester.getTopLeft(find.text('Total cost'));
+      final chart = tester.getTopLeft(find.text('Daily cost'));
+      if (width < 840) {
+        expect(chart.dx, summary.dx);
+        expect(chart.dy, greaterThan(summary.dy));
+      } else {
+        expect(chart.dx - summary.dx, 332);
+        expect(chart.dy, summary.dy);
+      }
+      final data = tester.widget<LineChart>(find.byType(LineChart)).data;
+      expect(tester.getSize(find.byType(LineChart)).height, 220);
+      expect(data.lineBarsData.every((bar) => !bar.isCurved), isTrue);
+      expect(data.betweenBarsData, hasLength(2));
+      final lastSpots = [
+        for (final (index, bar) in data.lineBarsData.take(3).indexed)
+          LineBarSpot(bar, index, bar.spots.last),
+      ];
+      final tooltip = data.lineTouchData.touchTooltipData
+          .getTooltipItems(lastSpots)
+          .first!
+          .text;
+      expect(tooltip, startsWith('Dec 3\n'));
+      expect(tooltip, contains('OpenRouter'));
+      expect(tooltip, contains(r'Deepgram  ≈$0.0090'));
+
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('shows ten breakdown rows before expanding', (tester) async {
+    for (var i = 0; i < 12; i++) {
+      ledger.begin(
+        LiveProvider.openrouter,
+        'model/fixture-$i',
+        UsageFeature.chat,
+      )!(true, ProviderUsage(cost: i + 1.0));
+    }
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<DataTable>(find.byType(DataTable)).rows,
+      hasLength(10),
+    );
+    final showAll = find.text('Show all');
+    await tester.ensureVisible(showAll);
     await tester.pumpAndSettle();
-    expect(find.text('n/a remaining  ·  No key limit'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(requests, 2);
+    await tester.tap(showAll);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DataTable>(find.byType(DataTable)).rows,
+      hasLength(12),
+    );
+    expect(showAll, findsNothing);
   });
 
   final screenPath = Platform.environment['AGP_USAGE_SCREEN_DIR'];
@@ -194,7 +400,6 @@ void main() {
     testWidgets('capture the populated Usage page', (tester) async {
       seed();
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1000, 1450);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       await tester.runAsync(() async {
@@ -215,37 +420,47 @@ void main() {
               .load();
         }
       });
-      for (final brightness in Brightness.values) {
-        final key = GlobalKey();
-        await tester.pumpWidget(
-          app(
-            RepaintBoundary(
-              key: key,
-              child: SettingsScroll(
-                maxWidth: 1002,
-                child: UsagePage(ledger: ledger, now: () => today),
-              ),
-            ),
-            brightness: brightness,
-          ),
+      for (final width in [1280, 720]) {
+        tester.view.physicalSize = Size(
+          width.toDouble(),
+          width == 1280 ? 1250 : 1520,
         );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Select usage range'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Past 7 days'));
-        await tester.pumpAndSettle();
-        final render =
-            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        await tester.runAsync(() async {
-          final image = await render.toImage();
-          try {
-            final png = await image.toByteData(format: ui.ImageByteFormat.png);
-            File('$screenPath/usage-${brightness.name}.png')
-                .writeAsBytesSync(png!.buffer.asUint8List());
-          } finally {
-            image.dispose();
-          }
-        });
+        for (final brightness in Brightness.values) {
+          final key = GlobalKey();
+          await tester.pumpWidget(
+            app(
+              RepaintBoundary(
+                key: key,
+                child: SettingsScroll(
+                  maxWidth: UsagePage.maxWidth,
+                  alignment: Alignment.topCenter,
+                  child: UsagePage(ledger: ledger, now: () => today),
+                ),
+              ),
+              brightness: brightness,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Select usage range'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('7 days'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final render =
+              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          await tester.runAsync(() async {
+            final image = await render.toImage();
+            try {
+              final png = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              File('$screenPath/usage-${brightness.name}-$width.png')
+                  .writeAsBytesSync(png!.buffer.asUint8List());
+            } finally {
+              image.dispose();
+            }
+          });
+        }
       }
     });
   }

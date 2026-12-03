@@ -627,8 +627,11 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                 observers: [_observers[section]!],
                 onGenerateRoute: (_) => MaterialPageRoute<void>(
                   builder: (_) => SettingsScroll(
+                    alignment: section == _Section.usage
+                        ? Alignment.topCenter
+                        : Alignment.topLeft,
                     maxWidth: section == _Section.usage
-                        ? 920
+                        ? UsagePage.maxWidth
                         : section == _Section.appearance
                         ? 820
                         : 670,
