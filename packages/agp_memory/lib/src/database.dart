@@ -16,33 +16,13 @@ part 'database.g.dart';
 /// header: it is written only inside the transaction that creates or rebuilds
 /// the archive, never by drift's migration runner.
 ///
-/// - Format 1: pre-unification archives (`turn-window-v2` chunks).
-/// - Format 2: unified chunks in `source_chunks`, `chunk_fts`,
-///   `embedding_manifests` and `embedding_chunks`.
-/// - Format 3: the same layout under new physical names (see
-///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
-/// - Format 4: Arabic spelling folded in keyword index bodies and speakers.
-///
-/// Opening an archive with a format newer than [archiveFormatVersion] fails
-/// closed so older binaries never overwrite or erase newer archives. Opening
-/// an older one drops every derived table, including older diagnostics, and
-/// rebuilds them from the canonical source text.
+/// Only the current archive format is supported. Missing index markers or a
+/// stale format marker trigger a rebuild from canonical source text.
 const archiveFormatVersion = 4;
 
 /// Current derived-index marker version for [archiveFormatVersion].
 const derivedIndexVersion =
     '$chunkingVersion;embedding-parts-v1;arabic-fold-v1';
-
-/// Derived tables of earlier formats. Dropped whenever derived data is
-/// rebuilt, so nothing an older layout recorded (including diagnostics) can
-/// outlive the migration, and a still-connected older writer finds no table
-/// to write into.
-const _legacyDerivedTables = [
-  'embedding_chunks',
-  'embedding_manifests',
-  'chunk_fts',
-  'source_chunks',
-];
 
 /// How long a writer waits for another connection to release the archive
 /// before reporting `archive_in_use`.
@@ -54,7 +34,7 @@ class MemoryDatabase extends _$MemoryDatabase {
 
   /// Brings derived indexes up to date before the first query; set by the
   /// owning store.
-  Future<void> Function(OpeningDetails details)? maintainDerivedIndexes;
+  Future<void> Function()? maintainDerivedIndexes;
 
   @override
   int get schemaVersion => archiveFormatVersion;
@@ -73,20 +53,9 @@ class MemoryDatabase extends _$MemoryDatabase {
       await _initializeArchiveIdentity();
       await writeDerivedMarkers();
     }),
-    onUpgrade: (m, from, to) async {
-      if (from > to) {
-        throw MemoryException(
-          code: 'unsupported_archive_format',
-          message:
-              'Archive format $from is newer than this build supports ($to)',
-        );
-      }
-      // Recognized older format: the rebuild in beforeOpen publishes the new
-      // header together with the rebuilt indexes.
-    },
-    beforeOpen: (details) async {
+    beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
-      await maintainDerivedIndexes?.call(details);
+      await maintainDerivedIndexes?.call();
     },
   );
 
@@ -101,16 +70,11 @@ class MemoryDatabase extends _$MemoryDatabase {
     derivedIndexSkips,
   ];
 
-  /// Drops every derived table of this and earlier formats and creates the
-  /// current ones empty. Only valid inside the rebuild transaction.
+  /// Drops and recreates the derived tables inside the rebuild transaction.
   Future<void> recreateDerivedTables() async {
-    final drop = [
-      ..._legacyDerivedTables,
-      for (final entity in derivedTables.reversed)
-        if (entity is TableInfo) entity.actualTableName,
-    ];
-    for (final table in drop) {
-      await customStatement('DROP TABLE IF EXISTS $table');
+    for (final entity
+        in derivedTables.reversed.whereType<TableInfo<Table, Object?>>()) {
+      await customStatement('DROP TABLE IF EXISTS ${entity.actualTableName}');
     }
     final migrator = createMigrator();
     for (final entity in derivedTables) {
@@ -185,8 +149,8 @@ QueryExecutor archiveExecutor(File file, {DatabaseSetup? setup}) =>
 
 /// Opens the archive for its single writer: sets the busy timeout and takes
 /// an exclusive SQLite lock before anything reads the file, then reads the
-/// header under that lock so a concurrent creator cannot race the migration
-/// decision. A read-only opener takes no lock and makes the connection
+/// header under that lock so a concurrent creator cannot race initialization.
+/// A read-only opener takes no lock and makes the connection
 /// `query_only`, so nothing it runs can write. Every open failure is reported
 /// to [onFailure] as a [MemoryException] before it propagates, because
 /// drift's isolate channel reduces errors raised while opening to their text.
@@ -218,7 +182,6 @@ final class ArchiveOpener implements QueryExecutorUser {
   }
 
   Future<void> _open(QueryExecutor executor) async {
-    final int version;
     await executor.ensureOpen(this);
     // The busy timeout precedes every statement that touches the file.
     await executor.runCustom('PRAGMA busy_timeout = $_lockWaitMs');
@@ -234,19 +197,19 @@ final class ArchiveOpener implements QueryExecutorUser {
       await executor.runCustom('COMMIT');
     }
     final rows = await executor.runSelect('PRAGMA user_version', const []);
-    version = rows.single.values.single as int;
-    if (readOnly && version != schemaVersion) {
-      throw version > schemaVersion
-          ? MemoryException(
-              code: 'unsupported_archive_format',
-              message:
-                  'Archive format $version is newer than this build supports '
-                  '($schemaVersion)',
-            )
-          : MemoryException(
-              code: 'archive_read_only',
-              message: 'Archive needs an upgrade; open it for writing first',
-            );
+    final version = rows.single.values.single as int;
+    if (version != 0 && version != schemaVersion) {
+      throw MemoryException(
+        code: 'unsupported_archive_format',
+        message:
+            'Archive format $version is unsupported (expected $schemaVersion)',
+      );
+    }
+    if (readOnly && version == 0) {
+      throw MemoryException(
+        code: 'archive_read_only',
+        message: 'Archive needs initialization; open it for writing first',
+      );
     }
     return _inner.beforeOpen(
       executor,

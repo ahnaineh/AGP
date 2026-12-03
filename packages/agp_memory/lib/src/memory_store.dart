@@ -53,8 +53,8 @@ class MemoryStore {
   /// Host-supplied executor, also usable for SQL operation tracing in tests;
   /// see [archiveExecutor] for how to create one. With [readOnly], the store
   /// takes no lock, the connection is `query_only`, and every mutating call
-  /// fails with `archive_read_only`, as does opening an archive that needs an
-  /// upgrade or index maintenance.
+  /// fails with `archive_read_only`, as does opening an archive that needs
+  /// initialization or index maintenance.
   factory MemoryStore.withExecutor(
     QueryExecutor executor, {
     int rebuildBatchSize = 64,
@@ -175,22 +175,10 @@ class MemoryStore {
           Map<String, Object?>.unmodifiable(row.data),
       ]);
 
-  /// Inspects the header and derived-index markers using reads only. Fails
-  /// closed if the archive records a format newer than [archiveFormatVersion]
-  /// or an unknown retrieval marker so older binaries never overwrite or
-  /// erase newer data. Any older format is rebuilt wholesale.
+  /// Checks derived-index markers after the opener has validated the header.
+  /// Missing markers or a stale format marker trigger repair. Unknown
+  /// versions fail closed.
   Future<_DerivedIndexState> _inspectDerivedIndexState() async {
-    final userVersion = (await _rows(
-      'PRAGMA user_version',
-    )).single.read<int>('user_version');
-    if (userVersion > archiveFormatVersion) {
-      _fail(
-        'unsupported_archive_format',
-        'Archive format $userVersion is newer than this build supports '
-            '($archiveFormatVersion)',
-      );
-    }
-    if (userVersion < archiveFormatVersion) return _DerivedIndexState.rebuild;
     final tables = await _rows(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_indexes'",
     );
@@ -223,9 +211,7 @@ class MemoryStore {
         'Unrecognized retrieval index version "$retrieval"',
       );
     }
-    // The header and markers are published together; anything missing or
-    // older means a foreign or interrupted write, so rebuild from source text.
-    return format == archiveFormatVersion && retrieval == derivedIndexVersion
+    return format == archiveFormatVersion && retrieval != null
         ? _DerivedIndexState.upToDate
         : _DerivedIndexState.rebuild;
   }
@@ -279,7 +265,7 @@ class MemoryStore {
   /// both format markers and the header are published in one transaction.
   /// Any storage failure aborts before publication, keeping the previous
   /// indexes and markers, so the next open retries.
-  Future<void> _maintainDerivedIndexes(OpeningDetails details) async {
+  Future<void> _maintainDerivedIndexes() async {
     final state = await _inspectDerivedIndexState();
     final staleProfiles =
         state == _DerivedIndexState.upToDate &&

@@ -27,7 +27,7 @@ needs. Work items refer to the workstreams below.
 
 - **W0. Merge the Larkspur benchmark and baseline into `main`.**
 - **W1. Evaluation harness.** Save full traces per question. Record and replay model responses (offline, deterministic rerun). Latency and cost per successful task. Repeat runs with bootstrap confidence intervals. A single-shot RAG baseline (same retrieval, one answer call, same citation checks). Budget sweeps.
-- **W2. Cleanup.** Remove "memory agent" naming and the legacy compatibility code.
+- **W2. Cleanup.** Use assistant and memory archive terminology and remove obsolete compatibility code.
 - **W3. Unified chunking.** One cut per speaker turn, capped at E5's limit; keyword search and E5 share chunks. Then decide on E5 with repeat runs.
 - **W4. Error analysis and fix.** Group the dev failures by consequence and cause, using traces. Implement the likeliest fix: a coverage check (every part of the question has a cited passage) and/or the research tool. Iterate on dev, then confirm once on the held-out test split. Define the acceptance test and threshold.
 - **W5. Security.** Threat model and prompt-injection fixtures, with tests verified from traces and database state.

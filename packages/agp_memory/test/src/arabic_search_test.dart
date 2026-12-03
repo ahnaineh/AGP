@@ -122,15 +122,10 @@ void main() {
       await initial.close();
     }
 
-    // Format 3 used the same tables but stored the original strings in FTS.
+    // Simulate a damaged index in a current-format archive.
     final raw = sqlite3.open(file.path);
     try {
-      raw.execute('PRAGMA user_version = 3');
-      raw.execute("UPDATE derived_indexes SET version='3' WHERE name='format'");
-      raw.execute(
-        "UPDATE derived_indexes SET version='unified-turn-v4;embedding-parts-v1' "
-        "WHERE name='retrieval'",
-      );
+      raw.execute("DELETE FROM derived_indexes WHERE name='retrieval'");
       raw.execute('UPDATE retrieval_fts SET body=?, speakers=?', [
         body,
         speaker,
