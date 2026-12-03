@@ -17,6 +17,10 @@ import '../../desktop_notes_actions.dart';
 import '../../desktop_personal_memory_dialog.dart'
     show showPersonalReplyEvidence;
 import '../../desktop_workspace.dart';
+import '../../export/desktop_export.dart';
+import '../../export/export_document.dart';
+import '../export/export_file.dart';
+import '../export/report_card.dart';
 import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
@@ -99,6 +103,7 @@ class ChatViewState extends State<ChatView> {
   Set<String>? _readingRunIds;
   String? _scopedMeetingId;
   _InspectorSession? _inspector;
+  ({String runId, int index, Future<ExportDocument> document})? _reportPreview;
 
   DesktopController get c => widget.controller;
 
@@ -414,6 +419,17 @@ class ChatViewState extends State<ChatView> {
             ? bookmarks.reversed.toList()
             : visible.reversed.take(_visibleTurnCount).toList();
 
+        final preview = _reportPreview;
+        final reportTurn = preview == null
+            ? null
+            : allTurns.where((turn) => turn.runId == preview.runId).firstOrNull;
+        final openReport =
+            preview != null &&
+                reportTurn != null &&
+                preview.index < reportTurn.reports.length
+            ? reportTurn.reports[preview.index]
+            : null;
+
         return CallbackShortcuts(
           bindings: {
             if (_inspector != null)
@@ -431,17 +447,26 @@ class ChatViewState extends State<ChatView> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: _buildStreamColumn(
-                      context,
-                      items: items,
-                      totalTurnCount: allTurns.length,
-                      bookmarkCount: bookmarks.length,
-                      desk: desk,
-                      prefs: prefs,
+                  if (openReport != null)
+                    Expanded(
+                      child: ReportPreview(
+                        title: openReport.draft.title,
+                        document: preview!.document,
+                        onClose: () => setState(() => _reportPreview = null),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: _buildStreamColumn(
+                        context,
+                        items: items,
+                        totalTurnCount: allTurns.length,
+                        bookmarkCount: bookmarks.length,
+                        desk: desk,
+                        prefs: prefs,
+                      ),
                     ),
-                  ),
-                  if (desk && session != null)
+                  if (openReport == null && desk && session != null)
                     EvidenceInspectorPanel(
                       width: inspectorWidth,
                       entry: session.entry,
@@ -822,6 +847,29 @@ class ChatViewState extends State<ChatView> {
                         },
                   visualCanvasBuilder: widget.visualCanvasBuilder,
                 ),
+                for (final (index, report) in turn.reports.indexed) ...[
+                  SizedBox(height: tokens.spaceMd),
+                  ReportCard(
+                    key: ValueKey((turn.runId, index)),
+                    report: report,
+                    onDownload: (format) async {
+                      await downloadReport(
+                        context,
+                        title: report.draft.title,
+                        createdAt: report.createdAt,
+                        format: format,
+                        load: () => loadGeneratedReport(c, report),
+                      );
+                    },
+                    onPreview: () => setState(
+                      () => _reportPreview = (
+                        runId: turn.runId,
+                        index: index,
+                        document: loadGeneratedReport(c, report),
+                      ),
+                    ),
+                  ),
+                ],
                 if (turn.limitations.isNotEmpty) ...[
                   SizedBox(height: tokens.spaceSm),
                   for (final note in turn.limitations)

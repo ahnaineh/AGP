@@ -7,9 +7,7 @@ class _ToolError implements Exception {
 }
 
 const _descriptions = {
-  'create_report':
-      'Draft a downloadable report as structured plain text. '
-      'Use only when the user asks for a report, document, or downloadable file.',
+  'create_report': reportToolDescription,
   'agp_search':
       'Search meeting transcripts and messages. Returns ranked passages, each with a citation handle (S…), '
       'meeting, when (absolute time), at (time into the meeting) and speakers. Use short keyword queries and '
@@ -199,7 +197,11 @@ class _Tools {
       for (final h in pendingHandles) {
         if (notes[h] case final note?) {
           shownNotes[h] = note;
-          if (_noteTexts[h] case final text?) _shownNoteTexts[h] = text;
+          if (_noteTexts[h] case final text?) {
+            _shownNoteTexts[h] = text;
+          } else {
+            _shownNoteTexts.remove(h);
+          }
         }
       }
       if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
@@ -593,6 +595,7 @@ class _Tools {
     for (final e in notes.entries) {
       if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {
         notes[e.key] = citation;
+        _noteTexts.remove(e.key);
         pendingHandles.add(e.key);
         return e.key;
       }

@@ -1,0 +1,592 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/export/desktop_export.dart';
+import 'package:agp/export/export_content.dart';
+import 'package:agp/export/export_document.dart';
+import 'package:agp/export/export_docx.dart';
+import 'package:agp/export/export_markdown.dart';
+import 'package:agp/export/export_pdf.dart';
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:markdown/markdown.dart' as md;
+import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
+
+import 'desktop_integration_test.dart' show call, message, offlineProvider;
+
+http.Response _response(Map<String, Object?> item) => http.Response.bytes(
+  utf8.encode(
+    jsonEncode({
+      'model': 'explicit-model-id',
+      'status': 'completed',
+      'usage': {'input_tokens': 3000, 'output_tokens': 140},
+      'output': [item],
+    }),
+  ),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+final _meeting = Meeting(
+  id: 'pilot',
+  title: 'Design pilot',
+  startedAt: DateTime(2026, 12, 3, 13, 30),
+  timezone: 'Asia/Beirut',
+);
+
+const _arabic = 'اتفقنا على إطلاق Pilot 2 يوم الثلاثاء.';
+const _englishFirst = 'Pilot 2 يبدأ يوم الثلاثاء at 10:30.';
+const _quote = 'Launch on Tuesday.';
+const _untrusted = '''
+![hidden](https://example.test/tracker.png)
+<img src="https://example.test/tracker.png">
+![reference][pixel]
+[pixel]: https://example.test/tracker.png
+<iframe src="https://example.test/tracker.html"></iframe>
+''';
+
+SourceInput _source({int revision = 1, String content = '$_quote $_arabic'}) =>
+    SourceInput(
+      eventId: 'turn-$revision',
+      sourceId: 'transcript-turn',
+      revision: revision,
+      kind: SourceKind.transcript,
+      content: content,
+      recordedAt: _meeting.startedAt,
+      ingestedAt: _meeting.startedAt,
+      finalized: true,
+      meetingId: _meeting.id,
+      speakerLabel: 'ليلى',
+      speakerPersonId: 'leila',
+      attribution: 'user_confirmed',
+      startMs: 1500,
+      endMs: 6400,
+      reason: revision == 1 ? null : 'Correct the meeting day.',
+    );
+
+SavedTurn _turn(SourceRef ref) => SavedTurn('run', 'When does the pilot start?')
+  ..status = RunStatus.succeeded
+  ..encodedAnswer = jsonEncode({
+    'version': 2,
+    'text': 'Launch on **Tuesday**. [1]\n\n$_englishFirst',
+    'provider': 'offline',
+    'model': 'fixture',
+    'modelCalls': 1,
+    'toolCalls': 1,
+    'sourceSequence': 1,
+    'evidence': [ref.toJson()],
+  });
+
+ExportMeeting _fixture() {
+  final accountId = SynthesisWorker.accountId(_meeting.id);
+  return (
+    meeting: _meeting,
+    account: PageSnapshot(
+      pageId: accountId,
+      revision: 1,
+      health: EvidenceHealth.supported,
+      commitSequence: 1,
+      page: PageDraft(
+        id: accountId,
+        title: _meeting.title,
+        blocks: [
+          MemoryBlock(
+            id: 'summary',
+            heading: 'Summary',
+            body:
+                '$_arabic\n\n| Owner | Task |\n| --- | --- |\n| Layla | Send invitations |',
+            evidence: [],
+            inference: true,
+          ),
+        ],
+        reason: 'fixture',
+      ),
+    ),
+    headsUp: [
+      for (final (i, kind) in [
+        HeadsUpKind.agreed,
+        HeadsUpKind.action,
+        HeadsUpKind.conflict,
+      ].indexed)
+        (
+          id: 'heads-up-$i',
+          meetingId: _meeting.id,
+          editedTitle: null,
+          dismissed: false,
+          history: [
+            (
+              kind: kind,
+              title: 'Review item ${i + 1}',
+              evidence: [],
+              action: null,
+            ),
+          ],
+        ),
+    ],
+  );
+}
+
+void main() {
+  test(
+    'assistant creates a checked report, restores it, and deletes it with chat',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-report-reopen-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      var controller = await DesktopController.open(directory);
+      addTearDown(() => controller.close());
+      await controller.memory.ingestMeetingSource(_meeting, _source());
+      await controller.refresh();
+      controller.configure(offlineProvider());
+      var calls = 0;
+      final client = MockClient((request) async {
+        final wire = jsonDecode(request.body) as Map<String, dynamic>;
+        switch (calls++) {
+          case 0:
+            expect(
+              wire['tools'],
+              contains(
+                isA<Map<String, dynamic>>().having(
+                  (tool) => tool['name'],
+                  'name',
+                  'create_report',
+                ),
+              ),
+            );
+            return _response(
+              call('agp_read_source', {
+                'source_id': _source().sourceId,
+              }, 'read'),
+            );
+          case 1:
+            return _response(
+              call('create_report', {
+                'title': 'Pilot follow-up',
+                'summary':
+                    'The pilot starts Tuesday [S1]. Launch is free [S99].',
+                'sections': [
+                  {
+                    'heading': 'Decisions',
+                    'blocks': [
+                      {'type': 'paragraph', 'text': _arabic},
+                      {'type': 'quote', 'text': _quote, 'source': 'S1'},
+                      {
+                        'type': 'quote',
+                        'text': 'A fabricated quote.',
+                        'source': 'S1',
+                      },
+                      {
+                        'type': 'bullets',
+                        'items': ['Invite the team'],
+                      },
+                      {
+                        'type': 'table',
+                        'columns': ['Owner', 'Task'],
+                        'rows': [
+                          ['Layla', 'Invite'],
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              }, 'report'),
+            );
+          default:
+            return _response(
+              message(
+                '{"answer":"Your report is ready.","status":"answered","citations":[]}',
+              ),
+            );
+        }
+      });
+      await controller.ask(
+        'Create a downloadable report about the pilot.',
+        client: client,
+      );
+      expect(calls, 3, reason: controller.turns.single.reason);
+      final runId = controller.turns.single.runId;
+      expect(controller.turns.single.status, RunStatus.succeeded);
+      expect(controller.turns.single.answer!['evidence'], isEmpty);
+      await controller.close();
+
+      controller = await DesktopController.open(directory);
+      final saved = controller.turns.single.reports.single;
+      expect(
+        saved.draft.summary,
+        'The pilot starts Tuesday [1]. Launch is free (unverified).',
+      );
+      expect(saved.evidence.single.source?.sourceId, _source().sourceId);
+      final report = await loadGeneratedReport(controller, saved);
+      expect(
+        report.blocks.whereType<ExportQuote>().map((quote) => quote.text),
+        ['$_quote [1]', 'A fabricated quote. (unverified)'],
+      );
+      expect(
+        report.blocks.whereType<ExportFootnote>().single.quote,
+        contains(_quote),
+      );
+      expect(
+        report.blocks.whereType<ExportFootnote>().single.attribution,
+        contains('Design pilot'),
+      );
+      expect(renderMarkdown(report), contains(_arabic));
+
+      final payload = (await controller.chat.readReports(
+        DesktopController.branch,
+      ))[runId]!;
+      await controller.deleteReports();
+      expect(controller.turns.single.answer, isNotNull);
+      expect(controller.turns.single.reports, isEmpty);
+
+      await controller.close();
+
+      // A second report verifies the normal turn-deletion path.
+      final store = ChatStore.inMemory();
+      addTearDown(store.close);
+      final writer = await store.acquireWriter('test');
+      await store.createConversation(
+        writer,
+        conversationId: 'chat',
+        branchId: 'branch',
+        title: 'Test',
+      );
+      await store.submit(
+        writer,
+        branchId: 'branch',
+        expectedVersion: 1,
+        submissionId: 'submit',
+        runId: 'run',
+        text: 'Report',
+      );
+      await store.startRun(writer, 'run');
+      await store.completeText(
+        writer,
+        'run',
+        ['Answer'],
+        isCancelled: () => false,
+        reportPayload: payload,
+      );
+      expect(await store.readReports('branch'), containsPair('run', payload));
+      await store.deleteTurn(writer, branchId: 'branch', runId: 'run');
+      expect(await store.readReports('branch'), isEmpty);
+    },
+  );
+
+  test('assistant report fields and size limits are validated', () {
+    const paragraph = {'type': 'paragraph', 'text': 'Decision'};
+    Map<String, Object?> draft(
+      int sections,
+      int blocks, {
+      String title = 'Report',
+    }) => {
+      'title': title,
+      'sections': List.generate(
+        sections,
+        (i) => {
+          'heading': 'Heading $i',
+          'blocks': List.filled(blocks, paragraph),
+        },
+      ),
+    };
+    expect(ReportDraft.parse(draft(30, 6)).sections, hasLength(30));
+    expect(
+      ReportDraft.parse(draft(1, 200, title: 'ع' * 120)).sections.single.blocks,
+      hasLength(200),
+    );
+    expect(() => ReportDraft.parse(draft(31, 1)), throwsFormatException);
+    expect(() => ReportDraft.parse(draft(2, 101)), throwsFormatException);
+    expect(
+      () => ReportDraft.parse(draft(1, 1, title: 'ع' * 121)),
+      throwsFormatException,
+    );
+    expect(
+      () => ReportBlock.parse({'type': 'raw_html', 'text': '<script/>'}),
+      throwsFormatException,
+    );
+    expect(
+      () => ReportBlock.parse({'type': 'quote', 'text': 'No source'}),
+      throwsFormatException,
+    );
+    expect(
+      () => ReportBlock.parse({
+        'type': 'table',
+        'columns': ['Two', 'columns'],
+        'rows': [
+          ['short'],
+        ],
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'meeting notes and transcript formats use the available local content',
+    () {
+      final report = meetingNotesReport(_fixture());
+      expect(report.title, _meeting.title);
+      expect(
+        (report.blocks.first as ExportParagraph).text,
+        startsWith('2026-12-03 13:30 '),
+      );
+      expect(
+        report.blocks.whereType<ExportParagraph>().map((b) => b.text),
+        contains(_arabic),
+      );
+      expect(
+        report.blocks.whereType<ExportHeading>().map((b) => b.text),
+        containsAll(['Summary', 'Heads Up']),
+      );
+      expect(report.blocks.whereType<ExportTable>().single.rows, [
+        ['Layla', 'Send invitations'],
+      ]);
+      expect(report.blocks.whereType<ExportList>().single.items, [
+        'Decision: Review item 1',
+        'Action: Review item 2',
+        'Conflict: Review item 3',
+      ]);
+
+      final transcript = transcriptReport(_meeting, [
+        _source(content: '$_quote\n$_arabic'),
+      ]);
+      expect(
+        renderTranscriptText(transcript),
+        'ليلى · 00:00:01.500–00:00:06.400 · $_quote $_arabic\n',
+      );
+      expect(renderMarkdown(report), contains('## Meeting account'));
+    },
+  );
+
+  test(
+    'chat fixture exports the pinned quote and preserves source numbering',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-export-test-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final controller = await DesktopController.open(directory);
+      addTearDown(controller.close);
+      final source = _source();
+      await controller.memory.ingestMeetingSource(_meeting, source);
+      await controller.memory.ingest(
+        _source(revision: 2, content: 'Launch on Wednesday.'),
+      );
+      await controller.refresh();
+
+      final turn = _turn(
+        SourceRef(
+          sourceId: source.sourceId,
+          revision: 1,
+          startUtf16: 0,
+          endUtf16: _quote.length,
+        ),
+      );
+      final second = SavedTurn('pending', 'Who will send invitations?');
+      final report = await loadChatReport(controller, [turn, second]);
+      expect(report.title, 'Chat conversation');
+      final footnote = report.blocks.whereType<ExportFootnote>().single;
+      expect(footnote.label, '[1]');
+      expect(
+        footnote.attribution,
+        allOf(
+          startsWith('Design pilot · 2026-12-03 13:30'),
+          endsWith('· ليلى · Historical revision 1'),
+        ),
+      );
+      expect(footnote.quote, _quote);
+      expect(
+        report.blocks.whereType<ExportParagraph>().map((b) => b.text),
+        containsAllInOrder([
+          turn.question,
+          'Launch on Tuesday. [1]',
+          second.question,
+        ]),
+      );
+
+      await controller.memory.deleteMeeting(_meeting.id);
+      final removed = await loadChatReport(controller, [turn]);
+      expect(removed.blocks.whereType<ExportFootnote>().single.quote, isNull);
+    },
+  );
+
+  test(
+    'Markdown golden preserves structure, Arabic and inert literal text',
+    () {
+      final document = ExportDocument('Meeting report', [
+        const ExportHeading(2, 'Table of contents'),
+        const ExportList(['Design pilot', 'متابعة المشروع'], numbered: true),
+        const ExportHeading(2, 'Design pilot'),
+        const ExportParagraph(_arabic),
+        const ExportTable(
+          ['Owner', 'Task'],
+          [
+            ['Layla', 'Invite | review'],
+          ],
+        ),
+        const ExportQuote('Ready <today> & tomorrow.'),
+        const ExportHeading(3, 'Sources'),
+        const ExportFootnote(
+          '[1]',
+          'Design pilot · 3 Dec 2026 · Layla',
+          _quote,
+        ),
+      ]);
+      final expected = File('test/fixtures/report.md')
+          .readAsStringSync()
+          .replaceAll('\r\n', '\n');
+      expect(renderMarkdown(document), expected);
+
+      final attack = ExportDocument('![title](https://example.test/pixel)', [
+        const ExportParagraph(_untrusted),
+        const ExportList([_untrusted]),
+        const ExportQuote(_untrusted),
+        const ExportTable(
+          ['Input'],
+          [
+            [_untrusted],
+          ],
+        ),
+        const ExportFootnote('[1]', _untrusted, _untrusted),
+      ]);
+      final html = md.markdownToHtml(
+        renderMarkdown(attack),
+        extensionSet: md.ExtensionSet.gitHubFlavored,
+      );
+      expect(html, isNot(contains(RegExp(r'<(?:img|iframe)\b'))));
+    },
+  );
+
+  test(
+    'PDF and Word generate static documents with Arabic and long text',
+    () async {
+      final font = ByteData.sublistView(
+        File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+      );
+      final fixture = meetingNotesReport(_fixture());
+      final document = ExportDocument(fixture.title, [
+        ...fixture.blocks,
+        const ExportParagraph(_englishFirst),
+        const ExportParagraph(_untrusted),
+        ExportParagraph(
+          List.filled(
+            480,
+            'A long finalized transcript with several pages.',
+          ).join(' '),
+        ),
+      ]);
+
+      final pdf = await renderPdf(document, font);
+      final pdfText = latin1.decode(pdf);
+      expect(pdfText, startsWith('%PDF-'));
+      expect(pdfText, contains('/FontFile2'));
+      expect(
+        pdfText,
+        isNot(
+          contains(
+            RegExp(r'/(JavaScript|Launch|OpenAction|URI|EmbeddedFiles)\b'),
+          ),
+        ),
+      );
+      expect(
+        RegExp(r'/Type\s*/Page\b').allMatches(pdfText).length,
+        greaterThan(1),
+      );
+
+      final docx = ZipDecoder().decodeBytes(
+        renderDocx(document, font),
+        verify: true,
+      );
+      expect(
+        docx.files.map((file) => file.name),
+        unorderedEquals([
+          '[Content_Types].xml',
+          '_rels/.rels',
+          'word/document.xml',
+          'word/_rels/document.xml.rels',
+          'word/fontTable.xml',
+          'word/_rels/fontTable.xml.rels',
+          'word/fonts/DejaVuSans.odttf',
+        ]),
+      );
+      XmlDocument part(String path) =>
+          XmlDocument.parse(utf8.decode(docx.findFile(path)!.content));
+      for (final relation in docx.files.where(
+        (file) => file.name.endsWith('.rels'),
+      )) {
+        expect(
+          part(relation.name).rootElement.childElements.single
+              .getAttribute('TargetMode'),
+          isNull,
+        );
+      }
+      final xml = part('word/document.xml');
+      const namespace =
+          'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+      final paragraphs = xml.findAllElements('p', namespaceUri: namespace);
+      String textOf(XmlElement paragraph) => paragraph
+          .findAllElements('t', namespaceUri: namespace)
+          .map((n) => n.innerText)
+          .join();
+      final arabic = paragraphs.firstWhere((p) => textOf(p) == _arabic);
+      final mixed = paragraphs.firstWhere((p) => textOf(p) == _englishFirst);
+      expect(
+        arabic.findAllElements('bidi', namespaceUri: namespace),
+        isNotEmpty,
+      );
+      expect(mixed.findAllElements('bidi', namespaceUri: namespace), isEmpty);
+      expect(mixed.findAllElements('rtl', namespaceUri: namespace), isNotEmpty);
+      expect(
+        xml.rootElement.innerText,
+        contains('<img src="https://example.test/tracker.png">'),
+      );
+
+      final fontTable = part('word/fontTable.xml');
+      final entry = fontTable
+          .findAllElements('embedRegular', namespaceUri: namespace)
+          .single;
+      final hex = entry
+          .getAttribute('fontKey', namespaceUri: namespace)!
+          .replaceAll(RegExp('[{}-]'), '');
+      final key = [
+        for (var i = 0; i < 32; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ];
+      final embedded = docx.findFile('word/fonts/DejaVuSans.odttf')!.content;
+      for (var i = 0; i < 32; i++) {
+        embedded[i] ^= key[15 - i % 16];
+      }
+      expect(embedded, font.buffer.asUint8List());
+
+      // Poppler is optional on developer machines and Windows CI.
+      if (Platform.isLinux && File('/usr/bin/pdftotext').existsSync()) {
+        final temp = await Directory.systemTemp.createTemp('agp-export-pdf-');
+        addTearDown(() => temp.delete(recursive: true));
+        final file = await File(p.join(temp.path, 'report.pdf'))
+            .writeAsBytes(pdf);
+        final result = await Process.run('/usr/bin/pdftotext', [
+          '-layout',
+          file.path,
+          '-',
+        ]);
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          allOf(
+            contains('Design pilot'),
+            contains('Pilot 2'),
+            contains('10:30'),
+          ),
+        );
+      }
+    },
+  );
+}

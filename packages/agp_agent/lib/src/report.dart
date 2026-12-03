@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agp_memory/agp_memory.dart';
 
 import 'assistant.dart' show PersonalMemoryItem;
@@ -22,6 +24,27 @@ ReportJson _block(String type, ReportJson fields) => _object({
   },
   ...fields,
 });
+
+const reportToolDescription =
+    'Draft a downloadable report as structured plain text.';
+const reportPromptGuidance =
+    'Call create_report only when the user asks for a report, document, or '
+    'downloadable file. Otherwise answer normally. Investigate before drafting. '
+    'Use plain text with handles like [S1] after sourced claims. Give quotes '
+    'verbatim with their source handle. The app renders the report. Reply '
+    'briefly in the normal answer format after drafting.';
+
+int get reportToolContextBytes => utf8
+    .encode(
+      jsonEncode({
+        'type': 'function',
+        'name': 'create_report',
+        'description': reportToolDescription,
+        'parameters': reportToolSchema,
+        'guidance': reportPromptGuidance,
+      }),
+    )
+    .length;
 
 final reportToolSchema = _object(
   {

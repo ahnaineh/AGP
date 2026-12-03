@@ -20,6 +20,7 @@ import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
+import 'export/desktop_report.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -69,6 +70,7 @@ class SavedTurn {
   RunStatus status = RunStatus.queued;
   String reason = '';
   bool bookmarked = false;
+  List<StoredReport> reports = const [];
   Map<String, dynamic>? get answer {
     if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
@@ -687,6 +689,15 @@ class DesktopController extends ChangeNotifier {
         default:
           break;
       }
+    }
+    final reports = await chat.readReports(branch);
+    for (final entry in reports.entries) {
+      final turn = byRun[entry.key];
+      if (turn == null || turn.status != RunStatus.succeeded) continue;
+      turn.reports = List.unmodifiable([
+        for (final doc in jsonDecode(entry.value) as List)
+          StoredReport.fromJson(doc as Map<String, dynamic>),
+      ]);
     }
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in byRun.values) {
@@ -1522,6 +1533,10 @@ class DesktopController extends ChangeNotifier {
     () => chat.deleteTurns(_writer, branchId: branch, runIds: [runId]),
   );
 
+  /// Removes saved reports during a workspace reset.
+  Future<void> deleteReports() =>
+      _editTurn(() => chat.deleteReports(_writer, branch));
+
   Future<void> _editTurn(Future<void> Function() edit) async {
     if (_closing || providerBusy) {
       throw StateError('Wait for the current work to finish.');
@@ -1716,7 +1731,7 @@ class DesktopController extends ChangeNotifier {
             isCancelled: isCancelled,
             limits: ContextLimits(
               maxBytes: max(
-                registration.chatContextBytes,
+                registration.chatContextBytes - reportToolContextBytes,
                 utf8.encode(jsonEncode(question)).length + 512,
               ),
               maxHistoryTurns: 16,
@@ -1846,6 +1861,7 @@ class DesktopController extends ChangeNotifier {
                 UiPreferencesTool(prefs).toHostTool(),
             ],
             readOnly: retryRunId != null,
+            enableReports: true,
           ).answer(
             run: run,
             question: context.current.text,
@@ -1875,7 +1891,7 @@ class DesktopController extends ChangeNotifier {
         );
       } else if (released != null) {
         await memory.publishWithCitations(
-          released.sources,
+          released.publicationSources,
           (report) async {
             final answer = released.withCheckedSources(report);
             final directRefs = {
@@ -1962,6 +1978,11 @@ class DesktopController extends ChangeNotifier {
               _writer,
               id,
               _answerChunks(encoded),
+              reportPayload: answer.reports.isEmpty
+                  ? null
+                  : jsonEncode(
+                      answer.reports.map(StoredReport.encode).toList(),
+                    ),
               isCancelled: isCancelled,
               basedOn: context,
               beforeCommit: () async {

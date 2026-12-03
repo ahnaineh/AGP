@@ -33,7 +33,7 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
       build: (context) {
         final metrics = font.getFont(context);
 
-        pw.Text line(
+        pw.Widget line(
           String value, {
           double size = 10.5,
           double? width,
@@ -50,16 +50,19 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
                   width ?? pageWidth,
                 )
               : text;
-          return pw.Text(
-            visual,
-            textDirection: pw.TextDirection.ltr,
-            textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
-            overflow: span ? pw.TextOverflow.span : pw.TextOverflow.visible,
-            style: pw.TextStyle(
-              font: font,
-              fontSize: size,
-              color: color,
-              lineSpacing: 2.5,
+          return pw.ConstrainedBox(
+            constraints: pw.BoxConstraints.tightFor(width: width ?? pageWidth),
+            child: pw.Text(
+              visual,
+              textDirection: pw.TextDirection.ltr,
+              textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
+              overflow: span ? pw.TextOverflow.span : pw.TextOverflow.visible,
+              style: pw.TextStyle(
+                font: font,
+                fontSize: size,
+                color: color,
+                lineSpacing: 2.5,
+              ),
             ),
           );
         }
