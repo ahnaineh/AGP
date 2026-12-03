@@ -31,6 +31,10 @@ class SpeechFixture {
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
 
+  /// Speechmatics batch words carry these per-word languages (by word
+  /// order) when set.
+  List<String>? speechmaticsLanguages;
+
   /// The spoken-language option Deepgram requests must carry.
   SpeechOption deepgramLanguage = SpeechOption.bilingual;
   int streams = 0;
@@ -125,7 +129,13 @@ class SpeechFixture {
         request.uri.queryParameters['format'] == 'json-v2',
         'wrong transcript format',
       );
-      response = {'results': _smWords(omitDiarization, secondAt: 26.0)};
+      response = {
+        'results': _smWords(
+          omitDiarization,
+          secondAt: 26.0,
+          languages: speechmaticsLanguages,
+        ),
+      };
     }
     request.response.headers.contentType = ContentType.json;
     request.response.write(jsonEncode(response));
@@ -162,7 +172,7 @@ class SpeechFixture {
               'start': word.start,
               'end': word.end,
               if (word.speaker case final label?) 'speaker': int.parse(label),
-              if (word.language case final language?) 'language': language,
+              'language': ?word.language,
             },
         ],
       },
@@ -341,7 +351,11 @@ class SpeechFixture {
   }
 }
 
-List<Map<String, Object>> _smWords(bool omit, {double secondAt = 0.5}) => [
+List<Map<String, Object>> _smWords(
+  bool omit, {
+  double secondAt = 0.5,
+  List<String>? languages,
+}) => [
   for (final (i, start, text, speaker) in [
     (0, 0.1, 'Orchard plan', 'S1'),
     (1, secondAt, 'Cedar budget', 'S2'),
@@ -352,7 +366,12 @@ List<Map<String, Object>> _smWords(bool omit, {double secondAt = 0.5}) => [
       'start_time': start,
       'end_time': start + 0.15,
       'alternatives': [
-        {'content': text, if (!omit) 'speaker': speaker, 'confidence': 0.99},
+        {
+          'content': text,
+          if (!omit) 'speaker': speaker,
+          'confidence': 0.99,
+          if (languages != null) 'language': languages[i],
+        },
       ],
       'index': i,
     },

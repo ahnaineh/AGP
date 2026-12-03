@@ -1263,6 +1263,7 @@ class DesktopController extends ChangeNotifier {
         startMs: current.startMs,
         endMs: current.endMs,
         language: current.language,
+        configuredLanguages: current.configuredLanguages,
         reason: reason.trim(),
         replaces: [
           SourceRef(sourceId: current.sourceId, revision: current.revision),
@@ -1325,6 +1326,7 @@ class DesktopController extends ChangeNotifier {
       startMs: head?.input.startMs,
       endMs: head?.input.endMs,
       language: head?.input.language,
+      configuredLanguages: head?.input.configuredLanguages ?? const [],
       reason: reason,
     );
     await memory.ingestMeetingSource(meeting, input);

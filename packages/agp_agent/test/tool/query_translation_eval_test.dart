@@ -60,6 +60,15 @@ ChatTransport _transport({bool translationFails = false}) => (body) async {
 
 void main() {
   late Directory dir, bench;
+  void story(Map<String, List<String>> spoken) =>
+      File('${bench.path}/story.json').writeAsStringSync(
+        jsonEncode({
+          'meetings': [
+            for (final e in spoken.entries)
+              {'id': e.key, 'spoken_languages': e.value},
+          ],
+        }),
+      );
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('translation-eval-');
     bench = Directory('${dir.path}/bench');
@@ -78,9 +87,11 @@ started_at: 2026-11-02T10:00:00Z
 ---
 [00:00:05] Rami: The crates leave on Monday.
 ''');
-    File(
-      '${dir.path}/languages.json',
-    ).writeAsStringSync(jsonEncode({'m1': 'fr', 'm2': 'en'}));
+    // The benchmark's own meeting metadata, as Cedar's story.json has it.
+    story({
+      'm1': ['fr'],
+      'm2': ['en'],
+    });
     File('${bench.path}/questions.json').writeAsStringSync(
       jsonEncode({
         'id': 'bench',
@@ -113,8 +124,6 @@ started_at: 2026-11-02T10:00:00Z
     '--judge-model',
     'test/judge',
     '--query-translation',
-    '--meeting-languages',
-    '${dir.path}/languages.json',
     '--output',
     output,
     if (replay != null) ...['--replay', replay],
@@ -234,13 +243,19 @@ started_at: 2026-11-02T10:00:00Z
   });
 
   test('a single-language archive makes no translation call', () async {
-    final benchmark = await Benchmark.load(bench);
-    final store = await benchmark.materialize(
-      languages: {'m1': 'fr', 'm2': 'fr'},
-    );
+    story({
+      'm1': ['fr'],
+      'm2': ['fr'],
+    });
+    final store = await (await Benchmark.load(bench)).materialize();
     addTearDown(store.close);
     final targets = translationTargets(await store.archiveLanguages());
     expect(targets, isEmpty);
+    // Without metadata every passage is unknown: no targets either.
+    File('${bench.path}/story.json').deleteSync();
+    final unknown = await (await Benchmark.load(bench)).materialize();
+    addTearDown(unknown.close);
+    expect(await unknown.archiveLanguages(), isEmpty);
     final out = '${dir.path}/one.json';
     final run = await translate(out, targets: targets);
     expect(run.toJson()['summary'], {'one_language': 1});

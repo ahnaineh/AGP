@@ -47,6 +47,31 @@ class Benchmark {
       meetings.add(BenchmarkMeeting.parse(name, raw));
     }
     if (meetings.isEmpty) throw FormatException('No meetings/*.txt found');
+    // Optional story metadata: each meeting's spoken languages. Not part of
+    // the benchmark hash, which covers transcripts and questions.
+    final story = File('${dir.path}/story.json');
+    if (story.existsSync()) {
+      final spoken = {
+        for (final m
+            in (jsonDecode(await story.readAsString()) as Map)['meetings']
+                    as List? ??
+                const [])
+          if (m case {
+            'id': final String id,
+            'spoken_languages': final List<Object?> l,
+          })
+            id: l.cast<String>(),
+      };
+      for (final (i, m) in meetings.indexed) {
+        if (spoken[m.meeting.id] case final languages?) {
+          meetings[i] = BenchmarkMeeting(
+            m.meeting,
+            m.transcript,
+            languages: languages,
+          );
+        }
+      }
+    }
     final questionsRaw = await File(
       '${dir.path}/questions.json',
     ).readAsString();
@@ -89,19 +114,11 @@ class Benchmark {
   }
 
   /// A fresh in-memory store containing every meeting.
-  /// An in-memory store of every meeting. [languages] maps a meeting id to
-  /// the single language its recording was configured for (see
-  /// [SourceInput.language]).
-  Future<MemoryStore> materialize({
-    Map<String, String> languages = const {},
-  }) async {
+  Future<MemoryStore> materialize() async {
     final store = MemoryStore.inMemory();
     try {
       for (final m in meetings) {
-        await store.ingestMeetingSource(
-          m.meeting,
-          m.source(language: languages[m.meeting.id]),
-        );
+        await store.ingestMeetingSource(m.meeting, m.source());
       }
       return store;
     } catch (_) {
@@ -112,13 +129,17 @@ class Benchmark {
 }
 
 class BenchmarkMeeting {
-  BenchmarkMeeting(this.meeting, this.transcript);
+  BenchmarkMeeting(this.meeting, this.transcript, {this.languages = const []});
   final Meeting meeting;
   final String transcript;
 
+  /// The meeting's spoken languages from the benchmark's `story.json`, stored
+  /// as the recording's configured languages, as the app stores a user's.
+  final List<String> languages;
+
   String get sourceId => 'meeting:${meeting.id}';
 
-  SourceInput source({String? language}) => SourceInput(
+  SourceInput source() => SourceInput(
     eventId: 'ingest:${meeting.id}:1',
     sourceId: sourceId,
     revision: 1,
@@ -128,7 +149,7 @@ class BenchmarkMeeting {
     ingestedAt: meeting.startedAt,
     finalized: true,
     meetingId: meeting.id,
-    language: language,
+    configuredLanguages: languages,
   );
 
   static BenchmarkMeeting parse(String id, String raw) {

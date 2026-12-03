@@ -21,9 +21,8 @@ import 'query_translation.dart';
 /// with its translations into the archive's languages, made by the app's
 /// query translator with --model on OpenRouter (OPENROUTER_API_KEY). Every
 /// translation call is recorded in OUTPUT.cassette.jsonl.gz; pass --replay
-/// with that cassette to rerun offline with no key. --meeting-languages FILE
-/// declares each recording's configured language, as the app records it;
-/// other passages are tagged by script.
+/// with that cassette to rerun offline with no key. Each meeting's
+/// story.json `spoken_languages` are its recording's configured languages.
 Future<void> main(List<String> args) async {
   final parser = ArgParser()
     ..addFlag('english-baseline', negatable: false)
@@ -33,7 +32,6 @@ Future<void> main(List<String> args) async {
       help: 'Path to a cross-lingual dev translation JSON file',
     )
     ..addFlag('query-translation', negatable: false)
-    ..addOption('meeting-languages')
     ..addOption('model', defaultsTo: 'anthropic/claude-haiku-5.5')
     ..addOption('spend-cap', defaultsTo: '0.5')
     ..addOption(
@@ -83,9 +81,7 @@ Future<void> main(List<String> args) async {
       ? null
       : await loadDevTranslations(benchmark, File(translationPath));
   final reports = <Map<String, Object?>>[];
-  final standard = await benchmark.materialize(
-    languages: meetingLanguagesOption(options.option('meeting-languages')),
-  );
+  final standard = await benchmark.materialize();
   QueryTranslationRun? queryTranslation;
   if (options.flag('query-translation')) {
     try {

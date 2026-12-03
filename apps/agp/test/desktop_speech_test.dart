@@ -228,26 +228,37 @@ void main() {
     },
   );
 
-  for (final (option, expected) in [
-    (SpeechOption.english, 'en'),
-    (SpeechOption.bilingual, null),
-    (SpeechOption.multilingual, null),
-  ]) {
-    test(
-      'unreported turns take a single configured language: $option',
-      () async {
-        await archiveDeepgram([
-          speechWord(0.0, 0.5, 'Shipping', '0'),
-          speechWord(0.5, 1.0, 'invoice.', '0'),
-        ], language: option);
-        final source = (await memory.listSources(meetingId: id)).single.input;
-        expect(source.language, expected);
-        // Without a language, the passage is tagged by its script.
-        expect(await memory.archiveLanguages(), [
-          (language: expected ?? unknownLatinLanguage, passages: 1),
-        ]);
-      },
+  test('Speechmatics per-word languages are kept per turn', () async {
+    fixture.speechmaticsLanguages = ['en', 'ar', 'en'];
+    final p = profile(SpeechProvider.speechmatics);
+    await profiles.validateAndSave(p, 'fixture-sm');
+    await saveAudio();
+    await run.batch(id, p);
+    final sources = await memory.listSources(meetingId: id);
+    expect(
+      {for (final s in sources) s.input.content: s.input.language},
+      {'Orchard plan': 'en', 'Cedar budget': 'ar', 'Orchard returns': 'en'},
     );
+  });
+
+  for (final (option, expected) in [
+    (SpeechOption.english, ['en']),
+    (SpeechOption.bilingual, ['ar', 'en']),
+    (SpeechOption.multilingual, <String>[]),
+  ]) {
+    test('unreported turns keep every configured language: $option', () async {
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0'),
+        speechWord(0.5, 1.0, 'invoice.', '0'),
+      ], language: option);
+      final source = (await memory.listSources(meetingId: id)).single.input;
+      expect(source.language, isNull);
+      expect(source.configuredLanguages, expected);
+      // No language is guessed from the text: unknown adds nothing.
+      expect(await memory.archiveLanguages(), [
+        for (final language in expected) (language: language, passages: 1),
+      ]);
+    });
   }
 
   test('the archive keeps a sentence crossing 12 s and 64 words', () async {

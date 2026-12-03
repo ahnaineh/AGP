@@ -364,19 +364,34 @@ extension ChunkSearch on MemoryStore {
     );
   });
 
-  /// Languages of the passages of current, active sources, most passages
-  /// first: a declared language, or a script tag such as `ar` or
-  /// [unknownLatinLanguage]. Passages with no letters are not counted.
+  /// Known languages of the passages of current, active sources, most
+  /// passages first (see [SourceInput.passageLanguages]). A passage
+  /// recorded with several configured languages counts for each; passages
+  /// of unknown language are not counted.
   Future<List<({String language, int passages})>> archiveLanguages() => _read(
-    () async => [
+    () async {
+      final counts = <String, int>{};
       for (final row in await _rows(
-        'SELECT c.language, count(*) AS n FROM retrieval_chunks c '
+        'SELECT c.languages, count(*) AS n FROM retrieval_chunks c '
         'JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision '
-        "WHERE h.state = 'active' AND c.language IS NOT NULL "
-        'GROUP BY c.language ORDER BY n DESC, c.language',
-      ))
-        (language: row.read<String>('language'), passages: row.read<int>('n')),
-    ],
+        "WHERE h.state = 'active' AND c.languages IS NOT NULL "
+        'GROUP BY c.languages',
+      )) {
+        for (final language in row.read<String>('languages').split('|')) {
+          if (language.isEmpty) continue;
+          counts[language] = (counts[language] ?? 0) + row.read<int>('n');
+        }
+      }
+      return [
+        for (final e
+            in counts.entries.toList()..sort(
+              (a, b) => b.value != a.value
+                  ? b.value.compareTo(a.value)
+                  : a.key.compareTo(b.key),
+            ))
+          (language: e.key, passages: e.value),
+      ];
+    },
   );
 
   static _ChunkKey _key(QueryRow row) => (

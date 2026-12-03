@@ -70,13 +70,9 @@ void main() {
       ];
       expect(translationTargets(many), ['fr', 'en', 'ar']);
       expect(translationTargets(many, cap: 2), ['fr', 'en']);
-      // Unknown Latin script adds no target by itself.
-      expect(translationTargets([e(unknownLatinLanguage, 30), e('ar', 5)]), [
-        'ar',
-      ]);
-      // One language, or none: no translation.
+      // Fewer than two known languages (unknown passages are not counted):
+      // no translation.
       expect(translationTargets([e('ar', 9)]), isEmpty);
-      expect(translationTargets([e(unknownLatinLanguage, 9)]), isEmpty);
       expect(translationTargets(const []), isEmpty);
     });
 
@@ -103,7 +99,8 @@ void main() {
     setUp(() async {
       store = MemoryStore.inMemory();
       ai = Genkit(isDevEnv: false, promptDir: null);
-      // An English recording, so the archive has two languages.
+      // A recording whose provider reported English, and one configured for
+      // Arabic, so the archive has two known languages.
       await store.ingest(
         SourceInput(
           eventId: 'e0',
@@ -134,6 +131,7 @@ void main() {
           ingestedAt: DateTime.utc(2026, 10, 5),
           finalized: true,
           meetingId: 'm-ar',
+          configuredLanguages: ['ar'],
         ),
       );
     });
@@ -312,6 +310,117 @@ void main() {
         expect((outputs.last! as Map)['translation_note'], isNotNull);
       });
     }
+
+    Future<List<Object?>> requestedLanguages(List<SourceInput> extra) async {
+      for (final source in extra) {
+        await store.ingest(source);
+      }
+      final requests = <ModelRequest>[];
+      await ask(
+        translator((r) {
+          requests.add(r);
+          return text('{"ar":"فاتورة الشحن"}');
+        }),
+      );
+      return [
+        for (final r in requests)
+          (jsonDecode(r.messages.last.text) as Map)['languages'],
+      ];
+    }
+
+    SourceInput configured(String id, List<String> languages, {int n = 1}) =>
+        SourceInput(
+          eventId: 'e-$id',
+          sourceId: id,
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: [
+            for (var i = 0; i < n; i++) '[00:${10 + i}:00] Ana: Note $i.',
+          ].join('\n'),
+          recordedAt: DateTime.utc(2026, 10, 6),
+          ingestedAt: DateTime.utc(2026, 10, 6),
+          finalized: true,
+          configuredLanguages: languages,
+        );
+
+    test(
+      'a recording configured for several languages adds each one',
+      () async {
+        // Two recordings configured for French and English: fr and en each
+        // count twice more than ar, and three languages fit the cap.
+        expect(
+          await requestedLanguages([
+            configured('fr-en-1', ['fr', 'en']),
+            configured('fr-en-2', ['fr', 'en']),
+          ]),
+          [
+            ['en', 'fr', 'ar'],
+          ],
+        );
+      },
+    );
+
+    test(
+      'at most three targets however many languages are configured',
+      () async {
+        expect(
+          await requestedLanguages([
+            configured('many', [
+              'de',
+              'es',
+              'fr',
+              'it',
+              'ja',
+              'ko',
+              'nl',
+              'pl',
+              'pt',
+              'ru',
+              'sv',
+              'tr',
+              'uk',
+              'zh',
+              'hi',
+              'id',
+            ]),
+            configured('fr-only', ['fr']),
+          ]),
+          // fr counts twice, every other language once; ties go by name.
+          [
+            ['fr', 'ar', 'de'],
+          ],
+        );
+      },
+    );
+
+    test('an archive of unknown languages makes no translation call', () async {
+      await store.deleteSource('src-en', operationId: 'drop-en');
+      await store.deleteSource('src-ar', operationId: 'drop-ar');
+      // Arabic script alone says nothing about the language.
+      await store.ingest(
+        SourceInput(
+          eventId: 'e-u',
+          sourceId: 'src-unknown',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: _arabicMeeting,
+          recordedAt: DateTime.utc(2026, 10, 5),
+          ingestedAt: DateTime.utc(2026, 10, 5),
+          finalized: true,
+        ),
+      );
+      expect(await store.archiveLanguages(), isEmpty);
+      final (outcome, run, _) = await ask(
+        translator((_) => throw StateError('no call expected')),
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.translationCalls, 0);
+      expect(run.trace.firstWhere((e) => e['operation'] == 'translate_query'), {
+        'operation': 'translate_query',
+        'status': 'skipped',
+        'code': 'one_language',
+      });
+    });
 
     test('a single-language archive makes no translation call', () async {
       await store.deleteSource('src-en', operationId: 'drop-en');

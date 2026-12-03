@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:test/test.dart';
 
@@ -954,22 +956,18 @@ void main() {
       });
     });
 
-    test('passages carry a declared language or a script tag', () async {
-      expect(passageLanguage('فاتورة الشحن رقم ٤٧'), 'ar');
-      expect(passageLanguage('Les frais de livraison'), unknownLatinLanguage);
-      expect(passageLanguage('Le budget, يعني, ok'), unknownLatinLanguage);
-      expect(passageLanguage('١٢:٣٠ — 12:30'), 'ar');
-      expect(passageLanguage('12:30 — 47'), isNull);
-      expect(passageLanguage('Les frais', declared: 'fr'), 'fr');
-
+    test('passages keep only known languages, never guessed ones', () async {
       final store = MemoryStore.inMemory();
       addTearDown(store.close);
-      for (final (id, text, language) in [
-        ('a', 'one two', 'en'),
-        ('b', 'three four', 'en'),
-        ('c', 'واحد اثنان', null),
-        ('d', 'cinq six', null),
-        ('e', 'sept', 'fr'),
+      for (final (id, text, reported, configured) in [
+        ('a', 'one two', 'en', const <String>[]),
+        // A reported language wins over the configured ones.
+        ('b', 'three four', 'en', ['fr', 'en']),
+        // Configured for French and English: both count.
+        ('c', 'cinq five', null, ['fr', 'en']),
+        // Unknown: Arabic script is not a language signal.
+        ('d', 'واحد اثنان', null, const <String>[]),
+        ('e', 'sept', 'de', const <String>[]),
       ]) {
         await store.ingest(
           SourceInput(
@@ -981,23 +979,22 @@ void main() {
             recordedAt: _t0,
             ingestedAt: _t0,
             finalized: true,
-            language: language,
+            language: reported,
+            configuredLanguages: configured,
           ),
         );
       }
       await store.deleteSource('e', operationId: 'gone');
       expect(await store.archiveLanguages(), [
-        (language: 'en', passages: 2),
-        (language: 'ar', passages: 1),
-        (language: unknownLatinLanguage, passages: 1),
+        (language: 'en', passages: 3),
+        (language: 'fr', passages: 1),
       ]);
-      // Correcting a source keeps its declared language.
-      expect(
-        SourceInput.fromJson(
-          (await store.readSource('a'))!.input.toJson(),
-        ).language,
+      final c = (await store.readSource('c'))!.input;
+      expect(SourceInput.fromJson(c.toJson()).configuredLanguages, [
+        'fr',
         'en',
-      );
+      ]);
+      expect(c.passageLanguages, ['fr', 'en']);
       expect(
         () => SourceInput(
           eventId: 'x',
@@ -1008,10 +1005,26 @@ void main() {
           recordedAt: _t0,
           ingestedAt: _t0,
           finalized: true,
-          language: 'English',
+          configuredLanguages: ['English'],
         ),
         throwsArgumentError,
       );
+    });
+
+    test('benchmarks load story languages as configured languages', () async {
+      final cedar = await Benchmark.load(
+        Directory('../../eval/benchmarks/cedar'),
+      );
+      final byId = {for (final m in cedar.meetings) m.meeting.id: m.languages};
+      expect(byId['c01'], ['en']);
+      expect(byId['c04'], ['ar', 'en', 'fr']);
+      final store = await cedar.materialize();
+      addTearDown(store.close);
+      expect((await store.archiveLanguages()).map((e) => e.language).toSet(), {
+        'en',
+        'ar',
+        'fr',
+      });
     });
 
     test('citation check flags corrected and withdrawn sources', () async {

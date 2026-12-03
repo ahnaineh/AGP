@@ -6142,11 +6142,11 @@ class RetrievalChunks extends Table
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
-  static const VerificationMeta _languageMeta = const VerificationMeta(
-    'language',
+  static const VerificationMeta _languagesMeta = const VerificationMeta(
+    'languages',
   );
-  late final GeneratedColumn<String> language = GeneratedColumn<String>(
-    'language',
+  late final GeneratedColumn<String> languages = GeneratedColumn<String>(
+    'languages',
     aliasedName,
     true,
     type: DriftSqlType.string,
@@ -6165,7 +6165,7 @@ class RetrievalChunks extends Table
     openEnd,
     speakers,
     body,
-    language,
+    languages,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -6259,10 +6259,10 @@ class RetrievalChunks extends Table
     } else if (isInserting) {
       context.missing(_bodyMeta);
     }
-    if (data.containsKey('language')) {
+    if (data.containsKey('languages')) {
       context.handle(
-        _languageMeta,
-        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
+        _languagesMeta,
+        languages.isAcceptableOrUnknown(data['languages']!, _languagesMeta),
       );
     }
     return context;
@@ -6314,9 +6314,9 @@ class RetrievalChunks extends Table
         DriftSqlType.string,
         data['${effectivePrefix}body'],
       )!,
-      language: attachedDatabase.typeMapping.read(
+      languages: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}language'],
+        data['${effectivePrefix}languages'],
       ),
     );
   }
@@ -6346,8 +6346,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
   final String speakers;
   final String body;
 
-  /// The source's declared language, else a script tag (`ar`, `und-Latn`).
-  final String? language;
+  /// Known languages ("|ar|en|"): the provider-reported one, else the
+  /// recording's configured ones. Null when unknown.
+  final String? languages;
   const SourceChunkRow({
     required this.sourceId,
     required this.revision,
@@ -6359,7 +6360,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     required this.openEnd,
     required this.speakers,
     required this.body,
-    this.language,
+    this.languages,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6378,8 +6379,8 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     map['open_end'] = Variable<int>(openEnd);
     map['speakers'] = Variable<String>(speakers);
     map['body'] = Variable<String>(body);
-    if (!nullToAbsent || language != null) {
-      map['language'] = Variable<String>(language);
+    if (!nullToAbsent || languages != null) {
+      map['languages'] = Variable<String>(languages);
     }
     return map;
   }
@@ -6400,9 +6401,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       openEnd: Value(openEnd),
       speakers: Value(speakers),
       body: Value(body),
-      language: language == null && nullToAbsent
+      languages: languages == null && nullToAbsent
           ? const Value.absent()
-          : Value(language),
+          : Value(languages),
     );
   }
 
@@ -6422,7 +6423,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       openEnd: serializer.fromJson<int>(json['open_end']),
       speakers: serializer.fromJson<String>(json['speakers']),
       body: serializer.fromJson<String>(json['body']),
-      language: serializer.fromJson<String?>(json['language']),
+      languages: serializer.fromJson<String?>(json['languages']),
     );
   }
   @override
@@ -6439,7 +6440,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       'open_end': serializer.toJson<int>(openEnd),
       'speakers': serializer.toJson<String>(speakers),
       'body': serializer.toJson<String>(body),
-      'language': serializer.toJson<String?>(language),
+      'languages': serializer.toJson<String?>(languages),
     };
   }
 
@@ -6454,7 +6455,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     int? openEnd,
     String? speakers,
     String? body,
-    Value<String?> language = const Value.absent(),
+    Value<String?> languages = const Value.absent(),
   }) => SourceChunkRow(
     sourceId: sourceId ?? this.sourceId,
     revision: revision ?? this.revision,
@@ -6468,7 +6469,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     openEnd: openEnd ?? this.openEnd,
     speakers: speakers ?? this.speakers,
     body: body ?? this.body,
-    language: language.present ? language.value : this.language,
+    languages: languages.present ? languages.value : this.languages,
   );
   SourceChunkRow copyWithCompanion(RetrievalChunksCompanion data) {
     return SourceChunkRow(
@@ -6488,7 +6489,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       openEnd: data.openEnd.present ? data.openEnd.value : this.openEnd,
       speakers: data.speakers.present ? data.speakers.value : this.speakers,
       body: data.body.present ? data.body.value : this.body,
-      language: data.language.present ? data.language.value : this.language,
+      languages: data.languages.present ? data.languages.value : this.languages,
     );
   }
 
@@ -6505,7 +6506,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           ..write('openEnd: $openEnd, ')
           ..write('speakers: $speakers, ')
           ..write('body: $body, ')
-          ..write('language: $language')
+          ..write('languages: $languages')
           ..write(')'))
         .toString();
   }
@@ -6522,7 +6523,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     openEnd,
     speakers,
     body,
-    language,
+    languages,
   );
   @override
   bool operator ==(Object other) =>
@@ -6538,7 +6539,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           other.openEnd == this.openEnd &&
           other.speakers == this.speakers &&
           other.body == this.body &&
-          other.language == this.language);
+          other.languages == this.languages);
 }
 
 class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
@@ -6552,7 +6553,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   final Value<int> openEnd;
   final Value<String> speakers;
   final Value<String> body;
-  final Value<String?> language;
+  final Value<String?> languages;
   final Value<int> rowid;
   const RetrievalChunksCompanion({
     this.sourceId = const Value.absent(),
@@ -6565,7 +6566,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     this.openEnd = const Value.absent(),
     this.speakers = const Value.absent(),
     this.body = const Value.absent(),
-    this.language = const Value.absent(),
+    this.languages = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RetrievalChunksCompanion.insert({
@@ -6579,7 +6580,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     this.openEnd = const Value.absent(),
     required String speakers,
     required String body,
-    this.language = const Value.absent(),
+    this.languages = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : sourceId = Value(sourceId),
        revision = Value(revision),
@@ -6599,7 +6600,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Expression<int>? openEnd,
     Expression<String>? speakers,
     Expression<String>? body,
-    Expression<String>? language,
+    Expression<String>? languages,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6613,7 +6614,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       if (openEnd != null) 'open_end': openEnd,
       if (speakers != null) 'speakers': speakers,
       if (body != null) 'body': body,
-      if (language != null) 'language': language,
+      if (languages != null) 'languages': languages,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6629,7 +6630,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Value<int>? openEnd,
     Value<String>? speakers,
     Value<String>? body,
-    Value<String?>? language,
+    Value<String?>? languages,
     Value<int>? rowid,
   }) {
     return RetrievalChunksCompanion(
@@ -6643,7 +6644,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       openEnd: openEnd ?? this.openEnd,
       speakers: speakers ?? this.speakers,
       body: body ?? this.body,
-      language: language ?? this.language,
+      languages: languages ?? this.languages,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6681,8 +6682,8 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     if (body.present) {
       map['body'] = Variable<String>(body.value);
     }
-    if (language.present) {
-      map['language'] = Variable<String>(language.value);
+    if (languages.present) {
+      map['languages'] = Variable<String>(languages.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -6703,7 +6704,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
           ..write('openEnd: $openEnd, ')
           ..write('speakers: $speakers, ')
           ..write('body: $body, ')
-          ..write('language: $language, ')
+          ..write('languages: $languages, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -14864,7 +14865,7 @@ typedef $RetrievalChunksCreateCompanionBuilder =
       Value<int> openEnd,
       required String speakers,
       required String body,
-      Value<String?> language,
+      Value<String?> languages,
       Value<int> rowid,
     });
 typedef $RetrievalChunksUpdateCompanionBuilder =
@@ -14879,7 +14880,7 @@ typedef $RetrievalChunksUpdateCompanionBuilder =
       Value<int> openEnd,
       Value<String> speakers,
       Value<String> body,
-      Value<String?> language,
+      Value<String?> languages,
       Value<int> rowid,
     });
 
@@ -14942,8 +14943,8 @@ class $RetrievalChunksFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get language => $composableBuilder(
-    column: $table.language,
+  ColumnFilters<String> get languages => $composableBuilder(
+    column: $table.languages,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -15007,8 +15008,8 @@ class $RetrievalChunksOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get language => $composableBuilder(
-    column: $table.language,
+  ColumnOrderings<String> get languages => $composableBuilder(
+    column: $table.languages,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -15058,8 +15059,8 @@ class $RetrievalChunksAnnotationComposer
   GeneratedColumn<String> get body =>
       $composableBuilder(column: $table.body, builder: (column) => column);
 
-  GeneratedColumn<String> get language =>
-      $composableBuilder(column: $table.language, builder: (column) => column);
+  GeneratedColumn<String> get languages =>
+      $composableBuilder(column: $table.languages, builder: (column) => column);
 }
 
 class $RetrievalChunksTableManager
@@ -15103,7 +15104,7 @@ class $RetrievalChunksTableManager
                 Value<int> openEnd = const Value.absent(),
                 Value<String> speakers = const Value.absent(),
                 Value<String> body = const Value.absent(),
-                Value<String?> language = const Value.absent(),
+                Value<String?> languages = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RetrievalChunksCompanion(
                 sourceId: sourceId,
@@ -15116,7 +15117,7 @@ class $RetrievalChunksTableManager
                 openEnd: openEnd,
                 speakers: speakers,
                 body: body,
-                language: language,
+                languages: languages,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15131,7 +15132,7 @@ class $RetrievalChunksTableManager
                 Value<int> openEnd = const Value.absent(),
                 required String speakers,
                 required String body,
-                Value<String?> language = const Value.absent(),
+                Value<String?> languages = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RetrievalChunksCompanion.insert(
                 sourceId: sourceId,
@@ -15144,7 +15145,7 @@ class $RetrievalChunksTableManager
                 openEnd: openEnd,
                 speakers: speakers,
                 body: body,
-                language: language,
+                languages: languages,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

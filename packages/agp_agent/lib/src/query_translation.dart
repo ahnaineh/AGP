@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:agp_memory/agp_memory.dart'
-    show foldArabicForSearch, unknownLatinLanguage, words;
+    show SourceInput, foldArabicForSearch, words;
 import 'package:genkit/genkit.dart';
 
 import 'core.dart';
@@ -67,19 +67,16 @@ Map<String, String>? parseQueryTranslations(
   return out.isEmpty ? null : out;
 }
 
-/// The languages to translate queries into: the archive's languages, most
-/// passages first, at most [cap]. A Latin-script passage of unknown
-/// language adds no target. An archive with one language gets none, so no
-/// translation call is made.
+/// The languages to translate queries into: the archive's known languages
+/// (see [SourceInput.passageLanguages]), most passages first, at most
+/// [cap]. Fewer than two known languages: none, so no translation call is
+/// made.
 List<String> translationTargets(
   List<({String language, int passages})> archive, {
   int cap = 3,
-}) => archive.length <= 1
+}) => archive.length < 2
     ? const []
-    : [
-        for (final entry in archive)
-          if (entry.language != unknownLatinLanguage) entry.language,
-      ].take(cap).toList();
+    : [for (final entry in archive.take(cap)) entry.language];
 
 /// The wordings to search for [query]: the query, then each translation in
 /// [languages] order that differs from every earlier wording (ignoring case,

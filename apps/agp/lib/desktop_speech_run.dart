@@ -428,7 +428,7 @@ class DesktopSpeechRun extends ChangeNotifier {
               track.route,
               'live',
               track.completed,
-              configuredLanguage: config.profile.language.language,
+              configuredLanguages: config.profile.language.languages,
             ),
           );
         }
@@ -624,16 +624,22 @@ class DesktopSpeechRun extends ChangeNotifier {
               );
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
         sources.addAll(
-          _sourceRows(id, route, 'batch', [
-            (
-              scope: 1,
-              words: mapped,
-              breaks: [
-                for (final range in audio.ranges.skip(1))
-                  range.first / route.format.sampleRate,
-              ],
-            ),
-          ], configuredLanguage: routed ? null : profile.language.language),
+          _sourceRows(
+            id,
+            route,
+            'batch',
+            [
+              (
+                scope: 1,
+                words: mapped,
+                breaks: [
+                  for (final range in audio.ranges.skip(1))
+                    range.first / route.format.sampleRate,
+                ],
+              ),
+            ],
+            configuredLanguages: routed ? const [] : profile.language.languages,
+          ),
         );
         await wav.delete();
       }
@@ -1099,15 +1105,14 @@ int _liveTextCut(String text, int start, Set<int> pauses) {
   return pause ?? space ?? maxEnd;
 }
 
-/// [configuredLanguage] is the recording's one configured language, if it
-/// had exactly one. Each stored turn takes the language its provider reported
-/// for most of its words, else that one.
+/// Each stored turn keeps the language its provider reported for most of its
+/// words, and the recording's [configuredLanguages].
 List<SourceInput> _sourceRows(
   String id,
   SpeechTrack route,
   String mode,
   List<_ScopedWords> scopes, {
-  String? configuredLanguage,
+  List<String> configuredLanguages = const [],
 }) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(id);
@@ -1158,9 +1163,8 @@ List<SourceInput> _sourceRows(
             wordTimings: timings,
             speakerLabel: label,
             attribution: label == null ? 'unknown' : 'provider_attributed',
-            language:
-                _reportedLanguage(words.sublist(first, after)) ??
-                configuredLanguage,
+            language: _reportedLanguage(words.sublist(first, after)),
+            configuredLanguages: configuredLanguages,
           ),
         );
       }

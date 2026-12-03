@@ -34,11 +34,13 @@ enum SpeechOption {
   const SpeechOption(this.code, this.label);
   final String code, label;
 
-  /// The one language a recording with this option is in, if it names one.
-  String? get language => switch (this) {
-    english => 'en',
-    arabic => 'ar',
-    _ => null,
+  /// The languages a recording with this option was configured for; empty
+  /// when the provider detects them.
+  List<String> get languages => switch (this) {
+    english => const ['en'],
+    arabic => const ['ar'],
+    bilingual => const ['ar', 'en'],
+    multilingual || detect => const [],
   };
 }
 

@@ -32,12 +32,10 @@
 // day.
 //
 // --query-translation translates each search query with the agent's model
-// into the archive's languages, as the app does, and searches every wording.
-// Translation calls are recorded under the role "translate" and count toward
-// the assistant's cost. --meeting-languages FILE (a JSON object of meeting id
-// to language) declares the language a recording was configured for; other
-// passages are tagged by script, so Latin-script meetings without one add no
-// target.
+// into the archive's known languages, as the app does, and searches every
+// wording. A benchmark's story.json `spoken_languages` are stored as each
+// recording's configured languages. Translation calls are recorded under the
+// role "translate" and count toward the assistant's cost.
 //
 // The agent gets the same budget the app uses (RequestBudget defaults).
 // With --e5 DIR (the installed embedding-models directory) the benchmark is
@@ -92,8 +90,7 @@ Future<int> runEvalAnswers(
     ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
     ..addOption('replay')
     ..addFlag('reparse', negatable: false)
-    ..addFlag('query-translation', negatable: false)
-    ..addOption('meeting-languages');
+    ..addFlag('query-translation', negatable: false);
   final ArgResults o;
   try {
     o = parser.parse(args);
@@ -245,9 +242,7 @@ Future<int> runEvalAnswers(
     }
   }
 
-  final store = await benchmark.materialize(
-    languages: meetingLanguagesOption(o.option('meeting-languages')),
-  );
+  final store = await benchmark.materialize();
   final targets = translationTargets(await store.archiveLanguages());
   SemanticScores? semantic;
   OnnxE5EmbeddingEncoder? encoder;
@@ -560,7 +555,6 @@ Future<int> runEvalAnswers(
       'judge_model': judgeId,
       'e5': semantic != null,
       'query_translation': translating,
-      'meeting_languages': ?o.option('meeting-languages'),
       if (translating) 'translation_targets': targets,
       'max_model_calls': maxModelCalls,
       'max_tool_calls': maxToolCalls,

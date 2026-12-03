@@ -50,17 +50,15 @@ dart run tool/show_trace.dart --traces .../agent-1.json.traces.jsonl.gz --id t01
 
 ### Cross-lingual query translation
 
-`--query-translation` translates each search query into the archive's languages with the agent's model (one small call per query) and fuses the results of every wording. Targets are the languages of the stored passages, most passages first, at most three; an archive with one language makes no call. A passage's language is the one its recording was configured for, given with `--meeting-languages FILE` (a JSON object of meeting id to language, such as [cedar/meeting_languages.json](benchmarks/cedar/meeting_languages.json)). Other passages are tagged by script: Arabic script is `ar`, and Latin script of unknown language adds no target. Translation calls are recorded under the role `translate` and count toward the assistant's cost. The Cedar retrieval runner takes the same flags and records the calls in `OUT.cassette.jsonl.gz`:
+`--query-translation` translates each search query into the archive's known languages with the agent's model (one small call per query) and fuses the results of every wording. A passage's language is known only from the transcription: the language the speech provider reported for most of its words, else its recording's configured languages. A benchmark gives those in `story.json` as each meeting's `spoken_languages`, loaded as the recording's configured languages, as the app stores them (Cedar has them; Larkspur does not). Passages of unknown language add no target, and no language is guessed from the text. Targets are the known languages ranked by passage count, at most three; with fewer than two, no call is made. Translation calls are recorded under the role `translate` and count toward the assistant's cost. The Cedar retrieval runner takes the same flag and records the calls in `OUT.cassette.jsonl.gz`:
 
 ```sh
 cd packages/agp_agent
 dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
-  --query-translation --meeting-languages ../../eval/benchmarks/cedar/meeting_languages.json \
-  --spend-cap 0.5 --output ../../eval/results/RUN/cedar-dev-retrieval.json
+  --query-translation --spend-cap 0.5 --output ../../eval/results/RUN/cedar-dev-retrieval.json
 # Offline, no key:
 dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
-  --query-translation --meeting-languages ../../eval/benchmarks/cedar/meeting_languages.json \
-  --replay ../../eval/results/RUN/cedar-dev-retrieval.json.cassette.jsonl.gz --output /tmp/replay.json
+  --query-translation --replay ../../eval/results/RUN/cedar-dev-retrieval.json.cassette.jsonl.gz --output /tmp/replay.json
 ```
 
 Options: `--e5 DIR` adds local E5 semantic search; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.
