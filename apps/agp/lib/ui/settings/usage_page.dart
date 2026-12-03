@@ -401,11 +401,11 @@ class _UsagePageState extends State<UsagePage> {
       color: color,
       detail: detail,
       value: value.requests == 0
-          ? const Text(_dash)
+          ? Text('No usage', style: _muted)
           : _cost
           ? _CostValue(value.cost, estimated: value.estimatedCosts > 0)
           : Text(_tokenTotal(value)),
-      share: _share(value, total),
+      share: value.requests == 0 ? null : _share(value, total),
     );
   }
 
@@ -420,9 +420,6 @@ class _UsagePageState extends State<UsagePage> {
               .toList();
     if (rows.isEmpty) return const Text('No activity to break down.');
     final shown = _showAll ? rows : rows.take(10);
-    final audio = rows.any(
-      (row) => row.$2?.speechOnly == true || row.$3.audioSeconds > 0,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -453,10 +450,7 @@ class _UsagePageState extends State<UsagePage> {
                   const DataColumn(label: Text('Provider')),
                   const DataColumn(label: Text('Cost'), numeric: true),
                   const DataColumn(label: Text('Share'), numeric: true),
-                  DataColumn(
-                    label: Text(audio ? 'Tokens / min' : 'Tokens'),
-                    numeric: true,
-                  ),
+                  const DataColumn(label: Text('Usage'), numeric: true),
                 ],
                 rows: [
                   for (final (index, (name, provider, value)) in shown.indexed)
@@ -486,15 +480,7 @@ class _UsagePageState extends State<UsagePage> {
                           ),
                         ),
                         DataCell(Text(_share(value, report.total))),
-                        DataCell(
-                          Text(
-                            provider?.speechOnly == true ||
-                                    (value.audioSeconds > 0 &&
-                                        value.tokenReports == 0)
-                                ? _audio(value.audioSeconds, suffix: 'min')
-                                : _tokenTotal(value),
-                          ),
-                        ),
+                        DataCell(Text(_usageLabel(provider, value))),
                       ],
                     ),
                 ],
@@ -593,33 +579,22 @@ class _UsageRow extends StatelessWidget {
 }
 
 class _CostValue extends StatelessWidget {
-  const _CostValue(this.amount, {this.estimated = false, this.style});
+  const _CostValue(
+    this.amount, {
+    this.estimated = false,
+    this.precise = false,
+    this.style,
+  });
 
   final double? amount;
-  final bool estimated;
+  final bool estimated, precise;
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) => !estimated || amount == null
-      ? Text(_money(amount), style: style)
-      : Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '≈',
-                style: TextStyle(
-                  fontSize:
-                      (style?.fontSize ??
-                          DefaultTextStyle.of(context).style.fontSize ??
-                          14) *
-                      0.75,
-                ),
-              ),
-              TextSpan(text: _money(amount)),
-            ],
-          ),
-          style: style,
-        );
+  Widget build(BuildContext context) => Text(
+    _money(amount, estimated: estimated, precise: precise),
+    style: style,
+  );
 }
 
 const _dash = '—';
@@ -630,8 +605,17 @@ String _tokenTotal(UsageTotals totals) =>
     totals.tokenReports == 0 && totals.requests > 0
     ? _dash
     : _count(totals.tokens);
-String _audio(double seconds, {String suffix = 'min audio'}) =>
-    '${(seconds / 60).toStringAsFixed(1)} $suffix';
+String _audio(double seconds) =>
+    '${(seconds / 60).toStringAsFixed(1)} min audio';
+
+String _usageLabel(LiveProvider? provider, UsageTotals totals) {
+  final values = [
+    if (totals.tokenReports > 0) '${_tokenTotal(totals)} tokens',
+    if (provider?.speechOnly == true || totals.audioSeconds > 0)
+      _audio(totals.audioSeconds),
+  ];
+  return values.isEmpty ? _dash : values.join(' · ');
+}
 
 String _compact(int n) {
   for (final (unit, label) in [
@@ -639,21 +623,24 @@ String _compact(int n) {
     (1000000, 'M'),
     (1000, 'K'),
   ]) {
-    if (n < unit) continue;
-    final scaled = n / unit;
-    final value = scaled
-        .toStringAsFixed(scaled >= 100 ? 1 : 2)
-        .replaceFirst(RegExp(r'\.?0+$'), '');
-    return '$value$label';
+    if (n < (unit == 1000 ? unit : unit * .9995)) continue;
+    final scaled = math.max(1.0, n / unit);
+    return '${scaled.toStringAsFixed(scaled >= 100
+        ? 0
+        : scaled >= 10
+        ? 1
+        : 2)}$label';
   }
   return _count(n);
 }
 
-String _money(double? amount) {
+String _money(double? amount, {bool estimated = false, bool precise = false}) {
   if (amount == null) return _dash;
-  if (amount == 0) return r'$0';
+  final prefix = estimated ? '≈' : '';
+  if (amount == 0) return '$prefix\$0';
   final absolute = amount.abs();
-  return '${amount < 0 ? '−' : ''}\$${absolute.toStringAsFixed(absolute < 1 ? 4 : 2)}';
+  final decimals = absolute < 1 && (precise || absolute < .01) ? 4 : 2;
+  return '$prefix${amount < 0 ? '−' : ''}\$${absolute.toStringAsFixed(decimals)}';
 }
 
 String _percent(double fraction) =>

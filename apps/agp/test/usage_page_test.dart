@@ -111,7 +111,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Total cost'), findsOneWidget);
-      expect(find.byType(LineChart), findsOneWidget);
+      expect(find.byType(BarChart), findsOneWidget);
       await tester.tap(find.byTooltip('Filter by provider'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('OpenAI').last);
@@ -210,20 +210,18 @@ void main() {
     );
     final row = find.byKey(const ValueKey('usage-row-Heads Up'));
     expect(
-      find.descendant(of: row, matching: find.text('—')),
-      findsNWidgets(2),
+      find.descendant(of: row, matching: find.text('No usage')),
+      findsOneWidget,
     );
+    expect(find.descendant(of: row, matching: find.text('—')), findsNothing);
     expect(
       find.descendant(of: row, matching: find.byType(Text)),
-      findsNWidgets(3),
+      findsNWidgets(2),
     );
     expect(find.text('Cache writes'), findsNothing);
     expect(find.text('Cache write'), findsNothing);
     expect(find.text('Cache read'), findsNothing);
-    expect(
-      find.textContaining('Provider total without a breakdown'),
-      findsNothing,
-    );
+    expect(find.text('Not itemized'), findsNothing);
     expect(find.text('Local · free'), findsOneWidget);
 
     ledger.begin(
@@ -264,9 +262,21 @@ void main() {
       );
       record(
         LiveProvider.openrouter,
-        'model/one-dollar',
+        'model/over-dollar',
         UsageFeature.chat,
-        const ProviderUsage(cost: 1),
+        const ProviderUsage(cost: 12.4),
+      );
+      record(
+        LiveProvider.openrouter,
+        'model/below-a-cent',
+        UsageFeature.chat,
+        const ProviderUsage(cost: 0.0049),
+      );
+      record(
+        LiveProvider.openrouter,
+        'model/less-than-a-cent',
+        UsageFeature.chat,
+        const ProviderUsage(cost: 0.009),
       );
       record(
         LiveProvider.openrouter,
@@ -299,8 +309,11 @@ void main() {
           ),
         ),
       );
-      expect(find.text(r'$0.3411'), findsAtLeastNWidgets(1));
-      expect(find.text(r'$1.00'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$0.34'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$12.40'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$0.0049'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$0.0090'), findsAtLeastNWidgets(1));
+      expect(find.text(r'$0.00'), findsNothing);
       expect(find.text(r'$0'), findsAtLeastNWidgets(1));
       expect(
         find.text(r'≈$0.0003', findRichText: true),
@@ -311,9 +324,16 @@ void main() {
         find.descendant(of: unknown, matching: find.text('—')),
         findsNWidgets(2),
       );
-      expect(find.text('18.0 min audio'), findsNWidgets(2));
-      expect(find.text('18.0 min'), findsOneWidget);
-      expect(find.text('Tokens / min'), findsOneWidget);
+      expect(find.text('18.0 min audio'), findsNWidgets(3));
+      final table = find.byType(DataTable);
+      expect(
+        find.descendant(of: table, matching: find.text('Usage')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: table, matching: find.text('5 tokens')),
+        findsOneWidget,
+      );
       expect(find.textContaining('n/a tokens'), findsNothing);
     },
   );
@@ -344,25 +364,104 @@ void main() {
         expect(chart.dx - summary.dx, 332);
         expect(chart.dy, summary.dy);
       }
-      final data = tester.widget<LineChart>(find.byType(LineChart)).data;
-      expect(tester.getSize(find.byType(LineChart)).height, 220);
-      expect(data.lineBarsData.every((bar) => !bar.isCurved), isTrue);
-      expect(data.betweenBarsData, hasLength(2));
-      final lastSpots = [
-        for (final (index, bar) in data.lineBarsData.take(3).indexed)
-          LineBarSpot(bar, index, bar.spots.last),
-      ];
-      final tooltip = data.lineTouchData.touchTooltipData
-          .getTooltipItems(lastSpots)
-          .first!
-          .text;
-      expect(tooltip, startsWith('Dec 3\n'));
-      expect(tooltip, contains('OpenRouter'));
-      expect(tooltip, contains(r'Deepgram  ≈$0.0090'));
+      expect(tester.getSize(find.byType(BarChart)).height, 220);
 
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets(
+    'daily bars use round ticks, preserve empty days and show day totals',
+    (tester) async {
+      seed();
+      await tester.pumpWidget(
+        app(
+          SettingsScroll(
+            child: UsagePage(ledger: ledger, now: () => today),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Select usage range'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('7 days'));
+      await tester.pumpAndSettle();
+
+      BarChartData chart() =>
+          tester.widget<BarChart>(find.byType(BarChart)).data;
+      final cost = chart();
+      expect(cost.gridData.horizontalInterval, .05);
+      expect(cost.maxY, closeTo(.20, 1e-10));
+      final bar = cost.barGroups.last;
+      final rod = bar.barRods.single;
+      expect(rod.rodStackItems, hasLength(3));
+      final dots = [
+        for (final provider in ['OpenRouter', 'OpenAI', 'Deepgram'])
+          tester
+              .widget<Icon>(
+                find.descendant(
+                  of: find.byKey(ValueKey('usage-row-$provider')),
+                  matching: find.byType(Icon),
+                ),
+              )
+              .color,
+      ];
+      expect(rod.rodStackItems.map((item) => item.color), dots);
+      final tooltip = cost.barTouchData.touchTooltipData
+          .getTooltipItem(bar, bar.x, rod, 0)!
+          .text;
+      expect(tooltip, startsWith('Dec 3\n'));
+      expect(tooltip, contains(r'Deepgram  ≈$0.0090'));
+      expect(tooltip, contains(r'Total  ≈$0.07'));
+      final blank = cost.barGroups[3];
+      expect(blank.barRods.single.toY, 0);
+      expect(blank.barRods.single.rodStackItems, isEmpty);
+      expect(find.text('Nov 29'), findsOneWidget);
+
+      await tester.tap(find.text('Tokens'));
+      await tester.pumpAndSettle();
+      expect(find.text('Daily tokens'), findsOneWidget);
+      final tokens = chart();
+      expect(tokens.gridData.horizontalInterval, 50000);
+      expect(tokens.barGroups[3].barRods.single.toY, 0);
+      expect(tokens.barGroups.last.barRods.single.rodStackItems, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'includes not-itemized spend and gives tiny cost segments at least two pixels',
+    (tester) async {
+      seed();
+      await tester.pumpWidget(
+        app(
+          SettingsScroll(
+            child: UsagePage(ledger: ledger, now: () => today),
+          ),
+        ),
+      );
+      expect(find.text(r'≈$0.34'), findsAtLeastNWidgets(1));
+      for (final tile in ['232K', '15.4K', '188K', '28.7K']) {
+        expect(find.text(tile), findsOneWidget);
+      }
+      expect(find.text('Not itemized'), findsOneWidget);
+      expect(find.text(r'≈$0.1861'), findsOneWidget);
+      expect(
+        find.textContaining('Provider total without a breakdown'),
+        findsNothing,
+      );
+      final bar = find.byKey(const ValueKey('usage-type-bar'));
+      final total = tester.getSize(bar).width;
+      double width(String segment) =>
+          tester.getSize(find.byKey(ValueKey('usage-type-$segment'))).width;
+      expect(width('Cache read'), greaterThanOrEqualTo(2));
+      expect(
+        width('Input') +
+            width('Cache read') +
+            width('Output') +
+            width('Not itemized'),
+        closeTo(total, 1e-7),
+      );
+    },
+  );
 
   testWidgets('shows ten breakdown rows before expanding', (tester) async {
     for (var i = 0; i < 12; i++) {
