@@ -22,6 +22,8 @@ http.Response replyToHeadsUp(
   void Function(Map<String, dynamic>)? seen,
   List<({String text, int speaker})> script = headsUpScript,
   Map<int, String> titles = const {},
+  Map<int, String> quotes = const {},
+  Map<int, Map<String, Object?>> args = const {},
 }) {
   final wire = jsonDecode(request.body) as Map;
   final input = jsonDecode(
@@ -40,7 +42,7 @@ http.Response replyToHeadsUp(
   Map<String, Object?> source(int index) {
     final text = script[index].text;
     final turn = turns.singleWhere((row) => row['text'] == text);
-    return {'turn': turn['id'], 'quote': text};
+    return {'turn': turn['id'], 'quote': quotes[index] ?? text};
   }
 
   final updates = <Object>[];
@@ -57,7 +59,8 @@ http.Response replyToHeadsUp(
       _ => throw StateError('Unexpected transcript turn: $text'),
     };
     updates.add({
-      'kind': kind,
+      'kind': args.containsKey(step) ? 'calendar_event' : kind,
+      'args': ?args[step],
       'title': titles[step] ?? title,
       'item': const {1, 2, 4}.contains(step)
           ? items.singleWhere(

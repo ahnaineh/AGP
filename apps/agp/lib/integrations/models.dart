@@ -1,3 +1,5 @@
+import '../iana_time_zones.dart';
+
 enum IntegrationProvider {
   calendar('Google Calendar'),
   slack('Slack');
@@ -67,16 +69,17 @@ final class CalendarEventAction extends IntegrationAction {
     required this.title,
     required this.start,
     required this.end,
-    required this.timezone,
+    required String timezone,
     List<String> attendees = const [],
-  }) : attendees = List.unmodifiable(attendees) {
+  }) : timezone = canonicalTimeZone(timezone) ?? '',
+       attendees = List.unmodifiable(attendees) {
     final startAt = _parseTime(start);
     final endAt = _parseTime(end);
     if (!validText(title, 512) ||
         startAt == null ||
         endAt == null ||
         !endAt.isAfter(startAt) ||
-        !_isCalendarTimezone(timezone) ||
+        this.timezone.isEmpty ||
         this.attendees.length > 50 ||
         this.attendees.toSet().length != this.attendees.length ||
         this.attendees.any((email) => !_isCalendarAttendee(email))) {
@@ -165,9 +168,6 @@ bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
 
 bool _isAsciiUppercase(int code) => code >= 0x41 && code <= 0x5a;
 
-bool _isZoneLetter(int code) =>
-    _isAsciiUppercase(code) || (code >= 0x61 && code <= 0x7a) || code == 0x5f;
-
 bool _digitsAt(String value, int start, int count) {
   final end = start + count;
   if (end > value.length) return false;
@@ -185,27 +185,6 @@ bool _isCalendarOffset(String value) =>
     _digitsAt(value, 4, 2) &&
     int.parse(value.substring(1, 3)) <= 23 &&
     int.parse(value.substring(4)) <= 59;
-
-bool _isCalendarTimezone(String value) {
-  if (value == 'UTC') return true;
-  final parts = value.split('/');
-  return parts.length >= 2 &&
-      parts.first.isNotEmpty &&
-      parts.first.codeUnits.every(_isZoneLetter) &&
-      parts
-          .skip(1)
-          .every(
-            (part) =>
-                part.isNotEmpty &&
-                part.codeUnits.every(
-                  (code) =>
-                      _isZoneLetter(code) ||
-                      _isAsciiDigit(code) ||
-                      code == 0x2b ||
-                      code == 0x2d,
-                ),
-          );
-}
 
 bool _isCalendarAttendee(String email) {
   if (email.length > 254) return false;

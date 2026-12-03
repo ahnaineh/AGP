@@ -1,0 +1,63 @@
+{
+  "description": "Heads Up calendar_event cases. Each turn is sent as its own batch through the real Heads Up prompt. Expected args are after host validation, so a null time_zone appears as the user's zone. 'allow' lists events that may appear but are not required.",
+  "meeting_started_at": "2026-11-30T10:00:00Z",
+  "meeting_note": "Monday 30 November 2026, 12:00 in Beirut",
+  "user_time_zone": "Asia/Beirut",
+  "cases": [
+    {
+      "id": "en-next-week-friday",
+      "source": "review case 1",
+      "turns": ["Submit the report next week on Friday at 5 PM."],
+      "expect": [{"start": "2026-12-11T17:00", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "en-pacific-separate-sentence",
+      "source": "review case 2",
+      "turns": ["Submit the report on Friday at 5 PM. Pacific time."],
+      "expect": [{"start": "2026-12-04T17:00", "time_zone": "America/Los_Angeles"}]
+    },
+    {
+      "id": "en-report-vs-invoice",
+      "source": "review case 3",
+      "turns": ["Submit the report on Wednesday at 5 PM. The invoice is actually due on Friday at noon."],
+      "expect": [{"title_has": ["report"], "start": "2026-12-02T17:00", "time_zone": "Asia/Beirut"}],
+      "allow": [{"title_has": ["invoice"], "start": "2026-12-04T12:00", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "en-correction-next-turn",
+      "source": "review case 4",
+      "turns": ["Submit the report on Friday at 5 PM.", "Correction, make that 6 PM."],
+      "expect": [{"start": "2026-12-04T18:00", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "ar-thursday-afternoon",
+      "turns": ["لازم نسلّم التقرير يوم الخميس الساعة الثالثة بعد الظهر."],
+      "expect": [{"start": "2026-12-03T15:00", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "ar-day-after-tomorrow-dubai",
+      "turns": ["الاجتماع مع العميل بعد بكرة الساعة العاشرة الصبح بتوقيت دبي."],
+      "expect": [{"start": "2026-12-02T10:00", "time_zone": "Asia/Dubai"}]
+    },
+    {
+      "id": "fr-friday",
+      "turns": ["Il faut rendre le rapport vendredi à 17 h."],
+      "expect": [{"start": "2026-12-04T17:00", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "fr-paris-correction",
+      "turns": ["On envoie la facture demain à 9 h, heure de Paris.", "Rectification : plutôt à 11 h."],
+      "expect": [{"start": "2026-12-01T11:00", "time_zone": "Europe/Paris"}]
+    },
+    {
+      "id": "en-date-only",
+      "turns": ["The budget draft is due on December 15."],
+      "expect": [{"start": "2026-12-15", "time_zone": "Asia/Beirut"}]
+    },
+    {
+      "id": "control-no-deadline",
+      "turns": ["Friday was a nice day last week, and the coffee at 5 PM was great."],
+      "expect": []
+    }
+  ]
+}

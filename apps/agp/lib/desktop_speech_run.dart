@@ -89,7 +89,11 @@ class DesktopSpeechRun extends ChangeNotifier {
     profiles.addListener(_profilesChanged);
   }
 
-  final void Function(List<FinalizedSpeechTurn>)? onFinalizedTurns;
+  final void Function(
+    List<FinalizedSpeechTurn>, {
+    required DateTime frameZeroAt,
+  })?
+  onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
   final http.Client? routerClient;
   final MemoryStore memory;
@@ -157,9 +161,19 @@ class DesktopSpeechRun extends ChangeNotifier {
     if (config?.mode != SpeechDispatch.live) return;
     final captureId = _recording!;
     final route = (track: track, epoch: epoch, format: format);
-    final connection = _connections.putIfAbsent(
-      (track, epoch),
-      () => _LiveTrack(
+    final connection = _connections.putIfAbsent((track, epoch), () {
+      // Each route begins receiving audio again on resume. Map its
+      // cumulative frame clock to wall time from the first observed PCM.
+      final afterFirstChunk = startFrame + pcm.length ~/ format.bytesPerFrame;
+      final frameZeroAt = DateTime.now().toUtc().subtract(
+        Duration(
+          microseconds:
+              afterFirstChunk *
+              Duration.microsecondsPerSecond ~/
+              format.sampleRate,
+        ),
+      );
+      return _LiveTrack(
         route,
         config!,
         profiles.cloud,
@@ -195,10 +209,10 @@ class DesktopSpeechRun extends ChangeNotifier {
                           endMs: span.endMs,
                           text: span.text,
                         ),
-                ]);
+                ], frameZeroAt: frameZeroAt);
               },
-      ),
-    );
+      );
+    });
     connection.add(startFrame, pcm);
   }
 

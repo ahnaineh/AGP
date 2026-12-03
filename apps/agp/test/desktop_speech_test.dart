@@ -85,7 +85,8 @@ void main() {
       },
       save: (fn) => fn(),
       onSaved: (_, _, _) async {},
-      onFinalizedTurns: liveTurns.addAll,
+      onFinalizedTurns: (turns, {required frameZeroAt}) =>
+          liveTurns.addAll(turns),
     );
   });
 
