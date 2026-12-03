@@ -1,70 +1,126 @@
-# C13 independent rerun: rebuild the Larkspur baseline reports offline
-# (no API key, no network calls to models) and check they match final/.
-# Follows "Reproduce" in eval/results/2026-12-02-baselines/README.md.
-# Usage: powershell -ExecutionPolicy Bypass -File reproduce.ps1 [-Repo path\to\AGP clone]
-param([string]$Repo = "$HOME\AGP")
+# Rebuild the six published Larkspur reports from their saved exchanges.
+param(
+  [string]$Repo = (Join-Path $PSScriptRoot '../../..'),
+  [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) ('agp-repro-' + [guid]::NewGuid().ToString('N'))),
+  [switch]$OfflinePackages
+)
 
-$W = "$HOME\agp-1189d75"
-$X = "$HOME\agp-repro"
-$O = "$X\out"
-New-Item -ItemType Directory -Force "$X\b55", $O | Out-Null
-Start-Transcript -Path "$X\transcript.txt" -Force | Out-Null
-$summary = "$X\summary.txt"
-"Started $(Get-Date -Format o) on $env:COMPUTERNAME" | Out-File -Encoding utf8 $summary
-dart --version 2>&1 | Out-File -Encoding utf8 -Append $summary
-git --version | Out-File -Encoding utf8 -Append $summary
+$ErrorActionPreference = 'Stop'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$repoPath = (Resolve-Path -LiteralPath $Repo).Path
+$output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
+if (Test-Path -LiteralPath $output) { throw "Choose a new output directory. Already exists: $output" }
+$source = Join-Path $output 'source'
+$labels = Join-Path $output 'labels'
+$reports = Join-Path $output 'out'
+New-Item -ItemType Directory -Path $source, $labels, $reports | Out-Null
+$summary = Join-Path $output 'summary.txt'
 
-# 1. Checkout of commit 1189d75 next to the main clone.
-Set-Location $Repo
-git fetch origin
-if (-not (Test-Path $W)) { git worktree add --detach $W 1189d75 }
-Set-Location $W
-"worktree HEAD: $(git rev-parse HEAD)" | Out-File -Encoding utf8 -Append $summary
-
-# 2. The b55ff38 labels the runs were recorded with, forced to LF.
-git -c core.autocrlf=false -c core.eol=lf archive -o "$X\b55.tar" b55ff38 eval/benchmarks/larkspur
-tar -xf "$X\b55.tar" -C "$X\b55"
-
-Set-Location "$W\packages\agp_agent"
-dart pub get
-Set-Location $W
-
-# 3. Re-parse each recording, then replay its saved re-grade judge exchanges.
-$R = "eval/results/2026-12-02-baselines"
-foreach ($run in 'agent-1', 'agent-2', 'agent-3', 'single-text-1', 'single-text-2', 'single-text-3') {
-  $system = if ($run -like 'agent-*') { 'agent' } else { 'single-retrieval' }
-  dart run packages/agp_agent/tool/eval_answers.dart --benchmark "$X/b55/eval/benchmarks/larkspur" `
-    --split all --system $system --replay "$R/$run.json.cassette.jsonl.gz" --reparse `
-    --output "$O/$run.reparsed.json"
-  "$run step1 (reparse) exit=$LASTEXITCODE" | Out-File -Encoding utf8 -Append $summary
-  dart run packages/agp_agent/tool/rejudge.dart --benchmark eval/benchmarks/larkspur `
-    --report "$O/$run.reparsed.json" --only t003,t007,t045,t063 `
-    --replay "$R/final/$run.json.cassette.jsonl.gz" --output "$O/$run.json"
-  "$run step2 (rejudge replay) exit=$LASTEXITCODE" | Out-File -Encoding utf8 -Append $summary
+function Invoke-Checked($program) {
+  & $program @args
+  if ($LASTEXITCODE -ne 0) { throw "$program $($args -join ' ') exited $LASTEXITCODE" }
 }
 
-# 4. Strict replay of the regenerated current-format cassettes (no --reparse).
-foreach ($run in 'agent-1', 'single-text-1') {
-  $system = if ($run -like 'agent-*') { 'agent' } else { 'single-retrieval' }
-  dart run packages/agp_agent/tool/eval_answers.dart --benchmark "$X/b55/eval/benchmarks/larkspur" `
-    --split all --system $system --replay "$O/$run.reparsed.json.cassette.jsonl.gz" `
-    --output "$O/$run.strict.json"
-  "$run strict replay exit=$LASTEXITCODE" | Out-File -Encoding utf8 -Append $summary
+function Write-Result([string]$line) {
+  [IO.File]::AppendAllText($summary, $line + [Environment]::NewLine, $utf8)
+  Write-Host $line
 }
 
-# 5. Compare the rebuilt reports with the committed final/ reports.
-function Compare-Runs($d) {
-  dart run packages/agp_agent/tool/compare_runs.dart --split all `
-    --run "agent=$d/agent-1.json,$d/agent-2.json,$d/agent-3.json" `
-    --run "single-retrieval=$d/single-text-1.json,$d/single-text-2.json,$d/single-text-3.json" `
-    --baseline single-retrieval
+function Assert-Same($label, $expected, $actual) {
+  $left = ConvertTo-Json -InputObject $expected -Compress -Depth 25
+  $right = ConvertTo-Json -InputObject $actual -Compress -Depth 25
+  if ($left -cne $right) { throw "$label differs from the published report" }
 }
-Compare-Runs $O | Out-File -Encoding utf8 "$X\compare-rebuilt.txt"
-Compare-Runs "$R/final" | Out-File -Encoding utf8 "$X\compare-final.txt"
-$d = Compare-Object (Get-Content "$X\compare-rebuilt.txt") (Get-Content "$X\compare-final.txt")
-if ($d) { "RESULT: rebuilt tables DIFFER from final/" | Out-File -Encoding utf8 -Append $summary }
-else { "RESULT: Rebuilt reports match final/." | Out-File -Encoding utf8 -Append $summary }
 
-"Finished $(Get-Date -Format o)" | Out-File -Encoding utf8 -Append $summary
-Stop-Transcript | Out-Null
-Get-Content $summary
+function Read-Report($path) {
+  Get-Content -Encoding UTF8 -LiteralPath $path -Raw | ConvertFrom-Json
+}
+
+function Get-Grades($report) {
+  $report.questions | Sort-Object id | Select-Object id, split, status, score, judgement, judge_error, grading,
+    @{Name = 'regraded_label_hash'; Expression = { $_.rejudged.benchmark_hash }}
+}
+
+function Save-Comparison($dir, $path) {
+  $lines = @(Invoke-Checked dart run packages/agp_agent/tool/compare_runs.dart --split all `
+    --run "agent=$dir/agent-1.json,$dir/agent-2.json,$dir/agent-3.json" `
+    --run "single-retrieval=$dir/single-text-1.json,$dir/single-text-2.json,$dir/single-text-3.json" `
+    --baseline single-retrieval)
+  if (-not ($lines -like 'Split: all.*')) { throw "Missing comparison table for $dir" }
+  [IO.File]::WriteAllLines($path, [string[]]$lines, $utf8)
+}
+
+$previousEncoding = [Console]::OutputEncoding
+Push-Location -LiteralPath $repoPath
+try {
+  [Console]::OutputEncoding = $utf8
+  $baseline = 'eval/results/2026-12-02-baselines'
+  $harness = '1189d75ce6c9d2d5a4dd1dfe5baf4396f5abef9f'
+  $originalLabels = 'b55ff385478af73eb12d84085b9313acc250a8f6'
+  $archive = Join-Path $output 'source.tar'
+  Invoke-Checked git -c core.autocrlf=false -c core.eol=lf archive -o $archive $harness packages eval/benchmarks/larkspur $baseline
+  Invoke-Checked tar -xf $archive -C $source
+  Invoke-Checked git -c core.autocrlf=false -c core.eol=lf archive -o $archive $originalLabels eval/benchmarks/larkspur
+  Invoke-Checked tar -xf $archive -C $labels
+  Remove-Item -LiteralPath $archive
+
+  Set-Location -LiteralPath (Join-Path $source 'packages/agp_agent')
+  $pubArgs = @('pub', 'get', '--enforce-lockfile')
+  if ($OfflinePackages) { $pubArgs += '--offline' }
+  Invoke-Checked dart @pubArgs
+  Set-Location -LiteralPath $source
+  Write-Result "Harness $harness. Original labels $originalLabels."
+  Write-Result "$(Invoke-Checked dart --version). PowerShell $($PSVersionTable.PSVersion)."
+  $benchmark = Join-Path $labels 'eval/benchmarks/larkspur'
+  $total = 0
+  foreach ($run in 'agent-1', 'agent-2', 'agent-3', 'single-text-1', 'single-text-2', 'single-text-3') {
+    $system = if ($run -like 'agent-*') { 'agent' } else { 'single-retrieval' }
+    $reparsed = "$reports/$run.reparsed.json"
+    Invoke-Checked dart run packages/agp_agent/tool/eval_answers.dart --benchmark $benchmark --split all `
+      --system $system --replay "$baseline/$run.json.cassette.jsonl.gz" --reparse --output $reparsed
+    Invoke-Checked dart run packages/agp_agent/tool/rejudge.dart --benchmark eval/benchmarks/larkspur `
+      --report $reparsed --only 't003,t007,t045,t063' --replay "$baseline/final/$run.json.cassette.jsonl.gz" `
+      --output "$reports/$run.json"
+
+    $actual = Read-Report "$reports/$run.json"
+    $expected = Read-Report "$baseline/final/$run.json"
+    foreach ($field in 'benchmark_hash', 'corpus_hash', 'system', 'judge_model', 'grading', 'splits', 'question_ids', 'summary') {
+      Assert-Same "$run $field" $expected.$field $actual.$field
+    }
+    foreach ($field in 'system', 'model', 'judge_model', 'e5', 'max_model_calls', 'max_tool_calls', 'now') {
+      Assert-Same "$run config.$field" $expected.config.$field $actual.config.$field
+    }
+    Assert-Same "$run spend cap" $expected.spend.cap_usd $actual.spend.cap_usd
+    foreach ($field in 'original_benchmark_hash', 'benchmark_hash', 'questions') {
+      Assert-Same "$run rejudged.$field" $expected.rejudged.$field $actual.rejudged.$field
+    }
+    Assert-Same "$run reparse divergences" 0 $actual.replay.diverged
+    Assert-Same "$run reparse benchmark hash changed" $false $actual.replay.benchmark_hash_changed
+    Assert-Same "$run row count" 110 $actual.questions.Count
+    Assert-Same "$run per-question grades" @(Get-Grades $expected) @(Get-Grades $actual)
+    $total += $actual.questions.Count
+    Write-Result "$run matched $($actual.questions.Count) rows and the run summary. Reparse changed $($actual.replay.changed_questions) rows."
+
+    if ($run -in 'agent-1', 'single-text-1') {
+      Invoke-Checked dart run packages/agp_agent/tool/eval_answers.dart --benchmark $benchmark --split all `
+        --system $system --replay "$reparsed.cassette.jsonl.gz" --output "$reports/$run.strict.json"
+      $strict = (Read-Report "$reports/$run.strict.json").replay
+      Assert-Same "$run strict exact reproduction" $true $strict.exact_reproduction
+      Assert-Same "$run strict divergences" 0 $strict.diverged
+      Assert-Same "$run strict questions" 110 $strict.questions
+      Write-Result "$run strict replay matched $($strict.questions) questions."
+    }
+  }
+
+  $rebuiltTable = Join-Path $output 'compare-rebuilt.txt'
+  $finalTable = Join-Path $output 'compare-final.txt'
+  Save-Comparison $reports $rebuiltTable
+  Save-Comparison "$baseline/final" $finalTable
+  $hash = (Get-FileHash -LiteralPath $finalTable -Algorithm SHA256).Hash
+  Assert-Same 'comparison table SHA-256' $hash (Get-FileHash -LiteralPath $rebuiltTable -Algorithm SHA256).Hash
+  Write-Result "Matched $total question rows, 6 summaries and both UTF-8 tables (SHA-256 $hash)."
+  Write-Host "Reports and summary: $output"
+} finally {
+  [Console]::OutputEncoding = $previousEncoding
+  Pop-Location
+}
